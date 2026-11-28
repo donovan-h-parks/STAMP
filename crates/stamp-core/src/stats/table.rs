@@ -314,12 +314,25 @@ fn group_headings(profile: &GroupProfile, results: &GroupResults) -> Vec<String>
         format!("{g2}: std. dev. (%)"),
         "p-values".to_string(),
         "p-values (corrected)".to_string(),
-        "Difference between means".to_string(),
+        group_effect_heading(results).to_string(),
     ]);
     headings.extend(ci_headings(results.analysis.coverage));
     headings.push("Note".to_string());
     headings.extend(sample_headings(&profile.profile));
     headings
+}
+
+/// Heading of the effect-size column of two-group results: STAMP v2's
+/// "Difference between means", marked as adjusted when the test was
+/// adjusted for covariates, or "Odds ratio" for logistic regression.
+pub fn group_effect_heading(results: &GroupResults) -> &'static str {
+    if results.effect_is_odds_ratio() {
+        "Odds ratio"
+    } else if results.adjustment.is_some() {
+        "Difference between means (adjusted)"
+    } else {
+        "Difference between means"
+    }
 }
 
 fn group_cells(profile: &GroupProfile, row: &GroupRow, out: &mut impl Cells) {
@@ -346,10 +359,10 @@ fn group_cells(profile: &GroupProfile, row: &GroupRow, out: &mut impl Cells) {
 /// Table of multiple-group results.
 pub fn multi_group_table<'a>(
     profile: &MultiGroupProfile,
-    _results: &MultiGroupResults,
+    results: &MultiGroupResults,
     rows: impl IntoIterator<Item = &'a MultiGroupRow>,
 ) -> Table {
-    collect_rows(multi_group_headings(profile), rows, |row, out| {
+    collect_rows(multi_group_headings(profile, results), rows, |row, out| {
         multi_group_cells(profile, row, out)
     })
 }
@@ -358,11 +371,11 @@ pub fn multi_group_table<'a>(
 pub fn write_multi_group_table(
     out: &mut dyn std::io::Write,
     profile: &MultiGroupProfile,
-    _results: &MultiGroupResults,
+    results: &MultiGroupResults,
     rows: &[&MultiGroupRow],
     progress: &mut dyn FnMut(usize, usize),
 ) -> std::io::Result<()> {
-    let headings = multi_group_headings(profile);
+    let headings = multi_group_headings(profile, results);
     write_rows(
         out,
         &headings,
@@ -372,9 +385,15 @@ pub fn write_multi_group_table(
     )
 }
 
-fn multi_group_headings(profile: &MultiGroupProfile) -> Vec<String> {
+fn multi_group_headings(profile: &MultiGroupProfile, results: &MultiGroupResults) -> Vec<String> {
     let mut headings = profile.profile.hierarchy_headings.clone();
-    headings.extend(["p-values", "p-values (corrected)", "Effect size", "Note"].map(String::from));
+    // Adjusted for covariates, the effect size is partial eta-squared.
+    let effect = if results.adjustment.is_some() {
+        "Effect size (partial eta-squared)"
+    } else {
+        "Effect size"
+    };
+    headings.extend(["p-values", "p-values (corrected)", effect, "Note"].map(String::from));
     for group in &profile.group_names {
         headings.push(format!("{group}: mean rel. freq. (%)"));
         headings.push(format!("{group}: std. dev. (%)"));
@@ -438,7 +457,11 @@ fn correlation_headings(profile: &CorrelationProfile, results: &CorrelationResul
     let method = results.analysis.method;
     let mut headings = profile.profile.hierarchy_headings.clone();
     headings.extend([
-        format!("{} ({})", method.name(), method.coefficient_name()),
+        if results.adjustment.is_some() {
+            format!("Partial correlation ({})", method.coefficient_name())
+        } else {
+            format!("{} ({})", method.name(), method.coefficient_name())
+        },
         "p-values".to_string(),
         "p-values (corrected)".to_string(),
         "Mean rel. freq. (%)".to_string(),

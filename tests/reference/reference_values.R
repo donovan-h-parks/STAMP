@@ -198,3 +198,59 @@ P("cca Site|pH+Temp perm F", permutest(cca(cY ~ Site + Condition(pH + Temp), cen
 P("cca pH|Temp+Site perm F", permutest(cca(cY ~ pH + Condition(Temp + Site), cenv), permutations=cperm)$F.perm)
 P("cca all perm F", permutest(cca(cY ~ pH + Temp + Site, cenv), permutations=cperm)$F.perm)
 P("capscale Site|pH+Temp perm F", permutest(capscale(prop ~ Site + Condition(pH + Temp), cenv, distance="bray"), permutations=cperm)$F.perm)
+# --- Covariate adjustment (adjusted.rs): the linear model as R's lm; Firth's logistic regression
+# as logistf (penalised likelihood-ratio tests, profile penalised-likelihood intervals); the
+# stratified rank tests as coin's wilcox_test and kruskal_test with "| block" (asymptotic); and
+# proportional-odds regression as ordinal::clm, tested by the likelihood-ratio test.
+suppressMessages({library(coin); library(logistf); library(ordinal)})
+P("coin", as.character(packageVersion("coin")), "logistf", as.character(packageVersion("logistf")), "ordinal", as.character(packageVersion("ordinal")))
+ay <- c(0.12,0.08,0.15,0.00,0.22,0.10,0.18,0.09,0.14, 0.05,0.07,0.00,0.03,0.11,0.06,0.00,0.04,0.09,0.02,0.08)
+aage <- c(34,45,29,51,38,60,42,55,47, 31,58,44,36,62,49,40,53,28,57,46)
+asex <- factor(c("F","M","F","M","M","F","F","M","F", "M","F","M","F","M","F","M","F","M","F","M"))
+asite <- factor(c("A","B","C","A","B","C","A","B","C", "A","B","C","A","B","C","A","B","C","A","B"))
+agrp <- factor(rep(c("g1","g2"), c(9, 11)), levels=c("g2","g1"))   # coefficient: group 1 - group 2
+ag3 <- factor(rep(c("a","b","c"), c(6, 7, 7)))
+apa <- c(1,1,1,0,1,1,1,1,1, 0,1,0,0,1,0,0,1,1,0,1)
+aps <- c(1,1,1,1,1,1,1,1,1, 0,1,0,0,1,0,0,1,1,0,1)                 # present in every sample of group 1
+lm_case <- function(label, full, reduced) {
+  s <- summary(full); k <- nrow(s$coefficients); t <- s$coefficients[k, 3]; df <- full$df.residual
+  P(label, "estimate", s$coefficients[k, 1], "se", s$coefficients[k, 2], "two", s$coefficients[k, 4],
+    "one", pt(t, df, lower.tail=FALSE), "ci", confint(full)[k, ], "partial_r", t / sqrt(t^2 + df))
+  a <- anova(reduced, full); P(label, "F p", a$`Pr(>F)`[2], "partial_eta2", (a$RSS[1] - a$RSS[2]) / a$RSS[1])
+}
+lm_case("lm y~grp", lm(ay ~ agrp), lm(ay ~ 1))
+lm_case("lm y~age+sex+grp", lm(ay ~ aage + asex + agrp), lm(ay ~ aage + asex))
+lm_case("lm y~site+grp", lm(ay ~ asite + agrp), lm(ay ~ asite))
+lm_case("lm y~age+sex+g3", lm(ay ~ aage + asex + ag3), lm(ay ~ aage + asex))
+lm_case("lm y~sex+site+age", lm(ay ~ asex + asite + aage), lm(ay ~ asex + asite))
+lc <- logistf.control(maxit=1000, xconv=1e-12, gconv=1e-12, lconv=1e-14)
+pc <- logistpl.control(maxit=1000, xconv=1e-12, lconv=1e-14)
+logistf_case <- function(label, f, test) {
+  m <- logistf(f, control=lc, plcontrol=pc); k <- length(m$coefficients)
+  r <- logistftest(m, test=(k - test + 1):k, control=lc)
+  P(label, "estimate", m$coefficients[k], "ci", m$ci.lower[k], m$ci.upper[k], "p", m$prob[k],
+    "test chisq", 2 * (r$loglik[1] - r$loglik[2]), "df", r$df, "p", r$prob)
+}
+logistf_case("logistf pa~age+sex+grp", apa ~ aage + asex + agrp, 1)
+logistf_case("logistf ps~age+sex+grp", aps ~ aage + asex + agrp, 1)
+logistf_case("logistf pa~grp", apa ~ agrp, 1)
+logistf_case("logistf pa~age+sex+g3", apa ~ aage + asex + ag3, 2)
+w <- wilcox_test(ay ~ agrp | asite, distribution="asymptotic")
+P("coin wilcox y~grp|site", "z", statistic(w), "p", pvalue(w))
+w <- wilcox_test(ay ~ agrp | asex, distribution="asymptotic")
+P("coin wilcox y~grp|sex", "z", statistic(w), "p", pvalue(w))
+k <- kruskal_test(ay ~ ag3 | asex, distribution="asymptotic")
+P("coin kruskal y~g3|sex", "chisq", statistic(k), "df", k@statistic@df, "p", pvalue(k))
+k <- kruskal_test(ay ~ ag3 | asite, distribution="asymptotic")
+P("coin kruskal y~g3|site", "chisq", statistic(k), "df", k@statistic@df, "p", pvalue(k))
+cc <- clm.control(gradTol=1e-12, maxIter=1000)
+clm_case <- function(label, full, reduced) {
+  m1 <- clm(full, control=cc); m0 <- clm(reduced, control=cc)
+  lr <- 2 * (as.numeric(logLik(m1)) - as.numeric(logLik(m0))); k <- length(m1$beta)
+  P(label, "beta", m1$beta[k], "lr", lr, "df", length(m1$beta) - length(m0$beta),
+    "p", pchisq(lr, length(m1$beta) - length(m0$beta), lower.tail=FALSE), "loglik", logLik(m1))
+}
+ao <- factor(ay)
+clm_case("clm y~age+sex+grp", ao ~ aage + asex + agrp, ao ~ aage + asex)
+clm_case("clm y~age+grp", ao ~ aage + agrp, ao ~ aage)
+clm_case("clm y~age+sex+g3", ao ~ aage + asex + ag3, ao ~ aage + asex)

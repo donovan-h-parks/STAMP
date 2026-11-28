@@ -3446,3 +3446,158 @@ fn picrust2_outputs_are_read() {
     ]);
     assert!(info.contains("Hierarchical levels: normalized\n"), "{info}");
 }
+
+const GLACIER: [&str; 6] = [
+    "--profile",
+    "examples/GlacierFedStreams/glacier_streams.spf",
+    "--metadata",
+    "examples/GlacierFedStreams/glacier_streams.metadata.tsv",
+    "--profile-level",
+    "Family",
+];
+
+#[test]
+fn tests_can_be_adjusted_for_other_fields() {
+    let reach = [
+        "--field",
+        "Reach",
+        "--group1",
+        "Upstream",
+        "--group2",
+        "Downstream",
+    ];
+    let two = |extra: &[&str]| {
+        let mut args = with("two-groups", &GLACIER, &reach);
+        args.extend_from_slice(extra);
+        stamp(&args)
+    };
+
+    // The t-test as a linear model: samples with no conductivity are left
+    // out, and the effect size is the adjusted difference.
+    let output = two(&[
+        "--test",
+        "t-test",
+        "--adjust-for",
+        "Water_temp_C,Conductivity_uS_cm,Hemisphere",
+    ]);
+    assert!(output.status.success());
+    let err = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        err.contains("of the samples have no value for a field of --adjust-for"),
+        "{err}"
+    );
+    assert!(
+        err.contains(
+            "Test: Linear model, adjusted for Water_temp_C, Conductivity_uS_cm, Hemisphere; it \
+             replaces the t-test (equal variance)."
+        ),
+        "{err}"
+    );
+    let table = Table::parse(&String::from_utf8(output.stdout).unwrap());
+    table.column("Difference between means (adjusted)");
+
+    // Fisher's test as logistic regression reports odds ratios.
+    let output = two(&["--test", "fisher-presence", "--adjust-for", "Hemisphere"]);
+    let table = Table::parse(&String::from_utf8(output.stdout).unwrap());
+    let odds = table.column("Odds ratio");
+    assert!(table
+        .rows
+        .iter()
+        .all(|r| r[odds].parse::<f64>().unwrap() > 0.0));
+
+    // One categorical field: the stratified Wilcoxon test.
+    let output = two(&["--test", "mann-whitney", "--adjust-for", "Hemisphere"]);
+    let err = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        err.contains(
+            "Test: Stratified Wilcoxon test, adjusted for Hemisphere; it replaces the \
+             Mann-Whitney U test."
+        ),
+        "{err}"
+    );
+
+    // Tests with no adjusted form, and the grouping field itself, are refused.
+    let err = failure(
+        &[
+            with("two-groups", &GLACIER, &reach),
+            vec!["--test", "welch", "--adjust-for", "pH"],
+        ]
+        .concat(),
+    );
+    assert!(err.contains("cannot be adjusted for other fields"), "{err}");
+    let err = failure(
+        &[
+            with("two-groups", &GLACIER, &reach),
+            vec!["--test", "t-test", "--adjust-for", "Reach"],
+        ]
+        .concat(),
+    );
+    assert!(err.contains("is the field being analysed"), "{err}");
+    let err = failure(
+        &[
+            with("two-groups", &GLACIER, &reach),
+            vec!["--test", "t-test", "--adjust-for", "Altitude"],
+        ]
+        .concat(),
+    );
+    assert!(err.contains("unknown metadata field 'Altitude'"), "{err}");
+
+    // Multiple groups: partial eta-squared.
+    let output = stamp(
+        &[
+            with("multi-groups", &GLACIER, &["--field", "Mountain_range"]),
+            vec!["--test", "kruskal-wallis", "--adjust-for", "Reach"],
+        ]
+        .concat(),
+    );
+    let err = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        err.contains("Test: Stratified Kruskal-Wallis test, adjusted for Reach"),
+        "{err}"
+    );
+    let table = Table::parse(&String::from_utf8(output.stdout).unwrap());
+    table.column("Effect size (partial eta-squared)");
+
+    // Correlation: Pearson's r becomes the partial correlation.
+    let correlate = |method: &'static str| {
+        [
+            with("correlation", &GLACIER, &["--field", "Elevation_m"]),
+            vec!["--method", method, "--adjust-for", "Hemisphere"],
+        ]
+        .concat()
+    };
+    let table = Table::parse(&stdout(&correlate("pearson")));
+    table.column("Partial correlation (r)");
+    let err = failure(&correlate("spearman"));
+    assert!(
+        err.contains("--adjust-for works with --method pearson"),
+        "{err}"
+    );
+}
+
+#[test]
+fn adjusted_odds_ratios_are_plotted_as_ratios() {
+    let directory = std::env::temp_dir().join(format!("stamp-cli-adjusted-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    let extra = [
+        "--field",
+        "Reach",
+        "--group1",
+        "Upstream",
+        "--group2",
+        "Downstream",
+        "--test",
+        "fisher-presence",
+        "--adjust-for",
+        "Hemisphere",
+        "--significance",
+        "0.05",
+    ];
+    let svg = svg_plot("two-groups", &GLACIER, &extra, &directory, "odds");
+    assert!(svg.contains(">Odds ratio (larger / smaller)</text>"));
+    let mut volcano = extra.to_vec();
+    volcano.extend_from_slice(&["--plot-type", "volcano"]);
+    let svg = svg_plot("two-groups", &GLACIER, &volcano, &directory, "volcano");
+    assert!(svg.contains("log2(Odds ratio)"));
+    fs::remove_dir_all(&directory).ok();
+}

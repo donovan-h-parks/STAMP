@@ -218,6 +218,22 @@ samples.
    samples (see :ref:`paired-tests`).
 ``--transform``
    ``none`` (default) or ``clr`` (see :ref:`clr`).
+``--adjust-for FIELD,FIELD``
+   Adjust the test for other metadata fields, separated by commas (see
+   :ref:`adjusting`): ``t-test`` becomes a linear model,
+   ``fisher-presence`` logistic regression, and ``mann-whitney`` a
+   stratified Wilcoxon test (one categorical field) or ordinal regression.
+   Other tests are refused. Samples with no value for one of the fields are
+   left out, and the number is reported on standard error, with the test
+   as it ran, for example ``Test: Ordinal regression, adjusted for Age,
+   Sex; it replaces the Mann-Whitney U test.`` The effect-size column is then *Difference between means
+   (adjusted)*, or *Odds ratio* for logistic regression.
+
+::
+
+   stamp-cli two-groups --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
+       --profile-level Family --field Reach --group1 Upstream --group2 Downstream \
+       --test t-test --adjust-for Water_temp_C,Hemisphere > reach.tsv
 
 Filters as for two samples, except that the effect sizes are
 ``diff-between-prop`` and ``ratio-proportions``, and the sequence filters
@@ -259,6 +275,12 @@ test:
    Brown-Forsythe test: the spread differs between the groups for 673 of 1392 features (48%; p < 0.05, 5% expected by chance).
    note: ANOVA assumes the groups are equally spread out; consider --test welch-anova (and the games-howell post-hoc test)
 
+``--adjust-for FIELD,FIELD`` adjusts ``anova`` (a linear model),
+``chi-square-presence`` (logistic regression) or ``kruskal-wallis`` (a
+stratified Kruskal-Wallis test or ordinal regression) for other fields, as
+for two groups; the effect-size column is then *Effect size (partial
+eta-squared)*. The post-hoc tests are not adjusted.
+
 ``friedman`` (and the ``wilcoxon`` post-hoc test) are for matched groups
 and need ``--pair-field FIELD``, the metadata field that names the subject
 of each sample; subjects without exactly one sample in every group are left
@@ -278,6 +300,9 @@ Correlation
        --min-correlation 0.5
 
 ``--method`` is ``spearman`` (default) or ``pearson``.
+``--adjust-for FIELD,FIELD`` (with ``--method pearson`` only) reports the
+partial correlation given other fields, in the column *Partial correlation
+(r)*; samples with no value for one of them are left out.
 ``--min-correlation`` keeps features whose coefficient is at least that far
 from zero. ``--group-field`` colours the points of the correlation scatter
 plot by group. ``--plot-type alpha-diversity`` plots the diversity of each

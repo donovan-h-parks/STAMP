@@ -38,6 +38,10 @@ Which analysis?
    * - A measured number (pH, age, depth)
      - Correlation
      - Spearman rank correlation
+   * - Groups (or a number) that also differ in another variable: age,
+       sex, site, medication
+     - Any of the above with *Adjust for*
+     - The test's adjusted form (see `Adjusting for another variable`_)
 
 Two samples
 -----------
@@ -109,6 +113,42 @@ Correlation
   **Mantel test plot**.
 * To ask which features rise and fall with *each other*, use the
   **Co-occurrence heatmap**, and its scatter view to look at any one pair.
+
+Adjusting for another variable
+------------------------------
+
+When the groups differ in something besides the condition being studied
+(patients older than controls, samples from several sites or sequencing
+runs), choose that metadata field in *Adjust for*, so that a difference of
+age or site is not taken for a difference between the groups (see
+:ref:`adjusting`). Only some tests can be adjusted, and each then runs as
+another method, which the test list names in its place:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 50 50
+
+   * - Situation
+     - Suggested test, with *Adjust for*
+   * - Most data sets
+     - **t-test (equal variance)** or **ANOVA**: listed as *Linear model*,
+       which reports the adjusted difference between the groups
+   * - Small groups or extreme samples
+     - **Mann-Whitney U test** or **Kruskal-Wallis H-test**: listed as
+       *Stratified Wilcoxon test* or *Stratified Kruskal-Wallis test* for
+       one categorical field, and as *Ordinal regression* for a numeric
+       field or several
+   * - Whether a feature is *found* in more samples of one group, or
+       features absent from most samples
+     - **Fisher's exact test** or the **Chi-square test
+       (presence/absence)**: listed as *Logistic regression (Firth)*, which
+       reports the adjusted odds ratio
+   * - A measured number
+     - **Pearson correlation**: listed as *Partial correlation (Pearson)*
+
+Welch's t-test and Welch's ANOVA have no adjusted form, and choosing a
+field switches them to the linear model, which assumes the groups vary equally once the covariates are taken into
+account. With few samples, adjust for one or two variables, not many.
 
 Multiple test correction
 ------------------------

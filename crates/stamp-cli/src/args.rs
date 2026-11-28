@@ -492,6 +492,13 @@ pub struct TwoGroupsArgs {
     /// both came from, say). Samples without exactly one partner are left out
     #[arg(long, value_name = "FIELD")]
     pub pair_field: Option<String>,
+    /// Metadata fields to adjust the test for, separated by commas (age,
+    /// sex, say): the t-test becomes a linear model, Fisher's test logistic
+    /// regression and the Mann-Whitney test a stratified Wilcoxon test (one
+    /// categorical field) or ordinal regression. Samples with no value for
+    /// one of the fields are left out
+    #[arg(long, value_name = "FIELDS", value_delimiter = ',')]
+    pub adjust_for: Vec<String>,
     /// Transform applied before the test; changes the p-values only
     #[arg(long, value_enum, default_value_t = TransformArg::None)]
     pub transform: TransformArg,
@@ -555,6 +562,13 @@ pub struct MultiGroupsArgs {
     /// every group are left out
     #[arg(long, value_name = "FIELD")]
     pub pair_field: Option<String>,
+    /// Metadata fields to adjust the test for, separated by commas (age,
+    /// sex, say): ANOVA becomes a linear model, the chi-square test logistic
+    /// regression and the Kruskal-Wallis test a stratified Kruskal-Wallis
+    /// test (one categorical field) or ordinal regression. Samples with no
+    /// value for one of the fields are left out
+    #[arg(long, value_name = "FIELDS", value_delimiter = ',')]
+    pub adjust_for: Vec<String>,
     /// Transform applied before the test; changes the p-values only
     #[arg(long, value_enum, default_value_t = TransformArg::None)]
     pub transform: TransformArg,
@@ -605,6 +619,12 @@ pub struct CorrelationArgs {
     /// Measure of correlation
     #[arg(long, value_enum, default_value_t = CorrelationMethodArg::Spearman)]
     pub method: CorrelationMethodArg,
+    /// Metadata fields to adjust the correlation for, separated by commas:
+    /// Pearson's r becomes the partial correlation of a linear model (only
+    /// --method pearson can be adjusted). Samples with no value for one of
+    /// the fields are left out
+    #[arg(long, value_name = "FIELDS", value_delimiter = ',')]
+    pub adjust_for: Vec<String>,
     /// Multiple-test correction
     #[arg(long, value_enum, default_value_t = CorrectionArg::None)]
     pub correction: CorrectionArg,

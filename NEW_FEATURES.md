@@ -347,6 +347,32 @@ Add an entry here whenever a feature is added that v2 did not have.
 - **Computed post-hoc p-values.** Tukey-Kramer and Games-Howell report a
   p-value rather than a bound such as `< 0.05`, and confidence intervals at
   any coverage rather than five tabulated ones [47].
+- **Adjusting for other variables (covariates).** *Adjust for* in the
+  Statistics panel (two groups, multiple groups, correlation;
+  `--adjust-for FIELDS` on the command line) takes any number of metadata
+  fields, numeric or categorical, and runs the test in its adjusted form:
+  the t-test, ANOVA and Pearson correlation as a **linear model**
+  (adjusted difference in mean proportions with its confidence interval,
+  partial eta-squared, partial correlation; without covariates it is the
+  t-test, ANOVA or Pearson correlation exactly); Fisher's and the
+  chi-square presence tests as **Firth's penalised logistic regression**
+  (penalised likelihood-ratio test; adjusted odds ratio with its profile
+  interval, drawn as the two-sample ratios are); and the Mann-Whitney and
+  Kruskal-Wallis tests as the **stratified Wilcoxon or Kruskal-Wallis
+  test** for one categorical covariate (as R's `coin` with `| block`) or
+  **proportional-odds (ordinal) regression** otherwise (likelihood-ratio
+  test), with the linear model's adjusted difference as effect size. While
+  fields are chosen the test list offers only the adjusted methods, under
+  their own names ("Linear model", "Logistic regression (Firth)",
+  "Stratified Wilcoxon test", "Ordinal regression", "Partial correlation
+  (Pearson)"), and a test with no adjusted form switches to the nearest
+  method (Welch's t-test to the linear model, for example). Samples
+  with no value for a covariate are left out, and the number is shown. The
+  analysis wizard asks whether another variable differs between the groups
+  (a third answer to its design question) and recommends an adjusted test.
+  Reference values from R's `lm`, `logistf`, `coin` and `ordinal::clm`
+  (`tests/reference/reference_values.R`). Not adjusted: the post-hoc
+  tests, the box and bar plots, and the effect-size filters.
 
 ## Window
 

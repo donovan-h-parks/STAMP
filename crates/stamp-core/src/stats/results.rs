@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use super::adjusted::{AdjustedMethod, Adjustment, Design, LinearFit};
 use super::ci::SampleCi;
 use super::correction::{Corrected, Correction};
 use super::correlation::{correlation_p_value, CorrelationMethod};
@@ -10,7 +11,7 @@ use super::diversity::centred_log_ratio;
 use super::effect_size::{GroupEffectSize, SampleEffectSize};
 use super::multi_group::{brown_forsythe, MultiGroupEffectSize, MultiGroupTest};
 use super::post_hoc::{PostHocResult, PostHocTest};
-use super::two_group::{FeatureCounts, GroupOutcome, GroupTest};
+use super::two_group::{proportions, FeatureCounts, GroupOutcome, GroupTest, ZERO_PARENT};
 use super::two_sample::SampleTest;
 use super::{mean, population_std, StampRng, StatsSettings, TestType};
 use crate::error::{Result, StampError};
@@ -457,6 +458,8 @@ pub struct GroupResults {
     pub analysis: GroupAnalysis,
     pub rows: Vec<GroupRow>,
     pub correction: CorrectionSummary,
+    /// How the test was adjusted for covariates, if it was.
+    pub adjustment: Option<Adjustment>,
 }
 
 /// Sequence-count filter for two groups, applied to the counts of a feature
@@ -524,6 +527,8 @@ pub struct GroupRun {
     outcomes: Vec<GroupOutcome>,
     /// Transformed values, once worked out.
     transformed: Option<Vec<Vec<f64>>>,
+    /// The design of an adjusted analysis, once worked out.
+    design: Option<Design>,
     /// The random numbers as they were before the first feature, for the
     /// multiple-test correction: Storey's bootstrap then draws the same
     /// numbers whether the correction is chosen before the run or applied
@@ -538,6 +543,7 @@ impl GroupRun {
             settings: *settings,
             outcomes: Vec::new(),
             transformed: None,
+            design: None,
             correction_rng: None,
         }
     }
@@ -565,7 +571,36 @@ impl GroupRun {
                 parent2,
             }
         };
-        if analysis.test == GroupTest::White {
+        let method = analysis.test.adjusted_method(&profile.covariates);
+        if !profile.covariates.is_empty() {
+            // Adjusted for covariates: a model for each feature.
+            if analysis.transform.applies_to(analysis.test) && self.transformed.is_none() {
+                self.transformed = Some(clr_values(&profile.profile));
+            }
+            let design = self.design.get_or_insert_with(|| {
+                Design::two_groups(
+                    &profile.covariates,
+                    profile.size1(),
+                    profile.profile.sample_names.len(),
+                )
+            });
+            while self.outcomes.len() < features.len() {
+                match pace(self.outcomes.len(), features.len()) {
+                    Control::Continue => {}
+                    Control::Pause => return Step::Paused,
+                    Control::Cancel => return Step::Cancelled,
+                }
+                let index = self.outcomes.len();
+                let transformed = self.transformed.as_ref().map(|t| t[index].as_slice());
+                self.outcomes.push(adjusted_group_outcome(
+                    method,
+                    design,
+                    counts(&features[index]),
+                    transformed,
+                    analysis.coverage,
+                ));
+            }
+        } else if analysis.test == GroupTest::White {
             if self.outcomes.len() < features.len() {
                 let all: Vec<FeatureCounts<'_>> = features.iter().map(counts).collect();
                 // Asked to pause, the test carries on: it cannot resume.
@@ -635,15 +670,107 @@ impl GroupRun {
             })
             .collect();
         sort_rows(&mut rows, |r| r.p_value, |r| &r.feature);
+        let adjustment = if profile.covariates.is_empty() {
+            None
+        } else {
+            method.map(|m| profile.covariates.adjustment(m))
+        };
         let mut results = GroupResults {
             analysis,
             rows,
             correction: no_correction(),
+            adjustment,
         };
         let mut correction_rng = self.correction_rng.take().unwrap_or_else(|| rng.clone());
         results.apply_correction(analysis.correction, &mut correction_rng);
         Step::Done(results)
     }
+}
+
+const CANNOT_ADJUST: &str = "degenerate case: this test cannot be adjusted for covariates";
+
+/// The effect size (in percent) and confidence interval of the adjusted
+/// difference between the groups of a linear model.
+fn adjusted_difference(fit: &LinearFit, coverage: f64) -> (f64, f64, f64) {
+    let half_width = fit.half_width(coverage);
+    (
+        fit.estimate * 100.0,
+        (fit.estimate - half_width) * 100.0,
+        (fit.estimate + half_width) * 100.0,
+    )
+}
+
+/// The adjusted test of one feature in two groups. The effect size is
+/// the adjusted difference between the mean proportions from the linear
+/// model, except for logistic regression, whose effect size is the
+/// adjusted odds ratio. The p-value of the linear model and the rank-based
+/// tests comes from the transformed values, if given.
+fn adjusted_group_outcome(
+    method: Option<AdjustedMethod>,
+    design: &Design,
+    f: FeatureCounts<'_>,
+    transformed: Option<&[f64]>,
+    coverage: f64,
+) -> GroupOutcome {
+    let Some(method) = method else {
+        return GroupOutcome {
+            one_sided: 0.5,
+            two_sided: 1.0,
+            lower_ci: 0.0,
+            upper_ci: 0.0,
+            effect_size: 0.0,
+            note: CANNOT_ADJUST,
+        };
+    };
+    let (mut values, zero1) = proportions(f.seq1, f.parent1);
+    let (values2, zero2) = proportions(f.seq2, f.parent2);
+    values.extend(values2);
+    let mut outcome = if method == AdjustedMethod::LogisticRegression {
+        let present: Vec<bool> = f.seq1.iter().chain(f.seq2).map(|&v| v > 0.0).collect();
+        let fit = design.logistic(&present, coverage);
+        let (one_sided, two_sided) = fit.p_values();
+        let odds_ratio = if fit.estimate.is_finite() {
+            fit.estimate.exp()
+        } else {
+            1.0
+        };
+        let bound = |b: f64| if b.is_finite() { b.exp() } else { odds_ratio };
+        GroupOutcome {
+            one_sided,
+            two_sided,
+            lower_ci: bound(fit.lower),
+            upper_ci: bound(fit.upper),
+            effect_size: odds_ratio,
+            note: fit.note,
+        }
+    } else {
+        let fit = design.linear_model(&values);
+        let (effect_size, lower_ci, upper_ci) = adjusted_difference(&fit, coverage);
+        let ((one_sided, two_sided), note) = if method == AdjustedMethod::LinearModel {
+            match transformed {
+                Some(t) => {
+                    let p_fit = design.linear_model(t);
+                    (p_fit.p_values(), p_fit.note)
+                }
+                None => (fit.p_values(), fit.note),
+            }
+        } else {
+            let rank = design.rank_test(transformed.unwrap_or(&values));
+            (rank.p_values(), rank.note)
+        };
+        GroupOutcome {
+            one_sided,
+            two_sided,
+            lower_ci,
+            upper_ci,
+            effect_size,
+            note: if note.is_empty() { fit.note } else { note },
+        }
+    };
+    if (zero1 || zero2) && outcome.note.is_empty() {
+        outcome.note = ZERO_PARENT;
+    }
+    outcome
 }
 
 /// Run a two-group test on every feature of a profile. Returns `None` if
@@ -664,6 +791,22 @@ pub fn run_group_analysis(
 impl GroupResults {
     pub fn alpha(&self) -> f64 {
         1.0 - self.analysis.coverage
+    }
+
+    /// Name of the test as run, with its adjustment if any.
+    pub fn test_name(&self) -> String {
+        match &self.adjustment {
+            Some(adjustment) => adjustment.test_name(),
+            None => self.analysis.test.name().to_string(),
+        }
+    }
+
+    /// True if the effect size is an odds ratio (logistic regression)
+    /// rather than a difference between mean proportions.
+    pub fn effect_is_odds_ratio(&self) -> bool {
+        self.adjustment
+            .as_ref()
+            .is_some_and(|a| a.method == AdjustedMethod::LogisticRegression)
     }
 
     /// Recompute the corrected p-values with another method.
@@ -771,6 +914,9 @@ pub struct MultiGroupResults {
     pub analysis: MultiGroupAnalysis,
     pub rows: Vec<MultiGroupRow>,
     pub correction: CorrectionSummary,
+    /// How the test was adjusted for covariates, if it was. The effect
+    /// size is then partial eta-squared.
+    pub adjustment: Option<Adjustment>,
 }
 
 /// Filters applied to multiple-group results. A disabled filter is `None`.
@@ -790,6 +936,8 @@ pub struct MultiGroupRun {
     rows: Vec<MultiGroupRow>,
     /// Transformed values, once worked out.
     transformed: Option<Vec<Vec<f64>>>,
+    /// The design of an adjusted analysis, once worked out.
+    design: Option<Design>,
     /// The random numbers as they were before the first feature, for the
     /// multiple-test correction: Storey's bootstrap then draws the same
     /// numbers whether the correction is chosen before the run or applied
@@ -803,6 +951,7 @@ impl MultiGroupRun {
             analysis,
             rows: Vec::new(),
             transformed: None,
+            design: None,
             correction_rng: None,
         }
     }
@@ -820,6 +969,7 @@ impl MultiGroupRun {
         }
         let analysis = self.analysis;
         let features = profile.profile.features();
+        let method = analysis.test.adjusted_method(&profile.covariates);
         // Presence is read from the counts, which a transform would hide.
         if analysis.transform == Transform::CentredLogRatio
             && !analysis.test.is_presence()
@@ -843,11 +993,23 @@ impl MultiGroupRun {
                 }
                 None => (analysis.test.run(&groups), brown_forsythe(&groups).0),
             };
+            let (p_value, note, effect_size) = if profile.covariates.is_empty() {
+                (p_value, note, analysis.effect_size.run(&groups))
+            } else {
+                let design = self.design.get_or_insert_with(|| {
+                    Design::groups(&profile.covariates, profile.group_sizes())
+                });
+                let transformed = self
+                    .transformed
+                    .as_ref()
+                    .map(|t| t[self.rows.len()].as_slice());
+                adjusted_multi_group(method, design, profile, feature, transformed)
+            };
             self.rows.push(MultiGroupRow {
                 feature: feature.name.clone(),
                 p_value,
                 p_value_corrected: p_value,
-                effect_size: analysis.effect_size.run(&groups),
+                effect_size,
                 note: note.to_string(),
                 spread_p_value,
                 group_means: groups.iter().map(|g| mean(g)).collect(),
@@ -856,15 +1018,60 @@ impl MultiGroupRun {
         }
         let mut rows = std::mem::take(&mut self.rows);
         sort_rows(&mut rows, |r| r.p_value, |r| &r.feature);
+        let adjustment = if profile.covariates.is_empty() {
+            None
+        } else {
+            method.map(|m| profile.covariates.adjustment(m))
+        };
         let mut results = MultiGroupResults {
             analysis,
             rows,
             correction: no_correction(),
+            adjustment,
         };
         let mut correction_rng = self.correction_rng.take().unwrap_or_else(|| rng.clone());
         results.apply_correction(analysis.correction, &mut correction_rng);
         Step::Done(results)
     }
+}
+
+/// The adjusted test of one feature in several groups: the p-value, a
+/// note, and partial eta-squared from the linear model as the effect size.
+fn adjusted_multi_group(
+    method: Option<AdjustedMethod>,
+    design: &Design,
+    profile: &MultiGroupProfile,
+    feature: &crate::profile::Feature,
+    transformed: Option<&[f64]>,
+) -> (f64, &'static str, f64) {
+    let Some(method) = method else {
+        return (1.0, CANNOT_ADJUST, 0.0);
+    };
+    let values = profile.profile.percentages(feature);
+    let fit = design.linear_model(&values);
+    let (p_value, note) = match method {
+        AdjustedMethod::LinearModel => match transformed {
+            Some(t) => {
+                let p_fit = design.linear_model(t);
+                (p_fit.p_value, p_fit.note)
+            }
+            None => (fit.p_value, fit.note),
+        },
+        AdjustedMethod::LogisticRegression => {
+            let present: Vec<bool> = feature.counts.iter().map(|&c| c > 0.0).collect();
+            let logistic = design.logistic(&present, 0.95);
+            (logistic.p_value, logistic.note)
+        }
+        _ => {
+            let rank = design.rank_test(transformed.unwrap_or(&values));
+            (rank.p_value, rank.note)
+        }
+    };
+    (
+        p_value,
+        if note.is_empty() { fit.note } else { note },
+        fit.partial_r2,
+    )
 }
 
 /// Run a multiple-group test on every feature of a profile. Returns `None`
@@ -968,6 +1175,14 @@ impl SpreadSummary {
 }
 
 impl MultiGroupResults {
+    /// Name of the test as run, with its adjustment if any.
+    pub fn test_name(&self) -> String {
+        match &self.adjustment {
+            Some(adjustment) => adjustment.test_name(),
+            None => self.analysis.test.name().to_string(),
+        }
+    }
+
     /// How many features differ in spread between the groups, by the
     /// Brown-Forsythe p-values of the rows.
     pub fn spread(&self) -> SpreadSummary {
@@ -1078,6 +1293,9 @@ pub struct CorrelationResults {
     pub analysis: CorrelationAnalysis,
     pub rows: Vec<CorrelationRow>,
     pub correction: CorrectionSummary,
+    /// How the measure was adjusted for covariates, if it was. The
+    /// coefficient is then the partial correlation.
+    pub adjustment: Option<Adjustment>,
 }
 
 /// Filters applied to correlation results. A disabled filter is `None`.
@@ -1095,6 +1313,8 @@ pub struct CorrelationFilter {
 pub struct CorrelationRun {
     analysis: CorrelationAnalysis,
     rows: Vec<CorrelationRow>,
+    /// The design of an adjusted analysis, once worked out.
+    design: Option<Design>,
     /// The random numbers as they were before the first feature, for the
     /// multiple-test correction: Storey's bootstrap then draws the same
     /// numbers whether the correction is chosen before the run or applied
@@ -1107,6 +1327,7 @@ impl CorrelationRun {
         CorrelationRun {
             analysis,
             rows: Vec::new(),
+            design: None,
             correction_rng: None,
         }
     }
@@ -1134,13 +1355,26 @@ impl CorrelationRun {
             }
             let feature = &features[self.rows.len()];
             let percentages = profile.profile.percentages(feature);
-            let (coefficient, p_value, note) =
+            let (coefficient, p_value, note) = if !profile.covariates.is_empty() {
+                // The partial correlation, from the linear model.
+                match analysis.method.adjusted_method() {
+                    Some(_) => {
+                        let design = self.design.get_or_insert_with(|| {
+                            Design::numeric(&profile.covariates, &profile.values)
+                        });
+                        let fit = design.linear_model(&percentages);
+                        (fit.partial_r(), fit.p_value, fit.note)
+                    }
+                    None => (0.0, 1.0, CANNOT_ADJUST),
+                }
+            } else {
                 match analysis.method.coefficient(&percentages, &profile.values) {
                     Some(r) => (r, correlation_p_value(r, samples), ""),
                     None if samples < 3 => (0.0, 1.0, TOO_FEW_VALUES),
                     None if !field_varies => (0.0, 1.0, CONSTANT_FIELD),
                     None => (0.0, 1.0, CONSTANT_FEATURE),
-                };
+                }
+            };
             self.rows.push(CorrelationRow {
                 feature: feature.name.clone(),
                 coefficient,
@@ -1153,10 +1387,19 @@ impl CorrelationRun {
         }
         let mut rows = std::mem::take(&mut self.rows);
         sort_rows(&mut rows, |r| r.p_value, |r| &r.feature);
+        let adjustment = if profile.covariates.is_empty() {
+            None
+        } else {
+            analysis
+                .method
+                .adjusted_method()
+                .map(|m| profile.covariates.adjustment(m))
+        };
         let mut results = CorrelationResults {
             analysis,
             rows,
             correction: no_correction(),
+            adjustment,
         };
         let mut correction_rng = self.correction_rng.take().unwrap_or_else(|| rng.clone());
         results.apply_correction(analysis.correction, &mut correction_rng);
@@ -1179,6 +1422,14 @@ pub fn run_correlation_analysis(
 }
 
 impl CorrelationResults {
+    /// Name of the measure as computed, with its adjustment if any.
+    pub fn test_name(&self) -> String {
+        match &self.adjustment {
+            Some(adjustment) => adjustment.named(super::adjusted::PARTIAL_CORRELATION),
+            None => self.analysis.method.name().to_string(),
+        }
+    }
+
     pub fn alpha(&self) -> f64 {
         CORRELATION_ALPHA
     }
@@ -1934,5 +2185,233 @@ mod tests {
             run_correlation_analysis(&profile, analysis, &mut rng_from_seed(1), &mut |_, _| true)
                 .unwrap();
         assert!(results.rows.iter().all(|r| r.note == TOO_FEW_VALUES));
+    }
+
+    // ------------------------------------------------- covariate adjustment
+
+    const ADJ_SPF: &str = "Feature\tA1\tA2\tA3\tA4\tA5\tB1\tB2\tB3\tB4\tB5\tB6\n\
+        x\t10\t14\t9\t0\t20\t5\t7\t0\t3\t9\t6\n\
+        y\t50\t40\t52\t61\t44\t50\t49\t51\t47\t39\t55\n\
+        z\t40\t46\t39\t39\t36\t45\t44\t49\t50\t52\t39\n";
+    // B6 has no age, so it is left out of analyses adjusted for age.
+    const ADJ_META: &str = "Id\tGroup\tAge\tSite\tTrio\n\
+        A1\tA\t34\tN\tP\nA2\tA\t51\tS\tP\nA3\tA\t29\tN\tQ\nA4\tA\t60\tS\tQ\n\
+        A5\tA\t42\tN\tR\nB1\tB\t55\tS\tR\nB2\tB\t31\tN\tP\nB3\tB\t58\tS\tQ\n\
+        B4\tB\t44\tN\tR\nB5\tB\t36\tS\tR\nB6\tB\t\tN\tP\n";
+
+    fn adjusted_group_profile(fields: &[&str]) -> GroupProfile {
+        let tree = ProfileTree::read(ADJ_SPF).unwrap();
+        let (meta, _) = Metadata::read(ADJ_META, &tree).unwrap();
+        let fields: Vec<String> = fields.iter().map(|f| f.to_string()).collect();
+        let (meta, left_out) = meta.leave_out_missing(&fields);
+        let groups = meta.groups("Group").unwrap();
+        let mut profile = tree
+            .group_profile(
+                &groups,
+                "A",
+                SecondGroup::Named("B"),
+                None,
+                "Feature",
+                Unclassified::Retain,
+            )
+            .unwrap();
+        profile.covariates =
+            Covariates::from_metadata(&meta, &fields, &profile.profile.sample_names)
+                .unwrap()
+                .with_left_out(left_out);
+        profile
+    }
+
+    fn adjusted_group_run(profile: &GroupProfile, test: GroupTest) -> GroupResults {
+        let analysis = GroupAnalysis {
+            test,
+            test_type: TestType::TwoSided,
+            coverage: 0.95,
+            correction: Correction::None,
+            transform: Transform::None,
+        };
+        run_group_analysis(
+            profile,
+            analysis,
+            &settings(),
+            &mut rng_from_seed(1),
+            &mut |_, _| true,
+        )
+        .unwrap()
+    }
+
+    use crate::stats::adjusted::Covariates;
+
+    #[test]
+    fn adjusted_two_group_tests_use_the_models() {
+        let profile = adjusted_group_profile(&["Age", "Site"]);
+        assert_eq!(profile.profile.sample_names.len(), 10, "B6 has no age");
+        assert_eq!(profile.covariates.left_out, 1);
+
+        let results = adjusted_group_run(&profile, GroupTest::TTest);
+        assert_eq!(results.test_name(), "Linear model, adjusted for Age, Site");
+        assert!(!results.effect_is_odds_ratio());
+        // The rows are those of the linear model on the proportions.
+        let design = Design::two_groups(&profile.covariates, profile.size1(), 10);
+        let feature = profile.profile.feature("x").unwrap();
+        let (seq1, seq2) = profile.counts(feature);
+        let (parent1, parent2) = profile.parent_counts(feature);
+        let mut values = proportions(seq1, parent1).0;
+        values.extend(proportions(seq2, parent2).0);
+        let fit = design.linear_model(&values);
+        let row = results.rows.iter().find(|r| r.feature == "x").unwrap();
+        assert!((row.effect_size - fit.estimate * 100.0).abs() < 1e-12);
+        assert!((row.p_value - fit.p_values().1).abs() < 1e-15);
+        assert!(row.lower_ci < row.effect_size && row.effect_size < row.upper_ci);
+
+        // Fisher's test becomes logistic regression, with odds ratios.
+        let results = adjusted_group_run(&profile, GroupTest::FisherPresence);
+        assert!(results.effect_is_odds_ratio());
+        let row = results.rows.iter().find(|r| r.feature == "x").unwrap();
+        assert!(
+            row.lower_ci < row.effect_size && row.effect_size < row.upper_ci,
+            "{row:?}"
+        );
+        assert!(row.effect_size > 1.0, "x is absent from a group 2 sample");
+
+        // Mann-Whitney: ordinal regression for these covariates, with the
+        // effect size of the linear model.
+        let ordinal = adjusted_group_run(&profile, GroupTest::MannWhitney);
+        assert_eq!(
+            ordinal.test_name(),
+            "Ordinal regression, adjusted for Age, Site"
+        );
+        let linear = adjusted_group_run(&profile, GroupTest::TTest);
+        for a in &ordinal.rows {
+            let b = linear.rows.iter().find(|r| r.feature == a.feature).unwrap();
+            assert_eq!((a.effect_size, a.lower_ci), (b.effect_size, b.lower_ci));
+        }
+        // and the stratified Wilcoxon test for one categorical covariate.
+        let profile = adjusted_group_profile(&["Site"]);
+        assert_eq!(profile.profile.sample_names.len(), 11);
+        let results = adjusted_group_run(&profile, GroupTest::MannWhitney);
+        assert_eq!(
+            results.test_name(),
+            "Stratified Wilcoxon test, adjusted for Site"
+        );
+        assert!(results.rows.iter().all(|r| r.note.is_empty()));
+
+        // A test with no adjusted form says so.
+        let results = adjusted_group_run(&profile, GroupTest::Welch);
+        assert_eq!(results.adjustment, None);
+        assert!(results.rows.iter().all(|r| r.note == CANNOT_ADJUST));
+    }
+
+    #[test]
+    fn adjusted_runs_give_the_same_results_when_paused() {
+        let profile = adjusted_group_profile(&["Age", "Trio"]);
+        for test in [
+            GroupTest::TTest,
+            GroupTest::FisherPresence,
+            GroupTest::MannWhitney,
+        ] {
+            let whole = adjusted_group_run(&profile, test);
+            let analysis = whole.analysis;
+            let mut run = GroupRun::new(analysis, &settings());
+            let mut rng = rng_from_seed(1);
+            let mut calls = 0;
+            let resumed = loop {
+                let mut pace = |_: usize, _: usize| {
+                    calls += 1;
+                    if calls % 2 == 0 {
+                        Control::Pause
+                    } else {
+                        Control::Continue
+                    }
+                };
+                match run.advance(&profile, &mut rng, &mut pace) {
+                    Step::Done(results) => break results,
+                    Step::Paused => continue,
+                    Step::Cancelled => panic!("cancelled"),
+                }
+            };
+            assert_eq!(resumed, whole, "{}", test.name());
+        }
+    }
+
+    #[test]
+    fn adjusted_multi_group_and_correlation_runs() {
+        let tree = ProfileTree::read(ADJ_SPF).unwrap();
+        let (meta, _) = Metadata::read(ADJ_META, &tree).unwrap();
+        let fields = vec!["Site".to_string()];
+        let (meta, left_out) = meta.leave_out_missing(&fields);
+        assert_eq!(left_out, 0);
+        let groups = meta.groups("Trio").unwrap();
+        let mut profile = tree
+            .multi_group_profile(&groups, None, None, "Feature", Unclassified::Retain)
+            .unwrap();
+        profile.covariates =
+            Covariates::from_metadata(&meta, &fields, &profile.profile.sample_names).unwrap();
+        let run = |test| {
+            run_multi_group_analysis(
+                &profile,
+                MultiGroupAnalysis {
+                    test,
+                    effect_size: MultiGroupEffectSize::EtaSquared,
+                    correction: Correction::None,
+                    transform: Transform::None,
+                },
+                &mut rng_from_seed(1),
+                &mut |_, _| true,
+            )
+            .unwrap()
+        };
+        let anova = run(MultiGroupTest::Anova);
+        assert_eq!(anova.test_name(), "Linear model, adjusted for Site");
+        let design = Design::groups(&profile.covariates, profile.group_sizes());
+        for row in &anova.rows {
+            let feature = profile.profile.feature(&row.feature).unwrap();
+            let fit = design.linear_model(&profile.profile.percentages(feature));
+            assert!((row.p_value - fit.p_value).abs() < 1e-15);
+            assert!((row.effect_size - fit.partial_r2).abs() < 1e-15);
+        }
+        let kruskal = run(MultiGroupTest::KruskalWallis);
+        assert_eq!(
+            kruskal.test_name(),
+            "Stratified Kruskal-Wallis test, adjusted for Site"
+        );
+        let chi = run(MultiGroupTest::ChiSquarePresence);
+        assert!(chi
+            .test_name()
+            .starts_with("Logistic regression (Firth), adjusted for"));
+        assert!(chi.rows.iter().all(|r| (0.0..=1.0).contains(&r.p_value)));
+
+        // Correlation with age, given the site: the partial correlation.
+        let mut profile = tree
+            .correlation_profile(&meta, "Age", None, "Feature", Unclassified::Retain)
+            .unwrap();
+        profile.covariates =
+            Covariates::from_metadata(&meta, &fields, &profile.profile.sample_names).unwrap();
+        let correlate = |method| {
+            run_correlation_analysis(
+                &profile,
+                CorrelationAnalysis {
+                    method,
+                    correction: Correction::None,
+                },
+                &mut rng_from_seed(1),
+                &mut |_, _| true,
+            )
+            .unwrap()
+        };
+        let pearson = correlate(CorrelationMethod::Pearson);
+        assert_eq!(
+            pearson.test_name(),
+            "Partial correlation (Pearson), adjusted for Site"
+        );
+        let design = Design::numeric(&profile.covariates, &profile.values);
+        for row in &pearson.rows {
+            let feature = profile.profile.feature(&row.feature).unwrap();
+            let fit = design.linear_model(&profile.profile.percentages(feature));
+            assert!((row.coefficient - fit.partial_r()).abs() < 1e-15);
+        }
+        let spearman = correlate(CorrelationMethod::Spearman);
+        assert_eq!(spearman.adjustment, None);
+        assert!(spearman.rows.iter().all(|r| r.note == CANNOT_ADJUST));
     }
 }

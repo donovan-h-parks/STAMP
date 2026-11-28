@@ -59,6 +59,14 @@ The questions
    field names the subject of each sample; the wizard finds the fields that
    do, and how many subjects each one matches.
 
+   The third answer, *No, but another variable differs between the groups*,
+   is for different subjects in groups that also differ in something else
+   that affects the microbes: patients older than the controls, or lakes
+   sampled by two laboratories. The test is then adjusted for that variable
+   (see :ref:`adjusting`). **Adjust for**, above the next question's
+   choices and again on the last page, chooses the metadata fields that
+   hold it; any field but the group field can be chosen, numeric or not.
+
 4. **What kind of difference, in what kind of data?**
 
    * *More or less abundant: most data* (about ten or more samples in each
@@ -72,6 +80,15 @@ The questions
    STAMP counts the samples of your smallest group (or the subjects your
    groups share) and marks one of the first two answers as **suggested**,
    with the number it is based on. You can still choose another.
+
+   With an adjusted design, the answers lead to adjusted methods, named as
+   the test list names them: a **linear model** for most data and for a
+   few dominant features; for small groups or extreme samples, the
+   **stratified Wilcoxon** or **stratified Kruskal-Wallis test** when the
+   field chosen is a single categorical one and **ordinal regression**
+   otherwise (both are named until a field is chosen); and **logistic
+   regression (Firth)** both for features found in more samples and for
+   features absent from most samples, with two groups or more.
 
 .. figure:: images/gui_wizard_data.png
    :width: 100%
@@ -95,6 +112,8 @@ test, the plot), and gives:
   groups and, for a paired test, the field that pairs them; the groups
   compared (at least three) and, for matched groups, the field that names
   the subjects; or the numeric field the features are correlated with.
+  With an adjusted design, **Adjust for** chooses the fields the test is
+  adjusted for.
   When a recommended plot shows a single feature (the bar, box, post-hoc
   and correlation scatter plots), **Feature** chooses it from every feature
   at the profile level; type in the search box at the top of its list to
@@ -102,8 +121,8 @@ test, the plot), and gives:
   choose the first. The feature is selected in the Feature table too. Changing
   one changes the Statistics panel (or the selected feature) at once, and
   the recommendation follows it.
-* **What will be set**: the test, the post-hoc test, any transform, and
-  the multiple test correction.
+* **What will be set**: the test, the post-hoc test, any transform, the
+  fields the test is adjusted for, and the multiple test correction.
 * **Why** this test suits the answers given, in a paragraph, and anything
   the analysis cannot show.
 * **Plots to look at**, each with what it is for.

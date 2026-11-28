@@ -6,6 +6,86 @@ meaningful step, and when it finishes.
 
 ## Status
 
+Idle. Finished and committed (2026-11-29, the covariate-adjustment
+session; test lists renamed to the adjusted methods afterwards): **covariate adjustment** ("Adjust for"), items 1-3 of the plan:
+linear model, Firth logistic regression on presence/absence, rank-based
+adjusted tests. fmt, clippy and `cargo test --workspace --release` pass.
+Labels chosen without asking (open to
+change): table headings "Difference between means (adjusted)", "Odds
+ratio", "Effect size (partial eta-squared)", "Partial correlation (r)";
+CI method "DP: linear model" / "OR: profile likelihood"; feature-table
+headings "Odds ratio", "Partial eta-squared", "Partial correlation".
+
+Decisions (asked of the user, 2026-11-29):
+- Rank tests: both. Automatic: exactly one categorical covariate ->
+  stratified (blocked) Wilcoxon / stratified Kruskal-Wallis (= coin
+  wilcox_test / kruskal_test with `| block`, asymptotic); otherwise
+  ordinal (proportional-odds) regression with likelihood-ratio test.
+- Covariates: any number of fields, categorical or numeric (numeric if
+  every non-empty value is a number). Samples with an empty value in a
+  chosen covariate are left out; the number left out is reported.
+- Test names follow the method that runs (user, 2026-11-29, revised):
+  with covariates set the test list offers only the adjustable tests,
+  named "Linear model", "Logistic regression (Firth)", "Stratified
+  Wilcoxon test" / "Stratified Kruskal-Wallis test" (one categorical
+  field) or "Ordinal regression" (numeric or several), "Partial
+  correlation (Pearson)"; other tests are hidden. A chosen test with no
+  adjusted form switches to the nearest (Welch/White -> t-test, Welch's
+  ANOVA -> ANOVA, Spearman -> Pearson; paired tests and Friedman kept
+  and refused). Results say e.g. "Ordinal regression, adjusted for Age,
+  Sex"; the CLI keeps --test values and prints "Test: ...; it replaces
+  the Mann-Whitney U test."
+- Modes: two groups, multiple groups, correlation (Pearson only ->
+  partial correlation; no logistic in correlation mode).
+- Linear model effect: adjusted difference in mean proportions (%) with
+  t-based CI; multi-group partial eta-squared; correlation partial r.
+  CLR changes only the p-value (model on CLR values).
+- Logistic: Firth penalised likelihood throughout, penalised LR test,
+  adjusted odds ratio (group 1 vs 2) with CI as the effect size; plots
+  reuse the two-sample odds-ratio display (mirrored bars; volcano
+  log2(Odds ratio)).
+- Adjusted rank tests' effect size: the LM adjusted difference and CI.
+- Papers read (Methods): Wirbel et al. 2024 (coin wilcox_test
+  `feature ~ label | confounder`; LM via lmer random effect, fixed
+  effect "little difference"); Pelto et al. 2025 (ORM/Wilcoxon,
+  MaAsLin2/t-test on log TSS, LogR on presence/absence).
+
+Plan / progress:
+- [x] core: stats/adjusted.rs (design matrix, QR least squares, Firth
+  logistic, stratified rank tests, ordinal regression), Covariates,
+  Metadata::leave_out_missing, profiles carry `covariates`, wiring in
+  GroupRun / MultiGroupRun / CorrelationRun; results carry `adjustment`
+  and `test_name()`; GroupResults::effect_is_odds_ratio()
+- [x] R reference values (lm, logistf, coin, ordinal::clm; end of
+  reference_values.R; r-coin, r-logistf, r-ordinal added to pixi.toml)
+  + core tests (all match). coin ranks over all samples (not within
+  strata) and conditions on strata; matched.
+- [x] GUI: session `adjust_for` per mode (GroupState, MultiState,
+  CorrelationState), Session::set_adjust_for / adjustment_problem;
+  app.rs "Adjust for:" control (adjust_for_control), tests greyed out
+  (choose_allowed), left-out note; StampApp::set_adjust_for. Table
+  headings (table.rs group_effect_heading etc.), plots (odds ratio as
+  two-sample ratio display; volcano log2(Odds ratio)).
+- [x] CLI --adjust-for (two-groups, multi-groups, correlation) + tests
+  (cli.rs tests_can_be_adjusted_for_other_fields,
+  adjusted_odds_ratios_are_plotted_as_ratios). Builds use
+  CARGO_TARGET_DIR=target/adjust (another session builds in target/).
+- [x] wizard: Design::Adjusted (third design card, "No, but another
+  variable differs between the groups"), Wizard::covariates picked on the
+  data step and result page; Mostly absent -> logistic regression
+  (user, 2026-11-29). Assistant describe.rs lists the fields.
+- [x] GUI tests: session analyses_can_be_adjusted_for_other_fields,
+  wizard adjusted_paths_end_on_the_adjustable_tests, ui.rs
+  adjusted_tests_keep_every_plot_usable.
+- [x] docs: statistics.rst (new section "Adjusting for other variables",
+  label `adjusting`), analyses.rst, command_line.rst, wizard.rst,
+  choosing_a_test.rst, changes.rst; NEW_FEATURES; CHANGES #81.
+- [x] full test run, fmt, clippy pass; Sphinx not installed here (docs
+  build not run). ui.rs filter_is_named_for_q_values... pixel offset moved
+  down one row for the new "Adjust for" row.
+
+Previous status (before this task):
+
 Finished and committed (2026-11-29, the colour-scheme session): **constrained
 ordination**. The PCoA and NMDS plots are now one "Ordination plot"
 (`PlotKind::Ordination`, settings `ordination_method`, `ordination`,

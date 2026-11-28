@@ -257,6 +257,27 @@ impl Metadata {
         })
     }
 
+    /// A copy in which the active samples that have no value for one of
+    /// `fields` are switched off, for an analysis adjusted for those
+    /// fields (covariates), and the number of samples switched off.
+    pub fn leave_out_missing(&self, fields: &[String]) -> (Metadata, usize) {
+        let mut out = self.clone();
+        let mut left_out = 0;
+        let indices: Vec<usize> = fields.iter().filter_map(|f| self.field_index(f)).collect();
+        for i in 0..self.samples.len() {
+            if self.active[i]
+                && self.selected[i]
+                && indices
+                    .iter()
+                    .any(|&f| text::strip(&self.values[i][f]).is_empty())
+            {
+                out.active[i] = false;
+                left_out += 1;
+            }
+        }
+        (out, left_out)
+    }
+
     /// The active samples that have a number in a field, with that number,
     /// in the order of the metadata table.
     pub fn numeric_values(&self, field: &str) -> Vec<(&str, f64)> {

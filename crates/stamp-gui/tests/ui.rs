@@ -2138,9 +2138,9 @@ fn filter_is_named_for_q_values_under_a_false_discovery_rate() {
         let frame = layout.tiles.rect(tile).expect("the frame was laid out");
         let (left, top) = (frame.min.x as usize, frame.min.y as usize);
         (left + 42..left + 140)
-            // Below the wizard's button, the statistics and the filters'
-            // heading.
-            .flat_map(|x| (top + 362..top + 384).map(move |y| (x, y)))
+            // Below the wizard's button, the statistics (with "Adjust
+            // for") and the filters' heading.
+            .flat_map(|x| (top + 385..top + 407).map(move |y| (x, y)))
             .map(|(x, y)| shot.pixel(x, y))
             .collect::<Vec<_>>()
     };
@@ -5372,4 +5372,100 @@ fn wizard_recommends_welchs_anova_for_unequal_spread() {
     assert_eq!(results.spread(), spread);
     // Welch's ANOVA was used, so no caution goes with the summary.
     assert_eq!(harness.app.spread_note().unwrap().1, None);
+}
+
+#[test]
+fn adjusted_tests_keep_every_plot_usable() {
+    use stamp_core::stats::two_group::GroupTest;
+    let mut harness = Harness::enterotypes();
+    harness.app.session.groups.group1 = "Enterotype 1".to_string();
+    harness.app.session.groups.group2 = Some("Enterotype 3".to_string());
+    harness.app.session.groups.analysis.test = GroupTest::FisherPresence;
+    harness.app.set_adjust_for(Mode::TwoGroups, &["Gender"]);
+    harness.settle();
+    assert!(
+        harness.app.session.error(Mode::TwoGroups).is_none(),
+        "{:?}",
+        harness.app.session.error(Mode::TwoGroups)
+    );
+    let (_, results) = harness.app.session.groups.output.as_ref().unwrap();
+    assert_eq!(
+        results.test_name(),
+        "Logistic regression (Firth), adjusted for Gender"
+    );
+    // The test list offers only the tests that can be adjusted, under the
+    // names of the methods that run.
+    assert_eq!(
+        harness.app.test_choices(Mode::TwoGroups),
+        [
+            "Logistic regression (Firth)",
+            "Stratified Wilcoxon test",
+            "Linear model"
+        ]
+    );
+    assert!(results.effect_is_odds_ratio());
+    // Odds ratios are drawn as the ratios of two-sample analyses are.
+    let texts = |app: &StampApp| -> Vec<String> {
+        app.figure()
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                stamp_plot::Shape::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    assert!(texts(&harness.app).contains(&"Odds ratio (larger / smaller)".to_string()));
+    // Statistics is a tab behind Profile and groups to start with.
+    harness
+        .app
+        .toggle_frame(stamp_gui::layout::Frame::Statistics);
+    harness.settle();
+    harness.screenshot("adjusted_odds_ratios");
+
+    // Every plot of the mode still draws with the adjusted results.
+    for kind in [PlotKind::Volcano, PlotKind::Box, PlotKind::PValueHistogram] {
+        harness.app.set_plot_kind(kind);
+        harness.settle();
+        assert!(
+            !harness.app.figure().shapes.is_empty(),
+            "{kind:?} drew nothing"
+        );
+    }
+    harness.app.set_plot_kind(PlotKind::Volcano);
+    harness.settle();
+    assert!(texts(&harness.app).contains(&"log2(Odds ratio)".to_string()));
+
+    // Clearing the fields brings the other tests back under their own
+    // names.
+    harness.app.set_adjust_for(Mode::TwoGroups, &[]);
+    harness.settle();
+    assert!(harness
+        .app
+        .test_choices(Mode::TwoGroups)
+        .contains(&"Welch's t-test".to_string()));
+    assert!(harness.app.session.groups.output.is_some());
+    // Adjusting while a test with no adjusted form is chosen switches to
+    // its nearest adjusted method; two fields make the rank test ordinal
+    // regression.
+    harness.app.session.groups.analysis.test = GroupTest::Welch;
+    harness
+        .app
+        .set_adjust_for(Mode::TwoGroups, &["Gender", "Nationality"]);
+    harness.settle();
+    assert_eq!(harness.app.session.groups.analysis.test, GroupTest::TTest);
+    assert!(harness.app.session.error(Mode::TwoGroups).is_none());
+    assert!(harness
+        .app
+        .test_choices(Mode::TwoGroups)
+        .contains(&"Ordinal regression".to_string()));
+
+    // The linear model in multiple-group mode: partial eta-squared.
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness
+        .app
+        .set_adjust_for(Mode::MultipleGroups, &["Gender"]);
+    harness.settle();
+    let (_, results) = harness.app.session.multi.output.as_ref().unwrap();
+    assert!(results.adjustment.is_some());
 }

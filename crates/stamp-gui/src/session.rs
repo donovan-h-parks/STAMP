@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use stamp_core::stats::adjusted::{AdjustedMethod, Covariates};
 use stamp_core::stats::ci::SampleCi;
 use stamp_core::stats::correction::Correction;
 use stamp_core::stats::correlation::CorrelationMethod;
@@ -100,6 +101,8 @@ pub struct GroupState {
     pub pair_field: Option<String>,
     /// How many pairs the last paired analysis found, as a sentence.
     pub pairing: Option<String>,
+    /// Metadata fields the test is adjusted for (none: not adjusted).
+    pub adjust_for: Vec<String>,
     pub analysis: GroupAnalysis,
     pub filter: GroupFilter,
     pub output: Option<(GroupProfile, GroupResults)>,
@@ -108,6 +111,8 @@ pub struct GroupState {
 /// A correlation analysis: every feature against a numeric metadata field.
 pub struct CorrelationState {
     pub field: Option<String>,
+    /// Metadata fields the correlation is adjusted for.
+    pub adjust_for: Vec<String>,
     pub analysis: CorrelationAnalysis,
     pub filter: CorrelationFilter,
     pub output: Option<(CorrelationProfile, CorrelationResults)>,
@@ -127,6 +132,8 @@ pub struct MultiState {
     pub pair_field: Option<String>,
     /// How many subjects the last matched analysis found, as a sentence.
     pub pairing: Option<String>,
+    /// Metadata fields the test is adjusted for.
+    pub adjust_for: Vec<String>,
     pub analysis: MultiGroupAnalysis,
     pub filter: MultiGroupFilter,
     pub post_hoc_test: PostHocTest,
@@ -267,6 +274,7 @@ impl Default for Session {
                 group2: None,
                 pair_field: None,
                 pairing: None,
+                adjust_for: Vec::new(),
                 analysis: GroupAnalysis {
                     test: GroupTest::Welch,
                     test_type: TestType::TwoSided,
@@ -289,12 +297,14 @@ impl Default for Session {
                 filter: MultiGroupFilter::default(),
                 pair_field: None,
                 pairing: None,
+                adjust_for: Vec::new(),
                 post_hoc_test: PostHocTest::TukeyKramer,
                 post_hoc_coverage: 0.95,
                 output: None,
             },
             correlation: CorrelationState {
                 field: None,
+                adjust_for: Vec::new(),
                 analysis: CorrelationAnalysis {
                     method: CorrelationMethod::Spearman,
                     correction: Correction::None,
@@ -379,6 +389,10 @@ impl Session {
             None => self.group_field = None,
         }
         self.groups.pair_field = None;
+        // Fields of other metadata mean nothing here.
+        self.groups.adjust_for.clear();
+        self.multi.adjust_for.clear();
+        self.correlation.adjust_for.clear();
         self.correlation.field = self.numeric_fields().into_iter().next();
         self.invalidate(Mode::Correlation);
         Ok(())
@@ -655,6 +669,149 @@ impl Session {
             .collect()
     }
 
+    /// The fields an analysis in `mode` is adjusted for, if any.
+    pub fn adjust_for(&self, mode: Mode) -> &[String] {
+        match mode {
+            Mode::TwoSamples => &[],
+            Mode::TwoGroups => &self.groups.adjust_for,
+            Mode::MultipleGroups => &self.multi.adjust_for,
+            Mode::Correlation => &self.correlation.adjust_for,
+        }
+    }
+
+    /// Choose the metadata fields an analysis in `mode` is adjusted for.
+    pub fn set_adjust_for(&mut self, mode: Mode, fields: Vec<String>) {
+        match mode {
+            Mode::TwoSamples => return,
+            Mode::TwoGroups => self.groups.adjust_for = fields,
+            Mode::MultipleGroups => self.multi.adjust_for = fields,
+            Mode::Correlation => self.correlation.adjust_for = fields,
+        }
+        self.fit_test_to_adjustment(mode);
+        self.invalidate(mode);
+    }
+
+    /// When the analysis in `mode` is adjusted for other fields, replace a
+    /// test that has no adjusted form with its nearest one that has
+    /// (Welch's t-test with the linear model, for example). The tests of
+    /// paired samples are kept, and [`Session::adjustment_problem`] says
+    /// why they cannot be run. Returns true if the test changed.
+    pub fn fit_test_to_adjustment(&mut self, mode: Mode) -> bool {
+        if self.adjust_for(mode).is_empty() {
+            return false;
+        }
+        fn fit<T: Copy + PartialEq>(test: &mut T, nearest: Option<T>) -> bool {
+            match nearest {
+                Some(nearest) if nearest != *test => {
+                    *test = nearest;
+                    true
+                }
+                _ => false,
+            }
+        }
+        match mode {
+            Mode::TwoSamples => false,
+            Mode::TwoGroups => {
+                let test = &mut self.groups.analysis.test;
+                fit(test, test.nearest_adjustable())
+            }
+            Mode::MultipleGroups => {
+                let test = &mut self.multi.analysis.test;
+                fit(test, test.nearest_adjustable())
+            }
+            Mode::Correlation => {
+                let method = &mut self.correlation.analysis.method;
+                fit(method, method.nearest_adjustable())
+            }
+        }
+    }
+
+    /// True if the analysis in `mode` is adjusted for a single categorical
+    /// field, so that the rank tests are the stratified ones.
+    pub fn stratifies(&self, mode: Mode) -> bool {
+        self.metadata
+            .as_ref()
+            .is_some_and(|m| stamp_core::stats::adjusted::stratifies(m, self.adjust_for(mode)))
+    }
+
+    /// The name of the test that the analysis in `mode` runs: the test
+    /// chosen, or, when it is adjusted for other fields, the adjusted
+    /// method (such as "Ordinal regression") in its place.
+    pub fn test_label(&self, mode: Mode) -> String {
+        let adjusting = !self.adjust_for(mode).is_empty();
+        let stratified = self.stratifies(mode);
+        let adjusted = |method: Option<AdjustedMethod>| {
+            method.filter(|_| adjusting).map(|m| m.name().to_string())
+        };
+        match mode {
+            Mode::TwoSamples => self.samples.analysis.test.name().to_string(),
+            Mode::TwoGroups => {
+                let test = self.groups.analysis.test;
+                adjusted(test.adjusted_method_for(stratified))
+                    .unwrap_or_else(|| test.name().to_string())
+            }
+            Mode::MultipleGroups => {
+                let test = self.multi.analysis.test;
+                adjusted(test.adjusted_method_for(stratified))
+                    .unwrap_or_else(|| test.name().to_string())
+            }
+            Mode::Correlation => {
+                let method = self.correlation.analysis.method;
+                method
+                    .adjusted_name()
+                    .filter(|_| adjusting)
+                    .unwrap_or(method.name())
+                    .to_string()
+            }
+        }
+    }
+
+    /// Why the analysis in `mode` cannot be adjusted for its covariates, if
+    /// it cannot: the test has no adjusted form, or a covariate is the
+    /// field the samples are grouped or correlated by.
+    pub fn adjustment_problem(&self, mode: Mode) -> Option<String> {
+        let fields = self.adjust_for(mode);
+        if fields.is_empty() {
+            return None;
+        }
+        let (adjustable, name, own_field) = match mode {
+            Mode::TwoSamples => return None,
+            Mode::TwoGroups => (
+                self.groups.analysis.test.can_be_adjusted(),
+                self.groups.analysis.test.name(),
+                self.group_field.as_ref(),
+            ),
+            Mode::MultipleGroups => (
+                self.multi.analysis.test.can_be_adjusted(),
+                self.multi.analysis.test.name(),
+                self.group_field.as_ref(),
+            ),
+            Mode::Correlation => (
+                self.correlation.analysis.method.can_be_adjusted(),
+                self.correlation.analysis.method.name(),
+                self.correlation.field.as_ref(),
+            ),
+        };
+        if !adjustable {
+            return Some(format!(
+                "The {name} cannot be adjusted for other fields; choose another test or                  clear \"Adjust for\"."
+            ));
+        }
+        if let Some(own) = own_field.filter(|f| fields.contains(f)) {
+            return Some(format!(
+                "\"{own}\" is the field being analysed and cannot also be adjusted for."
+            ));
+        }
+        None
+    }
+
+    /// The metadata of an analysis adjusted for `fields`: samples with no
+    /// value for one of them are switched off. Also the number of samples
+    /// switched off.
+    fn adjusted_metadata(&self, fields: &[String]) -> Option<(Metadata, usize)> {
+        Some(self.metadata.as_ref()?.leave_out_missing(fields))
+    }
+
     /// The samples grouped by the chosen metadata field.
     pub fn grouping(&self) -> Option<Groups> {
         self.metadata
@@ -890,7 +1047,19 @@ impl Session {
                 }))
             }
             Mode::TwoGroups => {
-                let Some(groups) = self.grouping() else {
+                if let Some(problem) = self.adjustment_problem(Mode::TwoGroups) {
+                    self.groups.output = None;
+                    self.set_error(Mode::TwoGroups, problem);
+                    return None;
+                }
+                let adjust_for = self.groups.adjust_for.clone();
+                // Samples with no value for a covariate take no part.
+                let adjusted = self.adjusted_metadata(&adjust_for);
+                let groups = match (&adjusted, &self.group_field) {
+                    (Some((metadata, _)), Some(field)) => metadata.groups(field).ok(),
+                    _ => None,
+                };
+                let Some(groups) = groups else {
                     self.groups.output = None;
                     return None;
                 };
@@ -948,6 +1117,15 @@ impl Session {
                         {
                             return Some(Err("Both groups need at least one sample.".to_string()));
                         }
+                        let mut profile = profile;
+                        if let Err(error) = add_covariates(
+                            &mut profile.covariates,
+                            &profile.profile.sample_names,
+                            adjusted.as_ref(),
+                            &adjust_for,
+                        ) {
+                            return Some(Err(error));
+                        }
                         let run = GroupRun::new(analysis, &stats);
                         state = Some((profile, run, rng_from_seed(seed)));
                     }
@@ -959,8 +1137,15 @@ impl Session {
                 }))
             }
             Mode::Correlation => {
-                let (Some(metadata), Some(field)) =
-                    (self.metadata.clone(), self.correlation.field.clone())
+                if let Some(problem) = self.adjustment_problem(Mode::Correlation) {
+                    self.correlation.output = None;
+                    self.set_error(Mode::Correlation, problem);
+                    return None;
+                }
+                let adjust_for = self.correlation.adjust_for.clone();
+                let adjusted = self.adjusted_metadata(&adjust_for);
+                let (Some((metadata, _)), Some(field)) =
+                    (adjusted.clone(), self.correlation.field.clone())
                 else {
                     self.correlation.output = None;
                     return None;
@@ -982,7 +1167,15 @@ impl Session {
                                      number for \"{field}\"."
                                 )));
                             }
-                            Ok(profile) => {
+                            Ok(mut profile) => {
+                                if let Err(error) = add_covariates(
+                                    &mut profile.covariates,
+                                    &profile.profile.sample_names,
+                                    adjusted.as_ref(),
+                                    &adjust_for,
+                                ) {
+                                    return Some(Err(error));
+                                }
                                 let run = CorrelationRun::new(analysis);
                                 state = Some((profile, run, rng_from_seed(seed)));
                             }
@@ -997,7 +1190,18 @@ impl Session {
                 }))
             }
             Mode::MultipleGroups => {
-                let Some(groups) = self.grouping() else {
+                if let Some(problem) = self.adjustment_problem(Mode::MultipleGroups) {
+                    self.multi.output = None;
+                    self.set_error(Mode::MultipleGroups, problem);
+                    return None;
+                }
+                let adjust_for = self.multi.adjust_for.clone();
+                let adjusted = self.adjusted_metadata(&adjust_for);
+                let groups = match (&adjusted, &self.group_field) {
+                    (Some((metadata, _)), Some(field)) => metadata.groups(field).ok(),
+                    _ => None,
+                };
+                let Some(groups) = groups else {
                     self.multi.output = None;
                     return None;
                 };
@@ -1081,7 +1285,15 @@ impl Session {
                             &level,
                             unclassified,
                         ) {
-                            Ok(profile) => {
+                            Ok(mut profile) => {
+                                if let Err(error) = add_covariates(
+                                    &mut profile.covariates,
+                                    &profile.profile.sample_names,
+                                    adjusted.as_ref(),
+                                    &adjust_for,
+                                ) {
+                                    return Some(Err(error));
+                                }
                                 let run = MultiGroupRun::new(analysis);
                                 state = Some((profile, run, rng_from_seed(seed)));
                             }
@@ -1298,6 +1510,22 @@ impl Session {
             .map_err(|e| e.to_string()),
         )
     }
+}
+
+/// Set the covariates of a profile from the metadata of an adjusted
+/// analysis (see [`Session::adjust_for`]), if there are covariates.
+fn add_covariates(
+    covariates: &mut Covariates,
+    samples: &[String],
+    adjusted: Option<&(Metadata, usize)>,
+    fields: &[String],
+) -> Result<(), String> {
+    if let (false, Some((metadata, left_out))) = (fields.is_empty(), adjusted) {
+        *covariates = Covariates::from_metadata(metadata, fields, samples)
+            .map_err(|e| e.to_string())?
+            .with_left_out(*left_out);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1782,6 +2010,105 @@ mod tests {
             .contains("at least three"));
         // The earlier results are not left on show beside the error.
         assert!(session.correlation.output.is_none());
+    }
+
+    #[test]
+    fn analyses_can_be_adjusted_for_other_fields() {
+        // As META, with an age for every sample but B3.
+        const AGES: &str = "Id\tGroup\tSite\tAge\tDepth\n\
+            A1\tA\tgut\t30\t1.0\nA2\tA\tgut\t41\t2.5\nA3\tA\tskin\t35\t4.0\n\
+            B1\tB\tgut\t52\t5.0\nB2\tB\tskin\t47\t7.5\nB3\tB\tskin\t\t8.0\n\
+            C1\tC\tgut\t38\t9.0\nC2\tC\tgut\t44\t11.0\nC3\tC\tskin\t50\t12.0\n";
+        let mut session = Session::default();
+        session.load_profile("test.spf", SPF).unwrap();
+        session.load_metadata("ages.tsv", AGES).unwrap();
+        session.groups.group1 = "A".to_string();
+        session.groups.group2 = Some("B".to_string());
+
+        // Welch's t-test has no adjusted form: adjusting switches to the
+        // t-test, which runs as the linear model, and the test is named so.
+        assert_eq!(session.groups.analysis.test, GroupTest::Welch);
+        session.set_adjust_for(Mode::TwoGroups, vec!["Site".to_string()]);
+        assert_eq!(session.groups.analysis.test, GroupTest::TTest);
+        assert_eq!(session.test_label(Mode::TwoGroups), "Linear model");
+        session.run_to_completion(Mode::TwoGroups);
+        let (profile, results) = session.groups.output.as_ref().unwrap();
+        assert_eq!(profile.profile.sample_names.len(), 6);
+        assert_eq!(results.test_name(), "Linear model, adjusted for Site");
+
+        // The rank test is stratified by one categorical field, and ordinal
+        // regression for a numeric field.
+        session.groups.analysis.test = GroupTest::MannWhitney;
+        assert_eq!(
+            session.test_label(Mode::TwoGroups),
+            "Stratified Wilcoxon test"
+        );
+        session.set_adjust_for(Mode::TwoGroups, vec!["Age".to_string()]);
+        assert_eq!(session.test_label(Mode::TwoGroups), "Ordinal regression");
+        session.set_adjust_for(Mode::TwoGroups, Vec::new());
+        assert_eq!(session.test_label(Mode::TwoGroups), "Mann-Whitney U test");
+
+        // A test of paired samples is kept, and cannot be run adjusted.
+        session.groups.analysis.test = GroupTest::PairedT;
+        session.set_adjust_for(Mode::TwoGroups, vec!["Site".to_string()]);
+        assert_eq!(session.groups.analysis.test, GroupTest::PairedT);
+        assert!(session
+            .adjustment_problem(Mode::TwoGroups)
+            .unwrap()
+            .contains("cannot be adjusted"));
+        session.run_to_completion(Mode::TwoGroups);
+        assert!(session.groups.output.is_none());
+        assert!(session.error(Mode::TwoGroups).is_some());
+        session.groups.analysis.test = GroupTest::TTest;
+
+        // B3 has no age and is left out.
+        session.set_adjust_for(Mode::TwoGroups, vec!["Age".to_string(), "Site".to_string()]);
+        session.run_to_completion(Mode::TwoGroups);
+        let (profile, results) = session.groups.output.as_ref().unwrap();
+        assert_eq!(profile.profile.sample_names.len(), 5);
+        assert_eq!(profile.covariates.left_out, 1);
+        assert!(results.adjustment.is_some());
+
+        // The field that makes the groups cannot be adjusted for.
+        session.set_adjust_for(Mode::TwoGroups, vec!["Group".to_string()]);
+        assert!(session
+            .adjustment_problem(Mode::TwoGroups)
+            .unwrap()
+            .contains("field being analysed"));
+
+        // Multiple groups and correlation.
+        session.multi.analysis.test = MultiGroupTest::KruskalWallis;
+        session.set_adjust_for(Mode::MultipleGroups, vec!["Site".to_string()]);
+        session.run_to_completion(Mode::MultipleGroups);
+        let (_, results) = session.multi.output.as_ref().unwrap();
+        assert_eq!(
+            results.test_name(),
+            "Stratified Kruskal-Wallis test, adjusted for Site"
+        );
+        session.multi.analysis.test = MultiGroupTest::WelchAnova;
+        session.set_adjust_for(Mode::MultipleGroups, vec!["Age".to_string()]);
+        assert_eq!(session.multi.analysis.test, MultiGroupTest::Anova);
+        assert_eq!(session.test_label(Mode::MultipleGroups), "Linear model");
+        session.correlation.field = Some("Depth".to_string());
+        session.correlation.analysis.method = CorrelationMethod::Spearman;
+        session.set_adjust_for(Mode::Correlation, vec!["Age".to_string()]);
+        assert_eq!(
+            session.correlation.analysis.method,
+            CorrelationMethod::Pearson
+        );
+        assert_eq!(
+            session.test_label(Mode::Correlation),
+            "Partial correlation (Pearson)"
+        );
+        session.run_to_completion(Mode::Correlation);
+        let (profile, results) = session.correlation.output.as_ref().unwrap();
+        assert_eq!(profile.values.len(), 8);
+        assert!(results.adjustment.is_some());
+
+        // Other metadata: the fields are forgotten.
+        session.load_metadata("test.tsv", META).unwrap();
+        assert!(session.adjust_for(Mode::TwoGroups).is_empty());
+        assert!(session.adjust_for(Mode::Correlation).is_empty());
     }
 
     #[test]

@@ -633,8 +633,15 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
         &args.metadata.excluded_samples,
         &args.metadata.sample_filter,
     )?;
-    let mut groups = groups_of(&metadata, &args.metadata.field)?;
     let test: stamp_core::stats::two_group::GroupTest = args.test.into();
+    if !args.adjust_for.is_empty() && !test.can_be_adjusted() {
+        return Err(cannot_adjust(
+            test.name(),
+            "t-test, fisher-presence or mann-whitney",
+        ));
+    }
+    let (metadata, left_out) = adjusted_metadata(metadata, &args.adjust_for, &args.metadata.field)?;
+    let mut groups = groups_of(&metadata, &args.metadata.field)?;
     match (test.is_paired(), &args.pair_field) {
         (true, Some(field)) => {
             let second = args
@@ -688,6 +695,8 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
     if profile.samples_in_group1().is_empty() || profile.samples_in_group2().is_empty() {
         return Err("both groups need at least one sample".to_string());
     }
+    let mut profile = profile;
+    profile.covariates = covariates(&metadata, &args.adjust_for, &profile.profile, left_out)?;
 
     let analysis = GroupAnalysis {
         test,
@@ -708,6 +717,11 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
     )
     .expect("analysis is never cancelled");
     drop(task);
+    report_adjustment(
+        results.adjustment.as_ref(),
+        &results.test_name(),
+        results.analysis.test.name(),
+    );
     report_correction(&results.correction);
 
     let rows = results.filter(&profile, &filter, &settings);
@@ -962,19 +976,29 @@ fn multi_group_profile(
     requested: &[String],
     pair_field: Option<&str>,
 ) -> CliResult<MultiGroupProfile> {
-    multi_group_profile_and_metadata(tree, profile_args, metadata_args, requested, pair_field)
-        .map(|(p, _)| p)
+    multi_group_profile_and_metadata(
+        tree,
+        profile_args,
+        metadata_args,
+        requested,
+        pair_field,
+        &[],
+    )
+    .map(|(p, _)| p)
 }
 
 /// As [`multi_group_profile`], with the metadata it was made from. With
 /// `pair_field`, only the subjects that field names once in every group are
-/// kept, and each group lists its samples subject by subject.
+/// kept, and each group lists its samples subject by subject. With
+/// `adjust_for`, samples with no value for one of those fields are left out
+/// and the profile carries them as covariates.
 fn multi_group_profile_and_metadata(
     tree: &ProfileTree,
     profile_args: &ProfileArgs,
     metadata_args: &MetadataArgs,
     requested: &[String],
     pair_field: Option<&str>,
+    adjust_for: &[String],
 ) -> CliResult<(MultiGroupProfile, Metadata)> {
     let metadata = load_metadata(
         tree,
@@ -982,6 +1006,7 @@ fn multi_group_profile_and_metadata(
         &metadata_args.excluded_samples,
         &metadata_args.sample_filter,
     )?;
+    let (metadata, left_out) = adjusted_metadata(metadata, adjust_for, &metadata_args.field)?;
     let mut groups = groups_of(&metadata, &metadata_args.field)?;
     let (parent_level, profile_level) = levels(tree, profile_args);
     if let Some(field) = pair_field {
@@ -1027,7 +1052,84 @@ fn multi_group_profile_and_metadata(
         profile_args.unclassified.into(),
     ))
     .map_err(|e| with_group_names(e, &groups))?;
+    let mut profile = profile;
+    profile.covariates = covariates(&metadata, adjust_for, &profile.profile, left_out)?;
     Ok((profile, metadata))
+}
+
+/// The error for a test that cannot be adjusted for covariates.
+fn cannot_adjust(test: &str, adjustable: &str) -> String {
+    format!(
+        "the {test} cannot be adjusted for other fields; --adjust-for works with --test \
+         {adjustable}"
+    )
+}
+
+/// The metadata of an analysis adjusted for `fields`, with the samples that
+/// have no value for one of them switched off, and how many those are.
+/// `own` is the field the samples are grouped or correlated by.
+fn adjusted_metadata(
+    metadata: Metadata,
+    fields: &[String],
+    own: &str,
+) -> CliResult<(Metadata, usize)> {
+    if fields.is_empty() {
+        return Ok((metadata, 0));
+    }
+    for field in fields {
+        if field == own {
+            return Err(format!(
+                "'{field}' is the field being analysed and cannot also be adjusted for"
+            ));
+        }
+        if !metadata.fields().iter().any(|f| f == field) {
+            return Err(format!(
+                "unknown metadata field '{field}' in --adjust-for. Fields in the metadata \
+                 file: {}.",
+                metadata.fields().join(", ")
+            ));
+        }
+    }
+    let (metadata, left_out) = metadata.leave_out_missing(fields);
+    if left_out > 0 {
+        eprintln!(
+            "{left_out} of the samples have no value for a field of --adjust-for and are left \
+             out."
+        );
+    }
+    Ok((metadata, left_out))
+}
+
+/// The covariates of a profile adjusted for `fields`.
+fn covariates(
+    metadata: &Metadata,
+    fields: &[String],
+    profile: &stamp_core::Profile,
+    left_out: usize,
+) -> CliResult<stamp_core::stats::adjusted::Covariates> {
+    use stamp_core::stats::adjusted::Covariates;
+    if fields.is_empty() {
+        return Ok(Covariates::none());
+    }
+    Ok(core(Covariates::from_metadata(
+        metadata,
+        fields,
+        &profile.sample_names,
+    ))?
+    .with_left_out(left_out))
+}
+
+/// Say how an adjusted analysis was carried out.
+/// Say which test an adjusted analysis ran: the adjusted method takes the
+/// place of the test chosen with --test or --method.
+fn report_adjustment(
+    adjustment: Option<&stamp_core::stats::adjusted::Adjustment>,
+    name: &str,
+    chosen: &str,
+) {
+    if adjustment.is_some() {
+        eprintln!("Test: {name}; it replaces the {chosen}.");
+    }
 }
 
 fn multi_groups(args: MultiGroupsArgs) -> CliResult {
@@ -1046,12 +1148,19 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
         }
         _ => {}
     }
+    if !args.adjust_for.is_empty() && !test.can_be_adjusted() {
+        return Err(cannot_adjust(
+            test.name(),
+            "anova, chi-square-presence or kruskal-wallis",
+        ));
+    }
     let (profile, metadata) = multi_group_profile_and_metadata(
         &tree,
         &args.profile,
         &args.metadata,
         &args.groups,
         args.pair_field.as_deref(),
+        &args.adjust_for,
     )?;
 
     let analysis = MultiGroupAnalysis {
@@ -1066,6 +1175,11 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
         run_multi_group_analysis(&profile, analysis, &mut rng, &mut testing_features(&task))
             .expect("analysis is never cancelled");
     drop(task);
+    report_adjustment(
+        results.adjustment.as_ref(),
+        &results.test_name(),
+        results.analysis.test.name(),
+    );
     report_correction(&results.correction);
     // Equal spread matters to the tests of abundance in independent groups.
     let spread = results.spread();
@@ -1385,6 +1499,14 @@ fn correlation(args: CorrelationArgs) -> CliResult {
         &args.excluded_samples,
         &args.sample_filter,
     )?;
+    let method: stamp_core::stats::correlation::CorrelationMethod = args.method.into();
+    if !args.adjust_for.is_empty() && !method.can_be_adjusted() {
+        return Err(format!(
+            "{} cannot be adjusted for other fields; --adjust-for works with --method pearson",
+            method.name()
+        ));
+    }
+    let (metadata, left_out) = adjusted_metadata(metadata, &args.adjust_for, &args.field)?;
     let (parent_level, profile_level) = levels(&tree, &args.profile);
     let profile = core(tree.correlation_profile(
         &metadata,
@@ -1412,6 +1534,8 @@ fn correlation(args: CorrelationArgs) -> CliResult {
             profile.without_value, args.field
         );
     }
+    let mut profile = profile;
+    profile.covariates = covariates(&metadata, &args.adjust_for, &profile.profile, left_out)?;
 
     let analysis = CorrelationAnalysis {
         method: args.method.into(),
@@ -1423,6 +1547,11 @@ fn correlation(args: CorrelationArgs) -> CliResult {
         run_correlation_analysis(&profile, analysis, &mut rng, &mut testing_features(&task))
             .expect("analysis is never cancelled");
     drop(task);
+    report_adjustment(
+        results.adjustment.as_ref(),
+        &results.test_name(),
+        results.analysis.method.name(),
+    );
     report_correction(&results.correction);
     let filter = CorrelationFilter {
         selected_features: None,

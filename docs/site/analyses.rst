@@ -134,6 +134,24 @@ Transform
    test to log ratios rather than proportions; effect sizes, confidence
    intervals and plots stay in proportions. See :ref:`clr`.
 
+Adjust for
+   For two groups, multiple groups and correlation: other metadata fields
+   (age, sex, site) that may differ between the groups, or vary with the
+   numeric field, and that the test should take into account. Tick any
+   number of fields; *Clear* removes them all. With fields chosen, the
+   test list names the method that runs in place of each test: *Linear
+   model* for the t-test and ANOVA (*Partial correlation (Pearson)* for
+   Pearson correlation), *Logistic regression (Firth)* for the
+   presence/absence tests, and *Stratified Wilcoxon test* or *Stratified
+   Kruskal-Wallis test* (one categorical field) or *Ordinal regression* (a
+   numeric field, or several) for the rank tests. Tests with no adjusted
+   form leave the list; if one was chosen, the nearest adjusted method
+   takes its place (Welch's and White's t-tests and Welch's ANOVA become
+   the linear model, Spearman's correlation the partial correlation). Samples with no value for a chosen field are left out,
+   and a line beneath the control says how many. The field that makes the
+   groups (or the numeric field) cannot also be adjusted for. See
+   :ref:`adjusting`.
+
 Multiple test correction
    Adjusts the p-values for the number of features tested; see
    :ref:`multiple-testing`.

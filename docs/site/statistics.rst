@@ -606,6 +606,137 @@ whether the coefficient differs from zero.
    * Because proportions add up to 100%, a feature that rises strongly with
      a variable makes the others appear to fall; see :ref:`clr`.
 
+.. _adjusting:
+
+Adjusting for other variables
+-----------------------------
+
+A difference between two groups is not always a difference *caused* by the
+groups. If the patients are older than the controls, take a drug the
+controls do not, or were sampled at another site, a feature can differ
+between the groups because of age, drug or site. Such a variable is called a
+**confounder** (or **covariate**). Choosing it in *Adjust for* (in the
+Statistics panel, beside the test) asks a narrower question: do the groups
+differ once the other variable is taken into account? For a correlation, the
+question is whether the feature follows the number among samples with the
+same values of the other variables.
+
+*Adjust for* takes any number of metadata fields. A field whose values are
+all numbers (age, pH) is a **numeric** covariate; any other field (sex,
+site, a yes/no medication column) is **categorical**. Samples with no value
+for one of the chosen fields are left out of the analysis, and the
+Statistics panel says how many.
+
+With fields chosen, the test list offers only the tests that have an
+adjusted form, each under the name of the method that then runs: the
+t-test is listed as *Linear model*, Fisher's exact test as *Logistic
+regression (Firth)*, and the Mann-Whitney U test as *Stratified Wilcoxon
+test* for one categorical field or *Ordinal regression* for a numeric field
+or several fields, so choosing a numeric field changes the name of a rank
+test. If the test chosen has no adjusted form, choosing a field switches to
+the nearest one that has: Welch's and White's t-tests and Welch's ANOVA to
+the linear model, and Spearman's correlation to the partial correlation.
+The paired tests and the Friedman test are kept, because an adjusted test
+would drop the pairing, and the analysis asks for another test. Clearing
+*Adjust for* brings the other tests back. The results name the test as it
+ran, for example *Ordinal regression, adjusted for Age, Sex*.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 35 35
+
+   * - Test
+     - Adjusted form (its name in the test list)
+     - Effect size
+   * - t-test (equal variance), ANOVA, Pearson correlation
+     - Linear model; for a correlation, Partial correlation (Pearson)
+     - Adjusted difference in mean proportions; partial eta-squared;
+       partial correlation
+   * - Fisher's exact test, chi-square test (presence/absence)
+     - Logistic regression (Firth)
+     - Adjusted odds ratio (two groups); partial eta-squared
+   * - Mann-Whitney U test, Kruskal-Wallis H-test
+     - Stratified Wilcoxon test or Stratified Kruskal-Wallis test (one
+       categorical field); Ordinal regression (a numeric field, or several)
+     - Adjusted difference in mean proportions (from the linear model);
+       partial eta-squared
+
+Welch's t-test, White's test, the paired tests, Welch's ANOVA, the Friedman
+test and Spearman's correlation have no adjusted form.
+
+Linear model
+   The proportion of the feature is described as a sum of an effect of the
+   groups and an effect of each covariate (a straight line for a numeric
+   one, a shift for each category of a categorical one), fitted by least
+   squares. The p-value tests the effect of the groups. With two groups the
+   effect size is the **adjusted difference in mean proportions**, with its
+   confidence interval: the difference that remains between samples alike
+   in the covariates. With more groups it is **partial eta-squared**, the
+   share of the variation the covariates leave that the groups explain. In
+   correlation mode it is the **partial correlation**, the correlation of
+   the feature and the number once both are adjusted for the covariates.
+   Without covariates the linear model *is* the t-test, ANOVA or Pearson
+   correlation, with the same p-values and intervals. The centred log-ratio
+   transform, if chosen, is applied before the test, and the effect size
+   stays in proportions (see :ref:`clr`).
+
+Logistic regression
+   Models the chance that the feature is present in a sample. The p-value
+   is that of the likelihood-ratio test of the groups, and with two groups
+   the effect size is the **adjusted odds ratio**: how many times greater
+   the odds of finding the feature are in the first group than in the
+   second, with its confidence interval (from the profile likelihood). A
+   feature found in every sample of one group would have an infinite odds
+   ratio in ordinary logistic regression; STAMP uses **Firth's penalised
+   likelihood** (Firth 1993, *Biometrika* 80:27–38), which keeps it finite,
+   as R's ``logistf`` package does. The extended error bar plot shows odds
+   ratios as it shows the ratios of two-sample analyses, and the volcano
+   plot their base-2 logarithm. A feature present in every sample, or in
+   none, cannot be tested and has a p-value of 1.
+
+Stratified rank tests
+   For **one categorical covariate**, the Mann-Whitney and Kruskal-Wallis
+   tests become their **stratified** forms: the samples are ranked as
+   before, but the ranks of the groups are compared only within each
+   category of the covariate (each site, say), so a site with more
+   patients and a higher abundance does not make the patients look
+   different. STAMP computes them as R's ``coin`` package does
+   (``wilcox_test(y ~ group | site)``), with p-values from the normal or
+   chi-square approximation.
+
+Ordinal regression
+   For a **numeric covariate**, or more than one, the rank tests become a
+   **proportional-odds (ordinal) regression**, which treats the values of a
+   feature as ordered categories, so that, as for a rank test, only their
+   order counts. It is tested by the likelihood-ratio test, and fitted
+   anew for each feature, which takes longer than the other tests on large
+   data sets.
+
+Both rank-based forms report, as their effect size, the adjusted
+difference in mean proportions from the linear model with the same
+covariates.
+
+Wirbel et al. (2024, *Genome Biology* 25:247) found that linear models and
+the stratified Wilcoxon test, adjusted for a confounder, kept the false
+discovery rate under control in realistic simulations where unadjusted tests
+did not. Pelto et al. (2025, *Briefings in Bioinformatics* 26:bbaf130)
+found that the linear model (t-test), the Wilcoxon test or ordinal
+regression, and logistic regression of presence and absence gave among the
+most replicable results of the methods they compared.
+
+.. tip::
+
+   * Adjust only for variables that could affect the microbes *and* differ
+     between the groups. A variable that is a consequence of the groups
+     (a symptom of the disease being studied) should not be adjusted for.
+   * A numeric covariate is adjusted for in a straight line. A strongly
+     curved relationship (with age, say) is better adjusted for as age
+     classes, in a categorical field.
+   * Each covariate uses up information. With few samples, adjust for one
+     or two variables, not many.
+   * Only the main test is adjusted. The post-hoc tests, the box and bar
+     plots, and the effect-size filters show the proportions as they are.
+
 .. _co-occurrence:
 
 Correlations between features (co-occurrence)

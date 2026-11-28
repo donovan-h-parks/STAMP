@@ -242,8 +242,14 @@ impl Data {
             color2: SAMPLE2_COLOR,
             bar_label: "Mean proportion (%)".to_string(),
             bar_is_count: false,
-            effect_label: "Difference in mean proportions (%)".to_string(),
-            is_ratio: false,
+            // Logistic regression gives odds ratios, drawn as the ratios of
+            // two-sample analyses are.
+            effect_label: if results.effect_is_odds_ratio() {
+                crate::volcano::ODDS_RATIO.to_string()
+            } else {
+                "Difference in mean proportions (%)".to_string()
+            },
+            is_ratio: results.effect_is_odds_ratio(),
             coverage: results.analysis.coverage,
             corrected_kind: PValueKind::of(results.correction.method),
             heading: None,

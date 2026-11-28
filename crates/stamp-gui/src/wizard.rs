@@ -5,6 +5,7 @@
 //! is tested on its own. The flow chart it follows is in
 //! `docs/WIZARD_PLAN.md`.
 
+use stamp_core::stats::adjusted::AdjustedMethod;
 use stamp_core::stats::correction::Correction;
 use stamp_core::stats::correlation::CorrelationMethod;
 use stamp_core::stats::multi_group::MultiGroupTest;
@@ -38,11 +39,15 @@ pub enum Question {
 }
 
 /// Third question, for features that differ between groups: are the
-/// groups made of the same subjects?
+/// groups made of the same subjects? Or do they differ in something else
+/// that the test should be adjusted for?
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Design {
     Independent,
     Matched,
+    /// Independent groups that differ in another variable (age, sex,
+    /// site), which the test is adjusted for.
+    Adjusted,
 }
 
 /// Fourth question, for features that differ between groups: what the
@@ -111,7 +116,7 @@ impl Question {
 }
 
 impl Design {
-    pub const ALL: [Design; 2] = [Design::Independent, Design::Matched];
+    pub const ALL: [Design; 3] = [Design::Independent, Design::Matched, Design::Adjusted];
 }
 
 impl Data {
@@ -170,6 +175,7 @@ impl Choice {
             Choice::Design(d) => match d {
                 Design::Independent => "No: different subjects in each group",
                 Design::Matched => "Yes: the same subjects in every group",
+                Design::Adjusted => "No, but another variable differs between the groups",
             },
             Choice::Data(d) => match d {
                 Data::Typical => "More or less abundant: most data",
@@ -204,6 +210,7 @@ impl Choice {
             Choice::Design(d) => match d {
                 Design::Independent => "Patients and healthy controls; two different lakes.",
                 Design::Matched => "Before and after treatment; the same sites each season.",
+                Design::Adjusted => "Patients older than the controls; lakes sampled by two labs.",
             },
             Choice::Data(d) => match d {
                 Data::Typical => "About ten or more samples in each group.",
@@ -317,6 +324,16 @@ impl Choice {
                      large, do not hide a consistent change. STAMP needs a column of the \
                      metadata that names the subject of each sample."
                 }
+                Design::Adjusted => {
+                    "Different subjects in each group, but the groups also differ in \
+                     something else that affects the microbes: the patients are older than \
+                     the controls, take a drug the controls do not, or were sampled at \
+                     other sites. A difference found between the groups might then be a \
+                     difference of age, drug or site. The test is adjusted for that \
+                     variable (one or more metadata fields): it asks whether the groups \
+                     differ once the variable is taken into account. Samples with no value \
+                     for the variable are left out."
+                }
             },
             Choice::Data(d) => match d {
                 Data::Typical => {
@@ -408,6 +425,13 @@ pub struct Facts {
     pub whole_counts: bool,
     /// True if the metadata has a latitude and a longitude.
     pub has_coordinates: bool,
+    /// Metadata fields a test of groups can be adjusted for: every field
+    /// but the group field.
+    pub covariate_fields: Vec<String>,
+    /// The covariate fields that are categorical (not every value is a
+    /// number): adjusting for one of them alone uses the stratified rank
+    /// tests.
+    pub categorical_fields: Vec<String>,
     /// How many features differ in spread between the ticked groups by the
     /// Brown-Forsythe test, on proportions and on centred log-ratios; with
     /// three or more groups.
@@ -443,6 +467,29 @@ impl Facts {
         let mut facts = Facts {
             samples: tree.num_samples(),
             has_metadata: session.metadata.is_some(),
+            covariate_fields: session
+                .metadata
+                .as_ref()
+                .map(|m| {
+                    m.fields()
+                        .iter()
+                        .filter(|f| Some(*f) != session.group_field.as_ref())
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default(),
+            categorical_fields: session
+                .metadata
+                .as_ref()
+                .map(|m| {
+                    m.fields()
+                        .iter()
+                        .filter(|f| Some(*f) != session.group_field.as_ref())
+                        .filter(|f| !stamp_core::stats::adjusted::is_numeric_covariate(m, f))
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default(),
             group_field: session.group_field.clone(),
             numeric_fields: session.numeric_fields(),
             variable: session.correlation.field.clone(),
@@ -642,12 +689,19 @@ impl Facts {
                 })
             }
             Design::Matched => Availability::Yes,
+            Design::Adjusted if self.covariate_fields.is_empty() => {
+                Availability::no("The metadata has no field besides the group field.")
+            }
+            Design::Adjusted => Availability::Yes,
         }
     }
 
     pub fn data(&self, comparison: Comparison, design: Design, data: Data) -> Availability {
         match (data, comparison, design) {
             (Data::MostlyAbsent, Comparison::TwoGroups, Design::Independent) => Availability::Yes,
+            // Adjusted, features absent from most samples are tested by
+            // their presence, with logistic regression.
+            (Data::MostlyAbsent, _, Design::Adjusted) => Availability::Yes,
             (Data::MostlyAbsent, _, Design::Matched) => {
                 Availability::no("The test for sparse features compares independent groups.")
             }
@@ -665,7 +719,7 @@ impl Facts {
     /// reason in a few words.
     pub fn suggested(&self, comparison: Comparison, design: Design) -> Option<(Data, String)> {
         let size = match design {
-            Design::Independent => self.smallest_group(comparison)?,
+            Design::Independent | Design::Adjusted => self.smallest_group(comparison)?,
             Design::Matched => self
                 .matching_fields(comparison)
                 .iter()
@@ -673,12 +727,12 @@ impl Facts {
                 .max()?,
         };
         let what = match design {
-            Design::Independent => "your smallest group has",
+            Design::Independent | Design::Adjusted => "your smallest group has",
             Design::Matched => "your groups share",
         };
         let unit = match (design, size) {
-            (Design::Independent, 1) => "sample",
-            (Design::Independent, _) => "samples",
+            (Design::Independent | Design::Adjusted, 1) => "sample",
+            (Design::Independent | Design::Adjusted, _) => "samples",
             (Design::Matched, 1) => "subject",
             (Design::Matched, _) => "subjects",
         };
@@ -707,6 +761,8 @@ pub struct Change {
     pub two_groups: Option<(String, String)>,
     /// Join the pairs in the box plot.
     pub show_pairs: bool,
+    /// The fields the test is adjusted for (empty: not adjusted).
+    pub adjust_for: Option<Vec<String>>,
 }
 
 /// Where a path through the wizard ends.
@@ -795,6 +851,9 @@ pub struct Wizard {
     pub data: Option<Data>,
     /// The field that matches the subjects, chosen with a matched design.
     pub subject_field: Option<String>,
+    /// The fields the test is adjusted for, chosen with an adjusted
+    /// design.
+    pub covariates: Vec<String>,
     /// The choice whose explanation is shown.
     pub info: Option<Choice>,
     /// The setting of the first page whose explanation is shown.
@@ -804,7 +863,51 @@ pub struct Wizard {
     pub glance: bool,
 }
 
+/// What an adjusted test cannot do, for its recommendation.
+const ADJUSTED_CAUTION: &str = "The adjustment accounts only for the fields chosen, and for a \
+    numeric field only for a straight-line relationship. The box and bar plots show the \
+    proportions as they are, not adjusted.";
+
 impl Wizard {
+    /// The fields of an adjusted design, as the settings list them.
+    fn covariates_text(&self) -> String {
+        if self.covariates.is_empty() {
+            "(choose a field below)".to_string()
+        } else {
+            self.covariates.join(", ")
+        }
+    }
+
+    /// The name of a test recommended in its adjusted form: the method
+    /// that runs for the fields chosen (`method` gives it, given whether
+    /// the fields are a single categorical one). Before a field is chosen
+    /// a rank test names both of the methods it can become.
+    fn adjusted_name(
+        &self,
+        facts: &Facts,
+        method: impl Fn(bool) -> Option<AdjustedMethod>,
+    ) -> String {
+        let name = |stratified| method(stratified).map(AdjustedMethod::name).unwrap_or("");
+        let stratified =
+            matches!(self.covariates.as_slice(), [f] if facts.categorical_fields.contains(f));
+        if self.covariates.is_empty() && name(true) != name(false) {
+            format!("{} or {}", name(true), name(false).to_lowercase())
+        } else {
+            name(stratified).to_string()
+        }
+    }
+
+    /// The heading of a recommended test, with its adjustment.
+    fn heading(&self, test: &str, adjusted: bool) -> String {
+        if adjusted && !self.covariates.is_empty() {
+            format!("{test}, adjusted for {}", self.covariates.join(", "))
+        } else if adjusted {
+            format!("{test}, adjusted")
+        } else {
+            test.to_string()
+        }
+    }
+
     /// True if the path asks about the design and the data: features that
     /// differ between groups.
     fn asks_about_groups(&self) -> bool {
@@ -929,6 +1032,7 @@ impl Wizard {
         if step <= Step::Design {
             self.design = None;
             self.subject_field = None;
+            self.covariates.clear();
         }
         if step <= Step::Question {
             self.question = None;
@@ -1084,8 +1188,44 @@ impl Wizard {
                 (Design::Matched, Data::SmallOrExtreme) => GroupTest::WilcoxonSignedRank,
                 (Design::Matched, Data::Presence) => GroupTest::McNemar,
                 (Design::Matched, Data::MostlyAbsent) => return None,
+                (Design::Adjusted, Data::Typical | Data::Dominated) => GroupTest::TTest,
+                (Design::Adjusted, Data::SmallOrExtreme) => GroupTest::MannWhitney,
+                (Design::Adjusted, Data::MostlyAbsent | Data::Presence) => {
+                    GroupTest::FisherPresence
+                }
+            };
+            let adjusted = design == Design::Adjusted;
+            let test_name = if adjusted {
+                self.adjusted_name(facts, |s| test.adjusted_method_for(s))
+            } else {
+                test.name().to_string()
             };
             let mut why = match test {
+                GroupTest::TTest if adjusted => {
+                    "A linear model compares the mean abundance of each feature in the two \
+                     groups while taking the other variable into account: the difference it \
+                     reports is the difference that remains between samples of the same age, \
+                     site or treatment. Without other variables it is the t-test. Its \
+                     confidence interval is that of the adjusted difference."
+                }
+                GroupTest::MannWhitney if adjusted => {
+                    "A rank-based test adjusted for the other variable asks whether the \
+                     samples of one group tend to rank higher, so that one or two extreme \
+                     samples cannot carry the result. For one categorical field (site, sex) \
+                     it is the stratified Wilcoxon test, which compares the groups within \
+                     each category; for a numeric field, or several, it is ordinal \
+                     regression. The difference shown is the adjusted difference in mean \
+                     proportions from a linear model."
+                }
+                GroupTest::FisherPresence if adjusted => {
+                    "Logistic regression asks, for each feature, whether the chance of \
+                     finding it in a sample differs between the groups once the other \
+                     variable is taken into account, and ignores how abundant the feature \
+                     is where it is found. It reports the adjusted odds ratio: how many \
+                     times greater the odds of finding the feature are in the first group. \
+                     Firth's correction keeps the odds ratio finite for a feature found in \
+                     every sample of a group."
+                }
                 GroupTest::Welch => {
                     "Welch's t-test compares the mean abundance of each feature in the two \
                      groups, allowing each group its own spread. It is reliable when the \
@@ -1136,10 +1276,13 @@ impl Wizard {
             }
             let mut settings = vec![
                 ("Groups", format!("{first} and {second}")),
-                ("Statistical test", test.name().to_string()),
+                ("Statistical test", test_name.clone()),
             ];
             if design == Design::Matched {
                 settings.push(("Pair field", self.subject_field.clone().unwrap_or_default()));
+            }
+            if adjusted {
+                settings.push(("Adjust for", self.covariates_text()));
             }
             if clr {
                 settings.push(("Transform", Transform::CentredLogRatio.name().to_string()));
@@ -1183,6 +1326,21 @@ impl Wizard {
                 ));
             }
             let alternatives = match test {
+                _ if adjusted => match test {
+                    GroupTest::TTest => vec![
+                        "A rank-based test (stratified Wilcoxon test or ordinal regression) \
+                         adjusted for the same fields, if a result seems to rest on one or two \
+                         samples.",
+                    ],
+                    GroupTest::MannWhitney => vec![
+                        "Linear model adjusted for the same fields, with about ten or more \
+                         samples in each group.",
+                    ],
+                    _ => vec![
+                        "A rank-based test adjusted for the same fields, to compare abundance \
+                         instead of presence.",
+                    ],
+                },
                 GroupTest::Welch => vec![
                     "Mann-Whitney U test, if a result seems to rest on one or two samples.",
                     "White's non-parametric t-test, for features absent from most samples.",
@@ -1207,20 +1365,32 @@ impl Wizard {
                 _ => vec!["Wilcoxon signed-rank test, to compare abundance instead of presence."],
             };
             return Some(Recommendation {
-                heading: test.name().to_string(),
+                heading: self.heading(&test_name, adjusted),
                 mode: Mode::TwoGroups,
                 settings,
                 why,
                 plots,
                 alternatives,
-                report: Some(if test.is_presence() {
-                    "For each feature you report: the number of samples of each group that \
-                     have it, and the corrected p-value (q-value). Name the test and the \
-                     correction."
-                } else {
-                    REPORT
+                report: Some(match (test.is_presence(), adjusted) {
+                    (true, true) => {
+                        "For each feature you report: the adjusted odds ratio with its \
+                         confidence interval, and the corrected p-value (q-value). Name the \
+                         test, the fields it was adjusted for and the correction."
+                    }
+                    (true, false) => {
+                        "For each feature you report: the number of samples of each group \
+                         that have it, and the corrected p-value (q-value). Name the test and \
+                         the correction."
+                    }
+                    (false, true) => {
+                        "For each feature you report: the adjusted difference in mean \
+                         proportion with its confidence interval, and the corrected p-value \
+                         (q-value). Name the test, the fields it was adjusted for and the \
+                         correction."
+                    }
+                    (false, false) => REPORT,
                 }),
-                caution: None,
+                caution: adjusted.then_some(ADJUSTED_CAUTION),
                 change: Change {
                     group_test: Some(test),
                     transform,
@@ -1230,6 +1400,11 @@ impl Wizard {
                         .flatten(),
                     two_groups: Some((first, second)),
                     show_pairs: design == Design::Matched,
+                    adjust_for: Some(if adjusted {
+                        self.covariates.clone()
+                    } else {
+                        Vec::new()
+                    }),
                     ..Change::default()
                 },
             });
@@ -1244,8 +1419,19 @@ impl Wizard {
         // will see.
         let spread = if clr { facts.spread_clr } else { facts.spread }.filter(|s| s.tested > 0);
         let unequal_spread = spread.is_some_and(|s| s.is_unequal());
+        let adjusted = design == Design::Adjusted;
         let (test, post_hoc) = match (design, data) {
             (Design::Matched, Data::Presence | Data::MostlyAbsent) => return None,
+            // Welch's ANOVA has no adjusted form.
+            (Design::Adjusted, Data::Typical | Data::Dominated) => {
+                (MultiGroupTest::Anova, PostHocTest::TukeyKramer)
+            }
+            (Design::Adjusted, Data::SmallOrExtreme) => {
+                (MultiGroupTest::KruskalWallis, PostHocTest::Dunn)
+            }
+            (Design::Adjusted, Data::Presence | Data::MostlyAbsent) => {
+                (MultiGroupTest::ChiSquarePresence, PostHocTest::Dunn)
+            }
             (Design::Matched, _) => (MultiGroupTest::Friedman, PostHocTest::WilcoxonHolm),
             (_, Data::MostlyAbsent) => return None,
             (_, Data::SmallOrExtreme) => (MultiGroupTest::KruskalWallis, PostHocTest::Dunn),
@@ -1256,6 +1442,24 @@ impl Wizard {
             _ => (MultiGroupTest::Anova, PostHocTest::TukeyKramer),
         };
         let mut why = match test {
+            MultiGroupTest::Anova if adjusted => {
+                "A linear model asks, for each feature, whether the group means differ once \
+                 the other variable is taken into account; without other variables it is \
+                 analysis of variance (ANOVA). Its effect size is partial eta-squared: the \
+                 share of the variation left by the other variable that the groups explain."
+            }
+            MultiGroupTest::KruskalWallis if adjusted => {
+                "A rank-based test adjusted for the other variable asks whether some groups \
+                 tend to rank higher, so that one or two extreme samples cannot carry the \
+                 result. For one categorical field (site, sex) it is the stratified \
+                 Kruskal-Wallis test, which compares the groups within each category; for a \
+                 numeric field, or several, it is ordinal regression."
+            }
+            MultiGroupTest::ChiSquarePresence if adjusted => {
+                "Logistic regression asks, for each feature, whether the chance of finding \
+                 it in a sample differs between the groups once the other variable is taken \
+                 into account, and ignores how abundant the feature is where it is found."
+            }
             MultiGroupTest::Anova => {
                 "Analysis of variance (ANOVA) asks, for each feature, whether the group \
                  means differ by more than the variation within the groups would explain. A \
@@ -1298,6 +1502,7 @@ impl Wizard {
         // decided silently.
         let spread_text = spread.map(|s| s.describe()).unwrap_or_default();
         match test {
+            _ if adjusted => {}
             MultiGroupTest::WelchAnova => {
                 why.push(' ');
                 why.push_str(&match (uneven, unequal_spread) {
@@ -1331,6 +1536,11 @@ impl Wizard {
         if clr {
             why.push_str(clr_note);
         }
+        let test_name = if adjusted {
+            self.adjusted_name(facts, |s| test.adjusted_method_for(s))
+        } else {
+            test.name().to_string()
+        };
         let mut settings = vec![
             (
                 "Groups",
@@ -1341,13 +1551,16 @@ impl Wizard {
                     .collect::<Vec<_>>()
                     .join(", "),
             ),
-            ("Statistical test", test.name().to_string()),
+            ("Statistical test", test_name.clone()),
         ];
         if design == Design::Matched {
             settings.push((
                 "Subject field",
                 self.subject_field.clone().unwrap_or_default(),
             ));
+        }
+        if adjusted {
+            settings.push(("Adjust for", self.covariates_text()));
         }
         if clr {
             settings.push(("Transform", Transform::CentredLogRatio.name().to_string()));
@@ -1385,12 +1598,29 @@ impl Wizard {
             ));
         }
         Some(Recommendation {
-            heading: format!("{} with {}", test.name(), post_hoc.name()),
+            heading: format!(
+                "{} with {}",
+                self.heading(&test_name, adjusted),
+                post_hoc.name()
+            ),
             mode: Mode::MultipleGroups,
             settings,
             why,
             plots,
             alternatives: match test {
+                MultiGroupTest::Anova if adjusted => vec![
+                    "A rank-based test (stratified Kruskal-Wallis test or ordinal \
+                     regression) adjusted for the same fields, if a result seems to rest on \
+                     one or two samples.",
+                ],
+                MultiGroupTest::KruskalWallis if adjusted => vec![
+                    "Linear model adjusted for the same fields, with about ten or more \
+                     samples in each group.",
+                ],
+                MultiGroupTest::ChiSquarePresence if adjusted => vec![
+                    "A rank-based test adjusted for the same fields, to compare abundance \
+                     instead of presence.",
+                ],
                 MultiGroupTest::Anova => vec![
                     "Kruskal-Wallis H-test with Dunn's test, if a result seems to rest on one \
                      or two samples.",
@@ -1420,7 +1650,10 @@ impl Wizard {
                  corrected p-value (q-value) of the main test, and the post-hoc p-values of \
                  the pairs you discuss. Name both tests and the correction."
             }),
-            caution: None,
+            caution: adjusted.then_some(
+                "The adjustment applies to the main test. The post-hoc test compares each \
+                 pair of groups without it, as do the box plots.",
+            ),
             change: Change {
                 multi_test: Some((test, post_hoc)),
                 transform,
@@ -1428,6 +1661,11 @@ impl Wizard {
                 subject_field: (design == Design::Matched)
                     .then(|| self.subject_field.clone())
                     .flatten(),
+                adjust_for: Some(if adjusted {
+                    self.covariates.clone()
+                } else {
+                    Vec::new()
+                }),
                 ..Change::default()
             },
         })
@@ -2229,6 +2467,8 @@ mod tests {
             subject_fields: vec![("Subject".into(), 4)],
             whole_counts: true,
             has_coordinates: false,
+            covariate_fields: vec!["pH".to_string(), "Subject".to_string()],
+            categorical_fields: vec!["Subject".to_string()],
             spread: None,
             spread_clr: None,
         }
@@ -2283,6 +2523,98 @@ mod tests {
         assert_eq!(wizard.step(), Step::Result);
         wizard.restart();
         assert_eq!(wizard, Wizard::default());
+    }
+
+    #[test]
+    fn adjusted_paths_end_on_the_adjustable_tests() {
+        use Choice as C;
+        let facts = facts();
+        let path = |comparison, data| {
+            let mut wizard = walk(
+                &[
+                    C::Comparison(comparison),
+                    C::Question(Question::Differ),
+                    C::Design(Design::Adjusted),
+                    C::Data(data),
+                ],
+                &facts,
+            );
+            wizard.covariates = vec!["pH".to_string()];
+            wizard.recommendation(&facts).unwrap()
+        };
+        let cases = [
+            (Data::Typical, GroupTest::TTest),
+            (Data::Dominated, GroupTest::TTest),
+            (Data::SmallOrExtreme, GroupTest::MannWhitney),
+            (Data::MostlyAbsent, GroupTest::FisherPresence),
+            (Data::Presence, GroupTest::FisherPresence),
+        ];
+        for (data, test) in cases {
+            let recommendation = path(Comparison::TwoGroups, data);
+            let change = &recommendation.change;
+            assert_eq!(change.group_test, Some(test), "{data:?}");
+            assert!(test.can_be_adjusted());
+            assert_eq!(change.adjust_for, Some(vec!["pH".to_string()]));
+            assert!(recommendation.heading.ends_with(", adjusted for pH"));
+            // The heading names the method that runs for a numeric field.
+            let method = test.adjusted_method_for(false).unwrap().name();
+            assert!(recommendation.heading.starts_with(method), "{data:?}");
+            assert!(recommendation
+                .settings
+                .contains(&("Statistical test", method.to_string())));
+            assert!(recommendation
+                .settings
+                .contains(&("Adjust for", "pH".to_string())));
+        }
+        let multi = [
+            (Data::Typical, MultiGroupTest::Anova),
+            (Data::SmallOrExtreme, MultiGroupTest::KruskalWallis),
+            (Data::MostlyAbsent, MultiGroupTest::ChiSquarePresence),
+            (Data::Presence, MultiGroupTest::ChiSquarePresence),
+        ];
+        for (data, test) in multi {
+            let recommendation = path(Comparison::MultipleGroups, data);
+            assert_eq!(recommendation.change.multi_test.map(|t| t.0), Some(test));
+            assert!(recommendation.caution.unwrap().contains("post-hoc test"));
+        }
+        // A single categorical field makes the rank tests the stratified
+        // ones; before a field is chosen both methods are named.
+        let mut wizard = walk(
+            &[
+                C::Comparison(Comparison::TwoGroups),
+                C::Question(Question::Differ),
+                C::Design(Design::Adjusted),
+                C::Data(Data::SmallOrExtreme),
+            ],
+            &facts,
+        );
+        assert!(wizard
+            .recommendation(&facts)
+            .unwrap()
+            .heading
+            .starts_with("Stratified Wilcoxon test or ordinal regression, adjusted"));
+        wizard.covariates = vec!["Subject".to_string()];
+        assert_eq!(
+            wizard.recommendation(&facts).unwrap().heading,
+            "Stratified Wilcoxon test, adjusted for Subject"
+        );
+        // Paths that are not adjusted clear the fields when applied.
+        let plain = test_of(
+            &[
+                C::Comparison(Comparison::TwoGroups),
+                C::Question(Question::Differ),
+                C::Design(Design::Independent),
+                C::Data(Data::Typical),
+            ],
+            &facts,
+        );
+        assert_eq!(plain.adjust_for, Some(Vec::new()));
+        // With no field but the group field there is nothing to adjust for.
+        let mut bare = facts.clone();
+        bare.covariate_fields.clear();
+        assert!(!bare
+            .design(Comparison::TwoGroups, Design::Adjusted)
+            .is_available());
     }
 
     #[test]

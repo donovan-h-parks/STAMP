@@ -145,11 +145,12 @@ pub fn session(app: &StampApp) -> String {
             let _ = writeln!(
                 out,
                 "- Test: {} ({})\n- Confidence interval coverage: {}%",
-                a.test.name(),
+                s.test_label(Mode::TwoGroups),
                 a.test_type.name(),
                 percent(a.coverage)
             );
             let _ = writeln!(out, "- Transform for the test: {}", a.transform.name());
+            adjusted_for(&mut out, &st.adjust_for);
             let _ = writeln!(out, "- Multiple test correction: {}", a.correction.name());
             significance(&mut out, st.filter.significance);
         }
@@ -163,10 +164,11 @@ pub fn session(app: &StampApp) -> String {
             let _ = writeln!(
                 out,
                 "- Test: {}\n- Effect size: {}\n- Transform for the test: {}",
-                a.test.name(),
+                s.test_label(Mode::MultipleGroups),
                 a.effect_size.name(),
                 a.transform.name()
             );
+            adjusted_for(&mut out, &st.adjust_for);
             let _ = writeln!(out, "- Multiple test correction: {}", a.correction.name());
             let _ = writeln!(
                 out,
@@ -182,8 +184,9 @@ pub fn session(app: &StampApp) -> String {
                 out,
                 "- Numeric field: {}\n- Correlation: {}",
                 st.field.as_deref().unwrap_or("(none)"),
-                st.analysis.method.name()
+                s.test_label(Mode::Correlation)
             );
+            adjusted_for(&mut out, &st.adjust_for);
             let _ = writeln!(
                 out,
                 "- Multiple test correction: {}",
@@ -223,6 +226,13 @@ fn percent(fraction: f64) -> String {
         format!("{value:.0}")
     } else {
         format!("{value}")
+    }
+}
+
+/// The fields the test is adjusted for, if any.
+fn adjusted_for(out: &mut String, fields: &[String]) {
+    if !fields.is_empty() {
+        let _ = writeln!(out, "- Adjusted for: {} (covariates)", fields.join(", "));
     }
 }
 

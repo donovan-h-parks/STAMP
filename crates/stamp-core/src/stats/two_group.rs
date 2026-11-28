@@ -39,7 +39,7 @@ const TOO_FEW_SAMPLES: &str = "degenerate case: both groups must contain at leas
 const NOT_PAIRED: &str =
     "degenerate case: a paired test needs the samples of the two groups in matching pairs";
 const TOO_FEW_PAIRS: &str = "degenerate case: a paired test needs at least 2 pairs";
-const ZERO_PARENT: &str = "degenerate case: parent group had a count of zero";
+pub(crate) const ZERO_PARENT: &str = "degenerate case: parent group had a count of zero";
 const ZERO_VARIANCE: &str = "degenerate case: variance of both groups is zero";
 const WHITE_ZERO_VARIANCE: &str =
     "degenerate case: zero variance for both groups; variance set to 1e-6.";
@@ -264,7 +264,7 @@ pub struct FeatureCounts<'a> {
 }
 
 /// Proportions of a feature in each sample, and whether any parent was empty.
-fn proportions(seq: &[f64], parent: &[f64]) -> (Vec<f64>, bool) {
+pub(crate) fn proportions(seq: &[f64], parent: &[f64]) -> (Vec<f64>, bool) {
     let mut any_zero = false;
     let values = seq
         .iter()

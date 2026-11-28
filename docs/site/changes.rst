@@ -16,7 +16,9 @@ Analyses
    Brown-Forsythe test of equal spread reported for every feature; Dunn's
    post-hoc test; correlation with
    a numeric metadata field (Pearson or Spearman); the centred log-ratio
-   transform; ANCOM.
+   transform; ANCOM; tests adjusted for other variables (*Adjust for*: a
+   linear model, Firth's logistic regression, stratified rank tests and
+   ordinal regression; see :ref:`adjusting`).
 
 Communities
    Rarefaction and rank-abundance curves; alpha diversity (observed

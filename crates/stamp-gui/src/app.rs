@@ -9,6 +9,7 @@
 use crate::theme::ColorScheme;
 use eframe::egui::{self, Color32, RichText};
 use stamp_core::import::profiler::ProfilerFormat;
+use stamp_core::stats::adjusted::{AdjustedMethod, Covariates};
 use stamp_core::stats::ci::SampleCi;
 use stamp_core::stats::correction::Correction;
 use stamp_core::stats::correlation::CorrelationMethod;
@@ -256,6 +257,136 @@ pub(crate) fn choose_grouped<T: PartialEq + Clone>(
             }
         });
     combo.response.on_hover_text(selected);
+    changed
+}
+
+/// As [`choose`], with the options `allowed` rejects shown greyed out,
+/// with `why` as their hover text.
+fn choose_allowed<T: PartialEq + Clone>(
+    ui: &mut egui::Ui,
+    id: &str,
+    current: &mut T,
+    options: &[(T, String)],
+    allowed: impl Fn(&T) -> bool,
+    why: &str,
+) -> bool {
+    let mut changed = false;
+    let selected = options
+        .iter()
+        .find(|(value, _)| value == current)
+        .map(|(_, name)| name.clone())
+        .unwrap_or_default();
+    let combo = egui::ComboBox::from_id_salt(id)
+        .selected_text(selected.clone())
+        .width(COMBO_WIDTH)
+        .truncate()
+        .show_ui(ui, |ui| {
+            for (value, name) in options {
+                let response = ui.add_enabled(
+                    allowed(value),
+                    egui::Button::selectable(current == value, name.as_str()),
+                );
+                if response.clicked() && current != value {
+                    *current = value.clone();
+                    changed = true;
+                }
+                response.on_disabled_hover_text(why);
+            }
+        });
+    combo.response.on_hover_text(selected);
+    changed
+}
+
+/// The tests offered in a test list. While the analysis is adjusted for
+/// other fields only the tests that can be adjusted are offered, each
+/// under the name of the method that then runs (`adjusted`), so that the
+/// list says what is run; the current test is kept, under its own name, if
+/// it has no adjusted form.
+fn test_options<T: Copy + PartialEq>(
+    all: &[T],
+    current: T,
+    adjusting: bool,
+    name: impl Fn(T) -> &'static str,
+    adjusted: impl Fn(T) -> Option<&'static str>,
+) -> Vec<(T, String)> {
+    all.iter()
+        .filter_map(|&test| match (adjusting, adjusted(test)) {
+            (false, _) => Some((test, name(test).to_string())),
+            (true, Some(method)) => Some((test, method.to_string())),
+            (true, None) if test == current => Some((test, name(test).to_string())),
+            (true, None) => None,
+        })
+        .collect()
+}
+
+/// How many samples an adjusted analysis left out for want of a value
+/// for a covariate, as a sentence; `None` if none were, or if the
+/// analysis is not (or no longer) adjusted for `adjust_for`.
+fn left_out_note(covariates: Option<&Covariates>, adjust_for: &[String]) -> Option<String> {
+    let covariates = covariates.filter(|c| !c.is_empty() && c.names() == adjust_for)?;
+    match covariates.left_out {
+        0 => None,
+        1 => Some("1 sample left out: no value for a covariate".to_string()),
+        n => Some(format!("{n} samples left out: no value for a covariate")),
+    }
+}
+
+/// What adjusting for other fields does, for the hover text of its control.
+const ADJUST_HELP: &str = "Other metadata fields that may differ between the groups (or vary \
+    with the field), such as age or sex. The test then asks whether the groups differ once these \
+    fields are taken into account, and the test list names the method that runs: a linear model \
+    in place of the t-test, ANOVA and Pearson correlation, logistic regression in place of the \
+    presence/absence tests, and in place of the Mann-Whitney and Kruskal-Wallis tests a \
+    stratified rank test (for one categorical field) or ordinal regression. Tests with no \
+    adjusted form leave the list. Samples with no value for a chosen field are left out.";
+
+/// Hover text of a test that cannot be adjusted for other fields.
+const NOT_ADJUSTABLE: &str = "This test cannot be adjusted for other fields: clear \"Adjust \
+    for\" to use it.";
+
+/// The "Adjust for" control: a list of metadata fields to tick. `chosen`
+/// keeps the order of `fields`.
+pub(crate) fn adjust_for_control(
+    ui: &mut egui::Ui,
+    id: &str,
+    fields: &[String],
+    chosen: &mut Vec<String>,
+) -> bool {
+    let text = if chosen.is_empty() {
+        "None".to_string()
+    } else {
+        chosen.join(", ")
+    };
+    let mut changed = false;
+    let combo = egui::ComboBox::from_id_salt(id)
+        .selected_text(text)
+        .width(COMBO_WIDTH)
+        .truncate()
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show_ui(ui, |ui| {
+            for field in fields {
+                let mut on = chosen.contains(field);
+                if ui.checkbox(&mut on, field.as_str()).changed() {
+                    if on {
+                        chosen.push(field.clone());
+                    } else {
+                        chosen.retain(|f| f != field);
+                    }
+                    changed = true;
+                }
+            }
+            if !chosen.is_empty() {
+                ui.separator();
+                if ui.button("Clear").clicked() {
+                    chosen.clear();
+                    changed = true;
+                }
+            }
+        });
+    if changed {
+        chosen.sort_by_key(|f| fields.iter().position(|g| g == f));
+    }
+    combo.response.on_hover_text(ADJUST_HELP);
     changed
 }
 
@@ -1212,6 +1343,9 @@ struct AnalysisSettings {
         Option<String>,
         stamp_core::stats::results::CorrelationAnalysis,
     ),
+    /// The fields each analysis of groups and the correlation are
+    /// adjusted for.
+    adjust_for: [Vec<String>; 3],
 }
 
 impl AnalysisSettings {
@@ -1242,6 +1376,11 @@ impl AnalysisSettings {
                 session.correlation.field.clone(),
                 session.correlation.analysis,
             ),
+            adjust_for: [
+                session.groups.adjust_for.clone(),
+                session.multi.adjust_for.clone(),
+                session.correlation.adjust_for.clone(),
+            ],
         }
     }
 
@@ -1268,6 +1407,11 @@ impl AnalysisSettings {
             session.multi.post_hoc_coverage,
         ) = self.multi;
         (session.correlation.field, session.correlation.analysis) = self.correlation;
+        [
+            session.groups.adjust_for,
+            session.multi.adjust_for,
+            session.correlation.adjust_for,
+        ] = self.adjust_for;
     }
 }
 
@@ -1495,6 +1639,9 @@ impl StampApp {
             if let Some(transform) = change.transform {
                 session.groups.analysis.transform = transform;
             }
+            if let Some(fields) = &change.adjust_for {
+                session.groups.adjust_for = fields.clone();
+            }
         }
         if let Some((test, post_hoc)) = change.multi_test {
             session.multi.analysis.test = test;
@@ -1504,6 +1651,9 @@ impl StampApp {
             }
             if let Some(transform) = change.transform {
                 session.multi.analysis.transform = transform;
+            }
+            if let Some(fields) = &change.adjust_for {
+                session.multi.adjust_for = fields.clone();
             }
         }
         if let Some(method) = change.method {
@@ -2380,6 +2530,71 @@ impl StampApp {
     /// Draw the plot again, after a change to something it is drawn from.
     pub fn redraw_plot(&mut self) {
         self.view_dirty = true;
+    }
+
+    /// Choose the metadata fields the analysis in `mode` is adjusted for,
+    /// as the "Adjust for" control does, and run it again.
+    pub fn set_adjust_for(&mut self, mode: Mode, fields: &[&str]) {
+        self.session
+            .set_adjust_for(mode, fields.iter().map(|f| f.to_string()).collect());
+        self.view_dirty = true;
+    }
+
+    /// The names the test list of `mode` offers, in order: while the
+    /// analysis is adjusted for other fields, the adjusted methods that
+    /// would run (such as "Ordinal regression").
+    pub fn test_choices(&self, mode: Mode) -> Vec<String> {
+        let session = &self.session;
+        let adjusting = !session.adjust_for(mode).is_empty();
+        let stratified = session.stratifies(mode);
+        fn names<T>(options: Vec<(T, String)>) -> Vec<String> {
+            options.into_iter().map(|(_, name)| name).collect()
+        }
+        match mode {
+            Mode::TwoSamples => SampleTest::ALL
+                .iter()
+                .map(|t| t.name().to_string())
+                .collect(),
+            Mode::TwoGroups => names(test_options(
+                &GroupTest::ALL,
+                session.groups.analysis.test,
+                adjusting,
+                GroupTest::name,
+                |t| t.adjusted_method_for(stratified).map(AdjustedMethod::name),
+            )),
+            Mode::MultipleGroups => names(test_options(
+                &MultiGroupTest::ALL,
+                session.multi.analysis.test,
+                adjusting,
+                MultiGroupTest::name,
+                |t| t.adjusted_method_for(stratified).map(AdjustedMethod::name),
+            )),
+            Mode::Correlation => names(test_options(
+                &CorrelationMethod::ALL,
+                session.correlation.analysis.method,
+                adjusting,
+                CorrelationMethod::name,
+                CorrelationMethod::adjusted_name,
+            )),
+        }
+    }
+
+    /// The metadata fields "Adjust for" offers in `mode`: every field but
+    /// the one the samples are grouped (or correlated) by.
+    fn covariate_fields(&self, mode: Mode) -> Vec<String> {
+        let Some(metadata) = &self.session.metadata else {
+            return Vec::new();
+        };
+        let own = match mode {
+            Mode::Correlation => self.session.correlation.field.as_ref(),
+            _ => self.session.group_field.as_ref(),
+        };
+        metadata
+            .fields()
+            .iter()
+            .filter(|f| Some(*f) != own)
+            .cloned()
+            .collect()
     }
 
     /// Change the profile level and the parent level (`None` for the
@@ -3259,7 +3474,11 @@ impl StampApp {
             },
             Mode::TwoGroups => match &s.groups.output {
                 Some((profile, results)) => {
-                    effect_heading = "Diff. between means";
+                    effect_heading = if results.effect_is_odds_ratio() {
+                        "Odds ratio"
+                    } else {
+                        "Diff. between means"
+                    };
                     feature_rows = results
                         .rows
                         .iter()
@@ -3295,7 +3514,11 @@ impl StampApp {
             },
             Mode::MultipleGroups => match &s.multi.output {
                 Some((profile, results)) => {
-                    effect_heading = "Eta-squared";
+                    effect_heading = if results.adjustment.is_some() {
+                        "Partial eta-squared"
+                    } else {
+                        "Eta-squared"
+                    };
                     feature_rows = results
                         .rows
                         .iter()
@@ -3331,7 +3554,11 @@ impl StampApp {
             },
             Mode::Correlation => match &s.correlation.output {
                 Some((profile, results)) => {
-                    effect_heading = "Correlation";
+                    effect_heading = if results.adjustment.is_some() {
+                        "Partial correlation"
+                    } else {
+                        "Correlation"
+                    };
                     feature_rows = results
                         .rows
                         .iter()
@@ -4288,6 +4515,9 @@ impl StampApp {
                     );
                 }
                 let transforms = named(&Transform::ALL, Transform::name);
+                let covariate_fields = self.covariate_fields(Mode::TwoGroups);
+                let stratified = self.session.stratifies(Mode::TwoGroups);
+                let mut adjust_changed = false;
                 let state = &mut self.session.groups;
                 egui::Grid::new("group-stats")
                     .num_columns(2)
@@ -4298,10 +4528,41 @@ impl StampApp {
                         rerun |= row(ui, "Group 2:", |ui| {
                             choose(ui, "group2", &mut state.group2, &seconds)
                         });
+                        let adjusting = !state.adjust_for.is_empty();
                         rerun |= row(ui, "Statistical test:", |ui| {
-                            let tests = named(&GroupTest::ALL, GroupTest::name);
-                            choose(ui, "group-test", &mut state.analysis.test, &tests)
+                            let tests = test_options(
+                                &GroupTest::ALL,
+                                state.analysis.test,
+                                adjusting,
+                                GroupTest::name,
+                                |t| t.adjusted_method_for(stratified).map(AdjustedMethod::name),
+                            );
+                            choose_allowed(
+                                ui,
+                                "group-test",
+                                &mut state.analysis.test,
+                                &tests,
+                                |t| !adjusting || t.can_be_adjusted(),
+                                NOT_ADJUSTABLE,
+                            )
                         });
+                        ui.label("Adjust for:").on_hover_text(ADJUST_HELP);
+                        adjust_changed = adjust_for_control(
+                            ui,
+                            "group-adjust-for",
+                            &covariate_fields,
+                            &mut state.adjust_for,
+                        );
+                        rerun |= adjust_changed;
+                        ui.end_row();
+                        if let Some(note) = left_out_note(
+                            state.output.as_ref().map(|(p, _)| &p.covariates),
+                            &state.adjust_for,
+                        ) {
+                            ui.label("");
+                            ui.weak(note);
+                            ui.end_row();
+                        }
                         if state.analysis.test.is_paired() {
                             rerun |= row(ui, "Pair field:", |ui| {
                                 choose(ui, "group-pair-field", &mut state.pair_field, &pair_fields)
@@ -4329,7 +4590,15 @@ impl StampApp {
                         });
                         ui.end_row();
                         row(ui, "CI method:", |ui| {
-                            ui.label(state.analysis.test.ci_method());
+                            let adjusted = state
+                                .analysis
+                                .test
+                                .adjusted_method(&Covariates::none())
+                                .filter(|_| adjusting);
+                            ui.label(match adjusted {
+                                Some(method) => method.ci_method(),
+                                None => state.analysis.test.ci_method(),
+                            });
                             false
                         });
                         rerun |= row(ui, "Coverage:", |ui| {
@@ -4353,6 +4622,9 @@ impl StampApp {
                             .clicked();
                         ui.end_row();
                     });
+                if adjust_changed {
+                    self.session.fit_test_to_adjustment(Mode::TwoGroups);
+                }
             }
             Mode::MultipleGroups => {
                 if self.session.metadata.is_none() {
@@ -4371,15 +4643,49 @@ impl StampApp {
                             .map(|f| (Some(f.clone()), f.clone())),
                     );
                 }
+                let covariate_fields = self.covariate_fields(Mode::MultipleGroups);
+                let stratified = self.session.stratifies(Mode::MultipleGroups);
+                let mut adjust_changed = false;
                 let state = &mut self.session.multi;
                 let mut post_hoc_changed = false;
                 egui::Grid::new("multi-stats")
                     .num_columns(2)
                     .show(ui, |ui| {
+                        let adjusting = !state.adjust_for.is_empty();
                         rerun |= row(ui, "Statistical test:", |ui| {
-                            let tests = named(&MultiGroupTest::ALL, MultiGroupTest::name);
-                            choose(ui, "multi-test", &mut state.analysis.test, &tests)
+                            let tests = test_options(
+                                &MultiGroupTest::ALL,
+                                state.analysis.test,
+                                adjusting,
+                                MultiGroupTest::name,
+                                |t| t.adjusted_method_for(stratified).map(AdjustedMethod::name),
+                            );
+                            choose_allowed(
+                                ui,
+                                "multi-test",
+                                &mut state.analysis.test,
+                                &tests,
+                                |t| !adjusting || t.can_be_adjusted(),
+                                NOT_ADJUSTABLE,
+                            )
                         });
+                        ui.label("Adjust for:").on_hover_text(ADJUST_HELP);
+                        adjust_changed = adjust_for_control(
+                            ui,
+                            "multi-adjust-for",
+                            &covariate_fields,
+                            &mut state.adjust_for,
+                        );
+                        rerun |= adjust_changed;
+                        ui.end_row();
+                        if let Some(note) = left_out_note(
+                            state.output.as_ref().map(|(p, _)| &p.covariates),
+                            &state.adjust_for,
+                        ) {
+                            ui.label("");
+                            ui.weak(note);
+                            ui.end_row();
+                        }
                         if state.analysis.test.is_matched() {
                             rerun |= row(ui, "Subject field:", |ui| {
                                 choose(ui, "multi-pair-field", &mut state.pair_field, &pair_fields)
@@ -4453,6 +4759,9 @@ impl StampApp {
                             .clicked();
                         ui.end_row();
                     });
+                if adjust_changed {
+                    self.session.fit_test_to_adjustment(Mode::MultipleGroups);
+                }
                 self.view_dirty |= post_hoc_changed;
             }
             Mode::Correlation => {
@@ -4467,6 +4776,8 @@ impl StampApp {
                 }
                 let fields: Vec<(Option<String>, String)> =
                     fields.into_iter().map(|f| (Some(f.clone()), f)).collect();
+                let covariate_fields = self.covariate_fields(Mode::Correlation);
+                let mut adjust_changed = false;
                 let state = &mut self.session.correlation;
                 egui::Grid::new("correlation-stats")
                     .num_columns(2)
@@ -4474,15 +4785,41 @@ impl StampApp {
                         rerun |= row(ui, "Numeric field:", |ui| {
                             choose(ui, "correlation-field", &mut state.field, &fields)
                         });
+                        let adjusting = !state.adjust_for.is_empty();
                         rerun |= row(ui, "Correlation:", |ui| {
-                            let methods = named(&CorrelationMethod::ALL, CorrelationMethod::name);
-                            choose(
+                            let methods = test_options(
+                                &CorrelationMethod::ALL,
+                                state.analysis.method,
+                                adjusting,
+                                CorrelationMethod::name,
+                                CorrelationMethod::adjusted_name,
+                            );
+                            choose_allowed(
                                 ui,
                                 "correlation-method",
                                 &mut state.analysis.method,
                                 &methods,
+                                |m| !adjusting || m.can_be_adjusted(),
+                                NOT_ADJUSTABLE,
                             )
                         });
+                        ui.label("Adjust for:").on_hover_text(ADJUST_HELP);
+                        adjust_changed = adjust_for_control(
+                            ui,
+                            "correlation-adjust-for",
+                            &covariate_fields,
+                            &mut state.adjust_for,
+                        );
+                        rerun |= adjust_changed;
+                        ui.end_row();
+                        if let Some(note) = left_out_note(
+                            state.output.as_ref().map(|(p, _)| &p.covariates),
+                            &state.adjust_for,
+                        ) {
+                            ui.label("");
+                            ui.weak(note);
+                            ui.end_row();
+                        }
                         let mut chosen = state.analysis.correction;
                         if row(ui, "Multiple test correction:", |ui| {
                             choose(ui, "correlation-correction", &mut chosen, &corrections)
@@ -4496,6 +4833,9 @@ impl StampApp {
                             .clicked();
                         ui.end_row();
                     });
+                if adjust_changed {
+                    self.session.fit_test_to_adjustment(Mode::Correlation);
+                }
             }
         }
         if let Some(warning) = self.correction_warning() {

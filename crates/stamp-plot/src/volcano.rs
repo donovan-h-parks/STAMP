@@ -43,6 +43,12 @@ pub struct Data {
     pub log2_of: Option<String>,
 }
 
+/// Name of the effect size of two-group logistic regression.
+pub const ODDS_RATIO: &str = "Odds ratio";
+
+/// Name of the effect size of an adjusted multiple-group test.
+pub const PARTIAL_ETA_SQUARED: &str = "Partial eta-squared";
+
 impl Data {
     pub fn from_sample_results(profile: &SampleProfile, results: &SampleResults) -> Data {
         let ci = results.analysis.ci_method;
@@ -81,25 +87,36 @@ impl Data {
     }
 
     pub fn from_group_results(profile: &GroupProfile, results: &GroupResults) -> Data {
+        // The odds ratios of logistic regression are plotted as their
+        // logarithms, as the ratios of two-sample analyses are.
+        let ratio = results.effect_is_odds_ratio();
         Data {
             points: results
                 .rows
                 .iter()
                 .map(|r| Point {
                     feature: r.feature.clone(),
-                    effect_size: r.effect_size,
+                    effect_size: if ratio {
+                        r.effect_size.log2()
+                    } else {
+                        r.effect_size
+                    },
                     p_value: r.p_value,
                     p_value_corrected: r.p_value_corrected,
                 })
                 .collect(),
-            effect_label: "Difference in mean proportions (%)".to_string(),
+            effect_label: if ratio {
+                format!("log2({ODDS_RATIO})")
+            } else {
+                "Difference in mean proportions (%)".to_string()
+            },
             no_effect: 0.0,
             sides: Some([
                 (profile.group_name1.clone(), group_color(0)),
                 (profile.group_name2.clone(), group_color(1)),
             ]),
             corrected_kind: PValueKind::of(results.correction.method),
-            log2_of: None,
+            log2_of: ratio.then(|| ODDS_RATIO.to_string()),
         }
     }
 
@@ -117,11 +134,18 @@ impl Data {
                     p_value_corrected: r.p_value_corrected,
                 })
                 .collect(),
-            effect_label: format!(
-                "{} ({})",
-                results.analysis.method.name(),
-                results.analysis.method.coefficient_name()
-            ),
+            effect_label: if results.adjustment.is_some() {
+                format!(
+                    "Partial correlation ({})",
+                    results.analysis.method.coefficient_name()
+                )
+            } else {
+                format!(
+                    "{} ({})",
+                    results.analysis.method.name(),
+                    results.analysis.method.coefficient_name()
+                )
+            },
             no_effect: 0.0,
             sides: Some([
                 (format!("samples with a high {field}"), POSITIVE),
@@ -144,7 +168,11 @@ impl Data {
                     p_value_corrected: r.p_value_corrected,
                 })
                 .collect(),
-            effect_label: results.analysis.effect_size.name().to_string(),
+            effect_label: if results.adjustment.is_some() {
+                PARTIAL_ETA_SQUARED.to_string()
+            } else {
+                results.analysis.effect_size.name().to_string()
+            },
             no_effect: 0.0,
             sides: None,
             corrected_kind: PValueKind::of(results.correction.method),

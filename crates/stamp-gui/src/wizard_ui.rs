@@ -101,6 +101,7 @@ fn contents(app: &mut StampApp, ui: &mut egui::Ui) {
             }
             if step == Step::Data {
                 subject_field(app, ui, &facts);
+                covariate_fields(app, ui, &facts);
             }
             cards(app, ui, step, &facts);
         }
@@ -292,6 +293,7 @@ fn short(choice: Choice) -> &'static str {
     match choice {
         Choice::Design(Design::Independent) => "Different subjects",
         Choice::Design(Design::Matched) => "The same subjects",
+        Choice::Design(Design::Adjusted) => "Another variable differs",
         Choice::Data(Data::Typical) => "Most data",
         Choice::Data(Data::SmallOrExtreme) => "Small groups or extreme samples",
         Choice::Data(Data::MostlyAbsent) => "Features absent from most samples",
@@ -416,6 +418,23 @@ fn subject_field(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
         if Some(&field) != app.wizard.subject_field.as_ref() && !field.is_empty() {
             app.wizard.subject_field = Some(field);
         }
+    });
+    ui.add_space(4.0);
+}
+
+/// The fields an adjusted design is adjusted for.
+fn covariate_fields(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
+    if app.wizard.design != Some(Design::Adjusted) {
+        return;
+    }
+    ui.horizontal(|ui| {
+        ui.label("Adjust for:");
+        crate::app::adjust_for_control(
+            ui,
+            "wizard-adjust-for",
+            &facts.covariate_fields,
+            &mut app.wizard.covariates,
+        );
     });
     ui.add_space(4.0);
 }
@@ -723,12 +742,13 @@ fn result(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
 
 /// Rows of a recommendation's settings that [`data_used`] lets the user
 /// choose instead of showing.
-const DATA_ROWS: [&str; 5] = [
+const DATA_ROWS: [&str; 6] = [
     "Samples",
     "Groups",
     "Numeric field",
     "Pair field",
     "Subject field",
+    "Adjust for",
 ];
 
 /// The data an analysis of `mode` uses, each a choice among those the
@@ -799,6 +819,7 @@ fn data_used(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts, mode: Mode, o
                     if matched {
                         subject_row(app, ui, facts, Comparison::TwoGroups, "Pair field:");
                     }
+                    covariate_row(app, ui, facts);
                 }
                 Mode::MultipleGroups => {
                     ui.weak("Groups:");
@@ -807,6 +828,7 @@ fn data_used(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts, mode: Mode, o
                     if matched {
                         subject_row(app, ui, facts, Comparison::MultipleGroups, "Subject field:");
                     }
+                    covariate_row(app, ui, facts);
                 }
                 Mode::Correlation => {
                     ui.weak("Numeric field:");
@@ -895,6 +917,22 @@ fn group_ticks(app: &mut StampApp, ui: &mut egui::Ui, comparison: Option<Compari
             }
         }
     });
+}
+
+/// The fields an adjusted design is adjusted for, in the grid of the data
+/// used.
+fn covariate_row(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
+    if app.wizard.design != Some(Design::Adjusted) {
+        return;
+    }
+    ui.weak("Adjust for:");
+    crate::app::adjust_for_control(
+        ui,
+        "wizard-adjust-for-row",
+        &facts.covariate_fields,
+        &mut app.wizard.covariates,
+    );
+    ui.end_row();
 }
 
 /// The field that pairs or matches the samples, among those that do.
@@ -1113,6 +1151,17 @@ fn draw(painter: &egui::Painter, rect: Rect, choice: Choice, pens: &Pens) {
                 let x = 0.14 + 0.11 * step as f32;
                 let shade = 0.35 + 0.65 * step as f32 / 6.0;
                 painter.circle_filled(at(rect, x, 0.42), 4.0, pens.mix(blue, shade));
+            }
+        }
+        Choice::Design(Design::Adjusted) => {
+            // Two groups, and a variable (rings) more common in the second.
+            dots(painter, rect, 0.36, &COLUMN, blue);
+            dots(painter, rect, 0.64, &COLUMN, orange);
+            let ring = Stroke::new(1.4, green);
+            for (x, ys) in [(0.36, &COLUMN[4..]), (0.64, &COLUMN[1..])] {
+                for y in ys {
+                    painter.circle_stroke(at(rect, x, *y), 6.0, ring);
+                }
             }
         }
         Choice::Design(Design::Matched) => {

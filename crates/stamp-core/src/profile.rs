@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use crate::error::{Result, StampError};
 use crate::metadata::{Groups, Metadata};
 use crate::profile_tree::{ProfileTree, ENTIRE_SAMPLE};
+use crate::stats::adjusted::Covariates;
 
 /// What to do with features that are unclassified at the profile level:
 /// those with "unclassified" in their name, whatever the case of the
@@ -309,6 +310,7 @@ impl ProfileTree {
             field: field.to_string(),
             values: numbered.iter().map(|(_, value)| *value).collect(),
             without_value: metadata.active_samples().len() - numbered.len(),
+            covariates: Covariates::none(),
         })
     }
 
@@ -354,6 +356,7 @@ impl ProfileTree {
             group_name1: group1.to_string(),
             group_name2: name2,
             size1: samples1.len(),
+            covariates: Covariates::none(),
         })
     }
 
@@ -397,6 +400,7 @@ impl ProfileTree {
             profile,
             group_names,
             group_sizes,
+            covariates: Covariates::none(),
         })
     }
 }
@@ -460,6 +464,8 @@ pub struct CorrelationProfile {
     pub values: Vec<f64>,
     /// Active samples left out because the field holds no number for them.
     pub without_value: usize,
+    /// Covariates the analysis is adjusted for (none by default).
+    pub covariates: Covariates,
 }
 
 /// A profile of two groups of samples. The samples of the first group come
@@ -470,9 +476,16 @@ pub struct GroupProfile {
     pub group_name1: String,
     pub group_name2: String,
     size1: usize,
+    /// Covariates the analysis is adjusted for (none by default).
+    pub covariates: Covariates,
 }
 
 impl GroupProfile {
+    /// Size of the first group.
+    pub fn size1(&self) -> usize {
+        self.size1
+    }
+
     pub fn samples_in_group1(&self) -> &[String] {
         &self.profile.sample_names[..self.size1]
     }
@@ -512,9 +525,16 @@ pub struct MultiGroupProfile {
     /// Names of the groups, sorted.
     pub group_names: Vec<String>,
     group_sizes: Vec<usize>,
+    /// Covariates the analysis is adjusted for (none by default).
+    pub covariates: Covariates,
 }
 
 impl MultiGroupProfile {
+    /// Number of samples in each group, in group order.
+    pub fn group_sizes(&self) -> &[usize] {
+        &self.group_sizes
+    }
+
     /// Samples of each group, in group order.
     pub fn samples_in_groups(&self) -> Vec<&[String]> {
         self.split(&self.profile.sample_names)
