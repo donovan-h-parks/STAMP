@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use stamp_core::metadata::Scope;
 use stamp_core::stats::adjusted::{AdjustedMethod, Covariates};
+use stamp_core::stats::ancom::{AncomResult, AncomRun};
 use stamp_core::stats::ci::SampleCi;
 use stamp_core::stats::community_analysis::{
     CommunityAnalysisRun, CommunityDesign, CommunityResults, CommunitySettings,
@@ -205,10 +206,54 @@ pub struct Session {
     pub community: CommunitySettings,
     /// The community analysis of each kind of analysis.
     community_runs: [CommunitySlot; 4],
-    /// Increases whenever community results change, so that plots that
-    /// show them are drawn again.
+    /// Increases whenever community results (or those of ANCOM) change, so
+    /// that plots that show them are drawn again.
     pub community_generation: u64,
+    /// The settings of ANCOM, and its analysis of each kind of analysis of
+    /// groups, run when it is asked for.
+    pub ancom: AncomSettings,
+    ancom_runs: [AncomSlot; 4],
 }
+
+/// What ANCOM is run with: the test applied to the log ratio of every pair
+/// of features, and its significance level.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct AncomSettings {
+    pub test: MultiGroupTest,
+    pub alpha: f64,
+}
+
+impl Default for AncomSettings {
+    fn default() -> Self {
+        AncomSettings {
+            test: MultiGroupTest::Anova,
+            alpha: 0.05,
+        }
+    }
+}
+
+/// What ANCOM gives: its results, or why there are none.
+pub type AncomOutcome = Result<Arc<AncomResult>, String>;
+
+/// ANCOM for one kind of analysis: what it was started from, and its job
+/// or its outcome.
+#[derive(Default)]
+struct AncomSlot {
+    /// The results of the features (their generation) the key was found
+    /// for, so that the profile is hashed once per analysis, not per frame.
+    seen: Option<(u64, AncomSettings)>,
+    key: u64,
+    job: Option<Job<Option<Option<AncomResult>>>>,
+    outcome: Option<AncomOutcome>,
+}
+
+/// Why ANCOM cannot run on some groups.
+pub const ANCOM_UNAVAILABLE: &str =
+    "ANCOM needs two groups with samples, a group of more than one sample, and two features";
+
+/// The message left when ANCOM is cancelled.
+pub const ANCOM_CANCELLED: &str = "ANCOM was cancelled.";
 
 /// What the community analysis gives: its results, or why there are none.
 pub type CommunityOutcome = Result<Arc<CommunityResults>, String>;
@@ -362,6 +407,8 @@ impl Default for Session {
             community: CommunitySettings::default(),
             community_runs: Default::default(),
             community_generation: 0,
+            ancom: AncomSettings::default(),
+            ancom_runs: Default::default(),
         }
     }
 }
@@ -381,6 +428,7 @@ impl Session {
             seed: self.seed,
             community: self.community,
             community_generation: self.community_generation + 1,
+            ancom: self.ancom,
             other_samples_color: self.other_samples_color,
             // Never the same number as for earlier data, so that plots and
             // tables kept by the window for it are not taken for this.
@@ -772,6 +820,73 @@ impl Session {
         }
     }
 
+    /// The field that says which samples belong together (the subject each
+    /// came from), if the design of `mode` is paired or matched.
+    pub fn pair_field(&self, mode: Mode) -> Option<&str> {
+        match mode {
+            Mode::TwoGroups => self.groups.pair_field.as_deref(),
+            Mode::MultipleGroups => self.multi.pair_field.as_deref(),
+            Mode::TwoSamples | Mode::Correlation => None,
+        }
+    }
+
+    /// Say which field pairs (or matches) the samples of the groups of
+    /// `mode`, or with `None` that they are not paired, and fit the test of
+    /// the features to it ([`fit_test_to_pairing`](Self::fit_test_to_pairing)).
+    pub fn set_pair_field(&mut self, mode: Mode, field: Option<String>) {
+        let slot = match mode {
+            Mode::TwoGroups => &mut self.groups.pair_field,
+            Mode::MultipleGroups => &mut self.multi.pair_field,
+            Mode::TwoSamples | Mode::Correlation => return,
+        };
+        if *slot != field {
+            *slot = field;
+            self.fit_test_to_pairing(mode, true);
+            self.invalidate(mode);
+        }
+    }
+
+    /// Make the test of the features of `mode` agree with the design: with
+    /// a field that pairs the samples, the paired form of the test (the
+    /// Friedman test for several groups). Without one, and if `unpair` is
+    /// set (the field has just been cleared), the unpaired form of a paired
+    /// test. Returns true if the test changed.
+    pub fn fit_test_to_pairing(&mut self, mode: Mode, unpair: bool) -> bool {
+        match mode {
+            Mode::TwoGroups => {
+                let test = self.groups.analysis.test;
+                let fitted = match (&self.groups.pair_field, unpair) {
+                    (Some(_), _) => test.paired_form(),
+                    (None, true) => test.unpaired_form(),
+                    (None, false) => test,
+                };
+                self.groups.analysis.test = fitted;
+                fitted != test
+            }
+            Mode::MultipleGroups => {
+                let test = self.multi.analysis.test;
+                let fitted = match (&self.multi.pair_field, unpair) {
+                    (Some(_), _) => MultiGroupTest::Friedman,
+                    (None, true) if test.is_matched() => MultiGroupTest::KruskalWallis,
+                    _ => test,
+                };
+                self.multi.analysis.test = fitted;
+                fitted != test
+            }
+            Mode::TwoSamples | Mode::Correlation => false,
+        }
+    }
+
+    /// The settings the community analysis runs with: those chosen, with
+    /// the correlation of the correlation analysis, which the Mantel test
+    /// and the correlation of diversity with the numeric field use too.
+    pub fn community_settings(&self) -> CommunitySettings {
+        CommunitySettings {
+            correlation: self.correlation.analysis.method,
+            ..self.community
+        }
+    }
+
     /// True if the analysis in `mode` is adjusted for a single categorical
     /// field, so that the rank tests are the stratified ones.
     pub fn stratifies(&self, mode: Mode) -> bool {
@@ -1080,6 +1195,7 @@ impl Session {
                         field,
                         names: vec![profile.group_name1.clone(), profile.group_name2.clone()],
                         of_sample,
+                        subjects: self.community_subjects(mode),
                     },
                     profile.covariates.clone(),
                 ))
@@ -1098,6 +1214,7 @@ impl Session {
                         field,
                         names: profile.group_names.clone(),
                         of_sample,
+                        subjects: self.community_subjects(mode),
                     },
                     profile.covariates.clone(),
                 ))
@@ -1116,6 +1233,35 @@ impl Session {
         }
     }
 
+    /// For the paired or matched groups of the results of `mode`: the
+    /// subject of each sample of the analysis's profile, which lists the
+    /// samples of each group subject by subject. `None` if the groups are
+    /// not paired.
+    pub fn community_subjects(&self, mode: Mode) -> Option<Vec<usize>> {
+        match mode {
+            Mode::TwoGroups => {
+                let (profile, results) = self.groups.output.as_ref()?;
+                results.analysis.test.is_paired().then(|| {
+                    let first = profile.samples_in_group1().len();
+                    (0..profile.profile.sample_names.len())
+                        .map(|i| if i < first { i } else { i - first })
+                        .collect()
+                })
+            }
+            Mode::MultipleGroups => {
+                let (profile, results) = self.multi.output.as_ref()?;
+                results.analysis.test.is_matched().then(|| {
+                    profile
+                        .samples_in_groups()
+                        .iter()
+                        .flat_map(|members| 0..members.len())
+                        .collect()
+                })
+            }
+            Mode::TwoSamples | Mode::Correlation => None,
+        }
+    }
+
     /// Start the community analysis of `mode` if what it is computed from
     /// has changed, and collect its outcome once finished. Returns true
     /// while it runs, so the caller should check again soon. It waits for
@@ -1124,15 +1270,13 @@ impl Session {
         use std::hash::{Hash, Hasher};
         let index = mode_index(mode);
         let numeric = mode == Mode::Correlation;
+        let chosen = self.community_settings();
         // Results for another distance, treatment of the samples or number
         // of permutations are not shown as those of the current settings,
         // even while the analysis of the features runs.
         let slot = &mut self.community_runs[index];
         if let Some(Ok(results)) = &slot.outcome {
-            if !results
-                .settings
-                .same_permutation_tests(&self.community, numeric)
-            {
+            if !results.settings.same_permutation_tests(&chosen, numeric) {
                 *slot = CommunitySlot::default();
                 self.community_generation += 1;
             }
@@ -1162,7 +1306,7 @@ impl Session {
                 self.community.distance,
                 self.community.normalisation,
                 self.community.permutations,
-                numeric.then_some(self.community.correlation),
+                numeric.then_some(chosen.correlation),
             ),
             &self.profile_level,
             format!("{:?}", self.unclassified),
@@ -1179,7 +1323,7 @@ impl Session {
             let (level, unclassified, settings, seed) = (
                 self.profile_level.clone(),
                 self.unclassified,
-                self.community,
+                chosen,
                 self.seed,
             );
             let mut design = Some((design, covariates));
@@ -1242,8 +1386,8 @@ impl Session {
         // Another diversity test (or a job started before it was chosen):
         // the tests of diversity alone are run again, which takes no time.
         if let (Some(Ok(results)), Some((design, covariates))) = (&slot.outcome, &slot.inputs) {
-            if results.settings != self.community {
-                let refreshed = results.with_diversity_tests(design, covariates, self.community);
+            if results.settings != chosen {
+                let refreshed = results.with_diversity_tests(design, covariates, chosen);
                 slot.outcome = Some(Ok(Arc::new(refreshed)));
                 self.community_generation += 1;
             }
@@ -1283,6 +1427,164 @@ impl Session {
     /// cancelled).
     pub fn rerun_community(&mut self, mode: Mode) {
         self.community_runs[mode_index(mode)] = CommunitySlot::default();
+        self.community_generation += 1;
+    }
+
+    /// The abundances ANCOM works on for the results of `mode`
+    /// (`samples[s][f]`) and the group of each sample. `None` without
+    /// results, and for analyses that are not of groups.
+    fn ancom_inputs(&self, mode: Mode) -> Option<(Vec<Vec<f64>>, Vec<usize>)> {
+        let (profile, groups): (&stamp_core::Profile, Vec<usize>) = match mode {
+            Mode::TwoGroups => {
+                let (profile, _) = self.groups.output.as_ref()?;
+                let first = profile.samples_in_group1().len();
+                (
+                    &profile.profile,
+                    (0..profile.profile.sample_names.len())
+                        .map(|i| usize::from(i >= first))
+                        .collect(),
+                )
+            }
+            Mode::MultipleGroups => {
+                let (profile, _) = self.multi.output.as_ref()?;
+                (
+                    &profile.profile,
+                    profile
+                        .samples_in_groups()
+                        .iter()
+                        .enumerate()
+                        .flat_map(|(group, members)| std::iter::repeat_n(group, members.len()))
+                        .collect(),
+                )
+            }
+            Mode::TwoSamples | Mode::Correlation => return None,
+        };
+        let features = profile.features();
+        let samples = (0..profile.sample_names.len())
+            .map(|s| features.iter().map(|f| f.counts[s]).collect())
+            .collect();
+        Some((samples, groups))
+    }
+
+    /// Run ANCOM for the results of `mode` if it is `wanted` (its plot or
+    /// table is shown, or it was asked for) and what it is computed from
+    /// has changed, and collect its outcome once finished. Returns true
+    /// while it runs. Unlike the community tests it is not run unasked: it
+    /// tests the log ratio of every pair of features, which takes a while
+    /// with thousands of features.
+    pub fn update_ancom(&mut self, mode: Mode, wanted: bool) -> bool {
+        use std::hash::{Hash, Hasher};
+        let index = mode_index(mode);
+        if self.is_running(mode) || self.dirty[index] {
+            return false;
+        }
+        let settings = self.ancom;
+        if wanted && self.ancom_runs[index].seen != Some((self.generation, settings)) {
+            let inputs = self.ancom_inputs(mode);
+            let slot = &mut self.ancom_runs[index];
+            slot.seen = Some((self.generation, settings));
+            let Some((samples, groups)) = inputs else {
+                if slot.key != 0 {
+                    *slot = AncomSlot::default();
+                    self.community_generation += 1;
+                }
+                return false;
+            };
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            for row in &samples {
+                for value in row {
+                    value.to_bits().hash(&mut hasher);
+                }
+            }
+            (&groups, format!("{settings:?}")).hash(&mut hasher);
+            let key = hasher.finish().max(1);
+            if slot.key != key {
+                slot.key = key;
+                slot.outcome = None;
+                let mut samples = Some(samples);
+                let mut run: Option<AncomRun> = None;
+                slot.job = Some(Job::spawn_steps(move |progress, out_of_time| {
+                    if run.is_none() {
+                        if !progress.report_stage("Preparing ANCOM", 0, 0) {
+                            return Some(None);
+                        }
+                        match AncomRun::new(
+                            &samples.take()?,
+                            &groups,
+                            settings.test,
+                            settings.alpha,
+                        ) {
+                            Some(new) => run = Some(new),
+                            None => return Some(Some(None)),
+                        }
+                    }
+                    let current = run.as_mut()?;
+                    match current.advance(&mut |done, total| {
+                        if !progress.report_stage("Log ratios of feature", done, total) {
+                            Control::Cancel
+                        } else if out_of_time() {
+                            Control::Pause
+                        } else {
+                            Control::Continue
+                        }
+                    }) {
+                        Step::Done(result) => Some(Some(Some(result))),
+                        Step::Paused => None,
+                        Step::Cancelled => Some(None),
+                    }
+                }));
+                self.community_generation += 1;
+            }
+        }
+        let slot = &mut self.ancom_runs[index];
+        let Some(job) = &slot.job else {
+            return false;
+        };
+        let outcome = match job.poll() {
+            Err(true) => return true,
+            Ok(Some(Some(result))) => Ok(Arc::new(result)),
+            Ok(Some(None)) => Err(ANCOM_UNAVAILABLE.to_string()),
+            Ok(None) => Err(ANCOM_CANCELLED.to_string()),
+            Err(false) => Err("ANCOM stopped unexpectedly.".to_string()),
+        };
+        slot.job = None;
+        slot.outcome = Some(outcome);
+        self.community_generation += 1;
+        false
+    }
+
+    /// The outcome of ANCOM for `mode`, once it has one. It is that of the
+    /// current results and settings only if ANCOM is kept up to date (see
+    /// [`update_ancom`](Self::update_ancom)).
+    pub fn ancom_outcome(&self, mode: Mode) -> Option<&AncomOutcome> {
+        let slot = &self.ancom_runs[mode_index(mode)];
+        // Not shown as the outcome of other results or settings.
+        (slot.seen == Some((self.generation, self.ancom)))
+            .then_some(slot.outcome.as_ref())
+            .flatten()
+    }
+
+    /// What the running ANCOM of `mode` is doing, and how many of how many
+    /// pieces of it are done.
+    pub fn ancom_progress(&self, mode: Mode) -> Option<(String, (usize, usize))> {
+        let job = self.ancom_runs[mode_index(mode)].job.as_ref()?;
+        Some((job.progress().stage(), job.progress().counts()))
+    }
+
+    /// Stop the running ANCOM of `mode`; it is not started again until
+    /// something it is computed from changes, or
+    /// [`rerun_ancom`](Self::rerun_ancom) is called.
+    pub fn cancel_ancom(&mut self, mode: Mode) {
+        let slot = &mut self.ancom_runs[mode_index(mode)];
+        if slot.job.take().is_some() {
+            slot.outcome = Some(Err(ANCOM_CANCELLED.to_string()));
+            self.community_generation += 1;
+        }
+    }
+
+    /// Compute ANCOM for `mode` again (after it was cancelled).
+    pub fn rerun_ancom(&mut self, mode: Mode) {
+        self.ancom_runs[mode_index(mode)] = AncomSlot::default();
         self.community_generation += 1;
     }
 

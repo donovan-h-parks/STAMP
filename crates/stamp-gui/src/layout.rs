@@ -24,7 +24,8 @@ use egui_tiles::{Container, Tile, TileId, Tiles, Tree};
 ///    the window's width).
 /// 4: the Profile table added, as a tab along the bottom.
 /// 5: the Community table added, as a tab along the bottom.
-pub const LAYOUT_VERSION: u32 = 5;
+/// 6: the ANCOM table added, as a tab along the bottom.
+pub const LAYOUT_VERSION: u32 = 6;
 
 /// The gap between frames, in points.
 const GAP: f32 = 2.0;
@@ -47,6 +48,8 @@ pub enum Frame {
     ProfileTable,
     /// The table of the community analysis.
     Community,
+    /// The table of ANCOM.
+    Ancom,
     ConfigurePlot,
     /// The assistant panel, with a tab for each assistant program running
     /// (Claude Code, OpenCode, Antigravity); named for the first, as saved
@@ -55,7 +58,7 @@ pub enum Frame {
 }
 
 impl Frame {
-    pub const ALL: [Frame; 10] = [
+    pub const ALL: [Frame; 11] = [
         Frame::Plot,
         Frame::Profile,
         Frame::Statistics,
@@ -64,6 +67,7 @@ impl Frame {
         Frame::Results,
         Frame::ProfileTable,
         Frame::Community,
+        Frame::Ancom,
         Frame::ConfigurePlot,
         Frame::ClaudeCode,
     ];
@@ -79,6 +83,7 @@ impl Frame {
             Frame::Results => "Results table",
             Frame::ProfileTable => "Profile table",
             Frame::Community => "Community table",
+            Frame::Ancom => "ANCOM table",
             Frame::ConfigurePlot => "Configure plot",
             Frame::ClaudeCode => "Assistant",
         }
@@ -94,7 +99,8 @@ impl Frame {
 /// Configure plot as tabs on the left; the
 /// plot, then the Feature table, then the assistant (hidden until an
 /// assistant is opened) to its right; the Metadata table, the Results table,
-/// the Profile table and the Community table as tabs along the bottom.
+/// the Profile table, the Community table and the ANCOM table as tabs along
+/// the bottom.
 pub fn default_tree() -> Tree<Frame> {
     let mut tiles = Tiles::default();
     let tabs = |tiles: &mut Tiles<Frame>, frames: &[Frame]| {
@@ -115,6 +121,7 @@ pub fn default_tree() -> Tree<Frame> {
             Frame::Results,
             Frame::ProfileTable,
             Frame::Community,
+            Frame::Ancom,
         ],
     );
     let top = tiles.insert_horizontal_tile(vec![left, plot, features, assistant]);

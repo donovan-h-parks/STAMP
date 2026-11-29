@@ -279,7 +279,7 @@ fn community_results(
 
 /// The groups of a profile of several groups, as the community analysis
 /// takes them.
-fn groups_design(field: &str, profile: &MultiGroupProfile) -> CommunityDesign {
+fn groups_design(field: &str, profile: &MultiGroupProfile, matched: bool) -> CommunityDesign {
     CommunityDesign::Groups {
         field: field.to_string(),
         names: profile.group_names.clone(),
@@ -289,7 +289,18 @@ fn groups_design(field: &str, profile: &MultiGroupProfile) -> CommunityDesign {
             .enumerate()
             .flat_map(|(group, members)| std::iter::repeat_n(group, members.len()))
             .collect(),
+        subjects: matched.then(|| matched_subjects(profile)),
     }
+}
+
+/// The subject of each sample of a profile of matched groups, which lists
+/// the samples of every group subject by subject.
+fn matched_subjects(profile: &MultiGroupProfile) -> Vec<usize> {
+    profile
+        .samples_in_groups()
+        .iter()
+        .flat_map(|members| 0..members.len())
+        .collect()
 }
 
 /// Test whole communities, without drawing a plot: the table of the
@@ -302,8 +313,11 @@ fn community(args: CommunityCommandArgs) -> CliResult {
     let method: CorrelationMethod = args.method.into();
     let settings = args.community.settings(method);
     let (samples, design, covariates) = if args.numeric {
-        if !args.groups.is_empty() {
+        if !args.groups.is_empty() || args.group1.is_some() {
             return Err("--group compares groups; it cannot be used with --numeric".to_string());
+        }
+        if args.pair_field.is_some() {
+            return Err("--pair-field pairs groups; it cannot be used with --numeric".to_string());
         }
         let metadata = load_metadata(
             &tree,
@@ -344,18 +358,82 @@ fn community(args: CommunityCommandArgs) -> CliResult {
             },
             covariates,
         )
+    } else if let Some(group1) = &args.group1 {
+        // Two groups, the second all other samples unless it is named.
+        let metadata = load_metadata(
+            &tree,
+            &args.metadata.metadata,
+            &args.metadata.excluded_samples,
+            &args.metadata.sample_filter,
+        )?;
+        let field = &args.metadata.field;
+        let compared: Vec<String> = std::iter::once(group1.clone())
+            .chain(args.group2.clone())
+            .collect();
+        let scope = match &args.group2 {
+            Some(_) => Scope::Groups {
+                field,
+                names: &compared,
+            },
+            None => Scope::Every,
+        };
+        let (metadata, left_out) = adjusted_metadata(metadata, &args.adjust_for, field, scope)?;
+        let mut groups = groups_of(&metadata, field)?;
+        if let Some(pair_field) = &args.pair_field {
+            let second = args
+                .group2
+                .as_deref()
+                .ok_or("paired groups need two named groups: give --group2")?;
+            let pairing = core(metadata.paired_groups(&groups, group1, second, pair_field))
+                .map_err(|e| with_group_names(e, &groups))?;
+            eprintln!("Paired by {pair_field}: {}.", pairing.summary());
+            groups = pairing.groups;
+        }
+        let (parent_level, _) = levels(&tree, &args.profile);
+        let profile = core(tree.group_profile(
+            &groups,
+            group1,
+            match args.group2.as_deref() {
+                Some(name) => SecondGroup::Named(name),
+                None => SecondGroup::AllOtherSamples,
+            },
+            parent_level,
+            profile_level,
+            unclassified,
+        ))
+        .map_err(|e| with_group_names(e, &groups))?;
+        let first = profile.samples_in_group1().len();
+        let samples = profile.profile.sample_names.clone();
+        if first == 0 || first == samples.len() {
+            return Err("both groups need at least one sample".to_string());
+        }
+        let covariates = covariates(&metadata, &args.adjust_for, &profile.profile, left_out)?;
+        let design = CommunityDesign::Groups {
+            field: field.clone(),
+            names: vec![profile.group_name1.clone(), profile.group_name2.clone()],
+            of_sample: (0..samples.len())
+                .map(|i| usize::from(i >= first))
+                .collect(),
+            // Paired: sample i of each group is of pair i.
+            subjects: args.pair_field.is_some().then(|| {
+                (0..samples.len())
+                    .map(|i| if i < first { i } else { i - first })
+                    .collect()
+            }),
+        };
+        (samples, design, covariates)
     } else {
         let (profile, _) = multi_group_profile_and_metadata(
             &tree,
             &args.profile,
             &args.metadata,
             &args.groups,
-            None,
+            args.pair_field.as_deref(),
             &args.adjust_for,
         )?;
         (
             profile.profile.sample_names.clone(),
-            groups_design(&args.metadata.field, &profile),
+            groups_design(&args.metadata.field, &profile, args.pair_field.is_some()),
             profile.covariates.clone(),
         )
     };
@@ -1076,6 +1154,14 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
                 community_figure(
                     kind,
                     &profile.covariates,
+                    // Paired: sample i of each group is of pair i.
+                    test.is_paired().then(|| {
+                        (0..samples.len())
+                            .map(|i| if i < first { i } else { i - first })
+                            .collect()
+                    }),
+                    args.boxes.box_pairs,
+                    None,
                     &tree,
                     samples,
                     profile_level,
@@ -1558,6 +1644,9 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
             | PlotTypeArg::DistanceBox) => community_figure(
                 kind,
                 &profile.covariates,
+                test.is_matched().then(|| matched_subjects(&profile)),
+                false,
+                None,
                 &tree,
                 &profile.profile.sample_names,
                 levels(&tree, &args.profile).1,
@@ -1889,41 +1978,116 @@ fn correlation(args: CorrelationArgs) -> CliResult {
                     },
                 )
             }
+            PlotTypeArg::Ordination => {
+                // Coloured by the numeric field unless asked otherwise; the
+                // groups of --group-field, if any, give the shapes.
+                use stamp_plot::ordination_style::{resolve, ColorSource};
+                let samples = &profile.profile.sample_names;
+                let (sample_groups, groups) =
+                    field_groups(&metadata, args.group_field.as_deref(), samples)?;
+                let color = match ColorSource::parse(&args.ordination.color_by)
+                    .map_err(|e| format!("--color-by {e}"))?
+                {
+                    ColorSource::Group => ColorSource::Field(args.field.clone()),
+                    other => other,
+                };
+                let styling = resolve(
+                    &color,
+                    args.ordination.shape_by.as_deref(),
+                    Some(&metadata),
+                    Some(&profile.profile),
+                    None,
+                    args.group_field.as_deref(),
+                )?;
+                community_figure(
+                    PlotTypeArg::Ordination,
+                    &profile.covariates,
+                    None,
+                    false,
+                    Some(&profile.values),
+                    &tree,
+                    samples,
+                    profile_level,
+                    args.profile.unclassified.into(),
+                    sample_groups,
+                    groups,
+                    plot,
+                    args.seed,
+                    &args.ordination,
+                    (&metadata, &args.field),
+                    styling,
+                )?
+            }
+            kind @ (PlotTypeArg::Composition | PlotTypeArg::RankAbundance) => {
+                // One row of samples, in the order of the numeric field.
+                use stamp_plot::composition;
+                let samples = profile.profile.sample_names.len();
+                let mut data = composition::Data::from_profile(
+                    &profile.profile,
+                    vec![0; samples],
+                    vec![format!("Samples by {}", profile.field)],
+                );
+                data.sort_keys = profile.values.iter().map(|v| v.to_string()).collect();
+                if kind == PlotTypeArg::Composition {
+                    composition::plot(
+                        &data,
+                        &composition::Options {
+                            width: plot.plot_width,
+                            height: plot.plot_height.unwrap_or(5.0),
+                            sample_order: composition::SampleOrder::MetadataField,
+                            ..Default::default()
+                        },
+                    )
+                } else {
+                    proportion_figure(kind, &data, plot)?
+                }
+            }
+            PlotTypeArg::Rarefaction => {
+                let samples = &profile.profile.sample_names;
+                let (sample_groups, groups) =
+                    field_groups(&metadata, args.group_field.as_deref(), samples)?;
+                rarefaction_figure(
+                    &tree,
+                    samples,
+                    profile_level,
+                    args.profile.unclassified.into(),
+                    sample_groups,
+                    groups,
+                    plot,
+                )?
+            }
+            PlotTypeArg::Heatmap => {
+                // The samples in the order of the numeric field (as they
+                // are drawn with --heatmap-column-order original), with the
+                // groups of --group-field in the colour bar.
+                use stamp_plot::heatmap;
+                let samples = &profile.profile.sample_names;
+                let (sample_groups, groups) =
+                    field_groups(&metadata, args.group_field.as_deref(), samples)?;
+                let names: Vec<String> = rows.iter().map(|r| r.feature.clone()).collect();
+                let mut data = heatmap::Data::from_profile(
+                    &profile.profile,
+                    sample_groups,
+                    groups,
+                    Some(&names),
+                    false,
+                );
+                let mut order: Vec<usize> = (0..profile.values.len()).collect();
+                order.sort_by(|&a, &b| profile.values[a].total_cmp(&profile.values[b]));
+                data.samples = order.iter().map(|&i| data.samples[i].clone()).collect();
+                data.sample_groups = order.iter().map(|&i| data.sample_groups[i]).collect();
+                for row in &mut data.values {
+                    *row = order.iter().map(|&i| row[i]).collect();
+                }
+                heatmap::plot(
+                    &data,
+                    &heatmap_options(plot, &args.heatmap, plot.plot_height.unwrap_or(7.0))?,
+                )
+            }
             PlotTypeArg::Map => {
                 let samples = &profile.profile.sample_names;
-                let (sample_groups, groups) = match &args.group_field {
-                    Some(field) => {
-                        let groups = groups_of(&metadata, field)?;
-                        let mut names: Vec<String> = groups.names().map(str::to_string).collect();
-                        let sample_groups = samples
-                            .iter()
-                            .map(|sample| {
-                                names
-                                    .iter()
-                                    .position(|g| {
-                                        groups
-                                            .samples(g)
-                                            .is_some_and(|members| members.contains(sample))
-                                    })
-                                    .unwrap_or(usize::MAX)
-                            })
-                            .collect::<Vec<_>>();
-                        // Samples outside every group are put in one of
-                        // their own.
-                        let sample_groups = if sample_groups.contains(&usize::MAX) {
-                            names.push("No group".to_string());
-                            let last = names.len() - 1;
-                            sample_groups
-                                .into_iter()
-                                .map(|g| if g == usize::MAX { last } else { g })
-                                .collect()
-                        } else {
-                            sample_groups
-                        };
-                        (sample_groups, names)
-                    }
-                    None => (vec![0; samples.len()], vec!["Samples".to_string()]),
-                };
+                let (sample_groups, groups) =
+                    field_groups(&metadata, args.group_field.as_deref(), samples)?;
                 map_figure(
                     &profile.profile,
                     &sample_groups,
@@ -2446,6 +2610,46 @@ fn unavailable(kind: PlotTypeArg, context: &str) -> String {
     format!("the {name} plot is not available for {context}")
 }
 
+/// The group of each of some samples by a metadata field, and the names of
+/// the groups; samples in no group are put in a last group, "No group".
+/// Without a field, one group, "Samples".
+fn field_groups(
+    metadata: &Metadata,
+    field: Option<&str>,
+    samples: &[String],
+) -> CliResult<(Vec<usize>, Vec<String>)> {
+    let Some(field) = field else {
+        return Ok((vec![0; samples.len()], vec!["Samples".to_string()]));
+    };
+    let groups = groups_of(metadata, field)?;
+    let mut names: Vec<String> = groups.names().map(str::to_string).collect();
+    let sample_groups: Vec<usize> = samples
+        .iter()
+        .map(|sample| {
+            names
+                .iter()
+                .position(|g| {
+                    groups
+                        .samples(g)
+                        .is_some_and(|members| members.contains(sample))
+                })
+                .unwrap_or(usize::MAX)
+        })
+        .collect();
+    if !sample_groups.contains(&usize::MAX) {
+        return Ok((sample_groups, names));
+    }
+    names.push("No group".to_string());
+    let last = names.len() - 1;
+    Ok((
+        sample_groups
+            .into_iter()
+            .map(|g| if g == usize::MAX { last } else { g })
+            .collect(),
+        names,
+    ))
+}
+
 /// The measure of the alpha diversity plots.
 fn alpha_metric_of(plot: &PlotArgs) -> stamp_core::stats::diversity::AlphaMetric {
     use stamp_core::stats::diversity::AlphaMetric;
@@ -2457,7 +2661,12 @@ fn alpha_metric_of(plot: &PlotArgs) -> stamp_core::stats::diversity::AlphaMetric
     }
 }
 
-/// One of the plots of whole communities. The community tests the plot
+/// One of the plots of whole communities; `subjects` gives the subject of
+/// each sample when the groups are paired or matched (their samples then
+/// listed subject by subject; `join_pairs` joins the two samples of each
+/// pair in the alpha diversity plot), and `numeric` the number of each sample when
+/// the analysis is a correlation with a numeric field (`explain.1`), which
+/// the community tests are then against. The community tests the plot
 /// shows (PCoA and NMDS: PERMANOVA, ANOSIM and PERMDISP; the distance box
 /// plot: PERMDISP), or the permutation tests of db-RDA and CCA, are also
 /// reported. `covariates` (in the order of the samples) adjust the
@@ -2468,6 +2677,9 @@ fn alpha_metric_of(plot: &PlotArgs) -> stamp_core::stats::diversity::AlphaMetric
 fn community_figure(
     kind: PlotTypeArg,
     covariates: &Covariates,
+    subjects: Option<Vec<usize>>,
+    join_pairs: bool,
+    numeric: Option<&[f64]>,
     tree: &ProfileTree,
     samples: &[String],
     profile_level: &str,
@@ -2490,16 +2702,26 @@ fn community_figure(
         width: plot.plot_width,
         height: plot.plot_height.unwrap_or(6.0),
         style: plot.box_style.into(),
+        show_pairs: join_pairs,
         ..Default::default()
     };
     // The community tests of the samples and groups of the analysis, which
     // the unconstrained ordinations and the distance box plot show.
     let tests = match (kind, method.constrained()) {
         (PlotTypeArg::Ordination, None) | (PlotTypeArg::DistanceBox, _) => {
-            let design = CommunityDesign::Groups {
-                field: explain.1.to_string(),
-                names: groups.clone(),
-                of_sample: sample_groups.clone(),
+            // Samples along a numeric field (a correlation) are tested
+            // against it; otherwise the groups are compared.
+            let design = match numeric {
+                Some(values) => CommunityDesign::Numeric {
+                    field: explain.1.to_string(),
+                    values: values.to_vec(),
+                },
+                None => CommunityDesign::Groups {
+                    field: explain.1.to_string(),
+                    names: groups.clone(),
+                    of_sample: sample_groups.clone(),
+                    subjects: subjects.clone(),
+                },
             };
             Some(community_results(
                 tree,
@@ -2546,7 +2768,13 @@ fn community_figure(
     Ok(match kind {
         PlotTypeArg::AlphaDiversity => {
             let metric = alpha_metric_of(plot);
-            let test = community_plots::alpha_test(&community, metric, covariates, &settings);
+            let test = community_plots::alpha_test(
+                &community,
+                metric,
+                covariates,
+                &settings,
+                subjects.as_deref(),
+            );
             if !test.p_value.is_nan() {
                 eprintln!(
                     "{}: p = {} ({})",
@@ -2555,7 +2783,14 @@ fn community_figure(
                     test.test
                 );
             }
-            community_plots::alpha_plot(&community, metric, covariates, &settings, &boxes)
+            community_plots::alpha_plot(
+                &community,
+                metric,
+                covariates,
+                &settings,
+                subjects.as_deref(),
+                &boxes,
+            )
         }
         kind => {
             use community_plots::{CommunityJob, CommunityOutput, CommunityRun};
@@ -2914,6 +3149,14 @@ fn ancom_figure(
 
 /// ANCOM between groups, written as a table.
 fn ancom(args: AncomArgs) -> CliResult {
+    let test: stamp_core::stats::multi_group::MultiGroupTest = args.test.into();
+    if !stamp_core::stats::ancom::TESTS.contains(&test) {
+        return Err(format!(
+            "ANCOM tests the log ratio of every pair of features between independent groups: \
+             --test must be anova, welch-anova or kruskal-wallis ({} does not apply)",
+            test.name()
+        ));
+    }
     let tree = load_profile(&args.profile.profile, args.profile.profile_format)?;
     let profile = multi_group_profile(&tree, &args.profile, &args.metadata, &args.groups, None)?;
     let sample_groups: Vec<usize> = profile
@@ -2922,12 +3165,7 @@ fn ancom(args: AncomArgs) -> CliResult {
         .enumerate()
         .flat_map(|(group, members)| std::iter::repeat_n(group, members.len()))
         .collect();
-    let result = run_ancom(
-        &profile.profile,
-        &sample_groups,
-        args.test.into(),
-        args.alpha,
-    )?;
+    let result = run_ancom(&profile.profile, &sample_groups, test, args.alpha)?;
     eprintln!(
         "ANCOM: {} of {} features differ between the groups.",
         result.rejected(),

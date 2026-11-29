@@ -108,6 +108,42 @@ impl CommunityTest {
         permutations: usize,
         ordination: Option<&Ordination>,
     ) -> PermutationRun {
+        self.start_within(distances, groups, permutations, ordination, None)
+    }
+
+    /// [`start`](Self::start) for samples in blocks: `blocks[i]` is the
+    /// block of sample `i` (the subject it came from, for paired or matched
+    /// groups), and the groups are permuted only among the samples of each
+    /// block, as vegan's `strata` does. The statistic is the same; what
+    /// changes is what it is compared with: the samples of a subject are
+    /// exchangeable with each other, not with those of other subjects.
+    pub fn start_within(
+        self,
+        distances: &DistanceMatrix,
+        groups: &[usize],
+        permutations: usize,
+        ordination: Option<&Ordination>,
+        blocks: Option<&[usize]>,
+    ) -> PermutationRun {
+        let mut run = self.start_free(distances, groups, permutations, ordination);
+        if let Some(blocks) = blocks.filter(|b| b.len() == groups.len()) {
+            let count = blocks.iter().copied().max().map_or(0, |b| b + 1);
+            let mut members = vec![Vec::new(); count];
+            for (sample, &block) in blocks.iter().enumerate() {
+                members[block].push(sample);
+            }
+            run.blocks = Some(members);
+        }
+        run
+    }
+
+    fn start_free(
+        self,
+        distances: &DistanceMatrix,
+        groups: &[usize],
+        permutations: usize,
+        ordination: Option<&Ordination>,
+    ) -> PermutationRun {
         let n = distances.size();
         let group_count = groups.iter().copied().max().map_or(0, |g| g + 1);
         let undefined = PermutationTest {
@@ -283,6 +319,7 @@ impl CommunityTest {
             // count.
             threshold: observed - 1e-9 * observed.abs().max(1e-300),
             shuffled: groups.to_vec(),
+            blocks: None,
             as_extreme: 1,
             done: 0,
             permutations,
@@ -303,6 +340,9 @@ pub struct PermutationRun {
     threshold: f64,
     /// The grouping, shuffled once per permutation.
     shuffled: Vec<usize>,
+    /// The samples of each block, if the grouping is shuffled only within
+    /// blocks.
+    blocks: Option<Vec<Vec<usize>>>,
     /// Groupings with a statistic at least as large, the real one included.
     as_extreme: usize,
     done: usize,
@@ -318,6 +358,7 @@ impl PermutationRun {
             observed: result.statistic,
             threshold: 0.0,
             shuffled: Vec::new(),
+            blocks: None,
             as_extreme: 0,
             done: 0,
             permutations: result.permutations,
@@ -341,8 +382,20 @@ impl PermutationRun {
                 Control::Pause => return Step::Paused,
                 Control::Cancel => return Step::Cancelled,
             }
-            for i in (1..self.shuffled.len()).rev() {
-                self.shuffled.swap(i, random_index(rng, i + 1));
+            match &self.blocks {
+                None => {
+                    for i in (1..self.shuffled.len()).rev() {
+                        self.shuffled.swap(i, random_index(rng, i + 1));
+                    }
+                }
+                Some(blocks) => {
+                    for members in blocks {
+                        for i in (1..members.len()).rev() {
+                            self.shuffled
+                                .swap(members[i], members[random_index(rng, i + 1)]);
+                        }
+                    }
+                }
             }
             if statistic(&self.shuffled) >= self.threshold {
                 self.as_extreme += 1;
@@ -381,6 +434,8 @@ pub struct PairwiseTest {
 /// depend on where it pauses.
 pub struct PairwiseRun {
     test: CommunityTest,
+    /// The block of each sample, if the groups are permuted within blocks.
+    blocks: Option<Vec<usize>>,
     /// The samples of each group.
     members: Vec<Vec<usize>>,
     /// The pairs of groups, in order.
@@ -410,12 +465,21 @@ impl PairwiseRun {
             .collect();
         PairwiseRun {
             test,
+            blocks: None,
             members,
             pairs,
             permutations,
             finished: Vec::new(),
             current: None,
         }
+    }
+
+    /// The same tests with the groups permuted only within blocks
+    /// (`blocks[i]` is the block of sample `i`; see
+    /// [`CommunityTest::start_within`]).
+    pub fn within(mut self, blocks: Option<&[usize]>) -> PairwiseRun {
+        self.blocks = blocks.map(<[usize]>::to_vec);
+        self
     }
 
     /// The number of pairs of groups.
@@ -437,6 +501,7 @@ impl PairwiseRun {
             let (a, b) = self.pairs[self.finished.len()];
             let before = self.finished.len() * self.permutations;
             let members = &self.members;
+            let blocks = &self.blocks;
             let (test, permutations) = (self.test, self.permutations);
             let run = self.current.get_or_insert_with(|| {
                 let samples: Vec<usize> = members[a].iter().chain(&members[b]).copied().collect();
@@ -446,7 +511,10 @@ impl PairwiseRun {
                 let groups: Vec<usize> = (0..samples.len())
                     .map(|i| usize::from(i >= members[a].len()))
                     .collect();
-                test.start(&subset, &groups, permutations, None)
+                let within: Option<Vec<usize>> = blocks
+                    .as_ref()
+                    .map(|blocks| samples.iter().map(|&s| blocks[s]).collect());
+                test.start_within(&subset, &groups, permutations, None, within.as_deref())
             });
             match run.advance(rng, &mut |done, _| pace(before + done, total)) {
                 Step::Done(result) => {

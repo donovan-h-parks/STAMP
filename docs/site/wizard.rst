@@ -50,14 +50,25 @@ The questions
    * *What are the samples made of?* (a description, with no test)
    * *Were the samples sequenced deeply enough?*
 
-   Only "Which features differ?" between groups needs the two further
-   questions; every other question leads straight to a recommendation.
+   Three questions about groups go on to the design (question 3), since
+   their tests depend on it: which features differ, whether the communities
+   differ, and whether diversity differs. So does "Which features rise or
+   fall with the variable?". Only "Which features differ?" also needs
+   question 4; every other question leads straight to a recommendation.
 
 3. **Were the same subjects sampled in every group?** Different subjects in
    each group (patients and controls), or the same subjects in every group
    (before and after a treatment). The second can be chosen when a metadata
    field names the subject of each sample; the wizard finds the fields that
    do, and how many subjects each one matches.
+
+   The answer is the design of the analysis, the **Design** section of the
+   Statistics panel, which the recommendation sets (see :ref:`design`):
+   *Samples paired by* for the same subjects, *Adjust for* for the third
+   answer below, and neither for different subjects. The tests of features
+   and the community tests both follow it, so the same answer leads to the
+   paired t-test for features, to a PERMANOVA permuted within subjects for
+   communities, and to a paired test of diversity.
 
    The third answer, *No, but another variable differs between the groups*,
    is for different subjects in groups that also differ in something else
@@ -66,6 +77,14 @@ The questions
    (see :ref:`adjusting`). **Adjust for**, above the next question's
    choices and again on the last page, chooses the metadata fields that
    hold it; any field but the group field can be chosen, numeric or not.
+   Until a field is chosen the recommendation cannot be set up or its plots
+   shown, and it says so. For communities the adjusted design leads to the
+   multi-factor PERMANOVA, and for diversity to the adjusted rank test.
+
+   For samples along a measured variable there are no groups to pair, so
+   the question is only whether another variable should be allowed for:
+   *No* leads to Spearman's rank correlation, *another variable* to the
+   partial correlation (Pearson), adjusted for the fields chosen.
 
 4. **What kind of difference, in what kind of data?**
 
@@ -165,14 +184,18 @@ The tests at a glance
 table instead of as questions: a row for each test, under what it is for
 (compare two samples, two groups, three or more groups, presence or
 absence, find relationships, compare whole communities), with when to use
-it, what it does and what it assumes. It suits those who already have a
+it, what it does and what it assumes. The adjusted methods have rows of
+their own (the linear model, the stratified rank tests and ordinal
+regression, logistic regression, the partial correlation and the
+multi-factor PERMANOVA), and the Mantel test is listed with the other
+tests of whole communities. It suits those who already have a
 test in mind and want to check that it fits, or to see what else there is.
 
 .. figure:: images/gui_wizard_glance.png
    :width: 100%
 
-   The start of the table for the enterotype example. The paired tests are
-   greyed: no metadata field says which samples came from the same subject.
+   The start of the table for the enterotype example, with the adjusted
+   methods listed after the tests they stand in for.
 
 As with the questions, a test that the loaded data cannot support is greyed
 and says why. *Show* beside a test opens its recommendation, the same page
@@ -215,6 +238,16 @@ Where each path leads
    * -
      - The same subjects; found in more samples
      - McNemar's test (presence/absence)
+   * -
+     - Another variable differs; most data
+     - Linear model
+   * -
+     - Another variable differs; small groups or extreme samples
+     - Stratified Wilcoxon test (one categorical field) or ordinal
+       regression
+   * -
+     - Another variable differs; found in more samples, or absent from most
+     - Logistic regression (Firth)
    * - Multiple groups
      - Different subjects; most data
      - ANOVA with Tukey-Kramer; Welch's ANOVA with Games-Howell if the
@@ -229,6 +262,10 @@ Where each path leads
    * -
      - The same subjects
      - Friedman test with Wilcoxon signed-rank (Holm)
+   * -
+     - Another variable differs
+     - Linear model, stratified Kruskal-Wallis test or ordinal regression,
+       or logistic regression (Firth), as for two groups
    * - Two or multiple groups
      - A few features dominate
      - The test for "most data" (or the matched test), with the centred
@@ -237,15 +274,31 @@ Where each path leads
      - Which features occur together?
      - Co-occurrence heatmap
    * -
-     - Do the communities differ?
+     - Do the communities differ? Different subjects
      - Ordination plot (PCoA) with PERMANOVA, ANOSIM and PERMDISP (and
        pairwise PERMANOVA for multiple groups); distance box plot. NMDS, db-RDA
        and CCA are given as alternatives
    * -
-     - Does diversity differ?
+     - Do the communities differ? The same subjects
+     - The same plots and tests, permuted within subjects (*Samples paired
+       by* is set)
+   * -
+     - Do the communities differ? Another variable differs
+     - Multi-factor PERMANOVA of the groups given the fields chosen
+       (*Adjust for* is set), with the tests of the groups alone
+   * -
+     - Does diversity differ? Different subjects
      - Alpha diversity plot with a Mann-Whitney (two groups) or Kruskal-Wallis
        H-test (more), the diversity test of the community tests, which it
-       sets; the test of the features is left as it is
+       sets
+   * -
+     - Does diversity differ? The same subjects
+     - Alpha diversity plot with the Wilcoxon signed-rank test (two groups)
+       or the Friedman test (more)
+   * -
+     - Does diversity differ? Another variable differs
+     - Alpha diversity plot with the stratified rank test or ordinal
+       regression
    * -
      - What are the samples made of?
      - Composition bar plot, heatmaps, prevalence-abundance, shared
@@ -254,17 +307,27 @@ Where each path leads
      - Sequenced deeply enough?
      - Rarefaction curves
    * - Measured variable
-     - Which features rise or fall?
+     - Which features rise or fall? No other variable
      - Spearman rank correlation
+   * -
+     - Which features rise or fall? Another variable varies with it
+     - Partial correlation (Pearson)
    * -
      - Which features occur together?
      - Co-occurrence heatmap
    * -
      - Do the communities differ?
-     - Mantel test plot
+     - Mantel test plot; ordination plot coloured by the variable
    * -
      - Does diversity differ?
      - Alpha diversity scatter plot
+   * -
+     - What are the samples made of?
+     - Composition bar plot along the variable, heatmap, rank-abundance,
+       map
+   * -
+     - Sequenced deeply enough?
+     - Rarefaction curves
 
 The reasons behind these choices are given in :doc:`choosing_a_test`, and
 the tests themselves are explained in :doc:`statistics`.

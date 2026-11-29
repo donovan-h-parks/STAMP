@@ -46,8 +46,10 @@ Plot (centre)
 Beneath the plot are:
 
 * the **plot selector**, listing the plots available for the current kind of
-  analysis under six headings, by the question they answer (see
-  :doc:`plots`);
+  analysis under five headings, by the analysis whose results they show:
+  the tests of the features (all features, or the selected one), the
+  community tests, plots that describe the samples without a test, and the
+  other analyses, ANCOM and co-occurrence (see :doc:`plots`);
 * **Zoom**, which enlarges the plot on screen without changing its size when
   saved. The percentage beside the slider is the zoom; click it to type
   one (50% to 400%);
@@ -90,8 +92,13 @@ Statistics (left, a tab)
 
 The tabs at the top choose the kind of analysis: **Multiple groups**, **Two
 groups**, **Two samples** or **Correlation** (see :doc:`analyses`). Below
-them:
+them, from top to bottom:
 
+* **Design** (when metadata is loaded; not for two samples): how the
+  samples belong together. **Samples paired by** names the field that says
+  which samples came from the same subject, which makes every test a
+  paired one; **Adjust for** names other fields the tests should take into
+  account (see :ref:`design`).
 * **Statistics**: the samples or groups compared, the statistical test, the
   confidence interval method and coverage, and the multiple-test correction.
   *Correction info* summarises the correction (for example, the estimated
@@ -103,6 +110,9 @@ them:
   PERMDISP, the Mantel test, alpha diversity), their distance, treatment of
   the samples, permutations and diversity test, and their main results;
   **Community table** lists them all (see :ref:`community-analysis`).
+* **ANCOM** (two groups, multiple groups; folded away until opened): the
+  test and significance level of ANCOM, **Run ANCOM**, and the **ANCOM
+  table** (see :ref:`ancom-analysis`).
 
 Progress and cancelling
 -----------------------
@@ -122,8 +132,12 @@ bar at the bottom of the window, with a **Cancel** button:
   they run again when a setting changes, or with **Run again** in the
   Community section. Meanwhile the ordination plot says *Community tests:
   computing...* above the samples.
+* **ANCOM.** Once asked for (**Run ANCOM**, or showing its plot or table),
+  ANCOM runs after the analysis has results. The status bar shows *ANCOM:*
+  with a progress bar and a **Cancel** button; once cancelled, **Run
+  again** in the ANCOM section starts it again.
 * **Slow plots.** The ordination plot (PCoA, NMDS, and db-RDA and CCA with
-  their tests), the distance box, Mantel and ANCOM plots compute distances,
+  their tests) and the distance box plot compute distances,
   ordinations and permutation tests that take several seconds for hundreds
   of samples (NMDS of 1,300 samples takes about ten seconds on the
   desktop). If the plot is still being computed after a moment, the plot
@@ -189,6 +203,10 @@ Tables
   the window: every test of the groups and of each pair of groups, the
   Mantel test, the multi-factor PERMANOVA and the test of each diversity
   measure, with **Download** to save it (see :ref:`community-analysis`).
+* **View > ANCOM table** shows the result of ANCOM for every feature along
+  the bottom of the window (its W, whether it is called different, and its
+  effect size), and runs ANCOM if it has not been run (see
+  :ref:`ancom-analysis`).
 * **View > Assistant** (desktop application) shows or hides the assistant
   panel on the right of the window, with a tab for each assistant open
   (OpenCode, Claude Code, Google Antigravity); see :doc:`assistant`. **View
@@ -212,14 +230,14 @@ its table to the front.
 Arranging the window
 --------------------
 
-Nine parts of the window are frames you can move: *Profile and groups*,
+Ten parts of the window are frames you can move: *Profile and groups*,
 *Statistics*, the *Feature table*, the *Metadata table*, the *Results
-table*, the *Profile table*, the *Community table*, *Configure plot* and
-the *Assistant*.
+table*, the *Profile table*, the *Community table*, the *ANCOM table*,
+*Configure plot* and the *Assistant*.
 Each has a tab with its name. STAMP starts with *Profile and groups*,
 *Statistics* and *Configure plot* as tabs on the left, the *Feature table* on the right, and the
-*Metadata table*, *Results table*, *Profile table* and *Community table* as
-tabs along the bottom (shown when you choose them in the View menu); the *Assistant* appears on the right
+*Metadata table*, *Results table*, *Profile table*, *Community table* and
+*ANCOM table* as tabs along the bottom (shown when you choose them in the View menu); the *Assistant* appears on the right
 when you open an assistant.
 
 * **Move a frame** by dragging its tab. While you drag, STAMP shows where

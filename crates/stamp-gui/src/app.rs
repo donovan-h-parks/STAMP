@@ -344,7 +344,22 @@ const ADJUST_HELP: &str = "Other metadata fields that may differ between the gro
 
 /// Hover text of a test that cannot be adjusted for other fields.
 const NOT_ADJUSTABLE: &str = "This test cannot be adjusted for other fields: clear \"Adjust \
-    for\" to use it.";
+    for\" (under Design) to use it.";
+
+/// Why a test that does not take samples in pairs is switched off while
+/// the design is paired, and a paired one while it is not.
+const NOT_PAIRED: &str = "The samples are paired (\"Samples paired by\", under Design), so only \
+    the tests of paired samples apply.";
+const NEEDS_PAIRS: &str = "This test compares samples in pairs: choose the field that pairs \
+    them in \"Samples paired by\", under Design.";
+
+/// What "Samples paired by" asks for.
+const PAIR_HELP: &str = "The metadata field that says which samples belong together: the \
+    subject, patient or site each came from, sampled once in every group. Choosing it makes \
+    the design paired: the tests of features become their paired forms (the paired t-test, the \
+    Wilcoxon signed-rank test, McNemar's test; the Friedman test for several groups), the \
+    community tests permute samples only within each subject, and diversity is compared \
+    within subjects. Samples without exactly one partner in every group are left out.";
 
 /// The "Adjust for" control: a list of metadata fields to tick. `chosen`
 /// keeps the order of `fields`.
@@ -1021,6 +1036,8 @@ pub struct Saved {
     pub other_samples_color: stamp_plot::Color,
     /// The settings of the community analysis (Statistics > Community).
     pub community: CommunitySettings,
+    /// The settings of ANCOM (Statistics > ANCOM).
+    pub ancom: crate::session::AncomSettings,
     pub plots: PlotSettings,
     /// The [`DEFAULTS_VERSION`] the plot settings were saved under; zero
     /// for settings saved before there was one.
@@ -1101,6 +1118,7 @@ impl Default for Saved {
             pseudocount: session.stats.pseudocount,
             other_samples_color: session.other_samples_color,
             community: session.community,
+            ancom: session.ancom,
             plots: PlotSettings::default(),
             // What settings read from an older store, lacking the field,
             // are taken to be.
@@ -1234,6 +1252,12 @@ pub struct StampApp {
     /// Whether the Community table is shown, and its sorting.
     show_community_table: bool,
     community_sort: SortState,
+    /// Whether the ANCOM table is shown, its sorting, and for each kind of
+    /// analysis whether ANCOM was asked for with "Run ANCOM" (it also runs
+    /// while its plot or table is shown).
+    show_ancom_table: bool,
+    ancom_sort: SortState,
+    ancom_requested: [bool; 4],
     /// Which parts of the window are shown (the View menu).
     show_profile_panel: bool,
     show_properties_panel: bool,
@@ -1493,6 +1517,9 @@ impl StampApp {
             seen_community: 0,
             show_community_table: false,
             community_sort: SortState::default(),
+            show_ancom_table: false,
+            ancom_sort: SortState::default(),
+            ancom_requested: [false; 4],
             show_profile_panel: true,
             show_properties_panel: true,
             show_feature_table: true,
@@ -1653,9 +1680,13 @@ impl StampApp {
                 session.groups.group1 = first.clone();
                 session.groups.group2 = Some(second.clone());
             }
-            if test.is_paired() {
-                session.groups.pair_field = change.subject_field.clone();
-            }
+            // The field that pairs the samples makes the design paired, so
+            // an unpaired test leaves none.
+            session.groups.pair_field = if test.is_paired() {
+                change.subject_field.clone()
+            } else {
+                None
+            };
             if let Some(transform) = change.transform {
                 session.groups.analysis.transform = transform;
             }
@@ -1666,9 +1697,11 @@ impl StampApp {
         if let Some((test, post_hoc)) = change.multi_test {
             session.multi.analysis.test = test;
             session.multi.post_hoc_test = post_hoc;
-            if test.is_matched() {
-                session.multi.pair_field = change.subject_field.clone();
-            }
+            session.multi.pair_field = if test.is_matched() {
+                change.subject_field.clone()
+            } else {
+                None
+            };
             if let Some(transform) = change.transform {
                 session.multi.analysis.transform = transform;
             }
@@ -1686,6 +1719,30 @@ impl StampApp {
         }
         if let Some(test) = change.diversity_test {
             session.community.diversity_test = test;
+        }
+        // The design itself, for the recommendations that set no test of
+        // the features (those of the community tests): pairing and the
+        // fields adjusted for, which the test of the features then follows.
+        if change.sets_design {
+            let adjust_for = change.adjust_for.clone().unwrap_or_default();
+            match mode {
+                Mode::TwoGroups => {
+                    if let Some((first, second)) = &change.two_groups {
+                        session.groups.group1 = first.clone();
+                        session.groups.group2 = Some(second.clone());
+                    }
+                    session.groups.pair_field = change.subject_field.clone();
+                    session.groups.adjust_for = adjust_for;
+                }
+                Mode::MultipleGroups => {
+                    session.multi.pair_field = change.subject_field.clone();
+                    session.multi.adjust_for = adjust_for;
+                }
+                Mode::Correlation => session.correlation.adjust_for = adjust_for,
+                Mode::TwoSamples => {}
+            }
+            session.fit_test_to_pairing(mode, true);
+            session.fit_test_to_adjustment(mode);
         }
         if let Some(correction) = change.correction {
             match mode {
@@ -1872,6 +1929,7 @@ impl StampApp {
     pub fn is_busy(&self) -> bool {
         self.session.is_running(self.mode)
             || self.session.community_progress(self.mode).is_some()
+            || self.session.ancom_progress(self.mode).is_some()
             || self.plot_job.is_some()
             || self.loading.is_some()
     }
@@ -2271,6 +2329,7 @@ impl StampApp {
             pseudocount: self.session.stats.pseudocount,
             other_samples_color: self.session.other_samples_color,
             community: self.session.community,
+            ancom: self.session.ancom,
             plots: self.plot_settings.clone(),
             defaults_version: DEFAULTS_VERSION,
             assistant_program: self.assistant_program().to_string(),
@@ -2283,6 +2342,14 @@ impl StampApp {
     /// the last assistant opened.
     pub fn assistant_program(&self) -> &'static str {
         self.assistant.agent.name()
+    }
+
+    /// Say which field pairs the samples of the groups of `mode` (`None`:
+    /// they are not paired), as "Samples paired by" in the Design section
+    /// does.
+    pub fn set_pair_field(&mut self, mode: Mode, field: Option<&str>) {
+        self.session.set_pair_field(mode, field.map(str::to_string));
+        self.apply_filters();
     }
 
     /// The colour scheme of the window.
@@ -2321,6 +2388,10 @@ impl StampApp {
                 .permutations
                 .clamp(MIN_PERMUTATIONS, MAX_PERMUTATIONS),
             ..saved.community
+        };
+        self.session.ancom = crate::session::AncomSettings {
+            alpha: saved.ancom.alpha.clamp(0.0001, 0.5),
+            ..saved.ancom
         };
         self.plot_settings = saved.plots;
         if let Some(agent) = assistant::launch::Agent::ALL
@@ -3365,6 +3436,7 @@ impl StampApp {
             lat_field: metadata.and_then(|m| stamp_plot::map_plot::coordinate_fields(m).0),
             lon_field: metadata.and_then(|m| stamp_plot::map_plot::coordinate_fields(m).1),
             community: community_summary(&self.session.community),
+            ancom: ancom_summary(&self.session.ancom),
         }
     }
 
@@ -3388,7 +3460,7 @@ impl StampApp {
         // The plots that show the community tests are drawn again when
         // they finish; the others need not be.
         let community = match kind {
-            PlotKind::Ordination | PlotKind::DistanceBox | PlotKind::Mantel => {
+            PlotKind::Ordination | PlotKind::DistanceBox | PlotKind::Mantel | PlotKind::Ancom => {
                 self.session.community_generation
             }
             _ => 0,
@@ -3693,6 +3765,10 @@ impl StampApp {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
+        if self.session.update_ancom(self.mode, self.ancom_wanted()) {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        }
         if self.session.generation != self.seen_generation {
             self.seen_generation = self.session.generation;
             self.view_dirty = true;
@@ -3734,6 +3810,7 @@ impl StampApp {
             Frame::Results => self.show_table,
             Frame::ProfileTable => self.show_profile_table,
             Frame::Community => self.show_community_table,
+            Frame::Ancom => self.show_ancom_table,
             Frame::ConfigurePlot => self.show_plot_config,
             Frame::ClaudeCode => self.assistant.show_terminal,
         }
@@ -3750,6 +3827,7 @@ impl StampApp {
             Frame::Results => self.show_table = shown,
             Frame::ProfileTable => self.show_profile_table = shown,
             Frame::Community => self.show_community_table = shown,
+            Frame::Ancom => self.show_ancom_table = shown,
             Frame::ConfigurePlot => self.show_plot_config = shown,
             Frame::ClaudeCode => self.assistant.show_terminal = shown,
         }
@@ -3867,6 +3945,9 @@ impl StampApp {
             }
             Frame::Community => {
                 padded.show(ui, |ui| self.community_table_panel(ui));
+            }
+            Frame::Ancom => {
+                padded.show(ui, |ui| self.ancom_table_panel(ui));
             }
             Frame::ConfigurePlot => {
                 padded.show(ui, |ui| self.plot_config_ui(ui));
@@ -3988,6 +4069,7 @@ impl StampApp {
                 toggle(ui, Frame::Metadata, icons::ROWS, Some(&shortcut::METADATA));
                 toggle(ui, Frame::ProfileTable, icons::GRID_FOUR, None);
                 toggle(ui, Frame::Community, icons::FLASK, None);
+                toggle(ui, Frame::Ancom, icons::FLASK, None);
                 ui.separator();
                 toggle(ui, Frame::ClaudeCode, icons::TERMINAL, None);
                 let activity = item(icons::PULSE, "Assistant activity", None)
@@ -4051,6 +4133,20 @@ impl StampApp {
                 );
                 if ui.small_button("Cancel").clicked() {
                     self.session.cancel(self.mode);
+                }
+            }
+            if let Some((stage, counts)) = self.session.ancom_progress(self.mode) {
+                ui.separator();
+                let text = format!("ANCOM: {}", progress_text(&stage, counts));
+                let bar = match counts {
+                    (done, total) if total > 0 => {
+                        egui::ProgressBar::new(done.min(total) as f32 / total as f32)
+                    }
+                    _ => egui::ProgressBar::new(0.0).animate(true),
+                };
+                ui.add(bar.desired_width(260.0).text(text));
+                if ui.small_button("Cancel").clicked() {
+                    self.session.cancel_ancom(self.mode);
                 }
             }
             if let Some((stage, counts)) = self.session.community_progress(self.mode) {
@@ -4329,9 +4425,320 @@ impl StampApp {
             }
         });
         ui.separator();
+        if self.mode != Mode::TwoSamples && self.session.metadata.is_some() {
+            section(ui, "Design", |ui| self.design_section(ui));
+        }
         section(ui, "Statistics", |ui| self.statistics_section(ui));
         section(ui, "Filtering", |ui| self.filtering_section(ui));
         section(ui, "Community", |ui| self.community_section(ui));
+        if matches!(self.mode, Mode::TwoGroups | Mode::MultipleGroups) {
+            // Folded away to begin with: an analysis of its own, run when
+            // asked for.
+            egui::CollapsingHeader::new(RichText::new("ANCOM").heading())
+                .default_open(false)
+                .show(ui, |ui| self.ancom_section(ui));
+            ui.add_space(4.0);
+        }
+    }
+
+    /// Whether ANCOM is to be kept up to date for the current analysis: its
+    /// plot or table is shown, or it was asked for in its section.
+    fn ancom_wanted(&self) -> bool {
+        matches!(self.mode, Mode::TwoGroups | Mode::MultipleGroups)
+            && (self.plot_kind() == PlotKind::Ancom
+                || self.show_ancom_table
+                || self.ancom_requested[mode_slot(self.mode)])
+    }
+
+    /// Run ANCOM for the current analysis whatever plot is shown, as "Run
+    /// ANCOM" does.
+    pub fn request_ancom(&mut self) {
+        self.ancom_requested[mode_slot(self.mode)] = true;
+    }
+
+    /// ANCOM: a test of every feature that is independent of the test of
+    /// the Statistics section, with its own settings, results and table.
+    fn ancom_section(&mut self, ui: &mut egui::Ui) {
+        let mode = self.mode;
+        ui.add(
+            egui::Label::new(
+                RichText::new(
+                    "ANCOM asks of each feature whether its ratio to most other features \
+                     differs between the groups. It has its own test and gives no p-value, \
+                     so the test, correction and filters above do not apply to it, nor do \
+                     pairing and Adjust for.",
+                )
+                .weak(),
+            )
+            .wrap(),
+        );
+        let mut settings = self.session.ancom;
+        // Only the tests that suit a log ratio are offered; a test kept
+        // from an earlier version that is not among them gives way.
+        if !stamp_core::stats::ancom::TESTS.contains(&settings.test) {
+            settings.test = MultiGroupTest::Anova;
+        }
+        egui::Grid::new("ancom-settings")
+            .num_columns(2)
+            .show(ui, |ui| {
+                row(ui, "Test of log ratios:", |ui| {
+                    let tests = named(&stamp_core::stats::ancom::TESTS, MultiGroupTest::name);
+                    choose(ui, "ancom-test", &mut settings.test, &tests)
+                });
+                row(ui, "Significance level:", |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut settings.alpha)
+                            .speed(0.001)
+                            .range(0.0001..=0.5),
+                    )
+                    .changed()
+                });
+            });
+        if settings != self.session.ancom {
+            self.session.ancom = settings;
+        }
+        ui.add_space(4.0);
+        let wanted = self.ancom_wanted();
+        match self.session.ancom_outcome(mode) {
+            _ if self.session.ancom_progress(mode).is_some() => {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new());
+                    ui.label("Running ANCOM...");
+                });
+            }
+            Some(Ok(result)) => {
+                ui.label(ancom_summary_line(result));
+            }
+            Some(Err(message)) => {
+                let message = message.clone();
+                ui.label(&message);
+                if message == crate::session::ANCOM_CANCELLED && ui.button("Run again").clicked() {
+                    self.session.rerun_ancom(mode);
+                    self.request_ancom();
+                }
+            }
+            None if wanted => {
+                ui.label("ANCOM runs once the analysis has results.");
+            }
+            None => {
+                if ui
+                    .button("Run ANCOM")
+                    .on_hover_text(
+                        "Tests the log ratio of every pair of features: quick for hundreds \
+                         of features, slow for thousands",
+                    )
+                    .clicked()
+                {
+                    self.request_ancom();
+                }
+            }
+        }
+        ui.add_space(2.0);
+        if ui
+            .button(icons::label(icons::FLASK, "ANCOM table"))
+            .on_hover_text("Every feature with its W, whether it differs, and its effect")
+            .clicked()
+        {
+            self.show_frame(Frame::Ancom, true);
+            layout::bring_to_front(&mut self.layout, Frame::Ancom);
+        }
+    }
+
+    /// The ANCOM table of the current analysis, if ANCOM has results: every
+    /// feature with its W, whether it is called different, and its effect.
+    pub fn ancom_table(&self) -> Option<Table> {
+        let result = self.session.ancom_outcome(self.mode)?.as_ref().ok()?;
+        let (profile, groups) = match self.mode {
+            Mode::TwoGroups => (&self.session.groups.output.as_ref()?.0.profile, 2),
+            Mode::MultipleGroups => {
+                let (profile, _) = self.session.multi.output.as_ref()?;
+                (&profile.profile, profile.group_names.len())
+            }
+            _ => return None,
+        };
+        (profile.features().len() == result.rows.len())
+            .then(|| stamp_core::stats::table::ancom_table(profile, result, groups))
+    }
+
+    /// The ANCOM table: every feature, most different first.
+    fn ancom_table_panel(&mut self, ui: &mut egui::Ui) {
+        use egui_extras::{Column, TableBuilder};
+        ui.add_space(2.0);
+        let mode = self.mode;
+        if !matches!(mode, Mode::TwoGroups | Mode::MultipleGroups) {
+            ui.label("ANCOM compares groups of samples: choose Two groups or Multiple groups.");
+            return;
+        }
+        let Some(table) = self.ancom_table() else {
+            ui.label(match self.session.ancom_outcome(mode) {
+                Some(Err(message)) => message.clone(),
+                _ => "Running ANCOM...".to_string(),
+            });
+            return;
+        };
+        let summary = self
+            .session
+            .ancom_outcome(mode)
+            .and_then(|outcome| outcome.as_ref().ok())
+            .map(|result| ancom_summary_line(result))
+            .unwrap_or_default();
+        ui.horizontal_wrapped(|ui| {
+            ui.strong("ANCOM");
+            ui.separator();
+            ui.label(format!("{summary}; {}", ancom_summary(&self.session.ancom)));
+            ui.separator();
+            if ui
+                .button(icons::label(icons::DOWNLOAD, "Download"))
+                .on_hover_text("Save the table as tab-separated text")
+                .clicked()
+            {
+                self.platform.request(
+                    Request::Save {
+                        name: "ancom.tsv".to_string(),
+                        bytes: table.to_tsv().into_bytes(),
+                    },
+                    ui.ctx(),
+                );
+            }
+        });
+        ui.separator();
+        let mut sort = self.ancom_sort;
+        let order = sort.order(table.rows.len(), |row, column| {
+            table.rows[row].get(column).map_or("", String::as_str)
+        });
+        let selected = self.session.selected_feature.clone();
+        let feature_column = table.headings.len().saturating_sub(4);
+        let mut select = None;
+        egui::ScrollArea::horizontal().show(ui, |ui| {
+            TableBuilder::new(ui)
+                .id_salt("ancom-table")
+                .striped(true)
+                .sense(egui::Sense::click())
+                .columns(
+                    Column::auto().at_least(90.0).clip(true).resizable(true),
+                    table.headings.len(),
+                )
+                .header(20.0, |mut header| {
+                    for (column, heading) in table.headings.iter().enumerate() {
+                        header.col(|ui| sort.heading(ui, column, heading));
+                    }
+                })
+                .body(|body| {
+                    body.rows(18.0, order.len(), |mut table_row| {
+                        let row = &table.rows[order[table_row.index()]];
+                        let feature = row.get(feature_column).cloned().unwrap_or_default();
+                        table_row.set_selected(selected.as_deref() == Some(feature.as_str()));
+                        for cell in row {
+                            table_row.col(|ui| {
+                                plain_label(ui, shorten_number(cell));
+                            });
+                        }
+                        if table_row.response().clicked() {
+                            select = Some(feature);
+                        }
+                    });
+                });
+        });
+        self.ancom_sort = sort;
+        if let Some(feature) = select {
+            self.select_feature(&feature);
+        }
+    }
+
+    /// The design of the comparison, which the tests of features and the
+    /// community tests both follow: which samples belong together (paired
+    /// or matched groups), and the other fields the tests are adjusted for.
+    /// The two exclude each other: a paired test has no adjusted form.
+    fn design_section(&mut self, ui: &mut egui::Ui) {
+        let mode = self.mode;
+        let covariate_fields = self.covariate_fields(mode);
+        let mut pair_field = self.session.pair_field(mode).map(str::to_string);
+        let pairing = match mode {
+            Mode::TwoGroups => self.session.groups.pairing.clone(),
+            Mode::MultipleGroups => self.session.multi.pairing.clone(),
+            _ => None,
+        };
+        let mut adjust_for = self.session.adjust_for(mode).to_vec();
+        let left_out = left_out_note(
+            match mode {
+                Mode::TwoGroups => self
+                    .session
+                    .groups
+                    .output
+                    .as_ref()
+                    .map(|(p, _)| &p.covariates),
+                Mode::MultipleGroups => self
+                    .session
+                    .multi
+                    .output
+                    .as_ref()
+                    .map(|(p, _)| &p.covariates),
+                Mode::Correlation => self
+                    .session
+                    .correlation
+                    .output
+                    .as_ref()
+                    .map(|(p, _)| &p.covariates),
+                Mode::TwoSamples => None,
+            },
+            &adjust_for,
+        );
+        let (paired, adjusting) = (pair_field.is_some(), !adjust_for.is_empty());
+        let (mut pair_changed, mut adjust_changed) = (false, false);
+        egui::Grid::new("design").num_columns(2).show(ui, |ui| {
+            if mode != Mode::Correlation {
+                // Any field but the group field can say which samples belong
+                // together.
+                let mut fields: Vec<(Option<String>, String)> =
+                    vec![(None, "Not paired".to_string())];
+                fields.extend(
+                    covariate_fields
+                        .iter()
+                        .map(|f| (Some(f.clone()), f.clone())),
+                );
+                ui.label("Samples paired by:").on_hover_text(PAIR_HELP);
+                ui.add_enabled_ui(!adjusting, |ui| {
+                    pair_changed = choose(ui, "design-pair-field", &mut pair_field, &fields);
+                })
+                .response
+                .on_disabled_hover_text(
+                    "A paired design cannot also be adjusted for other fields: clear \
+                     \"Adjust for\" first.",
+                );
+                ui.end_row();
+                if let Some(pairing) = pairing.filter(|_| paired) {
+                    ui.label("");
+                    ui.weak(pairing);
+                    ui.end_row();
+                }
+            }
+            ui.label("Adjust for:").on_hover_text(ADJUST_HELP);
+            ui.add_enabled_ui(!paired, |ui| {
+                adjust_changed =
+                    adjust_for_control(ui, "design-adjust-for", &covariate_fields, &mut adjust_for);
+            })
+            .response
+            .on_disabled_hover_text(
+                "A paired design cannot also be adjusted for other fields: choose \"Not \
+                 paired\" first.",
+            );
+            ui.end_row();
+            if let Some(note) = left_out {
+                ui.label("");
+                ui.weak(note);
+                ui.end_row();
+            }
+        });
+        if pair_changed {
+            self.session.set_pair_field(mode, pair_field);
+            self.apply_filters();
+        }
+        if adjust_changed {
+            self.session.set_adjust_for(mode, adjust_for);
+            self.session.fit_test_to_adjustment(mode);
+            self.session.invalidate(mode);
+            self.apply_filters();
+        }
     }
 
     /// The community analysis: its settings and the outcome of its main
@@ -4347,6 +4754,7 @@ impl StampApp {
             return;
         }
         let mut settings = self.session.community;
+        let paired = self.session.pair_field(mode).is_some();
         let groups = match mode {
             Mode::TwoGroups => 2,
             _ => self
@@ -4379,27 +4787,51 @@ impl StampApp {
                     .changed()
                 });
                 if mode == Mode::Correlation {
+                    // One choice of correlation, for the features and the
+                    // communities alike.
                     row(ui, "Correlation:", |ui| {
-                        let methods = named(&CorrelationMethod::ALL, CorrelationMethod::name);
-                        choose(
-                            ui,
-                            "community-correlation",
-                            &mut settings.correlation,
-                            &methods,
-                        )
+                        ui.label(self.session.correlation.analysis.method.name())
+                            .on_hover_text("As chosen for the features, under Statistics");
+                        false
                     });
                 } else {
                     row(ui, "Diversity test:", |ui| {
-                        let tests: Vec<(DiversityTest, String)> = DiversityTest::ALL
+                        if !paired {
+                            let tests: Vec<(DiversityTest, String)> = DiversityTest::ALL
+                                .iter()
+                                .map(|&t| (t, t.name(groups).to_string()))
+                                .collect();
+                            return choose(
+                                ui,
+                                "community-diversity",
+                                &mut settings.diversity_test,
+                                &tests,
+                            );
+                        }
+                        // Paired samples are compared within subjects: the
+                        // paired forms of the tests, of which the two
+                        // t-tests share one and matched groups have one.
+                        let mut tests: Vec<(DiversityTest, String)> = Vec::new();
+                        for test in DiversityTest::ALL {
+                            let name = test.paired_name(groups);
+                            if tests.iter().all(|(_, listed)| listed != name) {
+                                tests.push((test, name.to_string()));
+                            }
+                        }
+                        if let [(_, only)] = tests.as_slice() {
+                            ui.label(only.as_str())
+                                .on_hover_text("The test of matched groups");
+                            return false;
+                        }
+                        let mut shown = tests
                             .iter()
-                            .map(|&t| (t, t.name(groups).to_string()))
-                            .collect();
-                        choose(
-                            ui,
-                            "community-diversity",
-                            &mut settings.diversity_test,
-                            &tests,
-                        )
+                            .find(|(_, name)| name == settings.diversity_test.paired_name(groups))
+                            .map_or(DiversityTest::Rank, |(test, _)| *test);
+                        let changed = choose(ui, "community-diversity", &mut shown, &tests);
+                        if changed {
+                            settings.diversity_test = shown;
+                        }
+                        changed
                     });
                 }
             });
@@ -4538,7 +4970,9 @@ impl StampApp {
     /// is shown (it can be a tab behind another). Returns whether anything
     /// changed, which needs the analysis run again.
     fn keep_choices_valid(&mut self) -> bool {
-        let mut changed = false;
+        // A field that pairs the samples makes the design paired, however
+        // it was set: the test of the features takes its paired form.
+        let mut changed = self.session.fit_test_to_pairing(self.mode, false);
         match self.mode {
             Mode::TwoSamples => {
                 let Some(tree) = self.session.tree.as_ref() else {
@@ -4777,22 +5211,8 @@ impl StampApp {
                 let mut seconds: Vec<(Option<String>, String)> =
                     names.iter().map(|n| (Some(n.clone()), n.clone())).collect();
                 seconds.push((None, stamp_core::ALL_OTHER_SAMPLES.to_string()));
-                // Any field can say which samples belong together.
-                let mut pair_fields: Vec<(Option<String>, String)> =
-                    vec![(None, "(choose a field)".to_string())];
-                if let Some(metadata) = &self.session.metadata {
-                    pair_fields.extend(
-                        metadata
-                            .fields()
-                            .iter()
-                            .filter(|f| Some(*f) != self.session.group_field.as_ref())
-                            .map(|f| (Some(f.clone()), f.clone())),
-                    );
-                }
                 let transforms = named(&Transform::ALL, Transform::name);
-                let covariate_fields = self.covariate_fields(Mode::TwoGroups);
                 let stratified = self.session.stratifies(Mode::TwoGroups);
-                let mut adjust_changed = false;
                 let state = &mut self.session.groups;
                 egui::Grid::new("group-stats")
                     .num_columns(2)
@@ -4803,7 +5223,10 @@ impl StampApp {
                         rerun |= row(ui, "Group 2:", |ui| {
                             choose(ui, "group2", &mut state.group2, &seconds)
                         });
+                        // The design (the section above) decides which
+                        // tests apply.
                         let adjusting = !state.adjust_for.is_empty();
+                        let paired = state.pair_field.is_some();
                         rerun |= row(ui, "Statistical test:", |ui| {
                             let tests = test_options(
                                 &GroupTest::ALL,
@@ -4817,37 +5240,22 @@ impl StampApp {
                                 "group-test",
                                 &mut state.analysis.test,
                                 &tests,
-                                |t| !adjusting || t.can_be_adjusted(),
-                                NOT_ADJUSTABLE,
+                                |t| {
+                                    if adjusting {
+                                        t.can_be_adjusted()
+                                    } else {
+                                        t.is_paired() == paired
+                                    }
+                                },
+                                if adjusting {
+                                    NOT_ADJUSTABLE
+                                } else if paired {
+                                    NOT_PAIRED
+                                } else {
+                                    NEEDS_PAIRS
+                                },
                             )
                         });
-                        ui.label("Adjust for:").on_hover_text(ADJUST_HELP);
-                        adjust_changed = adjust_for_control(
-                            ui,
-                            "group-adjust-for",
-                            &covariate_fields,
-                            &mut state.adjust_for,
-                        );
-                        rerun |= adjust_changed;
-                        ui.end_row();
-                        if let Some(note) = left_out_note(
-                            state.output.as_ref().map(|(p, _)| &p.covariates),
-                            &state.adjust_for,
-                        ) {
-                            ui.label("");
-                            ui.weak(note);
-                            ui.end_row();
-                        }
-                        if state.analysis.test.is_paired() {
-                            rerun |= row(ui, "Pair field:", |ui| {
-                                choose(ui, "group-pair-field", &mut state.pair_field, &pair_fields)
-                            });
-                            if let Some(pairing) = &state.pairing {
-                                ui.label("");
-                                ui.weak(pairing);
-                                ui.end_row();
-                            }
-                        }
                         rerun |= row(ui, "Type:", |ui| {
                             choose(ui, "group-type", &mut state.analysis.test_type, &test_types)
                         });
@@ -4897,36 +5305,20 @@ impl StampApp {
                             .clicked();
                         ui.end_row();
                     });
-                if adjust_changed {
-                    self.session.fit_test_to_adjustment(Mode::TwoGroups);
-                }
             }
             Mode::MultipleGroups => {
                 if self.session.metadata.is_none() {
                     ui.label("Load a metadata file to compare groups.");
                     return;
                 }
-                // Any field can say which samples came from one subject.
-                let mut pair_fields: Vec<(Option<String>, String)> =
-                    vec![(None, "(choose a field)".to_string())];
-                if let Some(metadata) = &self.session.metadata {
-                    pair_fields.extend(
-                        metadata
-                            .fields()
-                            .iter()
-                            .filter(|f| Some(*f) != self.session.group_field.as_ref())
-                            .map(|f| (Some(f.clone()), f.clone())),
-                    );
-                }
-                let covariate_fields = self.covariate_fields(Mode::MultipleGroups);
                 let stratified = self.session.stratifies(Mode::MultipleGroups);
-                let mut adjust_changed = false;
                 let state = &mut self.session.multi;
                 let mut post_hoc_changed = false;
                 egui::Grid::new("multi-stats")
                     .num_columns(2)
                     .show(ui, |ui| {
                         let adjusting = !state.adjust_for.is_empty();
+                        let paired = state.pair_field.is_some();
                         rerun |= row(ui, "Statistical test:", |ui| {
                             let tests = test_options(
                                 &MultiGroupTest::ALL,
@@ -4940,37 +5332,22 @@ impl StampApp {
                                 "multi-test",
                                 &mut state.analysis.test,
                                 &tests,
-                                |t| !adjusting || t.can_be_adjusted(),
-                                NOT_ADJUSTABLE,
+                                |t| {
+                                    if adjusting {
+                                        t.can_be_adjusted()
+                                    } else {
+                                        t.is_matched() == paired
+                                    }
+                                },
+                                if adjusting {
+                                    NOT_ADJUSTABLE
+                                } else if paired {
+                                    NOT_PAIRED
+                                } else {
+                                    NEEDS_PAIRS
+                                },
                             )
                         });
-                        ui.label("Adjust for:").on_hover_text(ADJUST_HELP);
-                        adjust_changed = adjust_for_control(
-                            ui,
-                            "multi-adjust-for",
-                            &covariate_fields,
-                            &mut state.adjust_for,
-                        );
-                        rerun |= adjust_changed;
-                        ui.end_row();
-                        if let Some(note) = left_out_note(
-                            state.output.as_ref().map(|(p, _)| &p.covariates),
-                            &state.adjust_for,
-                        ) {
-                            ui.label("");
-                            ui.weak(note);
-                            ui.end_row();
-                        }
-                        if state.analysis.test.is_matched() {
-                            rerun |= row(ui, "Subject field:", |ui| {
-                                choose(ui, "multi-pair-field", &mut state.pair_field, &pair_fields)
-                            });
-                            if let Some(pairing) = &state.pairing {
-                                ui.label("");
-                                ui.weak(pairing);
-                                ui.end_row();
-                            }
-                        }
                         // Ticked groups the test cannot use.
                         if !state.too_small.is_empty() {
                             ui.label("");
@@ -5040,9 +5417,6 @@ impl StampApp {
                             .clicked();
                         ui.end_row();
                     });
-                if adjust_changed {
-                    self.session.fit_test_to_adjustment(Mode::MultipleGroups);
-                }
                 self.view_dirty |= post_hoc_changed;
             }
             Mode::Correlation => {
@@ -5057,8 +5431,6 @@ impl StampApp {
                 }
                 let fields: Vec<(Option<String>, String)> =
                     fields.into_iter().map(|f| (Some(f.clone()), f)).collect();
-                let covariate_fields = self.covariate_fields(Mode::Correlation);
-                let mut adjust_changed = false;
                 let state = &mut self.session.correlation;
                 egui::Grid::new("correlation-stats")
                     .num_columns(2)
@@ -5084,23 +5456,6 @@ impl StampApp {
                                 NOT_ADJUSTABLE,
                             )
                         });
-                        ui.label("Adjust for:").on_hover_text(ADJUST_HELP);
-                        adjust_changed = adjust_for_control(
-                            ui,
-                            "correlation-adjust-for",
-                            &covariate_fields,
-                            &mut state.adjust_for,
-                        );
-                        rerun |= adjust_changed;
-                        ui.end_row();
-                        if let Some(note) = left_out_note(
-                            state.output.as_ref().map(|(p, _)| &p.covariates),
-                            &state.adjust_for,
-                        ) {
-                            ui.label("");
-                            ui.weak(note);
-                            ui.end_row();
-                        }
                         let mut chosen = state.analysis.correction;
                         if row(ui, "Multiple test correction:", |ui| {
                             choose(ui, "correlation-correction", &mut chosen, &corrections)
@@ -5114,9 +5469,6 @@ impl StampApp {
                             .clicked();
                         ui.end_row();
                     });
-                if adjust_changed {
-                    self.session.fit_test_to_adjustment(Mode::Correlation);
-                }
             }
         }
         if let Some(warning) = self.correction_warning() {
@@ -6377,6 +6729,28 @@ impl StampApp {
     }
 }
 
+/// The test and significance level of ANCOM: "ANOVA on each log ratio, at
+/// 0.05".
+fn ancom_summary(settings: &crate::session::AncomSettings) -> String {
+    format!(
+        "{} on each log ratio, at {}",
+        settings.test.name(),
+        settings.alpha
+    )
+}
+
+/// How many features ANCOM calls different.
+pub(crate) fn ancom_summary_line(result: &stamp_core::stats::ancom::AncomResult) -> String {
+    let features = result.rows.len();
+    match result.cutoff {
+        Some(cutoff) => format!(
+            "{} of {features} features differ (W of at least {cutoff:.0})",
+            result.rejected()
+        ),
+        None => format!("None of the {features} features differs"),
+    }
+}
+
 /// The fewest and most permutations of the community tests.
 const MIN_PERMUTATIONS: usize = 9;
 const MAX_PERMUTATIONS: usize = 99_999;
@@ -6401,11 +6775,13 @@ pub(crate) fn community_summary(settings: &CommunitySettings) -> String {
 /// each diversity measure.
 pub(crate) fn community_summary_lines(results: &CommunityResults) -> Vec<String> {
     use stamp_plot::community_plots;
-    let mut lines: Vec<String> = results
-        .tests
-        .iter()
-        .map(community_plots::groups_test_line)
-        .collect();
+    let mut lines: Vec<String> = Vec::new();
+    if let Some(subjects) = results.subjects {
+        lines.push(format!(
+            "Paired: permuted and compared within the {subjects} subjects"
+        ));
+    }
+    lines.extend(results.tests.iter().map(community_plots::groups_test_line));
     let pairs = community_plots::pairwise_permanova(results);
     if !pairs.is_empty() {
         let differ = pairs.iter().filter(|p| p.p_value_corrected <= 0.05).count();

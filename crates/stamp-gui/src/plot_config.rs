@@ -8,7 +8,6 @@ use stamp_core::stats::co_occurrence::FeatureRanking;
 use stamp_core::stats::correlation::CorrelationMethod;
 use stamp_core::stats::diversity::AlphaMetric;
 use stamp_core::stats::group_summary::GroupStatistic;
-use stamp_core::stats::multi_group::MultiGroupTest;
 use stamp_core::stats::prevalence::MeanOver;
 use stamp_plot::axes::LegendPosition;
 use stamp_plot::co_occurrence_plot::View;
@@ -927,6 +926,8 @@ pub struct Context {
     /// The distance and treatment of the samples of the community
     /// analysis, as text ("Bray-Curtis distance, proportions").
     pub community: String,
+    /// The test and significance level of ANCOM, as text.
+    pub ancom: String,
 }
 
 /// The settings of colours and shapes shared by the ordination plots and
@@ -1589,13 +1590,11 @@ pub fn show(
         }
         PlotKind::Ancom => {
             let o = &mut settings.ancom;
-            let (test, alpha) = (&mut settings.ancom_test, &mut settings.ancom_alpha);
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
             dialog.group("Log-ratio tests", |rows| {
-                let tests: Vec<(MultiGroupTest, &str)> =
-                    MultiGroupTest::ALL.iter().map(|&t| (t, t.name())).collect();
-                rows.choice("Test:", test, &tests);
-                rows.number("Significance level:", alpha, 0.001, 0.0001..=0.5);
+                rows.text("Set in Statistics > ANCOM:");
+                rows.ui.label(&context.ancom);
+                rows.ui.end_row();
             });
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
@@ -1694,8 +1693,14 @@ pub fn show(
                     "Show every sample as a point",
                     &mut o.show_points,
                 );
+                // Two paired groups ("Samples paired by", under Design).
+                rows.check_if(
+                    mode == Mode::TwoGroups,
+                    "Join paired samples with lines (paired samples)",
+                    &mut o.show_pairs,
+                );
                 rows.number_if(
-                    o.show_points || o.style == BoxStyle::Swarm,
+                    o.show_points || o.show_pairs || o.style == BoxStyle::Swarm,
                     "Point size:",
                     &mut o.point_size,
                     0.1,

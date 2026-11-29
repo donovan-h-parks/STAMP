@@ -145,6 +145,19 @@ pub struct CommunityCommandArgs {
     /// Group to include (may be repeated) [default: every group]
     #[arg(long = "group", value_name = "GROUP")]
     pub groups: Vec<String>,
+    /// Compare two groups, as the two-groups command does: the first group
+    #[arg(long, value_name = "GROUP", conflicts_with = "groups")]
+    pub group1: Option<String>,
+    /// With --group1: the second group [default: all other samples]
+    #[arg(long, value_name = "GROUP", requires = "group1")]
+    pub group2: Option<String>,
+    /// The metadata field that says which samples came from the same
+    /// subject, for paired or matched groups: the groups are then permuted
+    /// only within subjects and diversity is compared within them (the
+    /// Wilcoxon signed-rank or paired t-test, or the Friedman test).
+    /// Subjects without exactly one sample in every group are left out
+    #[arg(long, value_name = "FIELD", conflicts_with = "adjust_for")]
+    pub pair_field: Option<String>,
     /// --field holds a number for each sample: test the distances against
     /// the differences in it (Mantel test) and correlate diversity with it,
     /// instead of comparing groups. Samples without a number are left out
@@ -737,11 +750,15 @@ pub struct CorrelationArgs {
     /// Metadata field whose groups colour the points of the scatter plot
     #[arg(long, value_name = "FIELD")]
     pub group_field: Option<String>,
-    /// Seed of the random number generator (used by the Storey correction)
+    /// Seed of the random number generator (used by the Storey correction
+    /// and by the community tests and rarefying of the plots of whole
+    /// communities)
     #[arg(long, default_value_t = 1)]
     pub seed: u64,
     #[command(flatten)]
     pub plot: PlotArgs,
+    #[command(flatten)]
+    pub heatmap: HeatmapArgs,
     #[command(flatten)]
     pub ordination: OrdinationArgs,
     #[command(flatten)]
@@ -1152,10 +1169,10 @@ pub struct BoxArgs {
     /// Box plot: horizontal boxes (groups or features down the side)
     #[arg(long)]
     pub box_horizontal: bool,
-    /// Box plot of a paired test (two-groups with --pair-field): join the
-    /// two samples of each pair with a line between the boxes, coloured by
-    /// the group in which the value is higher; several features get a panel
-    /// each
+    /// Box plot or alpha diversity plot of paired samples (two-groups with
+    /// --pair-field): join the two samples of each pair with a line between
+    /// the boxes, coloured by the group in which the value is higher;
+    /// several features get a panel each
     #[arg(long)]
     pub box_pairs: bool,
     /// Box plot: order of the groups [default: field with --box-order-field,

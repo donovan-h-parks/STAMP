@@ -149,7 +149,9 @@ belong together::
        --output reach.tsv --plot reach.png --plot-legend lower-right
 
 STAMP reports ``Paired by Glacier: 73 pairs; 12 samples without a partner
-left out``.
+left out``. In the window, choose *Glacier* in **Samples paired by** (the
+Design section of the Statistics frame): the test list then offers the
+paired tests.
 
 .. figure:: images/glacier_reach_families.png
    :width: 100%
@@ -200,6 +202,24 @@ difference of means would be.
    the test or on the proportions summing to one. JACQAP01 and RBC074 pass
    all of them; some of the 37 do not.
 
+The pairing matters as much for the communities as a whole. The community
+tests follow the design (see :ref:`paired-community-tests`)::
+
+   stamp-cli community \
+       --profile examples/GlacierFedStreams/glacier_streams.spf \
+       --metadata examples/GlacierFedStreams/glacier_streams.metadata.tsv \
+       --profile-level Family --field Reach \
+       --group1 Upstream --group2 Downstream --pair-field Glacier
+
+Shuffled freely, the two reaches do not differ in composition (PERMANOVA
+p = 0.23): two streams differ far more than the two reaches of one. Shuffled
+only within each stream, they do (pseudo-F = 1.67, R² = 0.011, p = 0.002),
+and the Shannon index differs between the reaches by the Wilcoxon
+signed-rank test (p = 0.013) where the Mann-Whitney U test of unpaired
+samples sees nothing (p = 0.16). The reach accounts for about 1% of the
+variation among the samples, a small shift, but one that nearly every
+stream shares.
+
 Which families follow the water chemistry
 -----------------------------------------
 
@@ -227,6 +247,21 @@ the mountain ranges, and pH differs between ranges with their bedrock
 (volcanic rock lowers it in Ecuador), so they may describe the ranges as
 much as the streams; ``--where "Mountain_range=European Alps"`` looks
 within one.
+
+The community tests of a correlation ask the same of the community as a
+whole, and the ordination plot shows it: the same command with
+``--plot-type ordination`` draws the PCoA of the streams coloured by pH,
+with the Mantel test above it.
+
+.. figure:: images/glacier_ph_pcoa.png
+   :width: 85%
+
+   PCoA of the streams (families, Bray-Curtis distance), coloured by the pH
+   of the water.
+
+Streams of similar pH have more similar communities (Mantel test, rho =
+0.21, p = 0.001), and the acid streams, few as they are, sit apart at the
+top of the first panel.
 
 How much does the environment explain?
 --------------------------------------

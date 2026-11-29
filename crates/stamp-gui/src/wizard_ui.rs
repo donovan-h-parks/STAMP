@@ -749,12 +749,11 @@ fn result(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
 
 /// Rows of a recommendation's settings that [`data_used`] lets the user
 /// choose instead of showing.
-const DATA_ROWS: [&str; 6] = [
+const DATA_ROWS: [&str; 5] = [
     "Samples",
     "Groups",
     "Numeric field",
-    "Pair field",
-    "Subject field",
+    "Samples paired by",
     "Adjust for",
 ];
 
@@ -824,7 +823,7 @@ fn data_used(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts, mode: Mode, o
                     }
                     ui.end_row();
                     if matched {
-                        subject_row(app, ui, facts, Comparison::TwoGroups, "Pair field:");
+                        subject_row(app, ui, facts, Comparison::TwoGroups, "Samples paired by:");
                     }
                     covariate_row(app, ui, facts);
                 }
@@ -833,7 +832,13 @@ fn data_used(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts, mode: Mode, o
                     group_ticks(app, ui, comparison);
                     ui.end_row();
                     if matched {
-                        subject_row(app, ui, facts, Comparison::MultipleGroups, "Subject field:");
+                        subject_row(
+                            app,
+                            ui,
+                            facts,
+                            Comparison::MultipleGroups,
+                            "Samples paired by:",
+                        );
                     }
                     covariate_row(app, ui, facts);
                 }

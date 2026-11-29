@@ -665,13 +665,7 @@ impl Facts {
             (Question::Together, TwoSamples) => {
                 Availability::no("Two samples cannot show which features occur together.")
             }
-            (Question::MadeOf, Variable) if !self.has_coordinates => {
-                Availability::no("Samples along a variable form no groups to describe.")
-            }
-            (Question::Depth, Variable) => {
-                Availability::no("Samples along a variable form no groups to compare.")
-            }
-            (Question::Depth, TwoGroups | MultipleGroups) if !self.whole_counts => {
+            (Question::Depth, TwoGroups | MultipleGroups | Variable) if !self.whole_counts => {
                 Availability::no("The profile holds fractional values, not counts of sequences.")
             }
             _ => Availability::Yes,
@@ -681,6 +675,9 @@ impl Facts {
     pub fn design(&self, comparison: Comparison, design: Design) -> Availability {
         match design {
             Design::Independent => Availability::Yes,
+            Design::Matched if comparison == Comparison::Variable => {
+                Availability::no("Samples along a variable are not in pairs.")
+            }
             Design::Matched if self.matching_fields(comparison).is_empty() => {
                 Availability::no(match comparison {
                     Comparison::TwoGroups => {
@@ -766,6 +763,11 @@ pub struct Change {
     pub adjust_for: Option<Vec<String>>,
     /// The test of diversity of the community analysis.
     pub diversity_test: Option<DiversityTest>,
+    /// Set the design of the analysis from `subject_field` (not paired if
+    /// `None`) and `adjust_for` (not adjusted if `None`), whatever test is
+    /// set: the paths that end on the community tests, which have no test of
+    /// features to set but follow the design all the same.
+    pub sets_design: bool,
 }
 
 /// Where a path through the wizard ends.
@@ -876,7 +878,7 @@ impl Wizard {
     /// for has been chosen: the recommendation cannot be set up yet (it
     /// would be the plain test, not an adjusted one).
     pub fn needs_covariates(&self) -> bool {
-        self.question == Some(Question::Differ)
+        self.asks_about_design()
             && self.design == Some(Design::Adjusted)
             && self.covariates.is_empty()
     }
@@ -927,12 +929,27 @@ impl Wizard {
             && self.comparison.is_some_and(Comparison::is_groups)
     }
 
+    /// True if the path asks about the design: the tests of features, of
+    /// communities and of diversity between groups, which can all be paired
+    /// or adjusted, and the features that follow a variable, which can be
+    /// adjusted.
+    fn asks_about_design(&self) -> bool {
+        match (self.comparison, self.question) {
+            (
+                Some(comparison),
+                Some(Question::Differ | Question::Communities | Question::Diversity),
+            ) => comparison.is_groups(),
+            (Some(Comparison::Variable), Some(Question::Follow)) => true,
+            _ => false,
+        }
+    }
+
     pub fn step(&self) -> Step {
         if self.comparison.is_none() {
             Step::Comparison
         } else if self.question.is_none() {
             Step::Question
-        } else if self.asks_about_groups() && self.design.is_none() {
+        } else if self.asks_about_design() && self.design.is_none() {
             Step::Design
         } else if self.asks_about_groups() && self.data.is_none() {
             Step::Data
@@ -949,9 +966,9 @@ impl Wizard {
             return steps;
         }
         steps.push(Step::Question);
-        if self.asks_about_groups() {
+        if self.asks_about_design() {
             steps.push(Step::Design);
-            if self.design.is_some() {
+            if self.design.is_some() && self.asks_about_groups() {
                 steps.push(Step::Data);
             }
         }
@@ -1106,13 +1123,162 @@ impl Wizard {
         let (comparison, question) = (self.comparison?, self.question?);
         Some(match question {
             Question::Differ => self.differing_features(comparison, facts)?,
-            Question::Follow => follow(facts),
+            Question::Follow => self.designed(follow(facts), comparison, facts),
             Question::Together => together(comparison),
-            Question::Communities => communities(comparison),
-            Question::Diversity => diversity(comparison, facts),
+            Question::Communities => self.designed(communities(comparison), comparison, facts),
+            Question::Diversity => self.designed(diversity(comparison, facts), comparison, facts),
             Question::MadeOf => made_of(comparison, facts),
             Question::Depth => depth(comparison, facts),
         })
+    }
+
+    /// A recommendation for communities, diversity or a variable, fitted to
+    /// the design answered: paired or matched groups, or an analysis
+    /// adjusted for other fields. The community tests follow the design of
+    /// the analysis, which the recommendation therefore sets.
+    fn designed(
+        &self,
+        mut recommendation: Recommendation,
+        comparison: Comparison,
+        facts: &Facts,
+    ) -> Recommendation {
+        let (Some(design), Some(question)) = (self.design, self.question) else {
+            return recommendation;
+        };
+        if !self.asks_about_design() {
+            return recommendation;
+        }
+        let two = comparison == Comparison::TwoGroups;
+        let r = &mut recommendation;
+        r.change.sets_design = true;
+        match (design, question) {
+            (Design::Independent, _) => {}
+            (Design::Matched, _) => {
+                let field = self.subject_field.clone().unwrap_or_default();
+                r.settings.push(("Samples paired by", field.clone()));
+                r.change.subject_field = Some(field);
+                if two {
+                    r.change.two_groups = facts.two_groups.clone();
+                }
+                if question == Question::Communities {
+                    r.heading = "PCoA plot with PERMANOVA, permuted within subjects".to_string();
+                    r.why.push_str(
+                        " The samples are paired: every subject has a sample in each group, \
+                         so the groups are permuted only within subjects, which asks whether \
+                         each subject's samples differ between the groups rather than whether \
+                         the subjects do.",
+                    );
+                    r.report = Some(
+                        "You report: the distance, the PERMANOVA pseudo-F and p-value with the \
+                         number of permutations, that they were made within subjects, and the \
+                         PERMDISP p-value.",
+                    );
+                } else {
+                    let test = DiversityTest::Rank.paired_name(if two { 2 } else { 3 });
+                    r.heading = format!("Alpha diversity plot with a {test}");
+                    r.settings.retain(|(name, _)| *name != "Diversity test");
+                    r.settings.push(("Diversity test", test.to_string()));
+                    r.why = format!(
+                        "Each sample gets one number for its diversity, and the {test} compares \
+                         it within subjects: whether a subject's diversity differs between the \
+                         groups. It is the diversity test of the Community section of the \
+                         Statistics panel for paired samples, which this sets. Choose the \
+                         measure in Configure plot."
+                    );
+                    r.report = Some(
+                        "You report: the diversity measure, whether the samples were rarefied \
+                         and to what depth, the number of subjects, the median of each group, \
+                         and the p-value of the paired test.",
+                    );
+                }
+                r.why.push_str(
+                    " The test of the features takes its paired form too, and samples without \
+                     a partner in every group are left out.",
+                );
+            }
+            (Design::Adjusted, _) => {
+                // The field of the analysis is not adjusted for itself.
+                let own = match comparison {
+                    Comparison::Variable => facts.variable.as_ref(),
+                    _ => facts.group_field.as_ref(),
+                };
+                let fields: Vec<String> = self
+                    .covariates
+                    .iter()
+                    .filter(|f| Some(*f) != own)
+                    .cloned()
+                    .collect();
+                r.settings.push(("Adjust for", self.covariates_text()));
+                r.change.adjust_for = Some(fields);
+                r.caution = Some(ADJUSTED_CAUTION);
+                match question {
+                    Question::Communities => {
+                        r.heading = self.heading("Multi-factor PERMANOVA", true);
+                        r.why.push_str(
+                            " Since the groups differ in another variable, a multi-factor \
+                             PERMANOVA also tests the groups given that variable, and the \
+                             variable given the groups: how much of the variation each \
+                             accounts for beyond the other. It is listed in the Community \
+                             section and table and above the plot; PERMANOVA, ANOSIM and \
+                             PERMDISP of the groups alone are still shown, unadjusted.",
+                        );
+                        r.report = Some(
+                            "You report: the distance, and for the groups given the other \
+                             fields the pseudo-F, R\u{b2} and p-value of the multi-factor \
+                             PERMANOVA, with the number of permutations.",
+                        );
+                    }
+                    Question::Diversity => {
+                        let test = if two {
+                            self.adjusted_name(facts, |s| {
+                                GroupTest::MannWhitney.adjusted_method_for(s)
+                            })
+                        } else {
+                            self.adjusted_name(facts, |s| {
+                                MultiGroupTest::KruskalWallis.adjusted_method_for(s)
+                            })
+                        };
+                        r.heading =
+                            self.heading(&format!("Alpha diversity plot with a {test}"), true);
+                        r.settings.retain(|(name, _)| *name != "Diversity test");
+                        r.settings.push(("Diversity test", test.clone()));
+                        r.why = format!(
+                            "Each sample gets one number for its diversity, and the rank test \
+                             of the Community section, adjusted for the other variable ({test}), \
+                             asks whether the groups differ in it among samples alike in that \
+                             variable. Choose the measure in Configure plot."
+                        );
+                    }
+                    _ => {
+                        // A feature that follows a variable, given others.
+                        r.heading =
+                            self.heading(stamp_core::stats::adjusted::PARTIAL_CORRELATION, true);
+                        r.settings.retain(|(name, _)| *name != "Correlation");
+                        r.settings.insert(
+                            1,
+                            (
+                                "Correlation",
+                                stamp_core::stats::adjusted::PARTIAL_CORRELATION.to_string(),
+                            ),
+                        );
+                        r.why = "The partial correlation asks whether a feature follows the \
+                            number among samples alike in the other variables: the feature and \
+                            the number are each freed of what those variables account for (a \
+                            linear model), and what is left of them is correlated (Pearson's \
+                            r). Spearman's rank correlation has no adjusted form."
+                            .to_string();
+                        r.alternatives = Vec::new();
+                        r.report = Some(
+                            "For each feature you report: the partial correlation, the fields \
+                             adjusted for, the number of samples, and the corrected p-value \
+                             (q-value).",
+                        );
+                        r.change.method = Some(CorrelationMethod::Pearson);
+                    }
+                }
+            }
+        }
+        recommendation
     }
 
     fn differing_features(&self, comparison: Comparison, facts: &Facts) -> Option<Recommendation> {
@@ -1291,7 +1457,10 @@ impl Wizard {
                 ("Statistical test", test_name.clone()),
             ];
             if design == Design::Matched {
-                settings.push(("Pair field", self.subject_field.clone().unwrap_or_default()));
+                settings.push((
+                    "Samples paired by",
+                    self.subject_field.clone().unwrap_or_default(),
+                ));
             }
             if adjusted {
                 settings.push(("Adjust for", self.covariates_text()));
@@ -1567,7 +1736,7 @@ impl Wizard {
         ];
         if design == Design::Matched {
             settings.push((
-                "Subject field",
+                "Samples paired by",
                 self.subject_field.clone().unwrap_or_default(),
             ));
         }
@@ -1776,7 +1945,7 @@ impl Row {
 }
 
 /// The tests of the "At a glance" table, in the order they are listed.
-pub const GLANCE: [Row; 18] = {
+pub const GLANCE: [Row; 24] = {
     use Comparison::{MultipleGroups, TwoGroups, TwoSamples, Variable};
     const fn differ(
         goal: Goal,
@@ -1817,7 +1986,29 @@ pub const GLANCE: [Row; 18] = {
             assumes,
         }
     }
+    /// A row for a question that asks about the design but not the data.
+    const fn designed(
+        goal: Goal,
+        test: &'static str,
+        comparisons: &'static [Comparison],
+        question: Question,
+        design: Design,
+        [when, does, assumes]: [&'static str; 3],
+    ) -> Row {
+        Row {
+            goal,
+            test,
+            comparisons,
+            question,
+            design: Some(design),
+            data: None,
+            when,
+            does,
+            assumes,
+        }
+    }
     const NAMED: &str = "A metadata field that names the subject of each sample.";
+    const OTHER_FIELD: &str = "Another metadata field to adjust for (age, sex, site).";
     [
         other(
             Goal::TwoSamples,
@@ -1886,6 +2077,33 @@ pub const GLANCE: [Row; 18] = {
         ),
         differ(
             Goal::TwoGroups,
+            "Linear model",
+            &[TwoGroups],
+            Design::Adjusted,
+            Data::Typical,
+            [
+                "The groups also differ in another variable (age, sex, site).",
+                "Compares the mean of each feature in the two groups among samples alike \
+                 in the other variable.",
+                OTHER_FIELD,
+            ],
+        ),
+        differ(
+            Goal::TwoGroups,
+            "Stratified Wilcoxon test or ordinal regression",
+            &[TwoGroups, MultipleGroups],
+            Design::Adjusted,
+            Data::SmallOrExtreme,
+            [
+                "The groups also differ in another variable, and the samples are few or \
+                 some are extreme.",
+                "A rank test adjusted for the other variable: within its categories, or \
+                 by ordinal regression for a number or several fields.",
+                OTHER_FIELD,
+            ],
+        ),
+        differ(
+            Goal::TwoGroups,
             "Paired t-test",
             &[TwoGroups],
             Design::Matched,
@@ -1943,6 +2161,19 @@ pub const GLANCE: [Row; 18] = {
         ),
         differ(
             Goal::MultipleGroups,
+            "Linear model",
+            &[MultipleGroups],
+            Design::Adjusted,
+            Data::Typical,
+            [
+                "The groups also differ in another variable (age, sex, site).",
+                "Asks whether the mean of each feature differs between the groups among \
+                 samples alike in the other variable.",
+                OTHER_FIELD,
+            ],
+        ),
+        differ(
+            Goal::MultipleGroups,
             "Friedman test",
             &[MultipleGroups],
             Design::Matched,
@@ -1996,11 +2227,25 @@ pub const GLANCE: [Row; 18] = {
                  each group; features with fewer are noted.",
             ],
         ),
-        other(
+        differ(
+            Goal::Presence,
+            "Logistic regression (Firth)",
+            &[TwoGroups, MultipleGroups],
+            Design::Adjusted,
+            Data::Presence,
+            [
+                "Presence or absence, in groups that also differ in another variable.",
+                "Asks whether the chance of finding the feature differs between the \
+                 groups among samples alike in the other variable; gives an odds ratio.",
+                OTHER_FIELD,
+            ],
+        ),
+        designed(
             Goal::Relationships,
             "Spearman rank correlation",
             &[Variable],
             Question::Follow,
+            Design::Independent,
             [
                 "Samples along a measured variable (pH, age, depth).",
                 "Asks whether each feature rises or falls as the variable does.",
@@ -2020,8 +2265,21 @@ pub const GLANCE: [Row; 18] = {
                  kind of sample, not because they interact.",
             ],
         ),
-        other(
+        designed(
             Goal::Relationships,
+            "Partial correlation (Pearson)",
+            &[Variable],
+            Question::Follow,
+            Design::Adjusted,
+            [
+                "Samples along a measured variable that also differ in other variables.",
+                "Asks whether each feature follows the variable among samples alike in \
+                 the others.",
+                "A straight-line relationship. Another metadata field to adjust for.",
+            ],
+        ),
+        other(
+            Goal::Communities,
             "Mantel test",
             &[Variable],
             Question::Communities,
@@ -2033,11 +2291,12 @@ pub const GLANCE: [Row; 18] = {
                 "A numeric metadata field. The p-value is found by shuffling the samples.",
             ],
         ),
-        other(
+        designed(
             Goal::Communities,
             "PERMANOVA",
             &[MultipleGroups, TwoGroups],
             Question::Communities,
+            Design::Independent,
             [
                 "Do the groups differ in overall composition, and not only feature by \
                  feature?",
@@ -2048,11 +2307,26 @@ pub const GLANCE: [Row; 18] = {
                  is found by shuffling the samples.",
             ],
         ),
-        other(
+        designed(
+            Goal::Communities,
+            "Multi-factor PERMANOVA",
+            &[MultipleGroups, TwoGroups],
+            Question::Communities,
+            Design::Adjusted,
+            [
+                "Groups that also differ in another variable (age, site, batch).",
+                "Asks whether the groups differ in overall composition beyond what the \
+                 other variable accounts for, and how much each accounts for.",
+                "Another metadata field to adjust for. db-RDA and CCA (the ordination \
+                 plot's Method) draw what several fields explain.",
+            ],
+        ),
+        designed(
             Goal::Communities,
             "Mann-Whitney or Kruskal-Wallis test of alpha diversity",
             &[MultipleGroups, TwoGroups],
             Question::Diversity,
+            Design::Independent,
             [
                 "Do the groups differ in how many features their samples hold, or how \
                  evenly?",
@@ -2191,13 +2465,20 @@ fn communities(comparison: Comparison) -> Recommendation {
              also alike in composition: it correlates the difference in the number between \
              every two samples with the distance between their communities, and finds its \
              p-value by shuffling the samples. It is one of the community tests, which run \
-             whatever plot is shown: its distance, permutations and correlation are set in \
-             the Community section of the Statistics panel, and the Community table lists \
-             it with the correlation of each diversity measure.",
-            vec![(
-                PlotKind::Mantel,
-                "community distance against difference in the number",
-            )],
+             whatever plot is shown: its distance and permutations are set in the Community \
+             section of the Statistics panel, its correlation is the one chosen for the \
+             features, and the Community table lists it with the correlation of each \
+             diversity measure.",
+            vec![
+                (
+                    PlotKind::Mantel,
+                    "community distance against difference in the number",
+                ),
+                (
+                    PlotKind::Ordination,
+                    "a map of the samples (PCoA), coloured by the number",
+                ),
+            ],
             None,
         ),
         _ => {
@@ -2393,14 +2674,32 @@ fn made_of(comparison: Comparison, facts: &Facts) -> Recommendation {
             ],
             None,
         ),
-        Comparison::Variable => plots_only(
-            "Map of sample locations",
-            Mode::Correlation,
-            "The map places the samples where they were taken, from the latitude and \
-             longitude in the metadata, and can colour them by any field.",
-            vec![(PlotKind::Map, "where the samples were taken")],
-            None,
-        ),
+        Comparison::Variable => {
+            let mut plots = vec![
+                (
+                    PlotKind::Composition,
+                    "the most abundant features of each sample, along the variable",
+                ),
+                (PlotKind::Heatmap, "features against samples, clustered"),
+                (
+                    PlotKind::RankAbundance,
+                    "features from most to least abundant",
+                ),
+            ];
+            if facts.has_coordinates {
+                plots.push((PlotKind::Map, "where the samples were taken"));
+            }
+            plots_only(
+                "Composition bar plot",
+                Mode::Correlation,
+                "These plots describe the samples without testing anything. The composition \
+                 bar plot puts the samples in the order of the measured number, so that a \
+                 change of the most abundant features along it shows; the heatmap shows many \
+                 features at once.",
+                plots,
+                None,
+            )
+        }
         _ => {
             let mut plots = vec![
                 (
@@ -2518,14 +2817,31 @@ mod tests {
         assert!(wizard.recommendation(&facts).is_none());
         wizard.choose(Choice::Comparison(Comparison::TwoGroups), &facts);
         assert_eq!(wizard.step(), Step::Question);
-        // Only differing features ask about the design and the data.
-        wizard.choose(Choice::Question(Question::Communities), &facts);
+        // A question about what the samples are made of has no test, and so
+        // no design or data to ask about.
+        wizard.choose(Choice::Question(Question::MadeOf), &facts);
         assert_eq!(wizard.step(), Step::Result);
         assert_eq!(
             wizard.steps(),
             [Step::Comparison, Step::Question, Step::Result]
         );
         wizard.back();
+        assert_eq!(wizard.step(), Step::Question);
+        // The community tests follow the design too, and ask about it (but
+        // not about the data, which decide the test of each feature).
+        wizard.choose(Choice::Question(Question::Communities), &facts);
+        assert_eq!(wizard.step(), Step::Design);
+        wizard.choose(Choice::Design(Design::Matched), &facts);
+        assert_eq!(wizard.step(), Step::Result);
+        assert_eq!(
+            wizard.steps(),
+            [Step::Comparison, Step::Question, Step::Design, Step::Result]
+        );
+        let paired = wizard.recommendation(&facts).unwrap();
+        assert!(paired.change.sets_design);
+        assert_eq!(paired.change.subject_field.as_deref(), Some("Subject"));
+        assert!(paired.heading.ends_with("permuted within subjects"));
+        wizard.go_to(Step::Question);
         assert_eq!(wizard.step(), Step::Question);
         wizard.choose(Choice::Question(Question::Differ), &facts);
         assert_eq!(wizard.step(), Step::Design);
@@ -2749,10 +3065,90 @@ mod tests {
             &[
                 C::Comparison(Comparison::Variable),
                 C::Question(Question::Follow),
+                C::Design(Design::Independent),
             ],
             &facts,
         );
         assert_eq!(follow.method, Some(CorrelationMethod::Spearman));
+        assert_eq!(follow.adjust_for, None);
+        // A variable given others: the partial correlation, of Pearson's r.
+        let mut wizard = walk(
+            &[
+                C::Comparison(Comparison::Variable),
+                C::Question(Question::Follow),
+                C::Design(Design::Adjusted),
+            ],
+            &facts,
+        );
+        assert!(wizard.needs_covariates());
+        // The variable itself is not adjusted for.
+        wizard.covariates = vec!["pH".to_string(), "Subject".to_string()];
+        let partial = wizard.recommendation(&facts).unwrap();
+        assert_eq!(partial.change.method, Some(CorrelationMethod::Pearson));
+        assert_eq!(partial.change.adjust_for, Some(vec!["Subject".to_string()]));
+        assert!(partial.heading.starts_with("Partial correlation (Pearson)"));
+        // Samples along a variable are not in pairs.
+        assert!(!facts
+            .design(Comparison::Variable, Design::Matched)
+            .is_available());
+
+        // The community tests: adjusted, a multi-factor PERMANOVA; the
+        // diversity test in its paired and adjusted forms.
+        let mut wizard = walk(
+            &[
+                C::Comparison(Comparison::MultipleGroups),
+                C::Question(Question::Communities),
+                C::Design(Design::Adjusted),
+            ],
+            &facts,
+        );
+        wizard.covariates = vec!["pH".to_string()];
+        let adjusted = wizard.recommendation(&facts).unwrap();
+        assert_eq!(adjusted.heading, "Multi-factor PERMANOVA, adjusted for pH");
+        assert_eq!(adjusted.change.adjust_for, Some(vec!["pH".to_string()]));
+        assert_eq!(adjusted.change.subject_field, None);
+        let matched = walk(
+            &[
+                C::Comparison(Comparison::MultipleGroups),
+                C::Question(Question::Diversity),
+                C::Design(Design::Matched),
+            ],
+            &facts,
+        )
+        .recommendation(&facts)
+        .unwrap();
+        assert_eq!(matched.heading, "Alpha diversity plot with a Friedman test");
+        assert_eq!(matched.change.diversity_test, Some(DiversityTest::Rank));
+        let paired = walk(
+            &[
+                C::Comparison(Comparison::TwoGroups),
+                C::Question(Question::Diversity),
+                C::Design(Design::Matched),
+            ],
+            &facts,
+        )
+        .recommendation(&facts)
+        .unwrap();
+        assert_eq!(
+            paired.heading,
+            "Alpha diversity plot with a Wilcoxon signed-rank test"
+        );
+        assert_eq!(paired.change.two_groups, facts.two_groups);
+        // Independent groups: the design is set all the same, to unpaired
+        // and unadjusted.
+        let plain = walk(
+            &[
+                C::Comparison(Comparison::TwoGroups),
+                C::Question(Question::Communities),
+                C::Design(Design::Independent),
+            ],
+            &facts,
+        )
+        .recommendation(&facts)
+        .unwrap();
+        assert!(plain.change.sets_design);
+        assert_eq!(plain.change.subject_field, None);
+        assert_eq!(plain.change.adjust_for, None);
     }
 
     /// The Brown-Forsythe test of the features chooses between ANOVA and
@@ -2935,7 +3331,10 @@ mod tests {
         assert!(!full.question(TwoGroups, Question::Follow).is_available());
         assert!(full.question(Variable, Question::Follow).is_available());
         assert!(!full.question(TwoSamples, Question::Together).is_available());
-        assert!(!full.question(Variable, Question::MadeOf).is_available());
+        // Samples along a variable can be described too (their composition
+        // along it), and their depth looked at.
+        assert!(full.question(Variable, Question::MadeOf).is_available());
+        assert!(full.question(Variable, Question::Depth).is_available());
         let proportions = Facts {
             whole_counts: false,
             ..full.clone()

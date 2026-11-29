@@ -1919,7 +1919,11 @@ fn correlation_with_a_numeric_field() {
     assert!(has(&alpha, "Depth") && alpha.contains("Spearman rho = "));
 
     let fails = |base: &[&str], extra: &[&str]| failure(&with("correlation", base, extra));
-    assert!(fails(&base, &["--plot", "x.svg", "--plot-type", "heatmap"]).contains("not available"));
+    assert!(fails(
+        &base,
+        &["--plot", "x.svg", "--plot-type", "extended-error-bar"]
+    )
+    .contains("not available"));
     let text_field = [
         "--profile",
         &profile,
@@ -2037,6 +2041,13 @@ fn ancom_matches_scikit_bio_and_new_plots_are_drawn() {
     assert_eq!(ws, ["7", "1", "1", "1", "1", "1", "1", "0"]);
     assert!(two.headings.iter().any(|h| h == "Difference in mean CLR"));
     assert!(failure(&with("ancom", &base, &["--alpha", "2"])).contains("--alpha"));
+    // Only tests of a measured value in independent groups suit a log ratio.
+    for test in ["friedman", "chi-square-presence"] {
+        assert!(failure(&with("ancom", &base, &["--test", test])).contains("does not apply"));
+    }
+    assert!(stamp(&with("ancom", &base, &["--test", "welch-anova"]))
+        .status
+        .success());
 
     // Plots: the ANCOM plot, NMDS, shared features, rank-abundance curves.
     let has = |svg: &str, label: &str| svg.contains(&format!(">{label}</text>"));
@@ -3735,6 +3746,108 @@ fn the_community_command_tests_whole_communities() {
     let mut wrong = with("community", &GLACIER, &numeric);
     wrong.extend_from_slice(&["--group", "x"]);
     assert!(failure(&wrong).contains("--group"));
+    // Two groups, as the two-groups command names them: one against all
+    // other samples, or two named groups, which the table names.
+    let others = Table::parse(&stdout(&with(
+        "community",
+        &COAL,
+        &["--group1", "Core", "--permutations", "99"],
+    )));
+    assert!(others
+        .rows
+        .iter()
+        .any(|r| r[test] == "PERMANOVA" && r[comparison] == "Core vs <All other samples>"));
+    assert!(others.rows.iter().all(|r| r[holm].is_empty()), "no pairs");
+    assert!(failure(&with("community", &COAL, &["--group2", "Core"])).contains("--group1"));
+
+    // Paired groups: six subjects sampled before and after. The groups are
+    // permuted within subjects, and diversity compared within them.
+    let directory = std::env::temp_dir().join(format!("stamp-cli-paired-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    let mut profile = "Feature".to_string();
+    let mut metadata = "Sample\tTime\tSubject\tBatch\n".to_string();
+    for subject in 1..=6 {
+        for time in ["before", "after"] {
+            profile.push_str(&format!("\t{time}{subject}"));
+            metadata.push_str(&format!(
+                "{time}{subject}\t{time}\tS{subject}\tb{}\n",
+                subject % 2
+            ));
+        }
+    }
+    profile.push('\n');
+    for (feature, base) in [("a", 40), ("b", 25), ("c", 10), ("d", 5)] {
+        profile.push_str(feature);
+        for subject in 1..=6 {
+            // Each subject has its own level, and "after" shifts it.
+            let before = base + 3 * subject;
+            let after = if feature == "a" {
+                before + 12
+            } else {
+                before - 2 + subject % 3
+            };
+            profile.push_str(&format!("\t{before}\t{after}"));
+        }
+        profile.push('\n');
+    }
+    let (spf, meta) = (directory.join("p.spf"), directory.join("m.tsv"));
+    fs::write(&spf, profile).unwrap();
+    fs::write(&meta, metadata).unwrap();
+    let paired = [
+        "community",
+        "--profile",
+        spf.to_str().unwrap(),
+        "--metadata",
+        meta.to_str().unwrap(),
+        "--field",
+        "Time",
+        "--group1",
+        "after",
+        "--group2",
+        "before",
+        "--permutations",
+        "99",
+    ];
+    let mut with_pairs = paired.to_vec();
+    with_pairs.extend_from_slice(&["--pair-field", "Subject"]);
+    let output = stamp(&with_pairs);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Paired by Subject: 6 pairs"));
+    let table = Table::parse(&String::from_utf8(output.stdout).unwrap());
+    let (test, note, value) = (
+        table.column("Test"),
+        table.column("Note"),
+        table.column("Value"),
+    );
+    let permanova = table.rows.iter().find(|r| r[test] == "PERMANOVA").unwrap();
+    assert_eq!(permanova[note], "Permuted within subjects");
+    assert!(table
+        .rows
+        .iter()
+        .any(|r| r[test] == "Wilcoxon signed-rank test"));
+    // The statistic is that of the unpaired test; only what it is compared
+    // with differs.
+    let unpaired = Table::parse(&stdout(&paired));
+    let free = unpaired
+        .rows
+        .iter()
+        .find(|r| r[test] == "PERMANOVA")
+        .unwrap();
+    assert_eq!(permanova[value], free[value]);
+    assert_eq!(free[note], "");
+    assert!(unpaired
+        .rows
+        .iter()
+        .any(|r| r[test] == "Mann-Whitney U test"));
+    // Pairing and adjusting exclude each other.
+    let mut both = with_pairs.clone();
+    both.extend_from_slice(&["--adjust-for", "Batch"]);
+    assert!(failure(&both).contains("cannot be used with"));
+    fs::remove_dir_all(&directory).ok();
 }
 
 /// Fixes to the adjusted tests and the community tests: a feature absent

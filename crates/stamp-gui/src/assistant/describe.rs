@@ -216,7 +216,7 @@ pub fn session(app: &StampApp) -> String {
             "- Settings: {}; diversity test: {}",
             crate::app::community_summary(&s.community),
             match app.mode {
-                Mode::Correlation => s.community.correlation.name().to_string(),
+                Mode::Correlation => s.community_settings().correlation.name().to_string(),
                 _ => s.community.diversity_test.long_name(),
             }
         );
@@ -530,7 +530,7 @@ pub fn option_fields(mode: Mode, kind: PlotKind) -> &'static [&'static str] {
         PlotKind::Composition => &["composition"],
         PlotKind::SharedFeatures => &["shared"],
         PlotKind::RankAbundance => &["rank_abundance"],
-        PlotKind::Ancom => &["ancom", "ancom_test", "ancom_alpha"],
+        PlotKind::Ancom => &["ancom"],
         PlotKind::Mantel => &["mantel"],
         PlotKind::AlphaDiversity => &["alpha_metric", "alpha_box"],
         PlotKind::Ordination => &[

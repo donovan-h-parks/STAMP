@@ -23,6 +23,16 @@ const THETA: f64 = 0.1;
 /// Tolerance used in choosing the cut-off (scikit-bio's `tau`).
 const TAU: f64 = 0.02;
 
+/// The tests that suit the log ratio of two features between groups: those
+/// of a measured value in independent groups. (The Friedman test needs
+/// matched subjects and the test of presence a feature that can be absent,
+/// neither of which a log ratio has.)
+pub const TESTS: [MultiGroupTest; 3] = [
+    MultiGroupTest::Anova,
+    MultiGroupTest::WelchAnova,
+    MultiGroupTest::KruskalWallis,
+];
+
 /// The outcome of ANCOM for one feature.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AncomRow {

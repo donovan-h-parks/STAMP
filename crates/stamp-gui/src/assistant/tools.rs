@@ -8,8 +8,10 @@
 
 use serde_json::{json, Map, Value};
 use stamp_core::stats::ci::SampleCi;
+use stamp_core::stats::community_analysis::DiversityTest;
 use stamp_core::stats::correction::Correction;
 use stamp_core::stats::correlation::CorrelationMethod;
+use stamp_core::stats::diversity::{Distance, Normalisation};
 use stamp_core::stats::multi_group::MultiGroupTest;
 use stamp_core::stats::post_hoc::PostHocTest;
 use stamp_core::stats::results::Transform;
@@ -113,7 +115,14 @@ pub fn list() -> Vec<ToolInfo> {
                     "rows": {"type": "integer", "minimum": 1,
                              "description": "Most rows to return (default 50)."},
                     "feature": {"type": "string",
-                                "description": "Return only the row of this feature."}
+                                "description": "Return only the row of this feature."},
+                    "table": {"type": "string", "enum": ["features", "community", "ancom"],
+                              "description": "'features' (default): the tests of features. \
+                                              'community': the table of the community tests \
+                                              (PERMANOVA, ANOSIM, PERMDISP, every pair of \
+                                              groups, the Mantel test, diversity). 'ancom': \
+                                              the ANCOM table, which runs ANCOM if it has \
+                                              not been run."}
                 },
                 "additionalProperties": false
             }),
@@ -200,7 +209,10 @@ pub fn list() -> Vec<ToolInfo> {
                           example \"Welch's t-test\", 'Mann-Whitney U test', 'ANOVA', \
                           'Kruskal-Wallis H-test', \"Fisher's exact test\"). correction: for \
                           example 'No correction', 'Benjamini-Hochberg FDR', 'Bonferroni'. \
-                          coverage: confidence interval coverage, 0.95 or 95.",
+                          coverage: confidence interval coverage, 0.95 or 95. The design \
+                          (pair_field, adjust_for) and the community settings (distance, \
+                          rarefy, permutations, diversity_test) apply to the tests of \
+                          features and of whole communities alike.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -224,8 +236,33 @@ pub fn list() -> Vec<ToolInfo> {
                                                named again."},
                     "pair_field": {"type": ["string", "null"],
                                    "description": "Metadata field naming the subject of each \
-                                                   sample, for the paired two-group tests and \
-                                                   the Friedman test of matched groups."},
+                                                   sample. Naming it makes the design paired: \
+                                                   the test takes its paired form (Friedman \
+                                                   for several groups) and the community \
+                                                   tests permute within subjects. null: not \
+                                                   paired."},
+                    "adjust_for": {"type": "array", "items": {"type": "string"},
+                                   "description": "Metadata fields to adjust the tests for \
+                                                   (covariates); an empty list for none. Not \
+                                                   with a pair_field. The test takes its \
+                                                   adjusted form, and the community tests add \
+                                                   a multi-factor PERMANOVA."},
+                    "distance": {"type": "string",
+                                 "description": "Distance of the community tests and plots: \
+                                                 'Bray-Curtis', 'Jaccard', 'Aitchison' or \
+                                                 'Euclidean'."},
+                    "rarefy": {"type": "boolean",
+                               "description": "Rarefy every sample to the smallest before \
+                                               distances and diversity are measured."},
+                    "permutations": {"type": "integer", "minimum": 9, "maximum": 99999,
+                                     "description": "Permutations of each community test."},
+                    "diversity_test": {"type": "string",
+                                       "description": "Test of alpha diversity between \
+                                                       groups: 'Mann-Whitney U test' or \
+                                                       'Kruskal-Wallis H-test' (ranks), \
+                                                       't-test (equal variance)' or 'ANOVA', \
+                                                       \"Welch's t-test\" or \"Welch's \
+                                                       ANOVA\"."},
                     "correlation_field": {"type": "string"},
                     "test": {"type": "string"},
                     "test_type": {"type": "string", "enum": ["One-sided", "Two-sided"]},
@@ -499,6 +536,44 @@ pub fn settled_summary(app: &StampApp) -> String {
 fn get_results(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
     let rows = optional_count(args, "rows")?.unwrap_or(describe::DEFAULT_RESULT_ROWS);
     let feature = optional_str(args, "feature")?;
+    match optional_str(args, "table")?.unwrap_or("features") {
+        "features" => {}
+        "community" => {
+            return match app.session.community_outcome(app.mode) {
+                Some(Ok(results)) => Ok(Outcome::text(
+                    stamp_core::stats::table::community_table(results).to_tsv(),
+                )),
+                Some(Err(message)) => Err(message.clone()),
+                None if app.mode == Mode::TwoSamples => {
+                    Err(crate::session::NO_COMMUNITY_FOR_SAMPLES.to_string())
+                }
+                None => Err("The community tests have no results yet.".to_string()),
+            };
+        }
+        "ancom" => {
+            // Asked for, it runs (and the assistant waits for it).
+            app.request_ancom();
+            return match app.ancom_table() {
+                Some(table) => {
+                    let mut text = table.headings.join("\t");
+                    for row in table.rows.iter().take(rows.max(1)) {
+                        text.push('\n');
+                        text.push_str(&row.join("\t"));
+                    }
+                    Ok(Outcome::text(text))
+                }
+                None => Err(match app.session.ancom_outcome(app.mode) {
+                    Some(Err(message)) => message.clone(),
+                    _ => "ANCOM is running: ask again for its table.".to_string(),
+                }),
+            };
+        }
+        other => {
+            return Err(format!(
+                "Unknown table '{other}': use features, community or ancom."
+            ))
+        }
+    }
     Ok(Outcome::text(describe::results(app, rows.max(1), feature)))
 }
 
@@ -577,7 +652,7 @@ fn list_plots(app: &StampApp) -> String {
             "- {}: {}, {}{feature}\n",
             describe::plot_id(*kind),
             kind.name(),
-            kind.group().name()
+            kind.group(app.mode).name()
         ));
     }
     let custom = &app.session.custom_plots;
@@ -1372,7 +1447,7 @@ fn optional_count(args: &Map<String, Value>, key: &str) -> Result<Option<usize>,
 }
 
 fn set_analysis(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
-    const KNOWN: [&str; 19] = [
+    const KNOWN: [&str; 24] = [
         "mode",
         "profile_level",
         "parent_level",
@@ -1392,6 +1467,11 @@ fn set_analysis(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome
         "transform",
         "post_hoc_test",
         "p_value_filter",
+        "adjust_for",
+        "distance",
+        "rarefy",
+        "permutations",
+        "diversity_test",
     ];
     if let Some(key) = args.keys().find(|k| !KNOWN.contains(&k.as_str())) {
         return Err(format!("set_analysis has no setting {key}."));
@@ -1509,6 +1589,57 @@ fn set_analysis(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome
         }
         Some(_) => return Err("'pair_field' must be a string or null.".to_string()),
     };
+    let adjust_for = match args.get("adjust_for") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(items)) => {
+            let mut chosen = Vec::new();
+            for item in items {
+                let name = item
+                    .as_str()
+                    .ok_or("'adjust_for' must be a list of field names.")?;
+                needs_metadata("adjust_for")?;
+                let field = choose_string("metadata field", name, &metadata_fields)?;
+                if !chosen.contains(&field) {
+                    chosen.push(field);
+                }
+            }
+            Some(chosen)
+        }
+        Some(_) => return Err("'adjust_for' must be a list of field names.".to_string()),
+    };
+    let distance = optional_str(args, "distance")?
+        .map(|d| choose("distance", d, &Distance::ALL, |d| d.name().to_string()))
+        .transpose()?;
+    let rarefy = match args.get("rarefy") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(rarefy)) => Some(*rarefy),
+        Some(_) => return Err("'rarefy' must be true or false.".to_string()),
+    };
+    let permutations = optional_count(args, "permutations")?;
+    if permutations.is_some_and(|n| !(9..=99_999).contains(&n)) {
+        return Err("'permutations' must be between 9 and 99999.".to_string());
+    }
+    let diversity_test = optional_str(args, "diversity_test")?
+        .map(|wanted| {
+            let simple = simplified(wanted);
+            DiversityTest::ALL
+                .into_iter()
+                .find(|t| {
+                    simplified(t.two_groups().name()) == simple
+                        || simplified(t.multiple_groups().name()) == simple
+                })
+                .ok_or_else(|| {
+                    let names: Vec<String> = DiversityTest::ALL
+                        .iter()
+                        .map(|t| format!("'{}'", t.long_name()))
+                        .collect();
+                    format!(
+                        "Unknown diversity test '{wanted}'. Choices: {}.",
+                        names.join(", ")
+                    )
+                })
+        })
+        .transpose()?;
     let samples: Vec<String> = tree.sample_names().to_vec();
     let sample1 = optional_str(args, "sample1")?
         .map(|s| choose_string("sample", s, &samples))
@@ -1599,6 +1730,27 @@ fn set_analysis(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome
         pair_field.is_some(),
         &[Mode::TwoGroups, Mode::MultipleGroups],
     )?;
+    only_in(
+        "adjust_for",
+        adjust_for.is_some(),
+        &[Mode::TwoGroups, Mode::MultipleGroups, Mode::Correlation],
+    )?;
+    // A paired design has no adjusted form.
+    let paired = match &pair_field {
+        Some(field) => field.is_some(),
+        None => app.session.pair_field(mode).is_some(),
+    };
+    let adjusted = match &adjust_for {
+        Some(fields) => !fields.is_empty(),
+        None => !app.session.adjust_for(mode).is_empty(),
+    };
+    if paired && adjusted && (pair_field.is_some() || adjust_for.is_some()) {
+        return Err(
+            "A paired design (pair_field) cannot also be adjusted (adjust_for): set one of \
+             them to null or to an empty list."
+                .to_string(),
+        );
+    }
     only_in("groups", groups.is_some(), &[Mode::MultipleGroups])?;
     only_in(
         "post_hoc_test",
@@ -1683,13 +1835,33 @@ fn set_analysis(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome
         s.groups.group2 = name;
         rerun = true;
     }
+    // The design first: the test of the features follows it, unless one is
+    // named too (below).
     if let Some(field) = pair_field {
-        if mode == Mode::MultipleGroups {
-            s.multi.pair_field = field;
-        } else {
-            s.groups.pair_field = field;
-        }
+        s.set_pair_field(mode, field);
         rerun = true;
+    }
+    if let Some(fields) = adjust_for {
+        s.set_adjust_for(mode, fields);
+        s.fit_test_to_adjustment(mode);
+        rerun = true;
+    }
+    // The community tests are run again by themselves when these change.
+    if let Some(distance) = distance {
+        s.community.distance = distance;
+    }
+    if let Some(rarefy) = rarefy {
+        s.community.normalisation = if rarefy {
+            Normalisation::Rarefy
+        } else {
+            Normalisation::Proportions
+        };
+    }
+    if let Some(permutations) = permutations {
+        s.community.permutations = permutations;
+    }
+    if let Some(test) = diversity_test {
+        s.community.diversity_test = test;
     }
     if let Some(groups) = groups {
         // As ticking and unticking in the group list: the samples of the
@@ -1780,18 +1952,18 @@ mod tests {
         let nested = json!({"volcano": {"no_such_option": 1}});
         let error = patched_settings(&settings, nested.as_object().unwrap()).unwrap_err();
         assert!(error.contains("volcano.no_such_option"), "{error}");
-        let wrong_type = json!({"ancom_alpha": "high"});
+        let wrong_type = json!({"prevalence_min_abundance": "high"});
         assert!(patched_settings(&settings, wrong_type.as_object().unwrap()).is_err());
     }
 
     #[test]
     fn a_valid_patch_changes_only_what_it_names() {
         let settings = PlotSettings::default();
-        let patch = json!({"ancom_alpha": 0.01});
+        let patch = json!({"prevalence_min_abundance": 0.01});
         let patched = patched_settings(&settings, patch.as_object().unwrap()).unwrap();
-        assert_eq!(patched.ancom_alpha, 0.01);
+        assert_eq!(patched.prevalence_min_abundance, 0.01);
         let mut expected = settings.clone();
-        expected.ancom_alpha = 0.01;
+        expected.prevalence_min_abundance = 0.01;
         assert_eq!(patched, expected);
     }
 

@@ -5,7 +5,12 @@ STAMP offers four kinds of analysis, chosen by the tabs at the top of the
 Statistics frame. Each tests every feature of the profile on its own, then
 lets you filter the results and explore them in plots. Beside the tests of
 the features, the **community tests** ask whether the groups differ as
-whole communities (see `Community tests`_).
+whole communities (see `Community tests`_), and **ANCOM** is a second way
+of finding the features that differ (see `ANCOM`_).
+
+The Statistics frame follows that order, from top to bottom: **Design**
+(how the samples belong together, see `Design`_), **Statistics** (the test
+of the features), **Filtering**, **Community** and **ANCOM**.
 
 .. list-table::
    :header-rows: 1
@@ -63,12 +68,13 @@ Paired samples
 
 When each sample of one group belongs with one sample of the other (the
 same patient before and after treatment, the same plot in two seasons),
-choose a paired test: the **paired t-test** or the **Wilcoxon signed-rank
-test**. Then choose the **Pair field**, the metadata field that says which
-samples belong together (the patient's identifier, say). STAMP pairs the
-samples of the two groups with the same value in that field; a sample
-without exactly one partner is left out, and the number of pairs is shown
-beneath the field.
+say so in the Design section: in **Samples paired by**, choose the
+metadata field that says which samples belong together (the patient's
+identifier, say). STAMP pairs the samples of the two groups with the same
+value in that field; a sample without exactly one partner is left out, and
+the number of pairs is shown beneath the field. The test of the features
+is then a paired test, the **paired t-test** or the **Wilcoxon signed-rank
+test** (see `Design`_).
 
 Pairing removes the differences between subjects from the comparison, so a
 paired test finds smaller consistent changes than an unpaired one.
@@ -98,11 +104,11 @@ p-value is the last column of the results table (see
 :ref:`equal-spread`).
 
 When the same subjects were sampled in every group (several time points,
-say), choose the **Friedman test** and then the **Subject field**, the
-metadata field that names the subject of each sample. Only subjects with
-exactly one sample in every ticked group take part; their number is shown
-beneath the field. The post-hoc test is then the Wilcoxon signed-rank test
-with Holm's correction.
+say), choose in **Samples paired by** (the Design section) the metadata
+field that names the subject of each sample. The test is then the
+**Friedman test**. Only subjects with exactly one sample in every ticked
+group take part; their number is shown beneath the field. The post-hoc
+test is then the Wilcoxon signed-rank test with Holm's correction.
 
 The **Chi-square test (presence/absence)** asks whether a feature is found
 in the same share of the samples of every group.
@@ -115,7 +121,57 @@ Correlation
 Choose a **Numeric field**, a metadata field holding a number for each
 sample. Each feature's proportion is correlated with it by Spearman's rank
 correlation (the default) or Pearson's correlation. Samples without a number
-in the field are left out; the status bar says how many.
+in the field are left out; the status bar says how many. The same choice
+of correlation is used by the community tests of the field (the Mantel
+test and the correlation of each diversity measure).
+
+.. _design:
+
+Design
+------
+
+The **Design** section, at the top of the Statistics frame once metadata
+is loaded, says how the samples belong together beyond their groups. It
+applies to everything beneath it: the test of the features and the
+community tests. Two samples have no design, and the section is not shown
+for them.
+
+Samples paired by (two groups, multiple groups)
+   The metadata field that says which samples came from the same subject
+   (patient, site, plot), sampled once in every group; *Not paired* (the
+   default) when the groups hold different subjects. Samples are never
+   paired by their names or their order: only this field pairs them.
+   Choosing a field makes the design paired:
+
+   * the test of the features takes its paired form: Welch's and the other
+     t-tests become the paired t-test, the Mann-Whitney test and White's
+     test the Wilcoxon signed-rank test, Fisher's exact test McNemar's
+     test, and every multiple-group test the Friedman test. The tests of
+     unpaired samples are greyed out in the test list while a field is
+     chosen, and the paired tests while none is;
+   * the community tests permute the samples only within each subject, and
+     compare diversity within subjects (see `Community tests`_);
+   * a subject without exactly one sample in every group is left out, and
+     the line beneath the field says how many pairs or subjects remain.
+
+   Choosing *Not paired* again returns the test to its unpaired form.
+
+Adjust for (two groups, multiple groups, correlation)
+   Other metadata fields that may differ between the groups, or vary with
+   the numeric field, and that the tests should take into account; see
+   *Adjust for* under `Common settings`_.
+
+A paired design cannot also be adjusted for other fields (pairing already
+removes everything that stays the same within a subject), so each control
+is greyed out while the other is in use.
+
+.. figure:: images/gui_design.png
+   :width: 100%
+
+   The Design section above the Statistics section: the enterotypes
+   compared with *Adjust for* set to Gender, so the test list names the
+   adjusted method (here logistic regression for a test of presence) and
+   *Samples paired by* is greyed out.
 
 Common settings
 ---------------
@@ -137,7 +193,8 @@ Transform
    intervals and plots stay in proportions. See :ref:`clr`.
 
 Adjust for
-   For two groups, multiple groups and correlation: other metadata fields
+   In the `Design`_ section, for two groups, multiple groups and
+   correlation: other metadata fields
    (age, sex, site) that may differ between the groups, or vary with the
    numeric field, and that the test should take into account. Tick any
    number of fields; *Clear* removes them all. With fields chosen, the
@@ -216,8 +273,8 @@ panel and in the status bar.
 Community tests
 ---------------
 
-The tests above are of each feature. The **Community** section at the foot
-of the Statistics frame tests whole communities: whether the groups differ
+The tests above are of each feature. The **Community** section of the
+Statistics frame, beneath Filtering, tests whole communities: whether the groups differ
 in composition and in diversity, or whether composition and diversity
 follow the numeric field. They run, in the background, for the samples and
 groups of the analysis (those its results are for, after the sample filter,
@@ -243,11 +300,16 @@ Permutations
 Diversity test (two groups, multiple groups)
    The test of each alpha diversity measure between the groups: the
    Mann-Whitney U test or the Kruskal-Wallis H-test (the default), the
-   t-test or ANOVA, or Welch's t-test or Welch's ANOVA.
+   t-test or ANOVA, or Welch's t-test or Welch's ANOVA. For paired samples
+   the choice is between the Wilcoxon signed-rank test and the paired
+   t-test (two groups); matched groups (three or more) have one test, the
+   Friedman test.
 
 Correlation (correlation)
-   Spearman's or Pearson's correlation, of the Mantel test and of each
-   diversity measure with the numeric field.
+   Shows the correlation of the Mantel test and of each diversity measure
+   with the numeric field. It is the one chosen for the features, under
+   Statistics, so that the features and the communities are tested the
+   same way; change it there.
 
 Beneath the settings are the main results, a line each: for groups,
 PERMANOVA (with R²), ANOSIM and PERMDISP of all the groups, how many pairs
@@ -259,6 +321,15 @@ the numeric field) and each of them given the others; the PERMANOVA, ANOSIM
 and PERMDISP of the groups alone are not adjusted, nor is the Mantel test.
 See :ref:`community-tests` for what each test asks.
 
+With a field chosen in *Samples paired by*, the design is paired and the
+community tests respect it: the permutations of PERMANOVA, ANOSIM and
+PERMDISP (and of every pair of groups) move samples only within their
+subject, and the diversity tests compare the samples of each subject. A
+line beneath the results, and above the ordination plot, says so
+(*Paired: the samples were permuted within each of the 12 subjects*), and
+the Community table notes *Permuted within subjects*. See
+:ref:`paired-community-tests`.
+
 **Community table** (beneath the results, or **View > Community table**)
 lists every test, along the bottom of the window: the tests of all the
 groups, then each test of every pair of groups (with Holm-corrected
@@ -267,7 +338,8 @@ diversity measure. Its columns are *Measure* (the distance or the diversity
 measure), *Test*, *Comparison* (*All groups*, a pair such as *Core vs Deep
 cutting*, a field given others, or the numeric field), *Statistic* and its
 *Value*, *R-squared* (PERMANOVA), *p-value*, *p-value (Holm)* (pairs),
-*Permutations* and a *Note* where a test could not be run. **Download**
+*Permutations* and a *Note* where a test could not be run. With two groups
+the comparison is named after them (*Before vs After*). **Download**
 saves it as tab-separated text. On the command line, ``stamp-cli community``
 writes the same table (see :ref:`cli-community`).
 
@@ -281,3 +353,45 @@ plots the diversity test of their measure.
 
    The Community section of the Statistics frame and the Community table,
    for the four sample types of the coal seam gas example.
+
+.. _ancom-analysis:
+
+ANCOM
+-----
+
+*Two groups, multiple groups.* ANCOM is another way of asking which
+features differ between the groups, by the ratios between features rather
+than their proportions (see :ref:`ancom`). It is an analysis of its own:
+it has its own test, gives each feature a count (W) and a verdict rather
+than a p-value, and so the test, correction and filters of the Statistics
+section do not apply to it, nor do pairing and *Adjust for*. Its section
+is at the foot of the Statistics frame, folded away until you open it.
+
+Test of log ratios
+   The test applied to the log ratio of every pair of features: ANOVA (the
+   default), Welch's ANOVA or the Kruskal-Wallis test.
+
+Significance level
+   The level of each of those tests, after the Holm-Bonferroni correction
+   of each feature's tests (0.05 by default).
+
+ANCOM tests every pair of features, which is quick for hundreds of
+features and slow for thousands, so it runs only when asked for: with
+**Run ANCOM**, or by showing the ANCOM plot or the ANCOM table. From then
+on it is kept up to date with the analysis and its settings. The status
+bar shows *ANCOM:* with its progress and a **Cancel** button; once
+cancelled, **Run again** in the section starts it again. The section then
+says how many features are called different.
+
+**ANCOM table** (the button in the section, or **View > ANCOM table**)
+lists every feature along the bottom of the window, most different first,
+with its *W*, whether the null hypothesis is rejected (the feature is
+called different) and its effect size on the CLR scale, as ``stamp-cli
+ancom`` writes it; **Download** saves it as tab-separated text. The
+:ref:`ANCOM plot <ancom>` draws the same result.
+
+.. figure:: images/gui_ancom.png
+   :width: 100%
+
+   The ANCOM plot and the ANCOM table of the genera of the coal seam gas
+   sample types.

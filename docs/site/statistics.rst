@@ -453,9 +453,9 @@ Friedman test
    signed-rank test: each subject's values are ranked across the groups,
    and the test asks whether some groups tend to rank higher. Because every
    subject is compared only with itself, differences between subjects do
-   not hide a consistent change. Choose the **Subject field**, the metadata
-   field that names the subject of each sample; subjects without exactly
-   one sample in every group are left out.
+   not hide a consistent change. In **Samples paired by** (the Design
+   section), choose the metadata field that names the subject of each
+   sample; subjects without exactly one sample in every group are left out.
 
 Chi-square test (presence/absence)
    Asks whether a feature is *found* in the same share of the samples of
@@ -616,7 +616,7 @@ groups. If the patients are older than the controls, take a drug the
 controls do not, or were sampled at another site, a feature can differ
 between the groups because of age, drug or site. Such a variable is called a
 **confounder** (or **covariate**). Choosing it in *Adjust for* (in the
-Statistics panel, beside the test) asks a narrower question: do the groups
+Design section of the Statistics frame) asks a narrower question: do the groups
 differ once the other variable is taken into account? For a correlation, the
 question is whether the feature follows the number among samples with the
 same values of the other variables.
@@ -643,8 +643,9 @@ or several fields, so choosing a numeric field changes the name of a rank
 test. If the test chosen has no adjusted form, choosing a field switches to
 the nearest one that has: Welch's and White's t-tests and Welch's ANOVA to
 the linear model, and Spearman's correlation to the partial correlation.
-The paired tests and the Friedman test are kept, because an adjusted test
-would drop the pairing, and the analysis asks for another test. Clearing
+A paired design cannot be adjusted: while a field is chosen in *Samples
+paired by*, *Adjust for* is greyed out, and the other way round (pairing
+already removes whatever stays the same within a subject). Clearing
 *Adjust for* brings the other tests back. The results name the test as it
 ran, for example *Ordinal regression, adjusted for Age, Sex*.
 
@@ -791,8 +792,8 @@ Whole communities
 -----------------
 
 The tests above look at one feature at a time. The following describe or
-compare whole communities. They are shown in the plots of the
-*Diversity* and *Similarity between samples* groups (see :doc:`plots`).
+compare whole communities. Their results are shown in the plots listed
+under *Community tests* in the plot selector (see :doc:`plots`).
 They are given the same profiles as the tests of features, so the
 *Unclassified* choice applies to them too (see :doc:`input_files`, which
 also says how distances and alpha diversity treat unclassified sequences
@@ -835,8 +836,10 @@ Simpson index
 The community analysis tests every measure (see `Community tests`_): between
 groups with the **diversity test** of the Community section, the
 Mann-Whitney U test (two groups) or the Kruskal-Wallis test by default, or
-the t-test, ANOVA or Welch's tests; against a numeric field with Spearman's
-or Pearson's correlation. The **alpha diversity plot** shows the test of the
+the t-test, ANOVA or Welch's tests; within subjects when the samples are
+paired (see :ref:`paired-community-tests`); against a numeric field with
+the correlation chosen for the analysis, Spearman's or Pearson's. The
+**alpha diversity plot** shows the test of the
 measure it draws (see :doc:`plots`). The test of the features chosen above
 plays no part: diversity is one number for each sample, often skewed, and
 needs a test of its own.
@@ -941,6 +944,36 @@ Multi-factor PERMANOVA
    unadjusted. In a correlation analysis the numeric field takes the place
    of the groups.
 
+.. _paired-community-tests:
+
+Paired and matched samples
+   When the samples are paired (*Samples paired by*, in the Design section
+   of the Statistics frame; ``--pair-field`` on the command line), every
+   subject has one sample in each group, and the samples of a subject are
+   more alike than those of different subjects. The community tests then
+   compare within subjects, as the paired tests of features do:
+
+   * PERMANOVA, ANOSIM and PERMDISP, of all the groups and of every pair of
+     groups, shuffle the samples only **within each subject** (a
+     restricted permutation, the ``strata`` of vegan's ``adonis2``). The
+     statistics are the same as without pairing; what changes is what they
+     are compared with, a shuffled world in which each subject still has
+     one sample in each group. Differences between subjects, which unpaired
+     permutations would count as noise, no longer hide a change shared by
+     the subjects.
+   * Each diversity measure is tested within subjects: the Wilcoxon
+     signed-rank test or the paired t-test for two groups, and the
+     Friedman test for three or more (which stands in for ANOVA too; the
+     Community table says so).
+
+   The results say that the samples were permuted within subjects, and for
+   how many subjects. With few subjects there are few distinct shuffles (two
+   groups of six pairs allow 2\ :sup:`6` = 64, of which two, the data and
+   the data with every pair swapped, give the observed statistic), so the
+   p-value cannot fall much below 2/64, about 0.03, however clear the
+   difference. A paired design is not also adjusted for other fields, so it
+   has no multi-factor PERMANOVA.
+
 .. figure:: images/mg_pcoa.png
    :width: 90%
 
@@ -1042,10 +1075,10 @@ Mantel test
 The Mantel test (the community analysis of a correlation analysis) asks
 whether samples that differ more in a number (pH, say) also differ more in
 composition. It correlates the distance between every pair of samples with
-the difference in the number for that pair, using the Pearson or Spearman
-correlation chosen in the Community section (on the command line, the
-``--method`` of the analysis), and gets its p-value by shuffling the
-samples. A positive correlation means that samples with similar values have
+the difference in the number for that pair, using the correlation chosen
+for the analysis, Spearman's or Pearson's (the one that tests the
+features; on the command line, ``--method``), and gets its p-value by
+shuffling the samples. A positive correlation means that samples with similar values have
 similar communities. It is not adjusted for the fields of *Adjust for*; the
 multi-factor PERMANOVA is (see above).
 
@@ -1071,6 +1104,12 @@ are called **different**.
 ANCOM gives no p-value for a feature, only "different" or "not different".
 It is conservative: features it calls different are reliable, but it may
 miss some real differences, especially with few samples.
+
+In the window, ANCOM has a section of its own at the foot of the
+Statistics frame, with its test and significance level, and a table of its
+own (see :ref:`ancom-analysis`); on the command line it is ``stamp-cli
+ancom``. It does not use the test, correction, filters, pairing or *Adjust
+for* of the analysis.
 
 .. figure:: images/mg_ancom.png
    :width: 80%

@@ -311,7 +311,10 @@ impl Data {
 }
 
 impl Data {
-    fn from_profile(
+    /// The proportions (or, with `sequence_counts`, the raw values) of the
+    /// features of a profile whose sample `i` is of group
+    /// `sample_groups[i]`; `features` restricts the rows.
+    pub fn from_profile(
         profile: &Profile,
         sample_groups: Vec<usize>,
         groups: Vec<String>,

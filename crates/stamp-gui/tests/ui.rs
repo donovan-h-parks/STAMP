@@ -2138,9 +2138,9 @@ fn filter_is_named_for_q_values_under_a_false_discovery_rate() {
         let frame = layout.tiles.rect(tile).expect("the frame was laid out");
         let (left, top) = (frame.min.x as usize, frame.min.y as usize);
         (left + 42..left + 140)
-            // Below the wizard's button, the statistics (with "Adjust
-            // for") and the filters' heading.
-            .flat_map(|x| (top + 385..top + 407).map(move |y| (x, y)))
+            // Below the Design section, the wizard's button, the statistics
+            // and the filters' heading.
+            .flat_map(|x| (top + 438..top + 460).map(move |y| (x, y)))
             .map(|(x, y)| shot.pixel(x, y))
             .collect::<Vec<_>>()
     };
@@ -3171,6 +3171,61 @@ fn paired_tests_and_the_log_ratio_transform() {
     assert!(results.rows.iter().any(|r| r.p_value < 1.0));
     harness.screenshot("paired_test");
 
+    // The community tests follow the design: the groups are permuted
+    // within the 15 subjects, and diversity is compared within them.
+    let community = harness
+        .app
+        .session
+        .community_results(Mode::TwoGroups)
+        .expect("the community tests of the paired groups")
+        .clone();
+    assert_eq!(community.subjects, Some(15));
+    assert_eq!(community.samples, 30);
+    use stamp_core::stats::diversity::AlphaMetric;
+    assert_eq!(
+        community.diversity_of(AlphaMetric::Shannon).unwrap().test,
+        "Wilcoxon signed-rank test"
+    );
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    harness.settle();
+    assert!(
+        figure_texts(&harness.app)
+            .iter()
+            .any(|t| t == "Paired: the samples were permuted within each of the 15 subjects"),
+        "{:?}",
+        figure_texts(&harness.app)
+    );
+    harness.app.set_plot_kind(PlotKind::AlphaDiversity);
+    harness.settle();
+    assert!(figure_texts(&harness.app)
+        .iter()
+        .any(|t| t.ends_with("(Wilcoxon signed-rank test)")));
+    // Choosing the field is what pairs the design: the unpaired form of
+    // the test comes back when it is cleared, and the paired one with it.
+    harness.app.set_pair_field(Mode::TwoGroups, None);
+    assert_eq!(
+        harness.app.session.groups.analysis.test,
+        GroupTest::MannWhitney
+    );
+    harness.settle();
+    assert_eq!(
+        harness
+            .app
+            .session
+            .community_results(Mode::TwoGroups)
+            .unwrap()
+            .subjects,
+        None
+    );
+    harness.app.set_pair_field(Mode::TwoGroups, Some("Subject"));
+    assert_eq!(
+        harness.app.session.groups.analysis.test,
+        GroupTest::WilcoxonSignedRank
+    );
+    harness.settle();
+    harness.app.set_plot_kind(PlotKind::ExtendedErrorBar);
+    harness.settle();
+
     // The box plot can join the two samples of each pair with a line.
     harness.app.set_plot_kind(PlotKind::Box);
     harness.settle();
@@ -3197,7 +3252,14 @@ fn paired_tests_and_the_log_ratio_transform() {
     harness.app.set_plot_kind(PlotKind::ExtendedErrorBar);
     harness.settle();
 
-    // The transform changes p-values and nothing else.
+    // The transform changes p-values and nothing else. Not paired any
+    // more: without the field, the paired test gives way to its unpaired
+    // form.
+    harness.app.set_pair_field(Mode::TwoGroups, None);
+    assert_eq!(
+        harness.app.session.groups.analysis.test,
+        GroupTest::MannWhitney
+    );
     harness.app.session.groups.analysis.test = GroupTest::Welch;
     harness.app.session.groups.analysis.transform = Transform::CentredLogRatio;
     harness.app.session.invalidate(Mode::TwoGroups);
@@ -3288,6 +3350,45 @@ fn tier_four_plots() {
         "{summary}"
     );
     harness.screenshot("ancom");
+
+    // ANCOM is an analysis of its own, with its section in the Statistics
+    // frame and its table: the plot is a view of its results, which follow
+    // its settings.
+    use stamp_gui::session::AncomSettings;
+    let result = harness
+        .app
+        .session
+        .ancom_outcome(Mode::MultipleGroups)
+        .expect("ANCOM ran for its plot")
+        .clone()
+        .unwrap();
+    assert_eq!(result.rows.len(), features);
+    let table = harness.app.ancom_table().expect("the ANCOM table");
+    assert_eq!(table.rows.len(), features);
+    assert!(table.headings.iter().any(|h| h == "W"));
+    harness.app.session.ancom = AncomSettings {
+        test: stamp_core::stats::multi_group::MultiGroupTest::KruskalWallis,
+        alpha: 0.01,
+    };
+    harness.settle();
+    assert!(
+        figure_texts(&harness.app)
+            .iter()
+            .any(|t| t.starts_with("ANCOM (Kruskal-Wallis H-test, alpha = 0.01): ")),
+        "{:?}",
+        figure_texts(&harness.app)
+    );
+    harness
+        .app
+        .show_frame(stamp_gui::layout::Frame::Ancom, true);
+    stamp_gui::layout::bring_to_front(harness.app.layout_mut(), stamp_gui::layout::Frame::Ancom);
+    harness.settle();
+    harness.screenshot("ancom_table");
+    harness
+        .app
+        .show_frame(stamp_gui::layout::Frame::Ancom, false);
+    harness.app.session.ancom = AncomSettings::default();
+    harness.settle();
 
     // NMDS of the samples.
     let mut nmds = harness.app.plot_settings().clone();
@@ -4624,6 +4725,7 @@ fn map_settings_dialog() {
         lat_field: Some("Latitude".into()),
         lon_field: Some("Longitude".into()),
         community: String::new(),
+        ancom: String::new(),
     };
     let mut renderer = Renderer::new(420.0, 1010.0, 1.0);
     let mut settings = PlotSettings::default();
@@ -5248,6 +5350,10 @@ fn the_wizard_leads_to_an_analysis() {
         .app
         .wizard
         .choose(Choice::Question(Question::Follow), &facts);
+    harness
+        .app
+        .wizard
+        .choose(Choice::Design(Design::Independent), &facts);
     assert!(harness.app.apply_wizard(None));
     harness.settle();
     assert!(harness.app.session.correlation.adjust_for.is_empty());
@@ -5293,6 +5399,10 @@ fn the_wizard_lets_the_data_used_be_chosen() {
     let wizard = &mut harness.app.wizard;
     assert!(wizard.choose(Choice::Comparison(Comparison::Variable), &facts));
     assert!(wizard.choose(Choice::Question(Question::Follow), &facts));
+    assert!(wizard.choose(
+        Choice::Design(stamp_gui::wizard::Design::Independent),
+        &facts
+    ));
     harness.settle();
     harness.screenshot("wizard_numeric_field");
 
@@ -5716,4 +5826,155 @@ fn community_tests_have_their_own_section_and_table() {
         .session
         .community_outcome(Mode::TwoSamples)
         .is_none());
+}
+
+/// A correlation analysis has the plots of the samples too: an ordination
+/// coloured by the numeric field with the Mantel test above it (db-RDA
+/// takes the field as its variable), the composition of the samples along
+/// the field, the heatmap, and the rarefaction and rank-abundance curves.
+#[test]
+fn a_correlation_has_plots_of_its_samples() {
+    let mut harness = coal_with_pairs_and_depths();
+    harness.app.set_mode(Mode::Correlation);
+    harness.settle();
+    assert_eq!(
+        harness.app.session.correlation.field.as_deref(),
+        Some("Depth")
+    );
+    for kind in [
+        PlotKind::Ordination,
+        PlotKind::Composition,
+        PlotKind::Heatmap,
+        PlotKind::Rarefaction,
+        PlotKind::RankAbundance,
+    ] {
+        assert!(PlotKind::available(Mode::Correlation).contains(&kind));
+        harness.app.set_plot_kind(kind);
+        harness.settle();
+        assert!(
+            !harness.app.figure().regions.is_empty(),
+            "{kind:?}: {:?}",
+            figure_texts(&harness.app)
+        );
+    }
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    harness.settle();
+    let shown = figure_texts(&harness.app);
+    assert!(
+        shown
+            .iter()
+            .any(|t| t.starts_with("Mantel test against Depth: rho = ")),
+        "{shown:?}"
+    );
+    // Coloured by the field: a colour scale named for it, and no note that
+    // the tests compare groups.
+    assert!(shown.iter().any(|t| t == "Depth"), "{shown:?}");
+    assert!(!shown.iter().any(|t| t.contains("not the colours")));
+    harness.screenshot("correlation_ordination");
+    // db-RDA: the numeric field is the explanatory variable.
+    let mut settings = harness.app.plot_settings().clone();
+    settings.ordination_method = OrdinationMethod::DbRda;
+    harness.app.session.community.permutations = 99;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    let shown = figure_texts(&harness.app);
+    assert!(
+        shown.iter().any(|t| t.starts_with("Depth explain ")),
+        "{shown:?}"
+    );
+    // The composition plot puts the samples in the order of the field.
+    harness.app.set_plot_kind(PlotKind::Composition);
+    harness.settle();
+    harness.screenshot("correlation_composition");
+    assert!(figure_texts(&harness.app)
+        .iter()
+        .any(|t| t == "Samples by Depth"));
+}
+
+/// The wizard asks about the design for the community questions too, and
+/// sets it: paired groups are permuted within subjects, and a design
+/// adjusted for another field gets the multi-factor PERMANOVA.
+#[test]
+fn the_wizard_sets_the_design_for_the_community_tests() {
+    use stamp_core::stats::two_group::GroupTest;
+    use stamp_gui::wizard::{Choice, Comparison, Design, Question};
+    let mut harness = coal_with_pairs_and_depths();
+    harness.app.session.set_group_field("Core vs. Water");
+    harness.app.set_mode(Mode::TwoGroups);
+    harness.settle();
+    harness.app.show_wizard(true);
+    let facts = harness.app.wizard_facts();
+    for choice in [
+        Choice::Comparison(Comparison::TwoGroups),
+        Choice::Question(Question::Communities),
+        Choice::Design(Design::Matched),
+    ] {
+        assert!(harness.app.wizard.choose(choice, &facts), "{choice:?}");
+    }
+    assert_eq!(harness.app.wizard.subject_field.as_deref(), Some("Subject"));
+    harness.screenshot("wizard_community_paired");
+    assert!(harness.app.apply_wizard(None));
+    harness.settle();
+    assert_eq!(
+        harness.app.session.groups.pair_field.as_deref(),
+        Some("Subject")
+    );
+    // The test of the features takes its paired form with the design.
+    assert_eq!(harness.app.session.groups.analysis.test, GroupTest::PairedT);
+    assert_eq!(harness.app.plot_kind(), PlotKind::Ordination);
+    let community = harness
+        .app
+        .session
+        .community_results(Mode::TwoGroups)
+        .expect("the community tests");
+    assert_eq!(community.subjects, Some(15));
+
+    // Independent groups: the pairing goes.
+    let facts = harness.app.wizard_facts();
+    harness.app.wizard.restart();
+    for choice in [
+        Choice::Comparison(Comparison::TwoGroups),
+        Choice::Question(Question::Communities),
+        Choice::Design(Design::Independent),
+    ] {
+        assert!(harness.app.wizard.choose(choice, &facts), "{choice:?}");
+    }
+    assert!(harness.app.apply_wizard(None));
+    harness.settle();
+    assert_eq!(harness.app.session.groups.pair_field, None);
+    assert_eq!(harness.app.session.groups.analysis.test, GroupTest::Welch);
+
+    // Several groups that differ in depth too: the multi-factor PERMANOVA.
+    harness.app.session.set_group_field("Environment");
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.settle();
+    let facts = harness.app.wizard_facts();
+    harness.app.wizard.restart();
+    for choice in [
+        Choice::Comparison(Comparison::MultipleGroups),
+        Choice::Question(Question::Communities),
+        Choice::Design(Design::Adjusted),
+    ] {
+        assert!(harness.app.wizard.choose(choice, &facts), "{choice:?}");
+    }
+    assert!(!harness.app.apply_wizard(None), "no field chosen yet");
+    harness.app.wizard.covariates = vec!["Depth".to_string()];
+    assert!(harness.app.apply_wizard(None));
+    harness.app.session.community.permutations = 99;
+    harness.settle();
+    assert_eq!(harness.app.session.multi.adjust_for, ["Depth"]);
+    let community = harness
+        .app
+        .session
+        .community_results(Mode::MultipleGroups)
+        .expect("the community tests");
+    let model = community
+        .model
+        .as_ref()
+        .expect("the multi-factor PERMANOVA");
+    assert_eq!(model.terms[0].name, "Environment");
+    assert_eq!(model.terms[0].given, ["Depth"]);
+    assert!(figure_texts(&harness.app)
+        .iter()
+        .any(|t| t.starts_with("PERMANOVA of Environment, given Depth: ")));
 }

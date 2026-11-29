@@ -6,6 +6,58 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-11-30).** Last task: **the ten design items of the review**
+(user: "Implement all ten items, using your recommended options"), DONE
+but **NOT committed or pushed** (the user has not asked). Everything is in
+the working tree on `rust-port`; builds in `target/community`. Run at the
+end, all clean: `cargo fmt --all -- --check`, clippy (`-D warnings`),
+`cargo test --workspace --release` (every suite passed) and the Sphinx
+build (`-W`, via `pixi exec`, see memory). The Windows package is not
+rebuilt.
+
+What was done (CHANGES #84, NEW_FEATURES, user guide):
+- 1. Community tests honour pairing: `CommunityDesign::Groups.subjects`;
+  permutations within subjects (PERMANOVA, ANOSIM, PERMDISP, pairwise);
+  diversity: Wilcoxon signed-rank / paired t (two groups), Friedman (more).
+- 2. One correlation choice: the Community "Correlation" control is a
+  label; Mantel and diversity use the analysis's method
+  (`Session::community_settings`).
+- 3. **Design** section at the top of the Statistics frame: "Samples
+  paired by" and "Adjust for". A pair field MAKES the design paired
+  (`fit_test_to_pairing`); pairing and Adjust for exclude each other.
+- 4. Correlation gains Ordination (coloured by the field, Mantel line),
+  Composition, Heatmap, Rarefaction, Rank-abundance (window and CLI).
+- 5. ANCOM: its own section (test, level, Run ANCOM), `Frame::Ancom`
+  table, run on demand (`Session::update_ancom`). Its tests are ANOVA,
+  Welch's ANOVA, Kruskal-Wallis only (`stats::ancom::TESTS`; the CLI
+  refuses friedman and chi-square-presence).
+- 6+7. Plot selector headings: "Feature tests: all features", "Feature
+  tests: one feature", "Community tests", "Describing the samples", "Other
+  analyses".
+- 8. Wizard: design question for communities, diversity and a numeric
+  variable; At a glance rows for adjusted tests and multi-factor
+  PERMANOVA; Mantel under whole communities; its rows read "Samples paired
+  by" (were "Pair field" / "Subject field").
+- 9. Assistant `set_analysis` (pair_field, adjust_for, community
+  settings) and `get_results` (`table: community|ancom`).
+- 10. `stamp-cli community --group1/--group2/--pair-field`.
+- Also: the alpha diversity plot can join paired samples (Configure plot,
+  `--box-pairs`); the Chao1 "needs counts" row names the paired test.
+- Docs: `analyses.rst` (Design, ANCOM sections; labels `design`,
+  `ancom-analysis`), `statistics.rst` (label `paired-community-tests`),
+  `plots.rst` (reorganised under the five headings), `main_window.rst`,
+  `command_line.rst`, `wizard.rst`, `choosing_a_test.rst`, `changes.rst`,
+  `assistant.rst`, `example_glacier_streams.rst` (paired community tests;
+  PCoA coloured by pH, `images/glacier_ph_pcoa.png`). Images regenerated
+  from the `STAMP_SCREENSHOTS` run: `gui_community`, `gui_plot_selector`
+  (test screenshot `plot_selector_open`), `gui_plot_progress`,
+  `gui_wizard_*`; new `gui_design` (`adjusted_odds_ratios`) and `gui_ancom`
+  (`ancom_table`).
+
+Noted, not asked for: a partial Mantel test; the manuscript
+(`/srv/projects/donovan/stamp/manuscript/manuscript.md`) does not describe
+covariates, the Community section or these design changes.
+
 **Review fixes (2026-11-29, the colour-scheme session). The user asked
 for a full review of the Community changes and of covariate adjustment
 (e4d20ce), then "Fix every bug listed". Items 1-4 below are FIXED (with

@@ -694,6 +694,9 @@ pub const COMMUNITY_HEADINGS: [&str; 10] = [
     "Note",
 ];
 
+/// Why a term of the multi-factor PERMANOVA has no statistic.
+const MODEL_UNDEFINED: &str = "Adds nothing to the other variables, or too few samples";
+
 /// Table of the community analysis: the tests of composition (of all the
 /// groups, of each pair of groups, the Mantel test and the multi-factor
 /// PERMANOVA), then the test of each diversity measure. Cells that do not
@@ -709,19 +712,28 @@ pub fn community_table(results: &CommunityResults) -> Table {
     let optional = |value: Option<f64>| value.map_or(String::new(), number);
     let distance = format!("{} distance", results.settings.distance.name());
     let permutations = results.settings.permutations.to_string();
+    // Paired or matched groups are permuted within subjects, which the
+    // note of a test of the groups says.
     let undefined = |statistic: f64, why: &str| {
         if statistic.is_nan() {
             why.to_string()
+        } else if results.subjects.is_some() && why != MODEL_UNDEFINED {
+            "Permuted within subjects".to_string()
         } else {
             String::new()
         }
+    };
+    // Two groups are named; more are "All groups", with a row for each pair.
+    let all_groups = match results.groups.as_slice() {
+        [first, second] => format!("{first} vs {second}"),
+        _ => "All groups".to_string(),
     };
     let mut rows = Vec::new();
     for test in &results.tests {
         rows.push(vec![
             distance.clone(),
             test.test.name().to_string(),
-            "All groups".to_string(),
+            all_groups.clone(),
             test.test.statistic_name().to_string(),
             number(test.result.statistic),
             optional(test.r2),
@@ -783,17 +795,14 @@ pub fn community_table(results: &CommunityResults) -> Table {
                 number(term.p_value),
                 String::new(),
                 permutations.clone(),
-                undefined(
-                    term.statistic,
-                    "Adds nothing to the other variables, or too few samples",
-                ),
+                undefined(term.statistic, MODEL_UNDEFINED),
             ]);
         }
     }
     let comparison = if results.groups.is_empty() {
         results.field.clone()
     } else {
-        "All groups".to_string()
+        all_groups
     };
     for test in &results.diversity {
         rows.push(vec![

@@ -1,7 +1,6 @@
 //! Choosing a plot and building its figure from the session's results.
 
 use stamp_core::stats::diversity::{AlphaMetric, DistanceMatrix};
-use stamp_core::stats::multi_group::MultiGroupTest;
 use stamp_core::stats::results::format_p_value;
 use stamp_core::stats::rng_from_seed;
 use stamp_plot::axes::LegendPosition;
@@ -67,7 +66,6 @@ pub enum Cached {
     Community(Result<community_plots::Layout, String>),
     /// Distances between samples, and the depth they were rarefied to.
     Distances(std::sync::Arc<DistanceMatrix>, Option<u64>),
-    Ancom(Option<std::sync::Arc<stamp_core::stats::ancom::AncomResult>>),
     /// Nothing could be computed, for the reason given.
     Unavailable(String),
 }
@@ -253,19 +251,6 @@ impl OrdinationCache {
     }
 }
 
-/// A key from the hash of some numbers.
-fn hash_of_values<'a>(values: impl Iterator<Item = &'a [f64]>) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    for row in values {
-        row.len().hash(&mut hasher);
-        for value in row {
-            value.to_bits().hash(&mut hasher);
-        }
-    }
-    hasher.finish()
-}
-
 /// The plots, each available in one or more modes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlotKind {
@@ -334,21 +319,26 @@ impl PlotKind {
         }
     }
 
-    /// The group the plot is listed under, by the question it answers.
-    pub fn group(self) -> PlotGroup {
+    /// The group the plot is listed under in `mode`: by what it shows the
+    /// results of (the tests of features, the community tests, another
+    /// analysis) or, for plots of no test, that it describes the samples.
+    pub fn group(self, mode: Mode) -> PlotGroup {
         use PlotKind::*;
         match self {
-            ExtendedErrorBar | Volcano | Ancom | PValueHistogram | MultipleComparison => {
-                PlotGroup::Differences
+            // The two-sample bar plot draws a statistic of every feature.
+            Bar if mode == Mode::TwoSamples => PlotGroup::AllFeatures,
+            ExtendedErrorBar | Volcano | Scatter | PValueHistogram | MultipleComparison => {
+                PlotGroup::AllFeatures
             }
             Bar | Box | PostHoc | CorrelationScatter => PlotGroup::OneFeature,
-            Composition | ProfileBar | Heatmap | GroupHeatmap | CoOccurrence
-            | PrevalenceAbundance | Scatter | SharedFeatures | SequenceHistogram => {
-                PlotGroup::Composition
+            AlphaDiversity | AlphaScatter | Ordination | DistanceBox | Mantel => {
+                PlotGroup::Community
             }
-            Rarefaction | RankAbundance | AlphaDiversity | AlphaScatter => PlotGroup::Diversity,
-            Ordination | DistanceBox | Mantel => PlotGroup::Similarity,
-            Map => PlotGroup::Samples,
+            Composition | ProfileBar | Heatmap | GroupHeatmap | PrevalenceAbundance
+            | SharedFeatures | SequenceHistogram | Rarefaction | RankAbundance | Map => {
+                PlotGroup::Samples
+            }
+            Ancom | CoOccurrence => PlotGroup::Other,
             Custom => PlotGroup::Custom,
         }
     }
@@ -372,7 +362,7 @@ impl PlotKind {
                 let mut kinds: Vec<PlotKind> = Self::available(mode)
                     .iter()
                     .copied()
-                    .filter(|kind| kind.group() == group)
+                    .filter(|kind| kind.group(mode) == group)
                     .collect();
                 kinds.sort_by_key(|kind| kind.checks_the_tests());
                 (group, kinds)
@@ -425,6 +415,11 @@ impl PlotKind {
                 PlotKind::PValueHistogram,
                 PlotKind::AlphaScatter,
                 PlotKind::Mantel,
+                PlotKind::Ordination,
+                PlotKind::Composition,
+                PlotKind::Heatmap,
+                PlotKind::Rarefaction,
+                PlotKind::RankAbundance,
                 PlotKind::CoOccurrence,
                 PlotKind::Map,
             ],
@@ -474,45 +469,47 @@ impl PlotKind {
     }
 }
 
-/// Groups of plots, by the question they answer, as the plot selector lists
-/// them.
+/// Groups of plots, as the plot selector lists them: by the level of the
+/// results they show, which are the sections of the Statistics frame (the
+/// tests of features, the community tests), then the plots that describe
+/// the samples without a test, and the analyses with a test of their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlotGroup {
-    /// Which features differ, and how much?
-    Differences,
-    /// What does the selected feature look like?
+    /// The results of the tests of features, for every feature: which
+    /// differ, and how much?
+    AllFeatures,
+    /// The same results for the selected feature: what does it look like
+    /// in every sample?
     OneFeature,
-    /// What are the samples made of?
-    Composition,
-    /// How rich and even are the samples?
-    Diversity,
-    /// How alike are the samples, and does it follow the groups or a
-    /// variable?
-    Similarity,
-    /// Where were the samples taken?
+    /// The results of the community tests: do the groups differ in
+    /// diversity or composition, or do these follow a variable?
+    Community,
+    /// The samples as they are, with no test: what they are made of, how
+    /// deeply they were sequenced, where they are from.
     Samples,
+    /// Analyses with a test of their own: ANCOM, and the correlations
+    /// between features.
+    Other,
     /// A plot the assistant drew: listed only when there is one.
     Custom,
 }
 
 impl PlotGroup {
-    pub const ALL: [PlotGroup; 6] = [
-        PlotGroup::Differences,
+    pub const ALL: [PlotGroup; 5] = [
+        PlotGroup::AllFeatures,
         PlotGroup::OneFeature,
-        PlotGroup::Composition,
-        PlotGroup::Diversity,
-        PlotGroup::Similarity,
+        PlotGroup::Community,
         PlotGroup::Samples,
+        PlotGroup::Other,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
-            PlotGroup::Differences => "Differences between features",
-            PlotGroup::OneFeature => "One feature",
-            PlotGroup::Composition => "Composition",
-            PlotGroup::Diversity => "Diversity",
-            PlotGroup::Similarity => "Similarity between samples",
-            PlotGroup::Samples => "Where the samples are from",
+            PlotGroup::AllFeatures => "Feature tests: all features",
+            PlotGroup::OneFeature => "Feature tests: one feature",
+            PlotGroup::Community => "Community tests",
+            PlotGroup::Samples => "Describing the samples",
+            PlotGroup::Other => "Other analyses",
             PlotGroup::Custom => "Drawn by the assistant",
         }
     }
@@ -592,11 +589,9 @@ pub struct PlotSettings {
     pub mantel: correlation_plot::Options,
     pub shared: shared_features::Options,
     pub rank_abundance: rank_abundance::Options,
+    /// How the ANCOM plot looks; its test and significance level are the
+    /// session's ([`Session::ancom`]).
     pub ancom: ancom_plot::Options,
-    /// The test ANCOM applies to each log ratio, and its significance
-    /// level.
-    pub ancom_test: MultiGroupTest,
-    pub ancom_alpha: f64,
     /// Draw only the features that pass the filters in the heatmap.
     pub heatmap_only_active: bool,
     /// Show sequence counts instead of proportions in the heatmap.
@@ -750,8 +745,6 @@ impl Default for PlotSettings {
             shared: shared_features::Options::default(),
             rank_abundance: rank_abundance::Options::default(),
             ancom: ancom_plot::Options::default(),
-            ancom_test: MultiGroupTest::Anova,
-            ancom_alpha: 0.05,
             heatmap_only_active: false,
             heatmap_sequence_counts: false,
             group_heatmap: group_heatmap::Options::default(),
@@ -831,11 +824,7 @@ impl PlotSettings {
             PlotKind::Composition => self.composition = defaults.composition,
             PlotKind::SharedFeatures => self.shared = defaults.shared,
             PlotKind::RankAbundance => self.rank_abundance = defaults.rank_abundance,
-            PlotKind::Ancom => {
-                self.ancom = defaults.ancom;
-                self.ancom_test = defaults.ancom_test;
-                self.ancom_alpha = defaults.ancom_alpha;
-            }
+            PlotKind::Ancom => self.ancom = defaults.ancom,
             PlotKind::AlphaDiversity
             | PlotKind::Ordination
             | PlotKind::DistanceBox
@@ -1440,13 +1429,17 @@ fn ordination_styling(
 }
 
 /// The explanatory variables of the constrained ordinations: those chosen,
-/// or else the field that defines the groups.
-pub fn ordination_fields(session: &Session, settings: &PlotSettings) -> Vec<String> {
-    if settings.ordination_variables.is_empty() {
-        session.group_field.iter().cloned().collect()
-    } else {
-        settings.ordination_variables.clone()
+/// or else the field of the analysis: the one that defines the groups, or
+/// the numeric field of a correlation.
+pub fn ordination_fields(session: &Session, mode: Mode, settings: &PlotSettings) -> Vec<String> {
+    if !settings.ordination_variables.is_empty() {
+        return settings.ordination_variables.clone();
     }
+    let field = match mode {
+        Mode::Correlation => &session.correlation.field,
+        _ => &session.group_field,
+    };
+    field.iter().cloned().collect()
 }
 
 /// The lines of the community tests written above an unconstrained
@@ -1475,13 +1468,23 @@ fn community_plot(
     profile: &stamp_core::Profile,
     settings: &PlotSettings,
 ) -> Figure {
+    use stamp_plot::ordination_style::ColorSource;
     let Some(tree) = &session.tree else {
         return Figure::message(NO_RESULTS);
     };
     // What colours and shapes the samples of the ordinations, found first
     // so that a mistake (a feature name being typed) is reported at once.
     let styling = if kind == PlotKind::Ordination {
-        match ordination_styling(session, &settings.ordination, profile) {
+        // Samples along a variable are coloured by it, unless something
+        // else is chosen; the groups of the group field, if wanted, are a
+        // field like any other.
+        let mut options = settings.ordination.clone();
+        if let (Mode::Correlation, ColorSource::Group, Some(field)) =
+            (mode, &options.color_by, &session.correlation.field)
+        {
+            options.color_by = ColorSource::Field(field.clone());
+        }
+        match ordination_styling(session, &options, profile) {
             Ok(styling) => styling,
             Err(message) => return Figure::message(&message),
         }
@@ -1507,7 +1510,7 @@ fn community_plot(
                 let Some(metadata) = &session.metadata else {
                     return Figure::message(NO_METADATA);
                 };
-                let fields = ordination_fields(session, settings);
+                let fields = ordination_fields(session, mode, settings);
                 let explanatory =
                     match community_plots::explanatory_variables(metadata, &fields, &samples) {
                         Ok(explanatory) => explanatory,
@@ -1626,7 +1629,8 @@ fn community_plot(
         &community,
         settings.alpha_metric,
         covariates,
-        &session.community,
+        &session.community_settings(),
+        session.community_subjects(mode).as_deref(),
         &settings.alpha_box,
     )
 }
@@ -1743,74 +1747,36 @@ fn proportion_plot(kind: PlotKind, data: &composition::Data, settings: &PlotSett
     }
 }
 
-/// The ANCOM plot of a profile whose sample `i` is in group
-/// `sample_groups[i]`; ANCOM itself is computed in a job, a feature at a
-/// time.
+/// The ANCOM plot of the groups of `mode`: a view of the session's ANCOM
+/// results ([`Session::update_ancom`]), which the window keeps up to date
+/// while the plot is shown.
 fn ancom_figure(
     session: &Session,
+    mode: Mode,
     profile: &stamp_core::Profile,
-    sample_groups: &[usize],
     groups: &[String],
     settings: &PlotSettings,
 ) -> Figure {
-    use stamp_core::stats::ancom::AncomRun;
-    use stamp_core::stats::results::Step;
-    let features = profile.features();
-    let samples: Vec<Vec<f64>> = (0..profile.sample_names.len())
-        .map(|s| features.iter().map(|f| f.counts[s]).collect())
-        .collect();
-    let (test, alpha) = (settings.ancom_test, settings.ancom_alpha);
-    let hash = hash_of_values(samples.iter().map(Vec::as_slice));
-    let key = OrdinationKey {
-        tree: None,
-        inputs: format!("ANCOM|{test:?}|{alpha}|{sample_groups:?}|{hash:016x}"),
-    };
-    let work = || -> Work {
-        let sample_groups = sample_groups.to_vec();
-        let mut samples = Some(samples);
-        let mut run: Option<AncomRun> = None;
-        let mut last = String::new();
-        Box::new(move |progress, out_of_time| {
-            if run.is_none() {
-                let stage = "Preparing ANCOM";
-                if !progress.report_stage(stage, 0, 0) {
-                    return Some(None);
-                }
-                if last != stage {
-                    last = stage.to_string();
-                    return None;
-                }
-                match AncomRun::new(&samples.take()?, &sample_groups, test, alpha) {
-                    Some(new) => run = Some(new),
-                    None => return Some(Some(Cached::Ancom(None))),
-                }
+    match session.ancom_outcome(mode) {
+        Some(Ok(result)) => {
+            let names: Vec<String> = profile.features().iter().map(|f| f.name.clone()).collect();
+            if names.len() != result.rows.len() {
+                return Figure::message(COMPUTING_ANCOM);
             }
-            let current = run.as_mut()?;
-            let mut pace = stage_pace(progress, out_of_time, &mut last);
-            match current
-                .advance(&mut |done, total| pace("ANCOM: log ratios of feature", done, total))
-            {
-                Step::Done(result) => Some(Some(Cached::Ancom(Some(std::sync::Arc::new(result))))),
-                Step::Paused => None,
-                Step::Cancelled => Some(None),
-            }
-        })
-    };
-    match session.ordinations.get_or_request(key, work) {
-        Some(Cached::Ancom(Some(result))) => {
-            let names: Vec<String> = features.iter().map(|f| f.name.clone()).collect();
             let options = ancom_plot::Options {
                 highlighted: settings.highlighted.clone(),
                 ..settings.ancom.clone()
             };
-            ancom_plot::plot(&result, &names, groups, &options)
+            ancom_plot::plot(result, &names, groups, &options)
         }
-        Some(_) => Figure::message(
-            "ANCOM needs two groups with samples, a group of more than one sample, and two features",
-        ),
-        None => Figure::message(COMPUTING),
+        Some(Err(message)) => Figure::message(message),
+        None => Figure::message(COMPUTING_ANCOM),
     }
 }
+
+/// The text of the placeholder drawn while ANCOM runs (its progress is in
+/// the status bar).
+pub const COMPUTING_ANCOM: &str = "Running ANCOM...";
 
 /// The Mantel plot of a correlation analysis: the distances computed in a
 /// job, the test the community analysis's.
@@ -1826,7 +1792,10 @@ fn mantel_figure(
     if samples.len() < 3 {
         return Figure::message("The Mantel test needs at least three samples");
     }
-    let (distance, method) = (session.community.distance, session.community.correlation);
+    let (distance, method) = (
+        session.community.distance,
+        session.community_settings().correlation,
+    );
     let key = OrdinationKey {
         tree: Some(tree.clone()),
         inputs: format!(
@@ -2284,19 +2253,13 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                         proportion_plot(kind, &data, settings)
                     }
                 }
-                PlotKind::Ancom => {
-                    let first = profile.samples_in_group1().len();
-                    let groups: Vec<usize> = (0..profile.profile.sample_names.len())
-                        .map(|i| usize::from(i >= first))
-                        .collect();
-                    ancom_figure(
-                        session,
-                        &profile.profile,
-                        &groups,
-                        &[profile.group_name1.clone(), profile.group_name2.clone()],
-                        settings,
-                    )
-                }
+                PlotKind::Ancom => ancom_figure(
+                    session,
+                    Mode::TwoGroups,
+                    &profile.profile,
+                    &[profile.group_name1.clone(), profile.group_name2.clone()],
+                    settings,
+                ),
                 PlotKind::AlphaDiversity | PlotKind::Ordination | PlotKind::DistanceBox => {
                     let first = profile.samples_in_group1().len();
                     let samples = &profile.profile.sample_names;
@@ -2415,13 +2378,93 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                             &profile.field,
                             &profile.values,
                             &profile.covariates,
-                            &session.community,
+                            &session.community_settings(),
                         )
                     });
                     match data {
                         Ok(data) => correlation_plot::plot(&data, &settings.correlation),
                         Err(message) => Figure::message(&message),
                     }
+                }
+                PlotKind::Ordination => {
+                    // The samples by the groups of the group field, if any
+                    // (their shapes; their colours follow the numeric field
+                    // unless something else is chosen).
+                    let samples = &profile.profile.sample_names;
+                    let (sample_groups, groups) = correlation_groups(session, samples);
+                    let colors = groups.iter().map(|g| session.group_color(g)).collect();
+                    community_plot(
+                        session,
+                        Mode::Correlation,
+                        kind,
+                        &profile.covariates,
+                        samples,
+                        sample_groups,
+                        groups,
+                        colors,
+                        &profile.profile,
+                        settings,
+                    )
+                }
+                PlotKind::Composition | PlotKind::RankAbundance => {
+                    // One row of samples, along the numeric field (unless
+                    // the composition plot is asked to sort them by another
+                    // field).
+                    let samples = profile.profile.sample_names.len();
+                    let mut data = composition::Data::from_profile(
+                        &profile.profile,
+                        vec![0; samples],
+                        vec![format!("Samples by {}", profile.field)],
+                    );
+                    data.group_colors = vec![stamp_plot::axes::group_color(0)];
+                    let mut options = composition_options(settings);
+                    let chosen = composition_sort_keys(session, settings, &data.samples);
+                    data.sort_keys = if chosen.is_empty() {
+                        options.sample_order = composition::SampleOrder::MetadataField;
+                        profile.values.iter().map(|v| v.to_string()).collect()
+                    } else {
+                        chosen
+                    };
+                    if kind == PlotKind::Composition {
+                        composition::plot(&data, &options)
+                    } else {
+                        proportion_plot(kind, &data, settings)
+                    }
+                }
+                PlotKind::Heatmap => {
+                    // The samples in the order of the numeric field (shown
+                    // when the samples are not clustered), with the groups
+                    // of the group field, if any, in the colour bar.
+                    let mut order: Vec<usize> = (0..profile.values.len()).collect();
+                    order.sort_by(|&a, &b| profile.values[a].total_cmp(&profile.values[b]));
+                    let names = &profile.profile.sample_names;
+                    let (sample_groups, groups) = correlation_groups(session, names);
+                    let active: Vec<String> = session
+                        .correlation_rows()
+                        .iter()
+                        .map(|r| r.feature.clone())
+                        .collect();
+                    let mut data = heatmap::Data::from_profile(
+                        &profile.profile,
+                        sample_groups,
+                        groups,
+                        settings.heatmap_only_active.then_some(active.as_slice()),
+                        settings.heatmap_sequence_counts,
+                    );
+                    data.samples = order.iter().map(|&i| data.samples[i].clone()).collect();
+                    data.sample_groups = order.iter().map(|&i| data.sample_groups[i]).collect();
+                    for row in &mut data.values {
+                        *row = order.iter().map(|&i| row[i]).collect();
+                    }
+                    data.group_colors =
+                        data.groups.iter().map(|g| session.group_color(g)).collect();
+                    heatmap::plot(&data, &settings.heatmap)
+                }
+                PlotKind::Rarefaction => {
+                    let samples = &profile.profile.sample_names;
+                    let (sample_groups, groups) = correlation_groups(session, samples);
+                    let colors = groups.iter().map(|g| session.group_color(g)).collect();
+                    rarefaction_curves(session, samples, sample_groups, groups, colors, settings)
                 }
                 PlotKind::Map => {
                     // By the groups of the group field, if any.
@@ -2627,21 +2670,13 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                         proportion_plot(kind, &data, settings)
                     }
                 }
-                PlotKind::Ancom => {
-                    let groups: Vec<usize> = profile
-                        .samples_in_groups()
-                        .iter()
-                        .enumerate()
-                        .flat_map(|(group, members)| std::iter::repeat_n(group, members.len()))
-                        .collect();
-                    ancom_figure(
-                        session,
-                        &profile.profile,
-                        &groups,
-                        &profile.group_names,
-                        settings,
-                    )
-                }
+                PlotKind::Ancom => ancom_figure(
+                    session,
+                    Mode::MultipleGroups,
+                    &profile.profile,
+                    &profile.group_names,
+                    settings,
+                ),
                 PlotKind::AlphaDiversity | PlotKind::Ordination | PlotKind::DistanceBox => {
                     community_plot(
                         session,
@@ -2685,6 +2720,13 @@ mod tests {
         for mode in Mode::ALL {
             session.run_to_completion(mode);
         }
+        // ANCOM is an analysis of the session, run when asked for (and
+        // checked against the results as they now are).
+        for mode in Mode::ALL {
+            while session.update_ancom(mode, true) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
         // The slow parts of plots computed as they are built.
         session.ordinations.set_synchronous(true);
         session
@@ -2703,7 +2745,6 @@ mod tests {
             (PlotKind::Ordination, OrdinationMethod::DbRda),
             (PlotKind::Ordination, OrdinationMethod::Cca),
             (PlotKind::DistanceBox, OrdinationMethod::Pcoa),
-            (PlotKind::Ancom, OrdinationMethod::Pcoa),
         ] {
             let settings = PlotSettings {
                 ordination_method: method,
@@ -2861,7 +2902,7 @@ mod tests {
                 assert_eq!(listed.iter().filter(|k| *k == kind).count(), 1);
             }
             for (group, kinds) in &grouped {
-                assert!(kinds.iter().all(|k| k.group() == *group));
+                assert!(kinds.iter().all(|k| k.group(mode) == *group));
                 // Checks on the tests come last in their group.
                 let first_check = kinds.iter().position(|k| k.checks_the_tests());
                 if let Some(at) = first_check {
@@ -2880,16 +2921,29 @@ mod tests {
             .iter()
             .map(|(g, _)| *g)
             .collect();
-        assert!(!two_samples.contains(&PlotGroup::Similarity));
+        assert!(!two_samples.contains(&PlotGroup::Community));
+        assert!(!two_samples.contains(&PlotGroup::OneFeature));
+        // The two-sample bar plot shows every feature, as the scatter plot
+        // does: both are with the results of the tests.
         let differences = &PlotKind::grouped(Mode::TwoSamples)[0].1;
         assert_eq!(
             differences,
             &[
                 PlotKind::ExtendedErrorBar,
+                PlotKind::Bar,
+                PlotKind::Scatter,
                 PlotKind::Volcano,
                 PlotKind::PValueHistogram,
                 PlotKind::MultipleComparison
             ]
         );
+        // ANCOM and the correlations between features test for themselves.
+        let groups = PlotKind::grouped(Mode::MultipleGroups);
+        let other = &groups
+            .iter()
+            .find(|(g, _)| *g == PlotGroup::Other)
+            .unwrap()
+            .1;
+        assert_eq!(other, &[PlotKind::CoOccurrence, PlotKind::Ancom]);
     }
 }

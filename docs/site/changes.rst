@@ -16,21 +16,25 @@ Analyses
    Brown-Forsythe test of equal spread reported for every feature; Dunn's
    post-hoc test; correlation with
    a numeric metadata field (Pearson or Spearman); the centred log-ratio
-   transform; ANCOM; tests adjusted for other variables (*Adjust for*: a
+   transform; ANCOM, with a section and table of its own; tests adjusted
+   for other variables (*Adjust for*: a
    linear model, Firth's logistic regression, stratified rank tests and
-   ordinal regression; see :ref:`adjusting`).
+   ordinal regression; see :ref:`adjusting`); a Design section that says
+   once, for every test, which samples are paired and what is adjusted for
+   (see :ref:`design`).
 
 Communities
    Rarefaction and rank-abundance curves; alpha diversity (observed
    features, Shannon, Simpson, Chao1); Bray-Curtis, Jaccard, Aitchison and
    Euclidean distances; PCoA and NMDS; PERMANOVA, ANOSIM, PERMDISP and the Mantel
    test, with pairwise tests and a multi-factor PERMANOVA, in a Community
-   section and table of their own (``stamp-cli community``); shared-feature
+   section and table of their own (``stamp-cli community``), permuted
+   within subjects when the samples are paired; shared-feature
    plots (UpSet and Venn).
 
 Plots
    Volcano, composition and correlation plots; plots grouped by the
-   question they answer; a choice of font and font sizes; PDF export; hover
+   analysis whose results they show; a choice of font and font sizes; PDF export; hover
    tooltips; zoom; a colour for each group, used in every plot.
 
 Program

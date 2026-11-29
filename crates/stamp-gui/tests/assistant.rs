@@ -773,6 +773,81 @@ fn set_analysis_runs_the_analysis_again_before_answering() {
     );
 }
 
+/// The assistant can set the design (pairing, the fields adjusted for)
+/// and the settings of the community tests, and read their tables.
+#[test]
+fn the_assistant_sets_the_design_and_reads_the_community_tests() {
+    use stamp_core::stats::community_analysis::DiversityTest;
+    use stamp_core::stats::diversity::{Distance, Normalisation};
+    let mut h = Harness::enterotypes();
+    let outcome = h.call(
+        "set_analysis",
+        json!({
+            "mode": "Multiple groups",
+            "adjust_for": ["gender"],
+            "distance": "jaccard",
+            "permutations": 99,
+            "diversity_test": "ANOVA"
+        }),
+    );
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert_eq!(h.app.session.multi.adjust_for, ["Gender"]);
+    let community = h.app.session.community;
+    assert_eq!(community.distance, Distance::Jaccard);
+    assert_eq!(community.normalisation, Normalisation::Proportions);
+    assert_eq!(community.permutations, 99);
+    assert_eq!(community.diversity_test, DiversityTest::Means);
+    // The community tests are there once the tool has answered.
+    let table = text(&h.call("get_results", json!({"table": "community"})));
+    assert!(table.starts_with("Measure\tTest\tComparison"), "{table}");
+    assert!(
+        table.contains("Jaccard distance\tPERMANOVA\tAll groups"),
+        "{table}"
+    );
+    assert!(
+        table.contains("PERMANOVA (multi-factor)\tEnterotype, given Gender"),
+        "{table}"
+    );
+    let session = text(&h.call("get_session", json!({})));
+    assert!(session.contains("## Community tests"), "{session}");
+    // ANCOM runs when its table is asked for.
+    let mut ancom = text(&h.call("get_results", json!({"table": "ancom", "rows": 3})));
+    for _ in 0..200 {
+        if ancom.contains("\tW\t") {
+            break;
+        }
+        h.frames(5);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        ancom = text(&h.call("get_results", json!({"table": "ancom", "rows": 3})));
+    }
+    assert!(ancom.contains("\tW\t"), "{ancom}");
+    assert_eq!(ancom.lines().count(), 4, "{ancom}");
+
+    // Mistakes are explained, and change nothing.
+    for (args, expected) in [
+        (json!({"distance": "manhattan"}), "Bray-Curtis"),
+        (json!({"permutations": 3}), "between 9 and 99999"),
+        (json!({"diversity_test": "magic"}), "Kruskal-Wallis"),
+        (
+            json!({"pair_field": "Nationality"}),
+            "cannot also be adjusted",
+        ),
+        (
+            json!({"adjust_for": ["no such field"]}),
+            "Unknown metadata field",
+        ),
+    ] {
+        let outcome = h.call("set_analysis", args.clone());
+        assert!(outcome.is_error, "{args}");
+        assert!(
+            text(&outcome).contains(expected),
+            "{args}: {}",
+            text(&outcome)
+        );
+    }
+    assert_eq!(h.app.session.multi.adjust_for, ["Gender"]);
+}
+
 #[test]
 fn claude_code_reaches_the_tools_over_http() {
     use std::io::{Read, Write};

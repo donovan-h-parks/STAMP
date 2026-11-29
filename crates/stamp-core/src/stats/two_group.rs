@@ -117,6 +117,29 @@ impl GroupTest {
         )
     }
 
+    /// The test of the same kind for samples in pairs: the paired t-test for
+    /// the t-tests, the Wilcoxon signed-rank test for the rank and
+    /// permutation tests, McNemar's test for Fisher's test of presence.
+    pub fn paired_form(self) -> GroupTest {
+        match self {
+            GroupTest::TTest | GroupTest::Welch | GroupTest::PairedT => GroupTest::PairedT,
+            GroupTest::MannWhitney | GroupTest::White | GroupTest::WilcoxonSignedRank => {
+                GroupTest::WilcoxonSignedRank
+            }
+            GroupTest::FisherPresence | GroupTest::McNemar => GroupTest::McNemar,
+        }
+    }
+
+    /// The test of the same kind for samples that are not in pairs.
+    pub fn unpaired_form(self) -> GroupTest {
+        match self {
+            GroupTest::PairedT => GroupTest::Welch,
+            GroupTest::WilcoxonSignedRank => GroupTest::MannWhitney,
+            GroupTest::McNemar => GroupTest::FisherPresence,
+            test => test,
+        }
+    }
+
     /// The one-sided and two-sided p-values of the test on values that are
     /// not proportions (transformed values, say), for which the effect
     /// size and confidence interval of [`GroupTest::run_all`] would mean

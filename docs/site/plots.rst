@@ -2,15 +2,21 @@ Plots explained
 ===============
 
 The plot selector beneath the plot lists the plots available for the
-current analysis under six headings, by the question they answer:
+current analysis under five headings, by the analysis whose results they
+show:
 
-* `Differences between features`_: which features differ, and by how much?
-* `One feature`_: what does the selected feature look like in every sample?
-* `Composition`_: what are the samples made of?
-* `Diversity`_: how rich and even are the samples?
-* `Similarity between samples`_: how alike are the samples, and does that
-  follow the groups or a measured number?
-* `Where the samples are from`_: a map of the samples' locations.
+* `Feature tests: all features`_: the results of the test of the features
+  (the Statistics section), for every feature. Which features differ, and
+  by how much?
+* `Feature tests: one feature`_: the same results for the feature selected
+  in the feature table. What does it look like in every sample?
+* `Community tests`_: the results of the community tests (the Community
+  section). Do the groups differ in diversity or composition, or do these
+  follow the numeric field?
+* `Describing the samples`_: the samples as they are, with no test. What
+  are they made of, how deeply were they sequenced, where are they from?
+* `Other analyses`_: analyses with a test of their own, ANCOM and the
+  correlations between features.
 
 Plots that an AI assistant drew for you are listed last, by name, under
 **Drawn by the assistant** (see :ref:`custom-plots`).
@@ -51,8 +57,12 @@ swatch in the groups section of the window.
    group heatmap, map and co-occurrence on a larger data set of 158
    samples.
 
-Differences between features
-----------------------------
+Feature tests: all features
+---------------------------
+
+These plots show the results of the test of the features, chosen in the
+Statistics section, for every feature, or for those that pass the
+filters.
 
 .. _plot-extended-error-bar:
 
@@ -124,14 +134,32 @@ but uncertain (often rare, variable features). Here only two genera clear
 the line after correction, one in each direction, and both have large
 effects.
 
-ANCOM plot
-^^^^^^^^^^
+Scatter plot
+^^^^^^^^^^^^
 
-*Two groups, multiple groups.* Each feature's W (how many of its log ratios
-with other features differ between groups) against its effect size on the
-CLR scale. Features called different are coloured and sit above the dashed
-cut-off. See :ref:`the statistics page <ancom>` for how to read
-it, with an example.
+*Two samples, two groups.* Each feature as a point: its proportion in the
+first sample or group along the bottom, in the second up the side. Features
+on the dashed diagonal are equally abundant in both; points are coloured by
+the sample or group in which they are more abundant. Bars show 95%
+confidence intervals for two samples, and the spread within each group for
+two groups (standard deviation, percentiles and others, chosen in
+*Configure plot*). Histograms along the edges show how the proportions are
+distributed.
+
+.. figure:: images/ts_scatter.png
+   :width: 70%
+
+   Subsystems of the two iron mine samples.
+
+**What to look for.** Points far from the diagonal. R² measures how well
+the diagonal describes the points: near 1 means the two profiles are much
+alike.
+
+.. figure:: images/tg_scatter.png
+   :width: 70%
+
+   Genera of Enterotypes 1 and 3, with the standard deviation of each
+   group.
 
 .. _plot-p-value-histogram:
 
@@ -177,8 +205,8 @@ about 50 features are significant at a q-value of 0.02, and few more are
 added until about 0.06. The middle panel shows how much the correction
 raised the p-values.
 
-One feature
------------
+Feature tests: one feature
+--------------------------
 
 These plots show the feature selected in the feature table. Click another
 feature to change it. The box plot can also show several features at once.
@@ -214,7 +242,8 @@ and so of the whole plot.
 
 *Two samples:* a bar for each feature of a chosen statistic: sequences,
 parent sequences, proportions, p-values (corrected or not) or effect
-sizes.
+sizes. It shows every feature that passes the filters, so for two samples
+the plot selector lists it under *Feature tests: all features*.
 
 .. figure:: images/ts_bar.png
    :width: 60%
@@ -344,419 +373,20 @@ curve (use Spearman's correlation for curves); and whether the groups
 form separate clouds, which can create a correlation across groups that
 does not exist within any of them.
 
-Composition
------------
-
-Composition bar plot
-^^^^^^^^^^^^^^^^^^^^
-
-*All except correlation.* Each sample (or each group's mean) as a stacked
-bar of its most abundant features; the rest are added up as *Other*, and
-the sequences that are unclassified at the profile level are drawn as
-*Unclassified* at the top of the bar. The bars are percentages of the whole
-sample, also when a parent level is set, so that each adds up to 100%.
-
-*Unclassified* holds both the unclassified sequences that are counted in
-the totals but set aside (the default *Unclassified* setting, "Use only for
-calculating feature proportions") and features named unclassified, when
-they are kept as features or pooled. With "Remove unclassified features"
-there is nothing unclassified to draw. *Other* is mid grey and
-*Unclassified* light grey; the colour of *Unclassified* can be changed in
-**Settings > Preferences**.
-
-.. figure:: images/mg_composition.png
-   :width: 100%
-
-   Genus composition of the enterotype samples, grouped by enterotype. The
-   coloured strip beneath the bars shows each sample's group, and each group
-   is named beneath its bars. Much of each sample is unclassified at the
-   genus level (light grey, at the top).
-
-**What to look for.** Features that dominate some groups: here *Prevotella*
-(red) is abundant in most samples of Enterotype 2 (orange strip) and rare
-elsewhere, and *Bacteroides* (the blue segments) makes up more of the
-Enterotype 1 samples.
-
-*Configure plot* sets:
-
-* **Features to show**: how many of the most abundant features have a
-  colour of their own; the rest are added up as *Other*.
-* **Show Other** and **Show Unclassified** (both ticked by default): untick
-  one to leave that part off the bars. The axis then reaches only as high
-  as the tallest bar drawn (40%, say, rather than 100%), so the features
-  shown fill the plot.
-* **Sort samples by**, within each group (the groups stay in their order):
-  **Composition** (the default), so that samples with similar profiles
-  stand side by side (the leaf order of an average-linkage clustering of
-  their proportions); **Sample name**, alphabetically; **Dominant feature**,
-  by the proportion of the most abundant feature, the lowest in the stacks,
-  from highest to lowest; **Metadata field**, by the value of the field
-  chosen beneath it (as numbers, smallest first, when every value is a
-  number, and otherwise alphabetically; samples without a value last); or
-  the **Order in the profile file**.
-* **Space between groups**, in points, to set the groups' bars apart.
-* **Labels for**: **Each group** (the default) names each group once,
-  beneath the middle of its bars, tilted at 30 degrees; **Each sample**
-  names every bar, across where the names fit and upright where they do
-  not; **None**.
-* **Label angle**: tick it to write the names at an angle of your choosing,
-  from 0 (across) to 90 degrees (upright).
-
-Profile bar plot
-^^^^^^^^^^^^^^^^
-
-*Two samples.* The proportion of the most abundant features in both
-samples, side by side, with 95% confidence intervals; a star marks
-features that differ significantly.
-
-.. figure:: images/ts_profile_bar.png
-   :width: 100%
-
-   The most abundant subsystems of the two iron mine samples.
-
-Heatmap plot
-^^^^^^^^^^^^
-
-*Two groups, multiple groups.* Proportions of features (rows) in samples
-(columns), as colours. Samples and features are clustered so that similar
-ones sit together, with the tree of the clustering (dendrogram) along the
-edges. The coloured strip above the samples shows their groups.
-
-.. figure:: images/mg_heatmap.png
-   :width: 90%
-
-   Genera of the enterotype samples, clustered by average linkage.
-
-**What to look for.** Whether samples of a group cluster together (here the
-most of the Enterotype 2 samples, rich in *Prevotella*, form one
-branch), and blocks of
-colour marking features typical of a group. By default all features are
-shown; *Configure plot* can limit it to the active features, change the
-clustering method and the colours.
-*Labels for* (``--heatmap-labels``) names each sample beneath its column
-(the default), each group, or nothing. Group names are written once beneath
-each run of neighbouring samples of the group, so with clustered samples a
-group can be named several times.
-It draws at most 1000 samples and 1000 features; for more samples, the
-`Group heatmap`_ summarises each group in one column.
-
-.. _plot-group-heatmap:
-
-Group heatmap
-^^^^^^^^^^^^^
-
-*Two groups, multiple groups.* One column per **group** instead of per
-sample, so it stays readable however many samples there are (the heatmap of
-samples stops at 1000). Each cell summarises the feature in the group's
-samples, chosen in *Configure plot*:
-
-* **Mean**, **median** or **maximum** proportion (%), or
-* **Prevalence**: the percentage of the group's samples in which the feature
-  is present (above zero, or at least a minimum proportion that you set).
-
-Only the samples of the analysis count: samples switched off, left out by
-the sample filter or outside the chosen groups are in neither the values
-nor the number of samples shown after each group's name. With a parent
-level, proportions are taken within the parent (species within their
-genus, say); a sample without the parent counts as 0 for its children, so
-the mean and median are over all the group's samples and prevalence is the
-share of all its samples, not only of those that have the parent. Cells that are exactly zero are grey, apart from the colour
-scale; on a logarithmic scale, values below the smallest value shown take
-its colour. The rows are the features of highest mean abundance (50 by
-default; *Plot only active features* restricts them to those that pass the
-filters). Rows and columns can be clustered, or the groups ordered and
-labelled by a coarser metadata field (*Label groups by field*), and the
-values can be written in the cells.
-
-.. figure:: images/mg_group_heatmap.png
-   :width: 60%
-
-   Mean proportions of the 30 most abundant genera in the four coal seam
-   gas sample types, on a logarithmic scale, the groups ordered by *Core vs.
-   Water*.
-
-**What to look for.** Features confined to some groups: here the
-methanogens (*Methanobacterium*, *Methanoculleus*, *Methanocalculus*) are
-abundant in produced water and absent (grey) from some or all of the three
-kinds of core sample, while *Pseudomonas* and *Acinetobacter* are most
-abundant in the cores and cuttings. The mean
-is pulled up by a few samples with a bloom; compare it with the
-**median** (the typical sample) and **prevalence** (how many samples have
-the feature at all): a high mean with a low prevalence marks a feature that
-is abundant in a few samples only. The same summaries, cell by cell, can be
-written to a table from the command line (``--heatmap-table``).
-
-.. _plot-prevalence-abundance:
-
-Prevalence-abundance plot
-^^^^^^^^^^^^^^^^^^^^^^^^^
-
-*Two groups, multiple groups.* One point per feature: across, its **mean
-relative abundance** on a logarithmic axis; up, its **prevalence**, the
-percentage of samples in which it is present (above zero, or at least the
-minimum proportion set in *Configure plot*). This is an occupancy-abundance
-plot. The mean is over all of a group's samples, counting a sample without
-the feature as zero, or (*Mean abundance over*) only over the samples where
-it is present. Features absent from a group are not drawn for it. Only the
-samples of the analysis count, as for the group heatmap, and the features
-are those of the profile level, with unclassified sequences treated as
-chosen; *Plot only active features* restricts them to those that pass the
-filters.
-
-Three views:
-
-* **One panel per group** (the default), on the same axes, so that a feature
-  can be followed from group to group;
-* **All groups in one panel**, coloured by group, or one chosen group;
-* **Specificity**: each feature once, at the group where it is most
-  prevalent. Its *specificity* is its prevalence there minus its highest
-  prevalence in any other group, in percentage points: 0 for a feature found
-  as often elsewhere, 100 for one in every sample of one group and none of
-  any other. Features at or above a threshold (50 by default) take the
-  colour of their group; the rest, shared between groups, are grey.
-
-The selected feature, features typed in *Configure plot* and those of the
-highlight control are drawn in red and named; pointing at any point gives
-its numbers.
-
-.. figure:: images/mg_prevalence_abundance.png
-   :width: 80%
-
-   Genera of the coal seam gas samples, one panel per sample type, with
-   three genera highlighted.
-
-.. figure:: images/mg_prevalence_specificity.png
-   :width: 70%
-
-   The same genera in the specificity view.
-
-**What to look for.** The upper right holds the core community of a
-group: features in most of its samples and abundant. A feature high in one
-panel and low or missing in the others is a specialist of that group; one
-in the upper right of every panel is shared by all. Here *Pseudomonas* is
-in every core and cutting and nearly every produced water sample, while
-*Methanobacterium* is in 73% of the produced water samples, half of the
-cores, one shallow cutting and no deep cutting. Prevalence and abundance usually rise together; a feature far to the
-right of the cloud at a given prevalence is abundant where present (a
-bloom), and one far to the left is widespread but rare. Beware small groups:
-in a group of two samples every feature has a prevalence of 0, 50 or 100%,
-so many features look like perfect specialists of it in the specificity
-view by chance. ``--prevalence-table`` on the command line writes the
-numbers behind the plot.
-
-.. _plot-co-occurrence:
-
-Co-occurrence heatmap
-^^^^^^^^^^^^^^^^^^^^^
-
-*Two groups, multiple groups, correlation.* The correlation of every pair of
-the chosen features across the samples of the analysis (or of one of its
-groups): which features rise and fall together. Red cells are positive
-correlations, blue negative; features are clustered so that those that
-co-vary sit together, in the same order along both axes. An asterisk marks
-correlations whose Benjamini-Hochberg q-value (over all the pairs shown) is
-below 0.05, optionally only those at least a chosen distance from zero.
-
-The features are the 30 of highest mean abundance (or prevalence), plus any
-you name; features present in too few samples can be left out first.
-Correlations are Spearman's (default) or Pearson's, of proportions or of
-**centred log ratios** (CLR, recommended; see the caveat below).
-
-.. figure:: images/co_occurrence.png
-   :width: 100%
-
-   Spearman correlations of the centred log ratios of the 25 most abundant
-   genera in the 44 coal seam gas samples.
-
-**What to look for.** Red blocks along the diagonal are groups of features
-that occur together: here the methanogens of the produced water
-(*Methanobacterium*, *Methanocalculus*, *Methanocella*) with *Sporomusa*;
-*Pseudomonas*, *Acinetobacter* and *Thauera* with their relatives; and
-*Marinobacter* with the Oceanospirillaceae and *Propionigenium*. Blue
-between two blocks (here between the last two) means the groups replace
-each other, often because they belong to different kinds of sample: a
-co-occurrence across a mixture of
-environments mostly reflects the environments. Correlate within one group
-(*Samples* in *Configure plot*, ``--group`` on the command line) to see
-associations within an environment.
-
-With *Show: The selected feature against all others*, the plot shows the
-strongest correlations of the feature selected in the feature table with
-every other feature, as bars:
-
-.. figure:: images/co_occurrence_partners.png
-   :width: 90%
-
-   The 20 genera most strongly correlated with *Methanobacterium* (CLR,
-   genera present in at least 10% of the samples).
-
-With *Show: The selected feature against one other (scatter plot)*, the
-plot shows the two features themselves: one point per sample, the selected
-feature's proportion along the bottom and the other's up the side, coloured
-by group, with the least-squares line, the correlation, its p-value and the
-number of samples. The other feature is the one named under *Against* in
-*Configure plot*, or the feature most strongly correlated with the selected
-one if none is named. The axes always show proportions, also when centred
-log ratios are correlated.
-
-**What to look for.** A coefficient is one number for a whole cloud of
-points; the scatter plot shows what it stands for. A strong correlation
-that rests on two or three samples, or on samples in which one of the
-features is absent, is weaker evidence than the coefficient suggests, and
-groups that form separate clouds can create a correlation that exists
-within none of them.
-
-.. warning::
-
-   **Correlations of proportions are biased.** Proportions add up to 100%,
-   so when one feature rises the others must fall: two features that do not
-   interact at all can appear negatively correlated, and with few dominant
-   features the bias is strong. Correlate **centred log ratios** to remove
-   the constraint, prefer features present in most samples (many zeros
-   make any correlation unreliable), and treat a correlation as a
-   hypothesis, not as an interaction: two features can co-vary because they
-   both respond to something else. With many samples even weak
-   correlations are significant; set a minimum correlation for the marks.
-   See :ref:`co-occurrence` in the statistics guide.
-
-Scatter plot
-^^^^^^^^^^^^
-
-*Two samples, two groups.* Each feature as a point: its proportion in the
-first sample or group along the bottom, in the second up the side. Features
-on the dashed diagonal are equally abundant in both; points are coloured by
-the sample or group in which they are more abundant. Bars show 95%
-confidence intervals for two samples, and the spread within each group for
-two groups (standard deviation, percentiles and others, chosen in
-*Configure plot*). Histograms along the edges show how the proportions are
-distributed.
-
-.. figure:: images/ts_scatter.png
-   :width: 70%
-
-   Subsystems of the two iron mine samples.
-
-**What to look for.** Points far from the diagonal. R² measures how well
-the diagonal describes the points: near 1 means the two profiles are much
-alike.
-
-.. figure:: images/tg_scatter.png
-   :width: 70%
-
-   Genera of Enterotypes 1 and 3, with the standard deviation of each
-   group.
-
-Shared features plot
-^^^^^^^^^^^^^^^^^^^^
-
-*All except correlation.* Which features each group has, and which they have
-in common. Two filters in *Configure plot* decide when a feature counts as
-present in a group and when as absent from it:
-
-* **Presence filter** (on by default): present if found in at least a
-  chosen share of the group's samples (50% by default). Without it, present
-  if found in any of them.
-* **Absence filter** (off by default, and only with the presence filter):
-  absent if found in less than a chosen share of the group's samples (50%
-  to begin with). A feature that is neither present in a group nor absent
-  from it is left out, and the note above the plot says how many were.
-  Without it, a feature is absent wherever it is not present.
-
-With the presence filter at 80% and the absence filter at 10%, for
-example, a feature counted for one group alone is in at least 80% of that
-group's samples and less than 10% of every other group's, which picks out
-features both common to some groups and rare in the rest.
-
-The **UpSet plot** works for any number of groups. Each column is one
-combination of groups, marked by the dots beneath it; its bar is the number
-of features present in exactly that combination. Without the absence
-filter, a feature counted for one group alone is common in that group and
-below the presence share in the others, not necessarily missing from them;
-the tooltip of each bar says so ("Common to Tien Shan: in >=50% of its
-samples and <50% of samples from other groups") and lists the features.
-
-.. figure:: images/mg_shared_upset.png
-   :width: 90%
-
-   Genera of the four coal seam gas sample types. The number beside each
-   group is how many genera it has.
-
-**Example.** 21 genera are common (in at least half the samples) only in
-deep cuttings and 19 only in core; 5 are common to core and deep cuttings
-only; just one is common to all four sample types (the last column).
-
-For two or three groups, a **Venn diagram** can be drawn instead.
-
-.. figure:: images/tg_shared_venn.png
-   :width: 70%
-
-   Genera of core and produced water samples.
-
-Sequence histogram
-^^^^^^^^^^^^^^^^^^
-
-*Two samples.* How many features have each number of sequences, in each
-sample.
-
-.. figure:: images/ts_sequence_histogram.png
-   :width: 60%
-
-**What to look for.** If most features have only a few sequences, as in the
-*Black* sample here, many will be too rare to test reliably; consider the
-sequence filter, or a test suited to small counts such as Fisher's.
-
-Diversity
----------
-
-.. _plot-rarefaction:
-
-Rarefaction curves
-^^^^^^^^^^^^^^^^^^
-
-*All except correlation; needs counts.* The number of features expected if
-fewer sequences had been read. Each curve rises steeply at first, as common
-features are found, and flattens as only rare ones remain to be found.
-
-.. figure:: images/mg_rarefaction.png
-   :width: 90%
-
-   Rarefaction curve of every coal seam gas sample.
-
-**What to look for.** A curve that has **levelled off** belongs to a sample
-sequenced deeply enough to find most of its features. A curve still rising
-steeply means more sequencing would find more features, and its count of
-features is an underestimate. Compare samples at the same number of
-sequences (a vertical line), not at their ends: samples that were sequenced
-more deeply always end higher.
-
-*Configure plot* draws a curve for each sample, for each group's pooled
-sequences, or for each group **by number of samples**: how many features
-would be found with fewer samples.
-
-.. figure:: images/mg_rarefaction_accumulated.png
-   :width: 80%
-
-   Features found against number of samples, for each sample type.
-
-Here no curve has levelled off: more samples of any type would find more
-features.
-
-Rank-abundance curves
-^^^^^^^^^^^^^^^^^^^^^
-
-*All except correlation.* Each sample's (or group's) features ordered from
-the most abundant to the least, against their proportion on a logarithmic
-scale.
-
-.. figure:: images/mg_rank_abundance.png
-   :width: 80%
-
-   Rank-abundance curves of the phyla in each coal seam gas sample type.
-
-**What to look for.** A **steep** curve is a community dominated by a few
-features; a **flat**, long curve is an even community with many features.
-Here produced water has the longest, flattest tail: more phyla, more
-evenly represented.
+Community tests
+---------------
+
+These plots show the results of the :ref:`community tests
+<community-analysis>`, which compare whole communities rather than single
+features: the diversity of each sample, and how alike the samples are in
+composition. They use the distance, treatment of the samples and number of
+permutations of the Community section of the Statistics frame, and are
+drawn again when those change.
+
+The plots of composition place samples so that similar samples are close
+together. *Ordination* is the general name for this: a map of many
+dimensions (one per feature) squeezed into two that keep as much of the
+picture as possible.
 
 Alpha diversity plot
 ^^^^^^^^^^^^^^^^^^^^
@@ -771,7 +401,11 @@ especially; the t-test or ANOVA, or Welch's tests, can be chosen instead.
 The test of the features plays no part. With fields chosen in *Adjust for*,
 the test is adjusted for them (a stratified test or ordinal regression in
 place of the rank test, the linear model in place of the others), and the
-plot names it so. The Community table lists the test of every measure. The
+plot names it so. When the samples are paired (*Samples paired by*, in the
+Design section; ``--pair-field``), diversity is compared within the
+subjects: the Wilcoxon signed-rank test or the paired t-test for two
+groups, the Friedman test for more (see :ref:`paired-community-tests`).
+The Community table lists the test of every measure. The
 measure (observed features, Shannon, Simpson, Chao1) is chosen in
 *Configure plot*; see :doc:`statistics` for what each means. Whether the
 samples are rarefied is chosen in the Community section (``--rarefy``). The
@@ -806,7 +440,11 @@ chooses how the samples of each group are shown; the
 
 *Show every sample as a point* adds the samples to a box or a violin (a
 swarm is nothing but the samples); *Show average of each group* marks the
-mean with a star in any style.
+mean with a star in any style. For two paired groups, *Join paired samples
+with lines* (``--box-pairs``) draws a line for every pair from its sample
+in the first group to its sample in the second, coloured by the group in
+which the diversity is higher, as in the :ref:`box plot of features
+<plot-box-features>`.
 
 .. figure:: images/mg_alpha_violin.png
    :width: 80%
@@ -829,9 +467,9 @@ Alpha diversity scatter plot
 
 *Correlation.* The diversity of each sample against the numeric field: one
 point per sample, coloured by the groups of the group field, with the
-least-squares line and the correlation (Spearman's or Pearson's, as chosen
-in the Community section; on the command line, the ``--method`` of the
-analysis), its p-value and the number of samples. With fields chosen in
+least-squares line and the correlation (Spearman's or Pearson's, the
+method chosen for the analysis in the Statistics section; ``--method`` on
+the command line), its p-value and the number of samples. With fields chosen in
 *Adjust for*, the correlation is the partial correlation, adjusted for
 them. The measure is chosen in *Configure plot*, and whether the samples
 are rarefied in the Community section.
@@ -841,21 +479,13 @@ and whether the trend is carried by all the samples or by a few at one end
 of the range. Observed features and Chao1 rise with the number of sequences
 read, so rarefy the samples unless they were sequenced to similar depths.
 
-Similarity between samples
---------------------------
-
-These plots place samples so that similar samples are close together.
-*Ordination* is the general name for this: a map of many dimensions (one
-per feature) squeezed into two that keep as much of the picture as
-possible.
-
 .. _plot-ordination:
 
 Ordination plot
 ^^^^^^^^^^^^^^^
 
-*Two groups, multiple groups; the first plot shown for multiple groups.*
-**Method**, at the top of Configure plot (``--ordination`` on the command
+*Two groups, multiple groups, correlation; the first plot shown for
+multiple groups.* **Method**, at the top of Configure plot (``--ordination`` on the command
 line), chooses how the samples are placed:
 
 * **PCoA** (the default): principal coordinates of a distance;
@@ -872,6 +502,13 @@ community tests, chosen in the Community section of the Statistics frame
 (``--distance`` and ``--rarefy`` on the command line). Colours, shapes, the
 legend and the figure size are set in Configure plot the same way for every
 method (see :ref:`ordination-colours`).
+
+For a **correlation** the samples are coloured by the numeric field, on a
+colour scale, unless another colouring is chosen, and shaped by the groups
+of the group field if there is one. PCoA and NMDS then write the Mantel
+test of the distances against the field above the plot in place of the
+tests of groups, and db-RDA and CCA start with the numeric field as their
+explanatory variable (:doc:`example_glacier_streams` has an example).
 
 PCoA
 """"
@@ -1122,8 +759,9 @@ Mantel test plot
 *Correlation.* One point per **pair** of samples: the difference in the
 metadata number between the two samples along the bottom, the distance
 between their communities up the side. Above the plot is the Mantel test of
-whether the two are correlated, from the community tests (the distance,
-permutations and correlation of the Community section).
+whether the two are correlated, from the community tests (the distance and
+permutations of the Community section, and the correlation chosen for the
+analysis in the Statistics section).
 
 **What to look for.** A rising cloud of points and a significant Mantel
 test: samples that differ more in the number differ more in composition. A
@@ -1131,8 +769,326 @@ flat cloud, as is common, means composition does not follow the number.
 There are many points (one per pair), so the plot can look like a strong
 pattern even when the correlation is weak; trust the test, not the eye.
 
-Where the samples are from
---------------------------
+Describing the samples
+----------------------
+
+These plots show the samples as they are. No test lies behind them, so the
+choice of test, the correction and the community settings do not change
+them (some can be limited to the features that pass the filters).
+
+Composition bar plot
+^^^^^^^^^^^^^^^^^^^^
+
+*All analyses.* Each sample (or each group's mean) as a stacked
+bar of its most abundant features; the rest are added up as *Other*, and
+the sequences that are unclassified at the profile level are drawn as
+*Unclassified* at the top of the bar. The bars are percentages of the whole
+sample, also when a parent level is set, so that each adds up to 100%.
+
+*Unclassified* holds both the unclassified sequences that are counted in
+the totals but set aside (the default *Unclassified* setting, "Use only for
+calculating feature proportions") and features named unclassified, when
+they are kept as features or pooled. With "Remove unclassified features"
+there is nothing unclassified to draw. *Other* is mid grey and
+*Unclassified* light grey; the colour of *Unclassified* can be changed in
+**Settings > Preferences**.
+
+.. figure:: images/mg_composition.png
+   :width: 100%
+
+   Genus composition of the enterotype samples, grouped by enterotype. The
+   coloured strip beneath the bars shows each sample's group, and each group
+   is named beneath its bars. Much of each sample is unclassified at the
+   genus level (light grey, at the top).
+
+**What to look for.** Features that dominate some groups: here *Prevotella*
+(red) is abundant in most samples of Enterotype 2 (orange strip) and rare
+elsewhere, and *Bacteroides* (the blue segments) makes up more of the
+Enterotype 1 samples.
+
+For a **correlation** the samples form one row in the order of the
+numeric field, smallest first, so that a change in composition along the
+field can be seen; **Sort samples by** with a metadata field chosen orders
+them by that field instead.
+
+*Configure plot* sets:
+
+* **Features to show**: how many of the most abundant features have a
+  colour of their own; the rest are added up as *Other*.
+* **Show Other** and **Show Unclassified** (both ticked by default): untick
+  one to leave that part off the bars. The axis then reaches only as high
+  as the tallest bar drawn (40%, say, rather than 100%), so the features
+  shown fill the plot.
+* **Sort samples by**, within each group (the groups stay in their order):
+  **Composition** (the default), so that samples with similar profiles
+  stand side by side (the leaf order of an average-linkage clustering of
+  their proportions); **Sample name**, alphabetically; **Dominant feature**,
+  by the proportion of the most abundant feature, the lowest in the stacks,
+  from highest to lowest; **Metadata field**, by the value of the field
+  chosen beneath it (as numbers, smallest first, when every value is a
+  number, and otherwise alphabetically; samples without a value last); or
+  the **Order in the profile file**.
+* **Space between groups**, in points, to set the groups' bars apart.
+* **Labels for**: **Each group** (the default) names each group once,
+  beneath the middle of its bars, tilted at 30 degrees; **Each sample**
+  names every bar, across where the names fit and upright where they do
+  not; **None**.
+* **Label angle**: tick it to write the names at an angle of your choosing,
+  from 0 (across) to 90 degrees (upright).
+
+Profile bar plot
+^^^^^^^^^^^^^^^^
+
+*Two samples.* The proportion of the most abundant features in both
+samples, side by side, with 95% confidence intervals; a star marks
+features that differ significantly.
+
+.. figure:: images/ts_profile_bar.png
+   :width: 100%
+
+   The most abundant subsystems of the two iron mine samples.
+
+Heatmap plot
+^^^^^^^^^^^^
+
+*Two groups, multiple groups, correlation.* Proportions of features (rows)
+in samples (columns), as colours. Samples and features are clustered so that similar
+ones sit together, with the tree of the clustering (dendrogram) along the
+edges. The coloured strip above the samples shows their groups.
+
+.. figure:: images/mg_heatmap.png
+   :width: 90%
+
+   Genera of the enterotype samples, clustered by average linkage.
+
+**What to look for.** Whether samples of a group cluster together (here the
+most of the Enterotype 2 samples, rich in *Prevotella*, form one
+branch), and blocks of
+colour marking features typical of a group. By default all features are
+shown; *Configure plot* can limit it to the active features, change the
+clustering method and the colours.
+*Labels for* (``--heatmap-labels``) names each sample beneath its column
+(the default), each group, or nothing. Group names are written once beneath
+each run of neighbouring samples of the group, so with clustered samples a
+group can be named several times.
+For a correlation, the strip shows the groups of the group field, and with
+the clustering of the samples switched off the samples stand in the order
+of the numeric field, smallest first.
+It draws at most 1000 samples and 1000 features; for more samples, the
+`Group heatmap`_ summarises each group in one column.
+
+.. _plot-group-heatmap:
+
+Group heatmap
+^^^^^^^^^^^^^
+
+*Two groups, multiple groups.* One column per **group** instead of per
+sample, so it stays readable however many samples there are (the heatmap of
+samples stops at 1000). Each cell summarises the feature in the group's
+samples, chosen in *Configure plot*:
+
+* **Mean**, **median** or **maximum** proportion (%), or
+* **Prevalence**: the percentage of the group's samples in which the feature
+  is present (above zero, or at least a minimum proportion that you set).
+
+Only the samples of the analysis count: samples switched off, left out by
+the sample filter or outside the chosen groups are in neither the values
+nor the number of samples shown after each group's name. With a parent
+level, proportions are taken within the parent (species within their
+genus, say); a sample without the parent counts as 0 for its children, so
+the mean and median are over all the group's samples and prevalence is the
+share of all its samples, not only of those that have the parent. Cells that are exactly zero are grey, apart from the colour
+scale; on a logarithmic scale, values below the smallest value shown take
+its colour. The rows are the features of highest mean abundance (50 by
+default; *Plot only active features* restricts them to those that pass the
+filters). Rows and columns can be clustered, or the groups ordered and
+labelled by a coarser metadata field (*Label groups by field*), and the
+values can be written in the cells.
+
+.. figure:: images/mg_group_heatmap.png
+   :width: 60%
+
+   Mean proportions of the 30 most abundant genera in the four coal seam
+   gas sample types, on a logarithmic scale, the groups ordered by *Core vs.
+   Water*.
+
+**What to look for.** Features confined to some groups: here the
+methanogens (*Methanobacterium*, *Methanoculleus*, *Methanocalculus*) are
+abundant in produced water and absent (grey) from some or all of the three
+kinds of core sample, while *Pseudomonas* and *Acinetobacter* are most
+abundant in the cores and cuttings. The mean
+is pulled up by a few samples with a bloom; compare it with the
+**median** (the typical sample) and **prevalence** (how many samples have
+the feature at all): a high mean with a low prevalence marks a feature that
+is abundant in a few samples only. The same summaries, cell by cell, can be
+written to a table from the command line (``--heatmap-table``).
+
+.. _plot-prevalence-abundance:
+
+Prevalence-abundance plot
+^^^^^^^^^^^^^^^^^^^^^^^^^
+
+*Two groups, multiple groups.* One point per feature: across, its **mean
+relative abundance** on a logarithmic axis; up, its **prevalence**, the
+percentage of samples in which it is present (above zero, or at least the
+minimum proportion set in *Configure plot*). This is an occupancy-abundance
+plot. The mean is over all of a group's samples, counting a sample without
+the feature as zero, or (*Mean abundance over*) only over the samples where
+it is present. Features absent from a group are not drawn for it. Only the
+samples of the analysis count, as for the group heatmap, and the features
+are those of the profile level, with unclassified sequences treated as
+chosen; *Plot only active features* restricts them to those that pass the
+filters.
+
+Three views:
+
+* **One panel per group** (the default), on the same axes, so that a feature
+  can be followed from group to group;
+* **All groups in one panel**, coloured by group, or one chosen group;
+* **Specificity**: each feature once, at the group where it is most
+  prevalent. Its *specificity* is its prevalence there minus its highest
+  prevalence in any other group, in percentage points: 0 for a feature found
+  as often elsewhere, 100 for one in every sample of one group and none of
+  any other. Features at or above a threshold (50 by default) take the
+  colour of their group; the rest, shared between groups, are grey.
+
+The selected feature, features typed in *Configure plot* and those of the
+highlight control are drawn in red and named; pointing at any point gives
+its numbers.
+
+.. figure:: images/mg_prevalence_abundance.png
+   :width: 80%
+
+   Genera of the coal seam gas samples, one panel per sample type, with
+   three genera highlighted.
+
+.. figure:: images/mg_prevalence_specificity.png
+   :width: 70%
+
+   The same genera in the specificity view.
+
+**What to look for.** The upper right holds the core community of a
+group: features in most of its samples and abundant. A feature high in one
+panel and low or missing in the others is a specialist of that group; one
+in the upper right of every panel is shared by all. Here *Pseudomonas* is
+in every core and cutting and nearly every produced water sample, while
+*Methanobacterium* is in 73% of the produced water samples, half of the
+cores, one shallow cutting and no deep cutting. Prevalence and abundance usually rise together; a feature far to the
+right of the cloud at a given prevalence is abundant where present (a
+bloom), and one far to the left is widespread but rare. Beware small groups:
+in a group of two samples every feature has a prevalence of 0, 50 or 100%,
+so many features look like perfect specialists of it in the specificity
+view by chance. ``--prevalence-table`` on the command line writes the
+numbers behind the plot.
+
+Shared features plot
+^^^^^^^^^^^^^^^^^^^^
+
+*All except correlation.* Which features each group has, and which they have
+in common. Two filters in *Configure plot* decide when a feature counts as
+present in a group and when as absent from it:
+
+* **Presence filter** (on by default): present if found in at least a
+  chosen share of the group's samples (50% by default). Without it, present
+  if found in any of them.
+* **Absence filter** (off by default, and only with the presence filter):
+  absent if found in less than a chosen share of the group's samples (50%
+  to begin with). A feature that is neither present in a group nor absent
+  from it is left out, and the note above the plot says how many were.
+  Without it, a feature is absent wherever it is not present.
+
+With the presence filter at 80% and the absence filter at 10%, for
+example, a feature counted for one group alone is in at least 80% of that
+group's samples and less than 10% of every other group's, which picks out
+features both common to some groups and rare in the rest.
+
+The **UpSet plot** works for any number of groups. Each column is one
+combination of groups, marked by the dots beneath it; its bar is the number
+of features present in exactly that combination. Without the absence
+filter, a feature counted for one group alone is common in that group and
+below the presence share in the others, not necessarily missing from them;
+the tooltip of each bar says so ("Common to Tien Shan: in >=50% of its
+samples and <50% of samples from other groups") and lists the features.
+
+.. figure:: images/mg_shared_upset.png
+   :width: 90%
+
+   Genera of the four coal seam gas sample types. The number beside each
+   group is how many genera it has.
+
+**Example.** 21 genera are common (in at least half the samples) only in
+deep cuttings and 19 only in core; 5 are common to core and deep cuttings
+only; just one is common to all four sample types (the last column).
+
+For two or three groups, a **Venn diagram** can be drawn instead.
+
+.. figure:: images/tg_shared_venn.png
+   :width: 70%
+
+   Genera of core and produced water samples.
+
+Sequence histogram
+^^^^^^^^^^^^^^^^^^
+
+*Two samples.* How many features have each number of sequences, in each
+sample.
+
+.. figure:: images/ts_sequence_histogram.png
+   :width: 60%
+
+**What to look for.** If most features have only a few sequences, as in the
+*Black* sample here, many will be too rare to test reliably; consider the
+sequence filter, or a test suited to small counts such as Fisher's.
+
+.. _plot-rarefaction:
+
+Rarefaction curves
+^^^^^^^^^^^^^^^^^^
+
+*All analyses; needs counts.* The number of features expected if
+fewer sequences had been read. Each curve rises steeply at first, as common
+features are found, and flattens as only rare ones remain to be found.
+
+.. figure:: images/mg_rarefaction.png
+   :width: 90%
+
+   Rarefaction curve of every coal seam gas sample.
+
+**What to look for.** A curve that has **levelled off** belongs to a sample
+sequenced deeply enough to find most of its features. A curve still rising
+steeply means more sequencing would find more features, and its count of
+features is an underestimate. Compare samples at the same number of
+sequences (a vertical line), not at their ends: samples that were sequenced
+more deeply always end higher.
+
+*Configure plot* draws a curve for each sample, for each group's pooled
+sequences, or for each group **by number of samples**: how many features
+would be found with fewer samples.
+
+.. figure:: images/mg_rarefaction_accumulated.png
+   :width: 80%
+
+   Features found against number of samples, for each sample type.
+
+Here no curve has levelled off: more samples of any type would find more
+features.
+
+Rank-abundance curves
+^^^^^^^^^^^^^^^^^^^^^
+
+*All analyses.* Each sample's (or group's) features ordered from
+the most abundant to the least, against their proportion on a logarithmic
+scale. A correlation has no groups, so it draws a curve for each sample.
+
+.. figure:: images/mg_rank_abundance.png
+   :width: 80%
+
+   Rank-abundance curves of the phyla in each coal seam gas sample type.
+
+**What to look for.** A **steep** curve is a community dominated by a few
+features; a **flat**, long curve is an even community with many features.
+Here produced water has the longest, flattest tail: more phyla, more
+evenly represented.
 
 .. _plot-map:
 
@@ -1222,3 +1178,99 @@ for (the marker size): a striking colour at a site with one sample says
 little. Sites close together can hide each other on a world map; choose a
 region or set a smaller site size to separate them.
 
+Other analyses
+--------------
+
+Two analyses with a test of their own, independent of the test of the
+Statistics section and of the community tests.
+
+ANCOM plot
+^^^^^^^^^^
+
+*Two groups, multiple groups.* Each feature's W (how many of its log ratios
+with other features differ between groups) against its effect size on the
+CLR scale. Features called different are coloured and sit above the dashed
+cut-off. See :ref:`the statistics page <ancom>` for how to read
+it, with an example.
+
+ANCOM is an analysis of its own: its test of the log ratios and its
+significance level are set in the **ANCOM** section of the Statistics
+frame, not in *Configure plot*, and the test, correction and filters of the
+Statistics section do not apply to it. Choosing the plot runs it (the
+status bar shows its progress, with **Cancel**); the **ANCOM table** lists
+its result for every feature (see :ref:`ancom-analysis`).
+
+.. _plot-co-occurrence:
+
+Co-occurrence heatmap
+^^^^^^^^^^^^^^^^^^^^^
+
+*Two groups, multiple groups, correlation.* The correlation of every pair of
+the chosen features across the samples of the analysis (or of one of its
+groups): which features rise and fall together. Red cells are positive
+correlations, blue negative; features are clustered so that those that
+co-vary sit together, in the same order along both axes. An asterisk marks
+correlations whose Benjamini-Hochberg q-value (over all the pairs shown) is
+below 0.05, optionally only those at least a chosen distance from zero.
+
+The features are the 30 of highest mean abundance (or prevalence), plus any
+you name; features present in too few samples can be left out first.
+Correlations are Spearman's (default) or Pearson's, of proportions or of
+**centred log ratios** (CLR, recommended; see the caveat below).
+
+.. figure:: images/co_occurrence.png
+   :width: 100%
+
+   Spearman correlations of the centred log ratios of the 25 most abundant
+   genera in the 44 coal seam gas samples.
+
+**What to look for.** Red blocks along the diagonal are groups of features
+that occur together: here the methanogens of the produced water
+(*Methanobacterium*, *Methanocalculus*, *Methanocella*) with *Sporomusa*;
+*Pseudomonas*, *Acinetobacter* and *Thauera* with their relatives; and
+*Marinobacter* with the Oceanospirillaceae and *Propionigenium*. Blue
+between two blocks (here between the last two) means the groups replace
+each other, often because they belong to different kinds of sample: a
+co-occurrence across a mixture of
+environments mostly reflects the environments. Correlate within one group
+(*Samples* in *Configure plot*, ``--group`` on the command line) to see
+associations within an environment.
+
+With *Show: The selected feature against all others*, the plot shows the
+strongest correlations of the feature selected in the feature table with
+every other feature, as bars:
+
+.. figure:: images/co_occurrence_partners.png
+   :width: 90%
+
+   The 20 genera most strongly correlated with *Methanobacterium* (CLR,
+   genera present in at least 10% of the samples).
+
+With *Show: The selected feature against one other (scatter plot)*, the
+plot shows the two features themselves: one point per sample, the selected
+feature's proportion along the bottom and the other's up the side, coloured
+by group, with the least-squares line, the correlation, its p-value and the
+number of samples. The other feature is the one named under *Against* in
+*Configure plot*, or the feature most strongly correlated with the selected
+one if none is named. The axes always show proportions, also when centred
+log ratios are correlated.
+
+**What to look for.** A coefficient is one number for a whole cloud of
+points; the scatter plot shows what it stands for. A strong correlation
+that rests on two or three samples, or on samples in which one of the
+features is absent, is weaker evidence than the coefficient suggests, and
+groups that form separate clouds can create a correlation that exists
+within none of them.
+
+.. warning::
+
+   **Correlations of proportions are biased.** Proportions add up to 100%,
+   so when one feature rises the others must fall: two features that do not
+   interact at all can appear negatively correlated, and with few dominant
+   features the bias is strong. Correlate **centred log ratios** to remove
+   the constraint, prefer features present in most samples (many zeros
+   make any correlation unreliable), and treat a correlation as a
+   hypothesis, not as an interaction: two features can co-vary because they
+   both respond to something else. With many samples even weak
+   correlations are significant; set a minimum correlation for the marks.
+   See :ref:`co-occurrence` in the statistics guide.

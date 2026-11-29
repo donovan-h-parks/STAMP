@@ -73,8 +73,9 @@ Two groups
      - **White's non-parametric t-test**, which handles sparse features
        with Fisher's exact test
    * - Paired samples (before and after, two seasons at the same sites)
-     - **Paired t-test**, or the **Wilcoxon signed-rank test** for small
-       numbers of pairs or extreme values
+     - Choose the field that pairs them in *Samples paired by* (the Design
+       section), then the **paired t-test**, or the **Wilcoxon signed-rank
+       test** for small numbers of pairs or extreme values
    * - Concern that a few features dominate the composition
      - Add the **centred log-ratio** transform, or confirm with **ANCOM**
    * - The question is whether a feature is *found* in more samples of one
@@ -175,7 +176,9 @@ Community-level questions
 The community tests are run for every analysis of groups or of a numeric
 field, whatever plot is shown; their main results are in the **Community**
 section of the Statistics frame, and every test in the **Community table**
-(see :ref:`community-analysis`). The plots show them.
+(see :ref:`community-analysis`). The plots show them. They follow the
+design of the analysis: with a field in *Samples paired by* they compare
+within subjects, and with fields in *Adjust for* they allow for them.
 
 .. list-table::
    :header-rows: 1
@@ -192,20 +195,26 @@ section of the Statistics frame, and every test in the **Community table**
      - PERMDISP (Community section); **Distance box plot**
    * - Do the groups differ once other fields are allowed for?
      - Multi-factor PERMANOVA, with fields in *Adjust for* (Community table)
+   * - Do paired or matched samples (the same subjects in every group)
+       differ in composition or diversity?
+     - The same tests with a field in *Samples paired by*: permutations
+       within subjects, and a paired test of diversity
    * - How much of the composition do several metadata fields explain?
      - **Ordination plot**: db-RDA or CCA, with a test of each field
    * - Do the groups differ in diversity?
      - The diversity tests (Community section); **Alpha diversity plot**
    * - Does diversity change with a measured number?
-     - The diversity correlations (Community section, Correlation);
-       **Alpha diversity scatter plot**
+     - The diversity correlations (Community section, of a correlation
+       analysis); **Alpha diversity scatter plot**
    * - Have the samples been sequenced deeply enough?
      - **Rarefaction curves**
    * - Does composition change with a measured number?
-     - The Mantel test (Community section, Correlation); **Mantel test
-       plot**
+     - The Mantel test (Community section, of a correlation analysis);
+       **Mantel test plot**, and the **ordination plot** coloured by the
+       number
    * - Which features differ, robustly to compositional effects?
-     - **ANCOM plot**
+     - ANCOM (its section of the Statistics frame); **ANCOM plot** and
+       ANCOM table
 
 Checks before reporting a result
 --------------------------------

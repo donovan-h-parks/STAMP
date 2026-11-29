@@ -257,17 +257,20 @@ pub fn alpha_values(community: &Community, metric: AlphaMetric) -> Vec<f64> {
 
 /// The test of the community analysis of `metric` between the community's
 /// groups (with samples), adjusted for `covariates` (in the order of the
-/// samples) if there are any.
+/// samples) if there are any. For paired or matched groups, `subjects`
+/// gives the subject of each sample, and the test compares within them.
 pub fn alpha_test(
     community: &Community,
     metric: AlphaMetric,
     covariates: &Covariates,
     settings: &CommunitySettings,
+    subjects: Option<&[usize]>,
 ) -> DiversityResult {
     let design = CommunityDesign::Groups {
         field: String::new(),
         names: community.groups.clone(),
         of_sample: community.sample_groups.clone(),
+        subjects: subjects.map(<[usize]>::to_vec),
     };
     diversity_test(
         metric,
@@ -280,12 +283,14 @@ pub fn alpha_test(
 
 /// Box plot of an alpha diversity measure in each group, with the p-value
 /// of the community analysis's test of a difference between the groups
-/// (see [`alpha_test`]).
+/// (see [`alpha_test`]). For two paired groups (`subjects`, the samples of
+/// each group listed pair by pair) the plot can join the pairs.
 pub fn alpha_plot(
     community: &Community,
     metric: AlphaMetric,
     covariates: &Covariates,
     settings: &CommunitySettings,
+    subjects: Option<&[usize]>,
     options: &BoxOptions,
 ) -> Figure {
     let values = alpha_values(community, metric);
@@ -310,8 +315,10 @@ pub fn alpha_plot(
     if groups.is_empty() {
         return Figure::message("No samples to show");
     }
+    // Two groups of as many samples can be joined pair by pair.
+    let pairable = groups.len() == 2 && groups[0].values.len() == groups[1].values.len();
     let p_value = (groups.len() >= 2).then(|| {
-        let test = alpha_test(community, metric, covariates, settings);
+        let test = alpha_test(community, metric, covariates, settings, subjects);
         // Named, since nothing else on the plot says which test it is.
         if test.p_value.is_nan() {
             format!("{}: {}", test.test, test.note)
@@ -335,7 +342,7 @@ pub fn alpha_plot(
         // One test, of the groups' diversity: no correction applies.
         p_value_kind: None,
         value_label: Some(label),
-        paired: false,
+        paired: subjects.is_some() && pairable,
     };
     feature_plots::box_plot(&data, options)
 }
@@ -483,7 +490,30 @@ pub fn pairwise_permanova(results: &CommunityResults) -> Vec<Pairwise> {
 /// the multi-factor PERMANOVA if there are covariates.
 pub fn community_test_lines(results: &CommunityResults) -> Vec<String> {
     let mut lines: Vec<String> = results.tests.iter().map(groups_test_line).collect();
+    if let (Some(subjects), false) = (results.subjects, results.tests.is_empty()) {
+        lines.push(format!(
+            "Paired: the samples were permuted within each of the {subjects} subjects"
+        ));
+    }
     lines.extend(pairwise_notes(&pairwise_permanova(results)));
+    // Samples along a numeric field: the Mantel test.
+    if let Some(mantel) = &results.mantel {
+        lines.push(if mantel.statistic.is_nan() {
+            format!(
+                "Mantel test against {}: undefined, the distances do not vary",
+                results.field
+            )
+        } else {
+            format!(
+                "Mantel test against {}: {} = {:.3}, p = {} ({} permutations)",
+                results.field,
+                results.settings.correlation.coefficient_name(),
+                mantel.statistic,
+                format_p_value(mantel.p_value, -15),
+                mantel.permutations
+            )
+        });
+    }
     if let Some(model) = &results.model {
         for term in &model.terms {
             let label = stamp_core::stats::community_analysis::marginal_label(term);
@@ -646,7 +676,9 @@ fn with_tests(community: &Community, layout: &Layout, tests: Option<&[String]>) 
     let mut notes = layout.notes.clone();
     if let Some(tests) = tests {
         notes.extend(tests.iter().cloned());
-        if !tests.is_empty()
+        // Said only of tests that compare groups (not of the Mantel test of
+        // samples along a variable).
+        if tests.iter().any(|line| line.starts_with("PERMANOVA"))
             && community.styling.color != crate::ordination_style::SampleColors::Group
         {
             notes.push(format!(
@@ -1379,11 +1411,11 @@ mod tests {
     fn results(community: &Community, permutations: usize, seed: u64) -> CommunityResults {
         stamp_core::stats::community_analysis::community_analysis(
             &community.table,
-            CommunityDesign::Groups {
-                field: "Group".to_string(),
-                names: community.groups.clone(),
-                of_sample: community.sample_groups.clone(),
-            },
+            CommunityDesign::groups(
+                "Group",
+                community.groups.clone(),
+                community.sample_groups.clone(),
+            ),
             Covariates::none(),
             CommunitySettings {
                 permutations,
@@ -1407,6 +1439,7 @@ mod tests {
                 AlphaMetric::Shannon,
                 &Covariates::none(),
                 &settings(test),
+                None,
             );
             assert_eq!(result.test, name);
             let expected = test
@@ -1421,6 +1454,7 @@ mod tests {
                 AlphaMetric::Shannon,
                 &Covariates::none(),
                 &settings(test),
+                None,
                 &BoxOptions::default(),
             );
             assert!(
@@ -1514,6 +1548,7 @@ mod tests {
             AlphaMetric::Shannon,
             &Covariates::none(),
             &settings(DiversityTest::Rank),
+            None,
             &BoxOptions::default(),
         );
         let texts = texts(&figure);
@@ -1536,6 +1571,7 @@ mod tests {
             AlphaMetric::Shannon,
             &Covariates::none(),
             &settings(DiversityTest::Rank),
+            None,
             &BoxOptions::default(),
         );
         assert!(self::texts(&figure).iter().any(|t| t == "Shannon index"));
@@ -1554,6 +1590,7 @@ mod tests {
             AlphaMetric::Chao1,
             &Covariates::none(),
             &settings(DiversityTest::Rank),
+            None,
             &BoxOptions::default(),
         );
         let texts = self::texts(&figure);

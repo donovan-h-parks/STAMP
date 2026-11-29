@@ -218,7 +218,11 @@ samples.
    ``fisher-presence`` and ``mcnemar`` (paired).
 ``--pair-field FIELD``
    For ``paired-t``, ``wilcoxon`` and ``mcnemar``: the field that pairs the
-   samples (see :ref:`paired-tests`).
+   samples (see :ref:`paired-tests`). The plots of whole communities then
+   show the paired community tests (permutations within subjects, a paired
+   diversity test; see :ref:`paired-community-tests`), and
+   ``--box-pairs`` joins the pairs in the box plot and the alpha diversity
+   plot.
 ``--transform``
    ``none`` (default) or ``clr`` (see :ref:`clr`).
 ``--adjust-for FIELD,FIELD``
@@ -287,7 +291,9 @@ eta-squared)*. The post-hoc tests are not adjusted.
 ``friedman`` (and the ``wilcoxon`` post-hoc test) are for matched groups
 and need ``--pair-field FIELD``, the metadata field that names the subject
 of each sample; subjects without exactly one sample in every group are left
-out, and the number matched is reported.
+out, and the number matched is reported. The community tests of the plots
+are then permuted within subjects, and diversity is compared by the
+Friedman test.
 
 With ``--plot-type ordination`` (PCoA or NMDS), the community tests the plot
 shows are also reported on standard error: PERMANOVA, ANOSIM and PERMDISP
@@ -316,7 +322,32 @@ sample (``--alpha-metric``, ``--rarefy``) against the field instead, with
 their correlation by ``--method`` (the partial correlation with
 ``--adjust-for``); ``--plot-type mantel`` the distances against the
 differences in the field, with the Mantel test (``--distance``,
-``--permutations``).
+``--permutations``, and the correlation of ``--method``).
+
+A correlation also has plots of its samples:
+
+``--plot-type ordination``
+   The samples by PCoA or NMDS, coloured by the field on a colour scale
+   (unless ``--color-by`` says otherwise) and shaped by the groups of
+   ``--group-field``, with the Mantel test above the plot; with
+   ``--ordination db-rda`` or ``cca``, the field is the explanatory
+   variable unless ``--explain`` names others (see
+   :ref:`cli-ordination-colours`).
+``--plot-type composition``, ``rank-abundance``
+   Each sample's composition as a stacked bar, in the order of the field,
+   smallest first; each sample's rank-abundance curve.
+``--plot-type heatmap``
+   The heatmap of the features, with the options of the heatmap of groups
+   (clustering, colours, labels); ``--group-field`` gives the colour strip
+   above the samples.
+``--plot-type rarefaction``
+   A rarefaction curve for each sample, coloured by ``--group-field``.
+
+::
+
+   stamp-cli correlation --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
+       --profile-level Family --field Water_temp_C \
+       --plot-type ordination --plot temperature_pcoa.png
 
 .. _cli-community:
 
@@ -335,7 +366,9 @@ the groups of ``--field`` (every group with samples, or those named by
 ``--group``): PERMANOVA (with R²), ANOSIM and PERMDISP of all the groups,
 the same three tests between every pair of groups when there are three or
 more (Holm-corrected for the number of pairs), and the test of each alpha
-diversity measure between the groups. With ``--numeric``, ``--field`` holds
+diversity measure between the groups. ``--group1 GROUP`` compares two
+groups as ``two-groups`` does: that group with ``--group2``, or with all
+other samples when ``--group2`` is left out. With ``--numeric``, ``--field`` holds
 a number for each sample, and the table holds the Mantel test of the
 distances against the differences in the number and the correlation
 (``--method``, ``spearman`` by default, or ``pearson``) of each diversity
@@ -343,7 +376,8 @@ measure with it; samples without a number are left out.
 
 The columns are ``Measure`` (the distance, or the diversity measure),
 ``Test``, ``Comparison`` (``All groups``, a pair such as ``Caucasus vs
-Greenland``, a field given others, or the numeric field), ``Statistic``,
+Greenland``, which is also how the comparison of just two groups is named, a
+field given others, or the numeric field), ``Statistic``,
 ``Value``, ``R-squared`` (PERMANOVA), ``p-value``, ``p-value (Holm)``
 (pairs), ``Permutations`` and ``Note``, which says why a test could not be
 run. For the glacier-fed streams::
@@ -359,6 +393,22 @@ run. For the glacier-fed streams::
 (numbers shortened here; the file holds them in full). The mountain ranges
 differ in composition (PERMANOVA R² = 0.27) without differing in spread
 (PERMDISP p = 0.75).
+
+``--pair-field FIELD``
+   The groups are paired or matched: the field says which samples came
+   from the same subject. The samples are then permuted only within
+   subjects, diversity is compared within them (the Wilcoxon signed-rank
+   test or, with ``--diversity-test means`` or ``welch``, the paired
+   t-test for two groups; the Friedman test for more), and the ``Note``
+   column says *Permuted within subjects* (see
+   :ref:`paired-community-tests`). Subjects without exactly one sample in
+   every group are left out, and the number kept is reported. It cannot be
+   combined with ``--adjust-for``. For example, the two reaches of each
+   glacier-fed stream::
+
+      stamp-cli community --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
+          --field Reach --group1 Upstream --group2 Downstream \
+          --pair-field Glacier --profile-level Family
 
 ``--adjust-for FIELD,FIELD``
    Adds a multi-factor PERMANOVA (``PERMANOVA (multi-factor)``) of
@@ -440,9 +490,11 @@ ANCOM
    stamp-cli ancom --profile coal.spf --metadata coal.metadata.tsv \
        --field Environment --profile-level Genus --plot ancom.png
 
-``--test`` is ``anova`` (default) or ``kruskal-wallis``, the test applied to
-the log ratio of every pair of features; ``--alpha`` its significance level
-(default 0.05).
+``--test`` is ``anova`` (default), ``welch-anova`` or ``kruskal-wallis``,
+the test applied to the log ratio of every pair of features; ``--alpha`` its significance level
+(default 0.05). In the window these are the settings of the ANCOM section
+of the Statistics frame, and the table is the ANCOM table (see
+:ref:`ancom-analysis`).
 
 Plots
 -----

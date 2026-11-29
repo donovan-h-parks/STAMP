@@ -357,6 +357,41 @@ Add an entry here whenever a feature is added that v2 did not have.
   fields as they are, all fields on the same permutations; permuted
   statistics reproduced exactly, also for a field partly nested in another;
   `stats::permanova`). The diversity tests are adjusted too.
+- **A Design section**, at the top of the Statistics frame (two groups,
+  multiple groups, correlation; shown once metadata is loaded), says how
+  the samples belong together, once, for every test beneath it: **Samples
+  paired by** (the field naming the subject of each sample; *Not paired*
+  by default) and **Adjust for**. Choosing a pair field makes the design
+  paired: the test of the features takes its paired form (paired t-test,
+  Wilcoxon signed-rank, McNemar; Friedman for several groups), the tests
+  of unpaired samples are greyed out, and the community tests compare
+  within subjects. Pairing and adjusting exclude each other. Samples are
+  paired only by that field, never by name or order.
+  `Session::set_pair_field`, `fit_test_to_pairing`.
+- **Community tests of paired and matched samples.** With a pair field,
+  PERMANOVA, ANOSIM and PERMDISP (of all groups and of every pair of
+  groups) permute the samples only within each subject (vegan's `strata`),
+  and each diversity measure is compared within subjects: the Wilcoxon
+  signed-rank test or the paired t-test for two groups, the Friedman test
+  for more. The section, the table ("Permuted within subjects") and the
+  ordination plot say so, and the alpha diversity plot can join the two
+  samples of each pair (*Join paired samples with lines*, `--box-pairs`).
+  In the glacier-fed stream example the two reaches of a stream differ in
+  composition within streams (PERMANOVA p = 0.002) though not when
+  permuted freely (p = 0.23). Command line: `stamp-cli community
+  --pair-field FIELD`, and the community plots of `two-groups` and
+  `multi-groups` run with `--pair-field`. `CommunityTest::start_within`,
+  `PairwiseRun::within`, `CommunityDesign::Groups::subjects`.
+- **ANCOM as an analysis of its own in the window**: an **ANCOM** section
+  at the foot of the Statistics frame (two groups, multiple groups) holds
+  its test of the log ratios (ANOVA, Welch's ANOVA or Kruskal-Wallis) and
+  significance level, runs it when asked (**Run ANCOM**, or by showing its
+  plot or table) with progress and Cancel in the status bar, and says how
+  many features differ; **View > ANCOM table** lists W, the verdict and
+  the effect of every feature, with Download. `Session::update_ancom`,
+  `layout::Frame::Ancom`.
+- **`stamp-cli community --group1/--group2`** compares two groups (the
+  second, if not named, being all other samples), as `two-groups` does.
 - **Distances between samples**: Bray-Curtis (on proportions), Jaccard (on
   which features are present) and Aitchison (Euclidean distance after the
   centred log-ratio transform, with zeros replaced multiplicatively).
@@ -508,18 +543,30 @@ Add an entry here whenever a feature is added that v2 did not have.
   selecting a feature while a plot of the whole data set (ANCOM, PCoA,
   rarefaction) is shown, is immediate.
 - **Plots listed by group.** The plot selector beneath the plot lists the
-  plots of an analysis under five headings, by the question they answer:
-  differences between features (with the p-value histogram and multiple
-  comparison plots, which check the tests, after a divider), one feature,
-  composition, diversity, and similarity between samples. Each analysis
-  still opens on the same plot.
+  plots of an analysis under five headings, by the analysis whose results
+  they show: "Feature tests: all features" (with the p-value histogram and
+  multiple comparison plots, which check the tests, after a divider),
+  "Feature tests: one feature", "Community tests" (alpha diversity,
+  ordination, distance box, Mantel), "Describing the samples" (plots with
+  no test behind them: composition, heatmaps, rarefaction, map, ...) and
+  "Other analyses" (ANCOM, co-occurrence). Each analysis still opens on
+  the same plot.
 - **A "Correlation" tab** beside the three kinds of analysis of v2, with
   its own statistics, filters, feature table, results table and plots.
 
 ## Plots
 
+- **Plots of the samples of a correlation.** The correlation analysis
+  gains the ordination plot (the samples coloured by the numeric field on
+  a colour scale, the Mantel test above PCoA and NMDS, and the field as
+  the default explanatory variable of db-RDA and CCA), the composition bar
+  plot (samples in the order of the field), the heatmap (the group field
+  as its colour strip; the order of the field when not clustered), and
+  rarefaction and rank-abundance curves of each sample. Command line:
+  `stamp-cli correlation --plot-type ordination|composition|heatmap|
+  rarefaction|rank-abundance`.
 - **Map of sample locations** (two groups, multiple groups, correlation;
-  plot group "Where the samples are from"). Samples placed by latitude and
+  plot group "Describing the samples"). Samples placed by latitude and
   longitude metadata fields (found by name or chosen) on a map of the
   world, a continent, the area around the samples (the default) or a box of
   longitudes and latitudes, in the Equal Earth (default), Robinson,
@@ -661,7 +708,8 @@ Add an entry here whenever a feature is added that v2 did not have.
   against how much it differs on the centred log-ratio scale (the
   difference in means for two groups, eta-squared for more), with the
   features called different in red and the cut-off as a dashed line. The
-  test and significance level are options. On the command line:
+  test and significance level are those of the ANCOM section of the
+  Statistics frame. On the command line:
   `stamp-cli ancom --plot FILE`, or `--plot-type ancom` with
   `two-groups` and `multi-groups`.
 - **NMDS**, for two groups and multiple groups, as a method of the

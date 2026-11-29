@@ -256,7 +256,9 @@ of STAMP's (OpenCode names them ``stamp_get_session`` and so on):
    * - ``get_session``
      - The loaded data and the settings of the analysis.
    * - ``get_results``
-     - The results table, or the row of one feature.
+     - The results table, or the row of one feature; or, asked for them,
+       the table of the community tests or the ANCOM table (which runs
+       ANCOM if it has not been run).
    * - ``get_samples``
      - Every sample with its metadata and whether it is switched on.
    * - ``get_current_plot``
@@ -269,8 +271,12 @@ of STAMP's (OpenCode names them ``stamp_get_session`` and so on):
        single-feature plots.
    * - ``set_analysis``
      - Change the analysis: its type, the profile level, the samples or
-       groups compared, the test, confidence interval, correction and the
-       p-value filter.
+       groups compared, the design (the field that pairs the samples, or
+       the fields to adjust for), the test, confidence interval, correction
+       and the p-value filter, and the settings of the community tests
+       (distance, rarefying, permutations and the diversity test): *The
+       samples are paired by Patient; do the two visits differ in
+       composition?*
    * - ``switch_samples``
      - Switch samples off (leave them out of every analysis) or back on, by
        name or by a metadata value, as the metadata table does: *Remove the

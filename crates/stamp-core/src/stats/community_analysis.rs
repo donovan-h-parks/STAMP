@@ -71,6 +71,18 @@ impl DiversityTest {
         }
     }
 
+    /// Its name for `groups` groups whose samples are paired or matched by
+    /// subject: the Wilcoxon signed-rank test or the paired t-test for two
+    /// groups (Welch's test has no paired form of its own: the paired
+    /// t-test), and the Friedman test for more, whichever is chosen.
+    pub fn paired_name(self, groups: usize) -> &'static str {
+        if groups == 2 {
+            self.two_groups().paired_form().name()
+        } else {
+            MultiGroupTest::Friedman.name()
+        }
+    }
+
     /// Its name for two groups and for more, as one choice: "Mann-Whitney
     /// U test / Kruskal-Wallis H-test".
     pub fn long_name(self) -> String {
@@ -116,11 +128,15 @@ impl Default for CommunitySettings {
 #[derive(Debug, Clone, PartialEq)]
 pub enum CommunityDesign {
     /// Groups: `of_sample[i]` is the group of sample `i`, an index into
-    /// `names`. `field` is the metadata field that defines them.
+    /// `names`. `field` is the metadata field that defines them. For paired
+    /// or matched groups, `subjects[i]` is the subject sample `i` came
+    /// from, numbered from zero, each subject having one sample in every
+    /// group: the tests then compare the groups within subjects.
     Groups {
         field: String,
         names: Vec<String>,
         of_sample: Vec<usize>,
+        subjects: Option<Vec<usize>>,
     },
     /// A number for each sample, from the metadata field `field`.
     Numeric { field: String, values: Vec<f64> },
@@ -131,6 +147,24 @@ impl CommunityDesign {
     pub fn field(&self) -> &str {
         match self {
             CommunityDesign::Groups { field, .. } | CommunityDesign::Numeric { field, .. } => field,
+        }
+    }
+
+    /// Groups that are not paired.
+    pub fn groups(field: &str, names: Vec<String>, of_sample: Vec<usize>) -> CommunityDesign {
+        CommunityDesign::Groups {
+            field: field.to_string(),
+            names,
+            of_sample,
+            subjects: None,
+        }
+    }
+
+    /// The subject of each sample, for paired or matched groups.
+    pub fn subjects(&self) -> Option<&[usize]> {
+        match self {
+            CommunityDesign::Groups { subjects, .. } => subjects.as_deref(),
+            CommunityDesign::Numeric { .. } => None,
         }
     }
 
@@ -224,6 +258,10 @@ pub struct CommunityResults {
     /// a value.
     pub adjusted_for: Vec<String>,
     pub left_out: usize,
+    /// For paired or matched groups, the number of subjects: the groups
+    /// were then permuted only within subjects, and diversity compared
+    /// within them.
+    pub subjects: Option<usize>,
 }
 
 impl CommunitySettings {
@@ -309,10 +347,15 @@ pub fn diversity_test(
     };
     if values.iter().any(|v| v.is_nan()) {
         result.test = match design {
-            CommunityDesign::Groups { .. } => settings
-                .diversity_test
-                .name(design.dense_groups().0.len())
-                .to_string(),
+            CommunityDesign::Groups { .. } => {
+                // The test that would have run, paired if the groups are.
+                let groups = design.dense_groups().0.len();
+                match design.subjects() {
+                    Some(_) => settings.diversity_test.paired_name(groups),
+                    None => settings.diversity_test.name(groups),
+                }
+                .to_string()
+            }
             CommunityDesign::Numeric { .. } => settings.correlation.name().to_string(),
         };
         result.note = CHAO1_NEEDS_COUNTS.to_string();
@@ -325,6 +368,54 @@ pub fn diversity_test(
             result.test = settings.diversity_test.name(count).to_string();
             if count < 2 {
                 result.note = "Needs at least two groups".to_string();
+                return result;
+            }
+            if let Some(subjects) = design.subjects() {
+                // Paired or matched groups: the values of each group in the
+                // order of the subjects, compared within subjects.
+                result.test = settings.diversity_test.paired_name(count).to_string();
+                let members: Vec<Vec<f64>> = (0..count)
+                    .map(|g| {
+                        let mut of_group: Vec<(usize, f64)> = (0..values.len())
+                            .filter(|&i| groups[i] == g)
+                            .map(|i| (subjects[i], values[i]))
+                            .collect();
+                        of_group.sort_by_key(|(subject, _)| *subject);
+                        of_group.into_iter().map(|(_, value)| value).collect()
+                    })
+                    .collect();
+                if members.windows(2).any(|w| w[0].len() != w[1].len()) {
+                    result.note = "The groups do not hold one sample of every subject".to_string();
+                    return result;
+                }
+                if count == 2 {
+                    let (a, b) = (&members[0], &members[1]);
+                    match settings.diversity_test {
+                        DiversityTest::Rank => {
+                            result.p_value = GroupTest::WilcoxonSignedRank
+                                .p_values(a, b)
+                                .map_or(f64::NAN, |(_, two_sided)| two_sided);
+                        }
+                        DiversityTest::Means | DiversityTest::Welch => {
+                            let outcome = super::two_group::paired_t(a, b, 0.95);
+                            result.p_value = outcome.two_sided;
+                            result.note = outcome.note.to_string();
+                        }
+                    }
+                } else {
+                    let slices: Vec<&[f64]> = members.iter().map(Vec::as_slice).collect();
+                    let (p, note) = MultiGroupTest::Friedman.run(&slices);
+                    result.p_value = p;
+                    result.note = match (settings.diversity_test, note) {
+                        (DiversityTest::Rank, note) => note.to_string(),
+                        // ANOVA has no form for matched groups here.
+                        (other, "") => format!(
+                            "Matched groups: in place of {}",
+                            other.multiple_groups().name()
+                        ),
+                        (_, note) => note.to_string(),
+                    };
+                }
                 return result;
             }
             if covariates.is_empty() {
@@ -570,8 +661,13 @@ impl CommunityAnalysisRun {
                                 Control::Cancel => return Step::Cancelled,
                             }
                         }
-                        self.current =
-                            Some(test.start(matrix, &self.of_sample, permutations, None));
+                        self.current = Some(test.start_within(
+                            matrix,
+                            &self.of_sample,
+                            permutations,
+                            None,
+                            self.design.subjects(),
+                        ));
                     }
                     let Some(run) = self.current.as_mut() else {
                         unreachable!("started above");
@@ -592,10 +688,10 @@ impl CommunityAnalysisRun {
                     let pairs = self.groups.len() * (self.groups.len() - 1) / 2;
                     while self.pairwise.len() < PAIRWISE.len() * pairs {
                         let test = PAIRWISE[self.pairwise.len() / pairs];
-                        let of_sample = &self.of_sample;
-                        let run = self
-                            .pair_run
-                            .get_or_insert_with(|| PairwiseRun::of(test, of_sample, permutations));
+                        let (of_sample, subjects) = (&self.of_sample, self.design.subjects());
+                        let run = self.pair_run.get_or_insert_with(|| {
+                            PairwiseRun::of(test, of_sample, permutations).within(subjects)
+                        });
                         let label = format!("Pairwise {}", test.name());
                         let found = match run.advance(matrix, &mut self.rng, &mut |done, total| {
                             pace(&label, done, total)
@@ -687,6 +783,12 @@ impl CommunityAnalysisRun {
             alpha: self.alpha.clone(),
             adjusted_for: self.covariates.names().to_vec(),
             left_out: self.covariates.left_out,
+            subjects: self.design.subjects().map(|subjects| {
+                let mut distinct = subjects.to_vec();
+                distinct.sort_unstable();
+                distinct.dedup();
+                distinct.len()
+            }),
         })
     }
 }
@@ -741,11 +843,11 @@ mod tests {
     }
 
     fn groups() -> CommunityDesign {
-        CommunityDesign::Groups {
-            field: "Site".to_string(),
-            names: vec!["A".into(), "B".into(), "C".into()],
-            of_sample: (0..12).map(|i| i / 4).collect(),
-        }
+        CommunityDesign::groups(
+            "Site",
+            vec!["A".into(), "B".into(), "C".into()],
+            (0..12).map(|i| i / 4).collect(),
+        )
     }
 
     fn settings(permutations: usize) -> CommunitySettings {
@@ -805,12 +907,12 @@ mod tests {
 
     #[test]
     fn two_groups_have_no_pairwise_tests() {
-        let design = CommunityDesign::Groups {
-            field: "Site".to_string(),
-            names: vec!["A".into(), "B".into(), "C".into()],
-            // C has no samples: it is not one of the groups compared.
-            of_sample: (0..12).map(|i| usize::from(i >= 6)).collect(),
-        };
+        // C has no samples: it is not one of the groups compared.
+        let design = CommunityDesign::groups(
+            "Site",
+            vec!["A".into(), "B".into(), "C".into()],
+            (0..12).map(|i| usize::from(i >= 6)).collect(),
+        );
         let results = community_analysis(
             &table(),
             design,
@@ -944,11 +1046,11 @@ mod tests {
     #[test]
     fn a_group_too_small_for_the_test_of_diversity_is_said_to_be() {
         // Two groups, the second of one sample: the t-tests cannot run.
-        let design = CommunityDesign::Groups {
-            field: "Site".to_string(),
-            names: vec!["A".into(), "B".into()],
-            of_sample: (0..12).map(|i| usize::from(i == 11)).collect(),
-        };
+        let design = CommunityDesign::groups(
+            "Site",
+            vec!["A".into(), "B".into()],
+            (0..12).map(|i| usize::from(i == 11)).collect(),
+        );
         for test in [DiversityTest::Means, DiversityTest::Welch] {
             let values = alpha_values(&table(), AlphaMetric::Shannon);
             let result = diversity_test(
@@ -962,6 +1064,112 @@ mod tests {
                 },
             );
             assert!(!result.note.is_empty(), "{test:?}: {result:?}");
+        }
+    }
+
+    #[test]
+    fn paired_groups_are_compared_within_subjects() {
+        // Three groups of four samples, sample i of each group from subject
+        // i: matched groups.
+        let matched = CommunityDesign::Groups {
+            field: "Site".to_string(),
+            names: vec!["A".into(), "B".into(), "C".into()],
+            of_sample: (0..12).map(|i| i / 4).collect(),
+            subjects: Some((0..12).map(|i| i % 4).collect()),
+        };
+        let results = community_analysis(
+            &table(),
+            matched.clone(),
+            Covariates::none(),
+            settings(199),
+            rng_from_seed(1),
+        );
+        assert_eq!(results.subjects, Some(4));
+        // The statistics are those of the unpaired tests; the permutations
+        // (within subjects) and so the p-values are not.
+        let free = community_analysis(
+            &table(),
+            groups(),
+            Covariates::none(),
+            settings(199),
+            rng_from_seed(1),
+        );
+        assert_eq!(free.subjects, None);
+        for (paired, unpaired) in results.tests.iter().zip(&free.tests) {
+            assert_eq!(paired.result.statistic, unpaired.result.statistic);
+        }
+        assert_ne!(
+            results
+                .tests
+                .iter()
+                .map(|t| t.result.p_value)
+                .collect::<Vec<_>>(),
+            free.tests
+                .iter()
+                .map(|t| t.result.p_value)
+                .collect::<Vec<_>>()
+        );
+        // Four subjects with three samples each allow 6^4 = 1296 groupings,
+        // and the groups differ in every subject: the smallest p-value such
+        // a design can give is not far off.
+        let permanova = results.groups_test(CommunityTest::Permanova).unwrap();
+        assert!(permanova.result.p_value <= 0.02, "{permanova:?}");
+        // Diversity: the Friedman test, whichever test is chosen.
+        let shannon = results.diversity_of(AlphaMetric::Shannon).unwrap();
+        assert_eq!(shannon.test, "Friedman test");
+        assert_eq!(shannon.note, "");
+        let values = alpha_values(&table(), AlphaMetric::Shannon);
+        let slices: Vec<&[f64]> = values.chunks(4).collect();
+        assert_eq!(shannon.p_value, MultiGroupTest::Friedman.run(&slices).0);
+        let anova = diversity_test(
+            AlphaMetric::Shannon,
+            &values,
+            &matched,
+            &Covariates::none(),
+            &CommunitySettings {
+                diversity_test: DiversityTest::Means,
+                ..Default::default()
+            },
+        );
+        assert_eq!(anova.test, "Friedman test");
+        assert_eq!(anova.note, "Matched groups: in place of ANOVA");
+
+        // Two paired groups, their samples interleaved: the pairs are found
+        // by subject, not by position.
+        let paired = CommunityDesign::Groups {
+            field: "Site".to_string(),
+            names: vec!["A".into(), "B".into()],
+            of_sample: (0..12).map(|i| i % 2).collect(),
+            subjects: Some((0..12).map(|i| i / 2).collect()),
+        };
+        let (a, b): (Vec<f64>, Vec<f64>) = (
+            values.iter().copied().step_by(2).collect(),
+            values.iter().copied().skip(1).step_by(2).collect(),
+        );
+        for (test, name, expected) in [
+            (
+                DiversityTest::Rank,
+                "Wilcoxon signed-rank test",
+                GroupTest::WilcoxonSignedRank.p_values(&a, &b).unwrap().1,
+            ),
+            (
+                DiversityTest::Welch,
+                "Paired t-test",
+                GroupTest::PairedT.p_values(&a, &b).unwrap().1,
+            ),
+        ] {
+            let result = diversity_test(
+                AlphaMetric::Shannon,
+                &values,
+                &paired,
+                &Covariates::none(),
+                &CommunitySettings {
+                    diversity_test: test,
+                    ..Default::default()
+                },
+            );
+            assert_eq!(result.test, name);
+            assert_eq!(result.p_value, expected);
         }
     }
 
