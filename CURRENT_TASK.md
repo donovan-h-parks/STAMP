@@ -6,7 +6,30 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-11-30).** Last task: **two small changes to the Community
+**Idle (2026-11-30).** Latest work, DONE, committed and pushed (user requests of
+one session): (1) **Fisher's exact test is quick for large counts**: the CLI
+test `convert_and_output_file` ran for over two minutes because the
+two-sample run on the converted PICRUSt profile added up every table (26
+million for one feature); `fisher` in `stats/two_sample.rs` now finds the
+tables no more likely than the observed one by bisection and stops each sum
+when negligible. New unit tests compare it with the sum over every table
+(kept in the test module as `fisher_every_table`); old and new output on
+the PICRUSt profile agree to 1e-14. CHANGES #86, NEW_FEATURES. (2) A
+**Profile table** button ends the Profile section (`open_frame`). (3) A
+separator after Configure plot in the View menu. (4) **Title bar of a plot
+window on Windows**: it was near black until the window lost and regained
+focus; the window now sends `ViewportCommand::SetTheme` once it has focus
+(`PlotWindow::title_bar_themed`). NOT verifiable on Linux: needs a look on
+Windows. (5) **About window**: authors "Donovan Parks and Pierre-Alain
+Chaumeil" (`ABOUT_AUTHORS`), the icon top right (`stamp_gui::icon()`, moved
+from `main.rs`), the description line removed, blank lines after the
+version and the authors; test `the_about_window_names_the_version_and_the_authors`.
+(6) **Help > Documentation** and **Help > Forum** open `DOCUMENTATION_URL`
+and `FORUM_URL` in the web browser (`ctx.open_url`; icons `BOOK_OPEN`,
+`CHATS`, font subset rebuilt); opening a browser is not exercised by the
+tests.
+
+Before that: **two small changes**: Last task: **two small changes to the Community
 section of the Statistics frame** (user). DONE, committed and pushed (2026-11-30). (1) Its
 result lines no longer end "(N permutations)" (the number is in the
 Permutations control above them; plots and the command line keep it):

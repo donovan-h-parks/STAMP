@@ -1011,6 +1011,9 @@ struct PlotWindow {
     /// The resolution being chosen for a PNG image of this plot, while
     /// that dialog is open.
     png_dpi: Option<f64>,
+    /// Whether the window's title bar has been given the theme of the
+    /// colour scheme since the window came to the front.
+    title_bar_themed: bool,
 }
 
 /// What is remembered from one run to the next: the layout of the window,
@@ -1305,6 +1308,8 @@ pub struct StampApp {
     /// remembered settings were restored).
     layout_started: bool,
     show_about: bool,
+    /// STAMP's icon as drawn in the About window, made when first shown.
+    about_icon: Option<egui::TextureHandle>,
     /// The analysis wizard: whether its window is open, the answers given,
     /// and what it last found out about the loaded data (with what that
     /// was found for).
@@ -1405,6 +1410,15 @@ struct History {
     /// The time when last looked at.
     now: f64,
 }
+
+/// The user guide, opened by Help > Documentation.
+pub const DOCUMENTATION_URL: &str = "https://donovan-h-parks.github.io/STAMP";
+
+/// The STAMP users' group, opened by Help > Forum.
+pub const FORUM_URL: &str = "https://groups.google.com/g/stamp_help";
+
+/// The authors named in the About window.
+pub const ABOUT_AUTHORS: &str = "Donovan Parks and Pierre-Alain Chaumeil";
 
 /// Changes less than this many seconds apart are one step of Undo.
 const UNDO_MERGE_SECONDS: f64 = 0.75;
@@ -1606,6 +1620,7 @@ impl StampApp {
             show_table: true,
             layout_started: false,
             show_about: false,
+            about_icon: None,
             show_wizard: false,
             wizard: crate::wizard::Wizard::default(),
             wizard_facts: None,
@@ -2496,7 +2511,25 @@ impl StampApp {
             title: format!("{} ({id})", self.plot_name()),
             figure: self.figure.clone(),
             png_dpi: None,
+            title_bar_themed: false,
         });
+    }
+
+    /// Open the user guide in the system's web browser, as Help >
+    /// Documentation does.
+    pub fn open_documentation(&self, ctx: &egui::Context) {
+        ctx.open_url(egui::OpenUrl::new_tab(DOCUMENTATION_URL));
+    }
+
+    /// Open the users' group in the system's web browser, as Help > Forum
+    /// does.
+    pub fn open_forum(&self, ctx: &egui::Context) {
+        ctx.open_url(egui::OpenUrl::new_tab(FORUM_URL));
+    }
+
+    /// Show the About window, as Help > About STAMP does.
+    pub fn show_about_window(&mut self) {
+        self.show_about = true;
     }
 
     /// The number of plots open in windows of their own.
@@ -4378,6 +4411,8 @@ impl StampApp {
                     Some(&shortcut::STATISTICS),
                 );
                 toggle(ui, Frame::ConfigurePlot, icons::PAINT_BRUSH, None);
+                // The frames of settings above, those of data below.
+                ui.separator();
                 toggle(ui, Frame::Features, icons::LIST, None);
                 toggle(ui, Frame::Metadata, icons::ROWS, Some(&shortcut::METADATA));
                 toggle(ui, Frame::ProfileTable, icons::GRID_FOUR, None);
@@ -4416,6 +4451,19 @@ impl StampApp {
             });
             ui.menu_button("Assistant", |ui| assistant::window::menu(self, ui));
             ui.menu_button("Help", |ui| {
+                let documentation = ui
+                    .add(item(icons::BOOK_OPEN, "Documentation", None))
+                    .on_hover_text(DOCUMENTATION_URL);
+                if documentation.clicked() {
+                    self.open_documentation(&ctx);
+                }
+                let forum = ui
+                    .add(item(icons::CHATS, "Forum", None))
+                    .on_hover_text(FORUM_URL);
+                if forum.clicked() {
+                    self.open_forum(&ctx);
+                }
+                ui.separator();
                 if ui.add(item(icons::INFO, "About STAMP", None)).clicked() {
                     self.show_about = true;
                 }
@@ -4498,7 +4546,19 @@ impl StampApp {
     }
 
     fn profile_panel(&mut self, ui: &mut egui::Ui) {
-        section(ui, "Profile", |ui| self.profile_section(ui));
+        section(ui, "Profile", |ui| {
+            self.profile_section(ui);
+            if self.session.tree.is_some() {
+                ui.add_space(2.0);
+                if ui
+                    .button(icons::label(icons::GRID_FOUR, "Profile table"))
+                    .on_hover_text("Every feature with its count or proportion in each sample")
+                    .clicked()
+                {
+                    self.open_frame(Frame::ProfileTable);
+                }
+            }
+        });
         section(ui, "Groups", |ui| self.groups_section(ui));
     }
 
@@ -7052,6 +7112,23 @@ impl StampApp {
                         window.png_dpi = None;
                     }
                 }
+                // The system draws the title bar, dark or light. A new
+                // window is made with the system's own setting, and on
+                // Windows the theme egui then asks for was not drawn until
+                // the window lost and regained the focus (a near-black
+                // title bar over a light window). Asking again once the
+                // window is in front makes the system redraw it.
+                if !embedded
+                    && !window.title_bar_themed
+                    && viewport.input(|i| i.viewport().focused) == Some(true)
+                {
+                    window.title_bar_themed = true;
+                    let theme = match viewport.theme() {
+                        egui::Theme::Dark => egui::SystemTheme::Dark,
+                        egui::Theme::Light => egui::SystemTheme::Light,
+                    };
+                    viewport.send_viewport_cmd(egui::ViewportCommand::SetTheme(theme));
+                }
                 if ui.ctx().input(|i| i.viewport().close_requested()) {
                     closed.push(window.id);
                 }
@@ -7067,16 +7144,36 @@ impl StampApp {
 
         crate::wizard_ui::show(self, ctx);
 
+        if self.show_about && self.about_icon.is_none() {
+            let icon = crate::icon();
+            if icon.width > 0 {
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [icon.width as usize, icon.height as usize],
+                    &icon.rgba,
+                );
+                self.about_icon =
+                    Some(ctx.load_texture("stamp-icon", image, egui::TextureOptions::LINEAR));
+            }
+        }
+        let about_icon = self.about_icon.clone();
         egui::Window::new("About STAMP")
             .open(&mut self.show_about)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.heading("STAMP");
-                ui.label(format!("Version {}", stamp_core::VERSION));
-                ui.label("Statistical analysis of taxonomic and functional profiles.");
-                ui.label("Donovan Parks and Rob Beiko");
-                ui.label("Released under the GNU General Public License v3.");
-                ui.label("Maps made with Natural Earth (public domain).");
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.heading("STAMP");
+                        ui.label(format!("Version {}", stamp_core::VERSION));
+                        ui.label("");
+                        ui.label(ABOUT_AUTHORS);
+                        ui.label("");
+                        ui.label("Released under the GNU General Public License v3.");
+                        ui.label("Maps made with Natural Earth (public domain).");
+                    });
+                    if let Some(icon) = &about_icon {
+                        ui.add(egui::Image::new(icon).fit_to_exact_size(egui::vec2(48.0, 48.0)));
+                    }
+                });
             });
 
         let mut dismiss = false;

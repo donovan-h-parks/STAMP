@@ -233,6 +233,27 @@ fn table_probability(a: f64, b: f64, c: f64, d: f64) -> f64 {
     (ln_choose(a + b, a) + ln_choose(c + d, c) - ln_choose(a + b + c + d, a + c)).exp()
 }
 
+/// Terms of a sum that are this small beside the sum so far are left out.
+const NEGLIGIBLE: f64 = 1e-20;
+
+/// The first whole number from `lo` to `hi` for which `holds`, where it
+/// holds for none of them or from some number onwards.
+fn first_where(lo: f64, hi: f64, holds: impl Fn(f64) -> bool) -> Option<f64> {
+    if lo.is_nan() || hi.is_nan() || lo > hi || !holds(hi) {
+        return None;
+    }
+    let (mut low, mut high) = (lo as i64, hi as i64);
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if holds(middle as f64) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    Some(low as f64)
+}
+
 fn fisher(seq1: f64, seq2: f64, total1: f64, total2: f64) -> TestOutcome {
     let a = (seq1 + 0.5).floor();
     let b = (seq2 + 0.5).floor();
@@ -240,37 +261,93 @@ fn fisher(seq1: f64, seq2: f64, total1: f64, total2: f64) -> TestOutcome {
     let d = (total2 - seq2 + 0.5).floor();
 
     let (r1, c1, c2) = (a + b, a + c, b + d);
-    let cutoff = table_probability(a, b, c, d);
+    // The first count of every table with these margins runs from `lo` to
+    // `hi`.
+    let (lo, hi) = ((r1 - c2).max(0.0), r1.min(c1));
+    if lo.is_nan() || hi.is_nan() || lo > hi || a < lo || a > hi {
+        // Not a table of counts (more sequences than the sample holds).
+        return TestOutcome {
+            one_sided: 0.0,
+            two_sided: 0.0,
+            note: "",
+        };
+    }
+    let p_at = |i: f64| table_probability(i, r1 - i, c1 - i, c2 - r1 + i);
+    let cutoff = p_at(a);
+
+    // The probabilities rise to the most likely table and fall after it.
+    // With counts in the millions there are millions of tables, all but a
+    // few thousand of them too unlikely to change any sum, so each sum is
+    // taken over the tables that matter rather than over all of them
+    // (which took minutes for a profile of gene counts).
+    let mut mode = ((r1 + 1.0) * (c1 + 1.0) / (c1 + c2 + 2.0))
+        .floor()
+        .clamp(lo, hi);
+    while mode < hi && p_at(mode + 1.0) > p_at(mode) {
+        mode += 1.0;
+    }
+    while mode > lo && p_at(mode - 1.0) > p_at(mode) {
+        mode -= 1.0;
+    }
+
+    // The sum from `start` in steps of `step` to the end of the tables,
+    // stopping early once past the most likely table and negligible.
+    let tail = |start: f64, step: f64| {
+        let (mut sum, mut i) = (0.0, start);
+        while i >= lo && i <= hi {
+            let p = p_at(i);
+            sum += p;
+            if (i - mode) * step > 0.0 && p <= sum * NEGLIGIBLE {
+                break;
+            }
+            i += step;
+        }
+        sum
+    };
 
     // "Minimum likelihood" two-sided p-value: the total probability of the
-    // tables that are no more likely than the observed one.
-    let (mut two_sided, mut right, mut left) = (0.0, 0.0, 0.0);
-    let most = r1.min(c1) as i64;
-    for i in 0..=most {
-        let ai = i as f64;
-        let bi = r1 - ai;
-        let ci = c1 - ai;
-        let di = c2 - bi;
-        if bi >= 0.0 && ci >= 0.0 && di >= 0.0 {
-            let p = table_probability(ai, bi, ci, di);
-            // Tables as likely as the observed one, allowing for rounding
-            // in their computed probabilities: the relative tolerance R's
-            // fisher.test and SciPy use. Without it, a table exactly as
-            // likely could be missed.
-            if p <= cutoff * (1.0 + 1e-7) {
-                two_sided += p;
-            }
-            // Compared with the rounded count, the table actually tested:
-            // with the unrounded one a count that rounds up left the
-            // observed table out of the left tail.
-            if ai >= a {
-                right += p;
-            }
-            if ai <= a {
-                left += p;
-            }
-        }
+    // tables that are no more likely than the observed one. Those are the
+    // tables up to some count below the most likely one, and from some
+    // count above it.
+    // Tables as likely as the observed one, allowing for rounding in their
+    // computed probabilities: the relative tolerance R's fisher.test and
+    // SciPy use. Without it, a table exactly as likely could be missed.
+    let limit = cutoff * (1.0 + 1e-7);
+    let below = match first_where(lo, mode, |i| p_at(i) > limit) {
+        Some(first_above) => first_above - 1.0,
+        None => mode,
+    };
+    let above = first_where(mode + 1.0, hi, |i| p_at(i) <= limit);
+    let mut two_sided = 0.0;
+    if below >= lo {
+        two_sided += tail(below, -1.0);
     }
+    if let Some(above) = above {
+        two_sided += tail(above, 1.0);
+    }
+
+    // The one-sided sums are of the tables with a count of at most, and of
+    // at least, the rounded observed count (the table actually tested:
+    // with the unrounded one a count that rounds up left the observed
+    // table out of the left tail). A sum that crosses the most likely
+    // table starts no further from it than the tables that matter.
+    let matters = p_at(mode) * NEGLIGIBLE * 1e-5;
+    let left = if a <= mode {
+        tail(a, -1.0)
+    } else {
+        let last = match first_where(mode, hi, |i| p_at(i) < matters) {
+            Some(first_small) => first_small - 1.0,
+            None => hi,
+        };
+        tail(a.min(last), -1.0)
+    };
+    let right = if a >= mode {
+        tail(a, 1.0)
+    } else {
+        let first = first_where(lo, mode, |i| p_at(i) >= matters).unwrap_or(mode);
+        tail(a.max(first), 1.0)
+    };
+
     // Sums of rounded probabilities can pass one slightly; R clamps them.
     TestOutcome {
         one_sided: left.min(right).min(1.0),
@@ -534,6 +611,119 @@ mod tests {
         let r = run(SampleTest::DiffBetweenProp, ALIKE);
         close(r.one_sided, 0.47072039836691043);
         close(r.two_sided, 0.94144079673382097);
+    }
+
+    /// Fisher's exact test as a sum over every table with the margins:
+    /// the definition, which `fisher` must agree with while adding up only
+    /// the tables that matter.
+    fn fisher_every_table(seq1: f64, seq2: f64, total1: f64, total2: f64) -> TestOutcome {
+        let a = (seq1 + 0.5).floor();
+        let b = (seq2 + 0.5).floor();
+        let c = (total1 - seq1 + 0.5).floor();
+        let d = (total2 - seq2 + 0.5).floor();
+
+        let (r1, c1, c2) = (a + b, a + c, b + d);
+        let cutoff = table_probability(a, b, c, d);
+
+        // "Minimum likelihood" two-sided p-value: the total probability of the
+        // tables that are no more likely than the observed one.
+        let (mut two_sided, mut right, mut left) = (0.0, 0.0, 0.0);
+        let most = r1.min(c1) as i64;
+        for i in 0..=most {
+            let ai = i as f64;
+            let bi = r1 - ai;
+            let ci = c1 - ai;
+            let di = c2 - bi;
+            if bi >= 0.0 && ci >= 0.0 && di >= 0.0 {
+                let p = table_probability(ai, bi, ci, di);
+                // Tables as likely as the observed one, allowing for rounding
+                // in their computed probabilities: the relative tolerance R's
+                // fisher.test and SciPy use. Without it, a table exactly as
+                // likely could be missed.
+                if p <= cutoff * (1.0 + 1e-7) {
+                    two_sided += p;
+                }
+                // Compared with the rounded count, the table actually tested:
+                // with the unrounded one a count that rounds up left the
+                // observed table out of the left tail.
+                if ai >= a {
+                    right += p;
+                }
+                if ai <= a {
+                    left += p;
+                }
+            }
+        }
+        // Sums of rounded probabilities can pass one slightly; R clamps them.
+        TestOutcome {
+            one_sided: left.min(right).min(1.0),
+            two_sided: two_sided.min(1.0),
+            note: "",
+        }
+    }
+
+    #[test]
+    fn fisher_agrees_with_the_sum_over_every_table() {
+        let agree = |seq1: f64, seq2: f64, total1: f64, total2: f64| {
+            let quick = fisher(seq1, seq2, total1, total2);
+            let full = fisher_every_table(seq1, seq2, total1, total2);
+            for (name, got, want) in [
+                ("one-sided", quick.one_sided, full.one_sided),
+                ("two-sided", quick.two_sided, full.two_sided),
+            ] {
+                assert!(
+                    (got - want).abs() <= 1e-11 * want,
+                    "{name} p of {seq1}, {seq2} of {total1}, {total2}: {got} for {want}"
+                );
+            }
+        };
+        // Every table of up to 12 sequences a sample.
+        for total1 in 0..=12 {
+            for total2 in 0..=12 {
+                for seq1 in 0..=total1 {
+                    for seq2 in 0..=total2 {
+                        agree(seq1 as f64, seq2 as f64, total1 as f64, total2 as f64);
+                    }
+                }
+            }
+        }
+        // Larger tables: counts near and far from those expected, absent
+        // from a sample, all of a sample, and samples of unlike size.
+        let totals: [f64; 5] = [1.0, 7.0, 300.0, 4_000.0, 50_000.0];
+        let shares: [f64; 7] = [0.0, 0.001, 0.02, 0.3, 0.5, 0.9, 1.0];
+        for total1 in totals {
+            for total2 in totals {
+                for share1 in shares {
+                    for share2 in shares {
+                        let seq1 = (total1 * share1).floor();
+                        let seq2 = (total2 * share2).floor();
+                        agree(seq1, seq2, total1, total2);
+                        agree((seq1 + 1.0).min(total1), seq2, total1, total2);
+                    }
+                }
+            }
+        }
+        // Equal samples, where the table on the other side is exactly as
+        // likely as the observed one.
+        agree(40.0, 60.0, 1_000.0, 1_000.0);
+        agree(0.0, 25.0, 30_000.0, 30_000.0);
+    }
+
+    #[test]
+    fn fisher_is_quick_for_counts_in_the_millions() {
+        // Twenty-six million tables have these margins; added up one by
+        // one this took most of a second.
+        let started = std::time::Instant::now();
+        let r = fisher(11_253_380.0, 14_766_313.0, 298_284_411.0, 413_413_017.0);
+        assert!(r.two_sided < 1e-300 && r.one_sided < 1e-300);
+        // Counts as expected: the sums cross the most likely table.
+        let r = fisher(11_253_380.0, 15_597_000.0, 298_284_411.0, 413_413_017.0);
+        assert!(r.two_sided > 0.01 && r.two_sided <= 1.0, "{}", r.two_sided);
+        assert!(r.one_sided > 0.005 && r.one_sided <= 0.6, "{}", r.one_sided);
+        // Absent from one sample, far below the most likely table.
+        let r = fisher(0.0, 14_766_313.0, 298_284_411.0, 413_413_017.0);
+        assert!(r.two_sided == 0.0 && r.one_sided == 0.0);
+        assert!(started.elapsed().as_secs_f64() < 5.0);
     }
 
     #[test]

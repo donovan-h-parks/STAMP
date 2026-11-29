@@ -5135,6 +5135,13 @@ fn a_table_button_brings_its_table_to_the_front() {
     harness.app.open_frame(Frame::Community);
     harness.settle();
     assert!(is_in_front(harness.app.layout(), Frame::Community));
+    // The Profile table, hidden until asked for.
+    assert!(!harness.app.frame_shown(Frame::ProfileTable));
+    harness.app.open_frame(Frame::ProfileTable);
+    harness.settle();
+    assert!(harness.app.frame_shown(Frame::ProfileTable));
+    assert!(is_in_front(harness.app.layout(), Frame::ProfileTable));
+    harness.screenshot("profile_table_button");
 }
 
 /// The search box of the Feature table shows the features whose name
@@ -6193,4 +6200,51 @@ fn the_wizard_sets_the_design_for_the_community_tests() {
     assert!(figure_texts(&harness.app)
         .iter()
         .any(|t| t.starts_with("PERMANOVA of Environment, given Depth: ")));
+}
+
+/// Help > About STAMP: the version, the authors and the icon.
+#[test]
+fn the_about_window_names_the_version_and_the_authors() {
+    let mut harness = Harness::new();
+    harness.settle();
+    harness.app.show_about_window();
+    harness.settle();
+    assert_eq!(
+        stamp_gui::app::ABOUT_AUTHORS,
+        "Donovan Parks and Pierre-Alain Chaumeil"
+    );
+    assert!(stamp_gui::icon().width > 0, "the icon is built in");
+    harness.screenshot("about");
+}
+
+/// The Help menu opens the user guide and the users' group in the web
+/// browser, above About STAMP.
+#[test]
+fn the_help_menu_links_to_the_documentation_and_the_forum() {
+    assert_eq!(
+        stamp_gui::app::DOCUMENTATION_URL,
+        "https://donovan-h-parks.github.io/STAMP"
+    );
+    assert_eq!(
+        stamp_gui::app::FORUM_URL,
+        "https://groups.google.com/g/stamp_help"
+    );
+    let mut harness = Harness::new();
+    harness.settle();
+    let closed = harness.screenshot("help_menu_closed");
+    // File, Edit, View, Settings, Assistant, then Help on the menu bar.
+    let app = &mut harness.app;
+    harness
+        .renderer
+        .click(egui::pos2(254.0, 10.0), |ui| app.draw(ui));
+    let app = &mut harness.app;
+    harness.renderer.run(10, |ui| app.draw(ui));
+    let open = harness.screenshot("help_menu");
+    assert!(
+        (0..closed.pixels.len()).any(|i| closed.pixels[i] != open.pixels[i]),
+        "the menu did not open"
+    );
+    // Asking for a page is a request to the system, made without error.
+    harness.app.open_documentation(&harness.renderer.ctx);
+    harness.app.open_forum(&harness.renderer.ctx);
 }

@@ -465,7 +465,16 @@ Add an entry here whenever a feature is added that v2 did not have.
 - **A Results table button in the Statistics section**, like the Community
   table and ANCOM table buttons of theirs; all three now bring their table
   to the front when it is already shown behind another tab (they did so
-  only when it was hidden; `StampApp::open_frame`).
+  only when it was hidden; `StampApp::open_frame`). The Profile section
+  has a Profile table button in the same way.
+- **Help > Documentation and Help > Forum** open the user guide
+  (donovan-h-parks.github.io/STAMP) and the users' group
+  (groups.google.com/g/stamp_help) in the web browser.
+- **Fisher's exact test is quick for counts in the millions.** It added up
+  every table with the margins of the observed one: 26 million for a
+  feature of a PICRUSt profile, over two minutes for its 333 features. It
+  now adds up the tables that can change the sum (those within a part in
+  10^20 of it), with the same results; the example takes half a second.
 - **Analysis wizard** (Assistant > Analysis wizard, and a button at the top of
   the Statistics panel; `crates/stamp-gui/src/wizard.rs`, `wizard_ui.rs`,
   `docs/site/wizard.rst`), in front of STAMP's other windows; it stays open

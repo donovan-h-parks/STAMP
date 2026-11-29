@@ -42,9 +42,11 @@ pub const ARROW_COUNTER_CLOCKWISE: &str = "\u{E038}";
 pub const ARROW_CLOCKWISE: &str = "\u{E036}";
 pub const COPY: &str = "\u{E1CA}";
 pub const MAGNIFYING_GLASS: &str = "\u{E30C}";
+pub const BOOK_OPEN: &str = "\u{E0E6}";
+pub const CHATS: &str = "\u{E17C}";
 
 /// Every icon, for checking that the font has them all.
-pub const ALL: [&str; 30] = [
+pub const ALL: [&str; 32] = [
     FOLDER_OPEN,
     FILE,
     TAG,
@@ -75,6 +77,8 @@ pub const ALL: [&str; 30] = [
     ARROW_CLOCKWISE,
     COPY,
     MAGNIFYING_GLASS,
+    BOOK_OPEN,
+    CHATS,
 ];
 
 /// The text of a menu item: an icon, then its label.

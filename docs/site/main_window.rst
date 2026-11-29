@@ -18,7 +18,9 @@ Profile and groups (left)
 click a tab to bring it to the front.
 
 * **Parent level**, **Profile level** and **Unclassified** choose what is
-  analysed; see :doc:`input_files`.
+  analysed; see :doc:`input_files`. **Profile table** below them opens the
+  table of the profile itself (see the *Profile table* below) and brings it
+  to the front.
 * **Group field** chooses the metadata field whose values form the groups.
   Each group is listed with its number of samples switched on. Untick a
   group to switch all its samples off: they leave every analysis and plot
@@ -186,7 +188,8 @@ Tables
   filter to tick or untick all samples matching a condition (for example,
   *Remove all samples where Nationality = american*). Samples left out by
   the *Sample filter* are greyed out here.
-* **View > Profile table** shows the profile itself along the bottom of
+* **View > Profile table** (also the **Profile table** button of *Profile
+  and groups*) shows the profile itself along the bottom of
   the window: a row for every feature at the *Profile level* and a column
   for every sample, so the numbers behind a result can be read. It follows
   the *Profile level*, *Parent level* and *Unclassified* settings of
@@ -303,6 +306,15 @@ The Edit menu
   results table there, with its headings, as tab-separated text that
   pastes into a spreadsheet as two rows. The columns of each sample are
   left out.
+
+The Help menu
+-------------
+
+* **Documentation** opens this guide in your web browser.
+* **Forum** opens the STAMP users' group
+  (https://groups.google.com/g/stamp_help), the place to ask a question or
+  report a problem.
+* **About STAMP** shows the version and the authors.
 
 **View > Send plot to window** opens the current plot in a window of its own,
 so that several plots can be compared side by side. It is a window of
