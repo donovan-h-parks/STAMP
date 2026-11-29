@@ -659,3 +659,78 @@ mod tests {
         );
     }
 }
+
+/// The percentiles and standard deviation of the spread drawn around each
+/// point, against SciPy and NumPy. The reference values are in
+/// `tests/reference/values/python_plot.json` (written by
+/// `tests/reference/cases_python.py`, which names the versions); the test
+/// is here because `mquantile` and `spread_of` are not public.
+#[cfg(test)]
+mod reference_tests {
+    use super::{mquantile, spread_of, Spread};
+    use crate::multi_box::reference_support::{Suite, Tol};
+
+    const EXACT: Tol = Tol::new(1e-12, 1e-12);
+
+    #[test]
+    fn percentiles_are_scipys_mquantiles() {
+        let mut suite = Suite::load("python_plot.json");
+        suite.each("mquantile", |suite, case| {
+            let values = case.input_vec("values");
+            if values.is_empty() {
+                // (SciPy's mquantiles gives 0.2 * prob for no values.)
+                suite.holds(
+                    case,
+                    "no values: no spread",
+                    spread_of(&values, Spread::Quartiles).is_none(),
+                );
+                return;
+            }
+            let mut sorted = values.clone();
+            sorted.sort_by(f64::total_cmp);
+            let expected = case.expected_vec("quantiles");
+            for (i, probability) in case.input_vec("probabilities").into_iter().enumerate() {
+                suite.close(
+                    case,
+                    &format!("quantile at {probability}"),
+                    mquantile(&sorted, probability),
+                    expected[i],
+                    EXACT,
+                );
+            }
+            // The spreads drawn: the percentiles above and the standard
+            // deviation of the values as a whole population (numpy.std),
+            // kept within 0 to 100%.
+            let within = |(low, high): (f64, f64)| (low.max(0.0), high.min(100.0));
+            let mut spread = |method: Spread, name: &str, wanted: (f64, f64)| {
+                let (low, high) = spread_of(&values, method).expect("values");
+                let wanted = within(wanted);
+                suite.close(case, &format!("{name}: lower"), low, wanted.0, EXACT);
+                suite.close(case, &format!("{name}: upper"), high, wanted.1, EXACT);
+            };
+            let (mean, sd) = (case.expected("mean"), case.expected("sd_population"));
+            spread(
+                Spread::StandardDeviation,
+                "one standard deviation",
+                (mean - sd, mean + sd),
+            );
+            spread(
+                Spread::TwoStandardDeviations,
+                "two standard deviations",
+                (mean - 2.0 * sd, mean + 2.0 * sd),
+            );
+            spread(Spread::Quartiles, "quartiles", (expected[2], expected[4]));
+            spread(
+                Spread::Percentiles9And91,
+                "9th and 91st percentiles",
+                (expected[1], expected[5]),
+            );
+            spread(
+                Spread::Percentiles2And98,
+                "2nd and 98th percentiles",
+                (expected[0], expected[6]),
+            );
+        });
+        suite.finish();
+    }
+}

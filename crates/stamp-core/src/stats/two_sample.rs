@@ -168,14 +168,28 @@ fn expected(x1: f64, x2: f64, y1: f64, y2: f64) -> [f64; 4] {
 fn chi_square(seq1: f64, seq2: f64, total1: f64, total2: f64, continuity: f64) -> TestOutcome {
     let (x1, x2) = (seq1, seq2);
     let (y1, y2) = (total1 - x1, total2 - x2);
-    if (x1 == 0.0 && x2 == 0.0) || (x1 == total1 || x2 == total2) {
+    // A sample without sequences (the note is STAMP v2's).
+    if total1 <= 0.0 || total2 <= 0.0 {
+        return TestOutcome::two_sided_only(1.0, SUSPECT);
+    }
+    // Absent from both samples, or the whole of both: nothing to compare.
+    // (STAMP v2 also gave p = 1 when the feature was the whole of either
+    // sample, however much the other differed.)
+    if (x1 == 0.0 && x2 == 0.0) || (x1 == total1 && x2 == total2) {
         return TestOutcome::two_sided_only(1.0, SUSPECT);
     }
     let e = expected(x1, x2, y1, y2);
+    // Yates' correction moves each count half a sequence towards its
+    // expected value, but never past it (as R's chisq.test; STAMP v2
+    // subtracted the half whatever the difference, which gave nearly
+    // identical samples a statistic above zero).
     let statistic: f64 = [x1, x2, y1, y2]
         .iter()
         .zip(&e)
-        .map(|(observed, expected)| ((observed - expected).abs() - continuity).powi(2) / expected)
+        .map(|(observed, expected)| {
+            let difference = (observed - expected).abs();
+            (difference - continuity.min(difference)).powi(2) / expected
+        })
         .sum();
     // The upper tail directly, not one minus the CDF, so that p-values far
     // below 1e-16 keep their value.
@@ -284,16 +298,33 @@ fn g_test(seq1: f64, seq2: f64, total1: f64, total2: f64) -> TestOutcome {
 fn g_test_yates(seq1: f64, seq2: f64, total1: f64, total2: f64) -> TestOutcome {
     let (mut x1, mut x2) = (seq1, seq2);
     let (mut y1, mut y2) = (total1 - x1, total2 - x2);
-    // Move each cell half a count towards its expected value.
+    if x1 + x2 + y1 + y2 <= 0.0 {
+        return TestOutcome::two_sided_only(1.0, ALL_ZERO);
+    }
+    // Yates' correction moves each count half a sequence towards its
+    // expected value, but never past it, as for the chi-square test (in a
+    // 2x2 table every count is as far from its expected value as the
+    // others). Moved the full half whatever the distance, as STAMP v2 and
+    // DescTools's GTest do, counts that are nearly as expected end up on
+    // the other side of it, with a statistic above zero made by the
+    // correction, and a count below a half becomes negative (profiles of
+    // coverage hold such counts; GTest then has no result).
+    let distance = (x1 - expected(x1, x2, y1, y2)[0]).abs();
+    if !distance.is_finite() {
+        // A sample without sequences.
+        return TestOutcome::two_sided_only(1.0, SUSPECT);
+    }
+    if distance <= 0.5 {
+        // Moved onto their expected values, the counts show no difference:
+        // a statistic of exactly zero (computing it leaves rounding error,
+        // which the square root in the tail turns into a p of 0.999998).
+        return TestOutcome::two_sided_only(1.0, "");
+    }
     let shift = if x1 * y2 - x2 * y1 > 0.0 { -0.5 } else { 0.5 };
     x1 += shift;
     y2 += shift;
     x2 -= shift;
     y1 -= shift;
-
-    if x1 + x2 + y1 + y2 <= 0.0 {
-        return TestOutcome::two_sided_only(1.0, ALL_ZERO);
-    }
     let e = expected(x1, x2, y1, y2);
     let g: f64 = [x1, x2, y1, y2]
         .iter()
@@ -301,7 +332,9 @@ fn g_test_yates(seq1: f64, seq2: f64, total1: f64, total2: f64) -> TestOutcome {
         .filter(|(observed, expected)| **observed > 0.0 && **expected > 0.0)
         .map(|(observed, expected)| observed * (observed / expected).ln())
         .sum();
-    TestOutcome::two_sided_only(chi2_sf(2.0 * g, 1.0), "")
+    // Counts moved onto their expected values leave rounding error of
+    // either sign.
+    TestOutcome::two_sided_only(chi2_sf((2.0 * g).max(0.0), 1.0), "")
 }
 
 /// The hypergeometric test: the smaller tail of the hypergeometric
@@ -431,9 +464,9 @@ mod tests {
 
     // Tables as (feature in sample 1, feature in sample 2, total of sample
     // 1, total of sample 2), the R table `matrix(c(s1, t1 - s1, s2, t2 - s2),
-    // 2)`. Reference values are from R 4.4.3: `chisq.test`, `fisher.test`,
+    // 2)`. Reference values are from R 4.5.3: `chisq.test`, `fisher.test`,
     // `prop.test(correct = FALSE)` and `phyper` (stats), and `GTest` from
-    // DescTools 0.99.59.
+    // DescTools 0.99.60.
     const TABLE1: [f64; 4] = [10.0, 8.0, 30.0, 40.0];
     const TABLE2: [f64; 4] = [4000.0, 5000.0, 500000.0, 1000000.0];
     /// Its two most extreme tables are exactly as likely as each other.
@@ -550,10 +583,11 @@ mod tests {
             run(SampleTest::GTestYates, SYMMETRIC).two_sided,
             0.47716178085961258,
         );
-        close(
-            run(SampleTest::GTestYates, ALIKE).two_sided,
-            0.85416910636196564,
-        );
+        // 10 of 30 and 13 of 40: the counts are 0.14 of a sequence from
+        // those expected, and the correction stops there (p = 1, as
+        // chisq.test(correct = TRUE) gives). GTest(correct = "yates")
+        // moves the full half past them: 0.854.
+        close(run(SampleTest::GTestYates, ALIKE).two_sided, 1.0);
         // R reports 0 for the large table, below the smallest double; the
         // statistic is large enough that the p-value is far below 1e-100.
         assert!(run(SampleTest::GTest, TABLE2).two_sided < 1e-100);
@@ -601,7 +635,7 @@ mod tests {
         assert_eq!((r.two_sided, r.note), (1.0, ZERO_PARENT));
     }
 
-    /// The exact p-values the resampling tests estimate, computed in R 4.4.3
+    /// The exact p-values the resampling tests estimate, computed in R 4.5.3
     /// for TABLE1 by enumerating every outcome:
     /// - permutation: `dhyper(x, 30, 40, 18)` over the counts x of the
     ///   first sample, keeping those whose difference in proportion is at

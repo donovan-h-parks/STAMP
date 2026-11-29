@@ -185,7 +185,7 @@ mod tests {
         );
     }
 
-    /// Reference values from R 4.4.3 with DescTools 0.99.59 for the tables
+    /// Reference values from R 4.5.3 with DescTools 0.99.60 for the tables
     /// (feature in sample 1, feature in sample 2, total 1, total 2):
     /// `BinomDiffCI(...)[1]` for the difference between proportions (in
     /// percent), `OddsRatio(matrix(c(s1, t1 - s1, s2, t2 - s2), 2))` and
@@ -250,7 +250,7 @@ mod tests {
             .is_finite());
     }
 
-    /// Reference values from R 4.4.3 with DescTools 0.99.59:
+    /// Reference values from R 4.5.3 with DescTools 0.99.60:
     /// `EtaSq(aov(y ~ g))`, the between-group sum of squares over the total.
     #[test]
     fn eta_squared_values() {

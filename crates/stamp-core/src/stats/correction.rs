@@ -1,6 +1,5 @@
 //! Corrections of p-values for multiple comparisons.
 
-use super::two_sample::random_index;
 use super::StampRng;
 
 /// Multiple-comparison correction methods.
@@ -59,9 +58,11 @@ impl Correction {
         matches!(self, Correction::BenjaminiHochberg | Correction::Storey)
     }
 
-    /// True if the result depends on the random seed.
+    /// True if the result depends on the random seed. None does: Storey's
+    /// estimate of pi_0 was found by resampling until it followed qvalue's
+    /// closed form.
     pub fn is_stochastic(self) -> bool {
-        self == Correction::Storey
+        false
     }
 
     /// Correct a set of p-values. `alpha` is the significance level used to
@@ -199,7 +200,8 @@ const MAX_RELATIVE_ERROR_OF_PI0: f64 = 0.25;
 
 /// Storey's q-values (Storey and Tibshirani, 2003), with the proportion of
 /// true null hypotheses (pi_0) estimated by the bootstrap procedure of
-/// Storey, Taylor and Siegmund (2004).
+/// Storey, Taylor and Siegmund (2004) as Bioconductor's qvalue computes it
+/// (`pi0est(p, pi0.method = "bootstrap")`).
 ///
 /// An estimate of pi_0 below one makes every q-value smaller than
 /// Benjamini-Hochberg's, so it is used only when it can be trusted;
@@ -223,37 +225,46 @@ fn storey(p_values: &[f64], rng: &mut StampRng) -> (Vec<f64>, Pi0Estimate) {
         return (Vec::new(), none);
     }
     let n = count as f64;
-    // 0, 0.05, ..., 0.95, as exactly as they can be written.
-    let lambdas: Vec<f64> = (0..20).map(|i| i as f64 / 20.0).collect();
-    let above = |values: &[f64], lambda: f64| values.iter().filter(|p| **p > lambda).count();
+    // 0.05, 0.10, ..., 0.95, as exactly as they can be written.
+    let lambdas: Vec<f64> = (1..20).map(|i| i as f64 / 20.0).collect();
+    // A p-value equal to lambda counts, as in qvalue's pi0est (p-values
+    // from counts often are exactly 0.05 or 0.5).
+    let above = |values: &[f64], lambda: f64| values.iter().filter(|p| **p >= lambda).count();
     let pi0_at = |values: &[f64], lambda: f64| above(values, lambda) as f64 / (n * (1.0 - lambda));
 
-    let min_pi0 = lambdas
-        .iter()
-        .map(|&l| pi0_at(p_values, l))
-        .fold(1.0, f64::min);
-
-    // Choose the lambda whose bootstrap estimates of pi_0 are closest, in
-    // mean squared error, to the smallest estimate.
-    const BOOTSTRAPS: usize = 100;
+    // The lambda with the smallest estimated mean squared error of its
+    // estimate of pi_0, as qvalue's `pi0est(pi0.method = "bootstrap")`
+    // finds it: the variance of the estimate in closed form (what
+    // resampling the p-values estimates), plus the square of its distance
+    // from the 10% quantile of the estimates at every lambda. An earlier
+    // version drew 100 resamples at each lambda and measured from the
+    // smallest estimate, as STAMP v2 did: its answer changed with the seed
+    // and was lower (more features called significant) than qvalue's.
+    let estimates: Vec<f64> = lambdas.iter().map(|&l| pi0_at(p_values, l)).collect();
+    let low = {
+        // R's quantile(x, 0.1), type 7.
+        let mut sorted = estimates.clone();
+        sorted.sort_by(f64::total_cmp);
+        let position = 0.1 * (sorted.len() - 1) as f64;
+        let below = position.floor() as usize;
+        let fraction = position - below as f64;
+        sorted[below] + fraction * (sorted[(below + 1).min(sorted.len() - 1)] - sorted[below])
+    };
     let mut best_mse = f64::INFINITY;
     let mut best_lambda = lambdas[0];
-    let mut resample = vec![0.0; count];
-    for &lambda in &lambdas {
-        let mut mse = 0.0;
-        for _ in 0..BOOTSTRAPS {
-            for slot in resample.iter_mut() {
-                *slot = p_values[random_index(rng, count)];
-            }
-            let difference = pi0_at(&resample, lambda) - min_pi0;
-            mse += difference * difference;
-        }
-        mse /= BOOTSTRAPS as f64;
-        if mse < best_mse {
+    let mut best_pi0 = f64::INFINITY;
+    for (&lambda, &estimate) in lambdas.iter().zip(&estimates) {
+        let w = above(p_values, lambda) as f64;
+        let variance = w / (n * n * (1.0 - lambda) * (1.0 - lambda)) * (1.0 - w / n);
+        let mse = variance + (estimate - low) * (estimate - low);
+        // Of lambdas with the same error, the smallest estimate, as qvalue.
+        if mse < best_mse || (mse == best_mse && estimate < best_pi0) {
             best_mse = mse;
             best_lambda = lambda;
+            best_pi0 = estimate;
         }
     }
+    let _ = rng;
     let lambda = best_lambda;
     let raw = pi0_at(p_values, lambda);
     let w = above(p_values, lambda);
@@ -331,7 +342,7 @@ mod tests {
         );
     }
 
-    /// R 4.4.3 with qvalue 2.38.0 (Bioconductor):
+    /// R 4.5.3 with qvalue 2.42.0 (Bioconductor):
     /// `qvalue(p, pi0 = 0.6)$qvalues` and `qvalue(p, pi0 = 1)$qvalues`, the
     /// q-values for a given proportion of true null hypotheses, capped at
     /// one; and `pi0est(p, lambda = 0.5)$pi0`, the estimate at one lambda,

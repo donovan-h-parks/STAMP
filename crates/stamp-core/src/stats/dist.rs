@@ -243,9 +243,16 @@ pub fn studentized_range_cdf(q: f64, k: f64, df: f64) -> f64 {
     if q <= 0.0 {
         return 0.0;
     }
-    // With very many degrees of freedom the standard error is known.
+    // The range of two means is the absolute value of a t statistic times
+    // the square root of two: exact, for any degrees of freedom.
+    if k == 2.0 {
+        return (2.0 * t_cdf(q / std::f64::consts::SQRT_2, df) - 1.0).clamp(0.0, 1.0);
+    }
+    // With very many degrees of freedom the standard error is known (the
+    // error of taking it so is 3e-7 at a million degrees of freedom, and
+    // 1e-5 at 30,000, where an earlier version made the switch).
     let range = range_table(k);
-    if df > 25_000.0 {
+    if df > 1e6 {
         return range.at(q);
     }
     // Average the range probability over the distribution of the estimated
@@ -264,10 +271,13 @@ pub fn studentized_range_cdf(q: f64, k: f64, df: f64) -> f64 {
     };
     // The range probability climbs from zero to one while q * s is below
     // about 17; that stretch is integrated finely, the rest more coarsely.
+    // Under three degrees of freedom the density of s is not smooth at
+    // zero (it starts as a root of s), which takes more pieces.
+    let finer = if df < 3.0 { 8 } else { 1 };
     let climb = (17.0 / q).clamp(low, high);
-    let total = integrate(low, climb, 40, integrand)
+    let total = integrate(low, climb, 40 * finer, integrand)
         + if climb < high {
-            integrate(climb, high, 16, integrand)
+            integrate(climb, high, 16 * finer, integrand)
         } else {
             0.0
         };
@@ -477,7 +487,7 @@ mod tests {
         );
     }
 
-    // Reference values from R 4.4.3: `pnorm(c(-2, -1, 0, 1, 2))` and
+    // Reference values from R 4.5.3: `pnorm(c(-2, -1, 0, 1, 2))` and
     // `qnorm(c(0.95, 0.975, 0.90))`, the two-sided critical values for 90%,
     // 95% and 80% coverage.
     #[test]
@@ -598,7 +608,7 @@ mod tests {
         assert!(studentized_range_cdf(1.0, 1.0, 10.0).is_nan());
     }
 
-    /// Reference values from R 4.4.3: `ptukey(q, k, df)`, and the upper 5%
+    /// Reference values from R 4.5.3: `ptukey(q, k, df)`, and the upper 5%
     /// points found by solving `ptukey(q, k, df) = 0.95` with
     /// `uniroot(..., tol = 1e-14)`. (R's own `qtukey` is documented as
     /// accurate to about four decimal places, so it is not used here.) The

@@ -148,7 +148,12 @@ impl AncomRun {
             .map(|g| (0..samples.len()).filter(|&s| groups[s] == g).collect())
             .filter(|m: &Vec<usize>| !m.is_empty())
             .collect();
-        let method = if test == MultiGroupTest::Anova && members.iter().all(|m| m.len() >= 2) {
+        // ANOVA is defined with a group of a single sample too (it adds
+        // nothing to the variation within groups), and scikit-bio's ancom
+        // computes it. The general ANOVA of the tests of features declines
+        // such a group, which here made every log ratio "not different":
+        // ANCOM found nothing, without saying why.
+        let method = if test == MultiGroupTest::Anova {
             Method::Anova(
                 AnovaSums::new(&clr, &members, features, alpha),
                 Vec::with_capacity(features),
@@ -192,7 +197,14 @@ impl AncomRun {
                     for j in i + 1..features {
                         for (buffer, member) in buffers.iter_mut().zip(&self.members) {
                             buffer.clear();
-                            buffer.extend(member.iter().map(|&s| self.clr[s][i] - self.clr[s][j]));
+                            // Rounded to ten decimals: samples with the
+                            // same counts of two features have the same
+                            // log ratio, but their differences of centred
+                            // log ratios differ in the last digit, and a
+                            // rank test would not see the tie.
+                            buffer.extend(member.iter().map(|&s| {
+                                ((self.clr[s][i] - self.clr[s][j]) * 1e10).round() / 1e10
+                            }));
                         }
                         let slices: Vec<&[f64]> = buffers.iter().map(Vec::as_slice).collect();
                         let (value, _) = self.test.run(&slices);

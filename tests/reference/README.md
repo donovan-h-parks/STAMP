@@ -1,0 +1,177 @@
+# Reference values for the statistics
+
+Every statistical method in STAMP is checked against a trusted implementation.
+The scripts here run those implementations and write what they return to
+`values/*.json.gz`; the tests in `crates/stamp-core/tests/reference_*.rs` (and
+`crates/stamp-plot/tests/reference_plot_statistics.rs`) run STAMP on the same
+data and compare.
+
+## Trusted sources, in order of preference
+
+1. R itself;
+2. widely used R packages (vegan, DescTools, coin, logistf, ordinal, qvalue,
+   PMCMRplus, rstatix, exactRankTests, dunn.test, binom, ppcor);
+3. SciPy and Matplotlib;
+4. scikit-bio;
+5. the reference implementation of a method's authors (Metastats for White's
+   test);
+6. anything else, as a last resort.
+
+Each JSON file records the versions that produced it (`source`), and a
+failing comparison prints them with the call that gave the expected value.
+The environment is pinned in `pixi.lock`: R 4.5.3 (the newest R for which
+conda-forge and bioconda build every package; r-binom and
+bioconductor-qvalue have no R 4.6 builds yet), SciPy 1.18.1, scikit-bio
+0.7.4.
+
+## Four kinds of data for every method
+
+| Category   | What it is |
+|------------|------------|
+| `ordinary` | data that meet the method's expectations |
+| `too_few`  | too few samples: one or two per group, a group of one, an empty group, fewer samples than parameters |
+| `violated` | data that break the method's requirements: ties, zeros, no variation, heavy skew, separation, collinear variables, identical samples |
+| `outlier`  | one or two extreme values |
+
+`Suite::finish` (in `reference_support/mod.rs`) fails if a method that a
+test compares lacks any of the four. Grids of a mathematical function
+(`function`) and whole data sets (`dataset`) are exempt.
+
+Where the trusted source refuses (an error, `NaN`), the case records its
+message, and STAMP must not invent a result: it gives p = 1 with a note, or
+an undefined value.
+
+## Files
+
+| Script | Writes | Compared in | Covers |
+|--------|--------|-------------|--------|
+| `cases_features.R` | `values/features.json.gz` | `reference_features.rs` | tests of two samples, two groups, paired samples, presence, multiple groups, post-hoc tests, correlation, confidence intervals, effect sizes, corrections, distribution functions |
+| `cases_glacier.R` | `values/glacier.json.gz` | `reference_glacier.rs` | the same tests on all 1,392 families of the 158 glacier-fed stream samples (`examples/GlacierFedStreams`) |
+| `cases_community.R` | `values/community.json.gz` | `reference_community.rs` | diversity, distances, ordination, PERMANOVA, ANOSIM, PERMDISP, Mantel, blocked permutations, multi-factor PERMANOVA, db-RDA, CCA, rarefaction, against vegan |
+| `cases_adjusted.R` | `values/adjusted.json.gz` | `reference_adjusted.rs` | tests adjusted for covariates (lm, logistf, coin, ordinal, ppcor), Storey's FDR (qvalue), White's test (Metastats), the bootstrap interval |
+| `cases_python.py` | `values/python.json.gz`, `values/python_plot.json.gz` | `reference_python.rs`, `stamp-plot/tests/reference_plot_statistics.rs` | the studentized range, Tukey-Kramer and Games-Howell, rank tests, ANCOM, CLR and Aitchison distance, clustering, PCoA (SciPy, statsmodels, scikit-bio); box-plot statistics (Matplotlib), violin density, quantiles |
+| `reference_values.R` | printed | the `#[cfg(test)]` tests beside the code | the first reference values, pasted into the unit tests; they reproduce under R 4.5.3 |
+
+```bash
+cd tests/reference
+pixi run Rscript cases_features.R      # a few seconds
+pixi run Rscript cases_glacier.R       # under a minute
+pixi run Rscript cases_community.R
+pixi run Rscript cases_adjusted.R
+pixi run python cases_python.py        # about five minutes
+cargo test -p stamp-core --release --test reference_features   # and the others
+```
+
+A case is added with `case(method, category, id, call, input, expr)` in R
+(`common.R`) or its Python counterpart; the Rust test dispatches on
+`method`.
+
+## Where the trusted source is not to be trusted
+
+Found while building this suite. In each case STAMP is compared with a
+better source, named in the test.
+
+* **R's `ptukey` and `qtukey`** (studentized range; behind Tukey-Kramer and
+  Games-Howell) are off by up to 3e-4 in probability and 17% in a quantile
+  at two degrees of freedom (`uniroot` on `ptukey` for k = 20, p = 0.99
+  gives 44.5; the value is 37.94), and give `NaN` below two degrees of
+  freedom, which Games-Howell reaches with groups of two. The reference is
+  `scipy.stats.studentized_range`, checked against the exact identity with
+  the t distribution for two groups. SciPy's own function switches to the
+  infinite-df form above 100,000 degrees of freedom (3e-6 off there).
+* **`DescTools::GTest`** finds its p-value as `1 - pchisq(G, 1)`, which is 0
+  below about 1e-16: the reference is `pchisq(G, 1, lower.tail = FALSE)` of
+  its statistic. With `correct = "yates"` it moves every count half a
+  sequence whatever its distance from the expected count: nearly
+  independent tables get a statistic made by the correction, and a count
+  below a half becomes negative (`NaN`; profiles of coverage hold such
+  counts). STAMP stops at the expected count, as `chisq.test` does.
+* **The Sidak adjustment written as `1 - (1 - p)^n`** loses every digit for
+  small p. The reference is `-expm1(n * log1p(-p))` (statsmodels computes it
+  that way too).
+* **R's post-hoc tests on groups that are all the same value** give
+  p-values of rounding error (0.42 from differences of 1e-16).
+* **`scipy.stats.wilcoxon`** silently uses the normal approximation when
+  there are ties or zeros among 14 to 50 pairs; R's `wilcox.test` does so
+  for any ties. STAMP uses the exact distribution of the tied ranks up to
+  50 pairs, checked against `exactRankTests::wilcox.exact` and SciPy's
+  permutation method.
+* **scikit-bio's `ancom` with a rank test**: samples with the same counts of
+  two features have the same log ratio, but its computed log ratios differ
+  in the last digit, so the tie is lost. STAMP rounds log ratios to ten
+  decimals before a rank test.
+* **vegan's `permutest.betadisper`** permutes residuals, and with an outlier
+  gives p-values no relabelling of the samples could (2.5e-5 for four
+  samples against four, where the smallest possible is 0.029). PERMDISP's
+  p-value is compared with relabelling: by complete enumeration for small
+  designs, otherwise by `betadisper`'s F over random groupings.
+* **vegan with no variation within groups**: `adonis2` gives F = ±1.5e32
+  with p = 1, and `betadisper` an arbitrary F from rounding. The reference
+  is the definition (an infinite pseudo-F if the groups differ; no
+  statistic for PERMDISP).
+* **`vegan::rarefy`** loses digits on large samples (`lchoose`): 2.64799740133
+  where exact arithmetic gives 2.64799740160. **`diversity(x, "simpson")`**
+  is 1 for an empty sample; **`wcmdscale`** drops real axes when one sample
+  is far from the rest.
+* **`logistf`'s profile limits** can stop short (−17.87 where the
+  likelihood by definition gives −23.21; −2.80 for −3.00 with no warning),
+  and under separation follow one of two maxima. A limit is taken from
+  `logistf` only where maximising the written-out penalised likelihood
+  confirms it.
+* **`ppcor::pcor.test`** returns nonsense for collinear covariates (r = −1
+  for +1); `lm` is the reference there. **`ordinal::clm`** fails to converge
+  for a few families of the glacier data (LR 25.35 where `MASS::polr` and
+  STAMP give 87.60); `polr` is the reference for those.
+* **`qvalue::pi0est`** stops with an obscure error when no p-value reaches
+  0.95; STAMP then uses pi_0 = 1.
+* **R's `density()`** is a binned approximation (0.1% of the peak); the
+  violin's density is compared with the exact Gaussian sum
+  (`scipy.stats.gaussian_kde` at R's `bw.nrd0`).
+
+## Where STAMP deliberately differs from the source's default
+
+Marked `DELIBERATE` in the tests.
+
+* Two or more groups without any variation that differ: p = 0 with a note
+  (R: "data are essentially constant").
+* A group of one sample: the equal-variance t-test, ANOVA and the
+  Brown-Forsythe test decline (R's t-test and ANOVA take the spread of the
+  other groups; its Levene test counts a spread of zero).
+* Welch's ANOVA with a constant group: the limit as its spread goes to zero
+  (R: `NaN`).
+* Ratios with a count of zero use the pseudocount (R: 0, infinite or
+  undefined).
+* Mann-Whitney: exact without ties when a group has eight samples or fewer,
+  otherwise the normal approximation with corrections for ties and
+  continuity (SciPy's rule; R is exact below 50 samples without ties).
+* Wilcoxon signed-rank with more than 50 pairs that differ: the normal
+  approximation without a continuity correction (SciPy; R corrects).
+* Spearman's p-value: the t approximation (`cor.test(exact = FALSE)`; R's
+  default is exact below 1,290 points without ties).
+* Correlations need three points; Friedman's test two subjects.
+* Every adjusted method declines when the samples are no more than the
+  columns of the model (`logistf` and `clm` still return a number).
+* Storey's pi_0 is used only when it can be trusted (some p-value at 0.95
+  or more, and a standard error of at most a quarter of the estimate);
+  otherwise pi_0 = 1. The estimate itself is `qvalue::pi0est`'s.
+* PERMDISP's and the Mantel test's p-values come from shuffling the samples
+  (two-sided for Mantel); vegan permutes residuals, and reports a one-sided
+  Mantel p.
+* The shares of the PCoA axes are of the positive eigenvalues; Chao2 is
+  bias-corrected throughout; the Simpson index of an empty sample and the
+  distance between two empty samples are 0.
+
+## Known limitation
+
+NMDS runs one SMACOF descent from the PCoA layout for at most 500
+iterations. Where a perfect layout exists it stops at a stress of 0.002 to
+0.003 (the minimum is 0, reached after some 7,000 iterations), and on one
+test case it settles in a local minimum (0.0746 where the best of 61
+`monoMDS` starts is 0.0729). The stress it reports is that of its layout;
+the test allows 0.005 above the best.
+
+The profile-likelihood limits of Firth's logistic regression follow the
+highest maximum reached from the estimates and from the previous fit. For
+three 99% upper limits in the tests (complete or near separation, odds
+ratios of e^9 to e^25) a higher maximum exists far from the estimates;
+STAMP then gives `logistf`'s limit, which lies inside the definition's.

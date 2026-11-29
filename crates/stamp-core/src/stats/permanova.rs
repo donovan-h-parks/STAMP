@@ -302,7 +302,7 @@ mod tests {
 
     // The data of the constrained-ordination section of
     // tests/reference/reference_values.R (Bray-Curtis distances between the
-    // proportions); values from vegan 2.7.5 (R 4.4): adonis2(d ~ Site + pH +
+    // proportions); values from vegan 2.7.5 (R 4.5.3): adonis2(d ~ Site + pH +
     // Temp, by = "margin") and permutest of dbrda with given permutations.
     const COUNTS: [[f64; 6]; 10] = [
         [10.0, 0.0, 3.0, 5.0, 8.0, 1.0],

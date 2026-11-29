@@ -79,12 +79,19 @@ impl TestType {
 /// Sample variance (n - 1 in the denominator). NaN for fewer than two values.
 pub(crate) fn sample_variance(values: &[f64]) -> f64 {
     let n = values.len() as f64;
-    let mean = values.iter().sum::<f64>() / n;
+    let mean = mean(values);
     values.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / (n - 1.0)
 }
 
 pub(crate) fn mean(values: &[f64]) -> f64 {
-    values.iter().sum::<f64>() / values.len() as f64
+    // The mean of values that are all the same is that value exactly. Their
+    // sum divided by their number can be a rounding error off (three times
+    // 0.025 is not 0.075), which gave groups without any variation a
+    // variance or a difference of 1e-17, and a p-value made of it.
+    match values.first() {
+        Some(&first) if values.iter().all(|v| *v == first) => first,
+        _ => values.iter().sum::<f64>() / values.len() as f64,
+    }
 }
 
 /// Population standard deviation (n in the denominator).

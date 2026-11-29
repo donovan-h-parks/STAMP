@@ -6,6 +6,33 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-11-30).** Last task: **full review of the unit tests of every
+statistical method** (user: validate every method against a trusted source,
+R > R packages > SciPy/Matplotlib > scikit-bio > authors' implementation;
+four kinds of data; the glacier data; flag sources that look wrong). DONE,
+committed and pushed to `rust-port` ("Check every statistical method against a trusted source"). At the end: `cargo fmt --check`,
+clippy `-D warnings`, `cargo test --workspace --release` (every suite) and
+the Sphinx build all clean.
+- The scheme, the sources found wanting, deliberate differences and known
+  limitations: `tests/reference/README.md`. Scripts `tests/reference/cases_*.R`,
+  `cases_python.py`, `common.R`; values `tests/reference/values/*.json`
+  (gzip, 1.8 MB); tests `crates/stamp-core/tests/reference_{features,glacier,
+  community,adjusted,python}.rs`, `reference_support/mod.rs`,
+  `crates/stamp-plot/tests/reference_plot_statistics.rs` (+ test-only code
+  in stamp-plot `multi_box.rs`, `scatter.rs`). pixi env: R 4.5.3, SciPy
+  1.18.1, scikit-bio 0.7.4 (`tests/reference/pixi.toml`, `pixi.lock`).
+- STAMP fixes: CHANGES #85 (a)-(n). Result-changing ones: PERMDISP
+  (Anderson/vegan), Storey pi0 (qvalue's estimator, no seed), chi-square
+  and Yates, DP interval limits, Games-Howell one constant group.
+- Docs: statistics.rst, command_line.rst, example_glacier_streams.rst,
+  faq.rst, main_window.rst; images mg_pcoa, mg_nmds, mg_distance_box,
+  mg_pcoa_enterotypes, mg_pcoa_coloured, glacier_pcoa, gui_community,
+  gui_plot_selector, gui_plot_progress; NEW_FEATURES; CLAUDE.md.
+- Open, for the user to decide: NMDS (500-iteration cap, single start);
+  rank-test rules that follow SciPy rather than R's defaults; three 99%
+  Firth upper limits follow logistf's branch (README "Known limitation").
+- The Windows package is not rebuilt.
+
 **Idle (2026-11-30).** Last task: **the ten design items of the review**
 (user: "Implement all ten items, using your recommended options"), DONE,
 **committed and pushed** to `rust-port` (f84a23d, "One design for every

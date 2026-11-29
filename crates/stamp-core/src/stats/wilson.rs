@@ -11,9 +11,11 @@ pub fn wilson_interval(positive: f64, total: f64, z: f64) -> (f64, f64, f64) {
     let centre = p + z2 / (2.0 * total);
     let offset = z * (p * (1.0 - p) / total + z2 / (4.0 * total * total)).sqrt();
     let denominator = 1.0 + z2 / total;
+    // A proportion lies between 0 and 1; rounding can put a limit that is
+    // exactly 0 or 1 a hair outside.
     (
-        (centre - offset) / denominator,
-        (centre + offset) / denominator,
+        ((centre - offset) / denominator).clamp(0.0, 1.0),
+        ((centre + offset) / denominator).clamp(0.0, 1.0),
         p,
     )
 }

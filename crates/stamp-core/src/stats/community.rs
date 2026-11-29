@@ -3,7 +3,7 @@
 //! p-values by permuting which group each sample belongs to.
 
 use super::correlation::{pearson, ranks, CorrelationMethod};
-use super::diversity::{pcoa, DistanceMatrix, Ordination};
+use super::diversity::{DistanceMatrix, Ordination};
 use super::results::{Control, Pace, Step};
 use super::two_sample::random_index;
 use super::StampRng;
@@ -154,8 +154,6 @@ impl CommunityTest {
         if groups.len() != n || group_count < 2 || n <= group_count {
             return PermutationRun::finished(undefined);
         }
-        // The principal coordinates found here for PERMDISP, if not given.
-        let found: Vec<Vec<f64>>;
         // What does not change when samples are moved between groups.
         let statistic: Statistic = match self {
             CommunityTest::Permanova => {
@@ -182,6 +180,16 @@ impl CommunityTest {
                         }
                     }
                     let between = total - within;
+                    // No distance at all within the groups: the ratio is
+                    // infinite if the groups differ and undefined if not
+                    // (rounding would make it +-1e32).
+                    if within <= 1e-12 * total {
+                        return if between > 1e-12 * total {
+                            f64::INFINITY
+                        } else {
+                            f64::NAN
+                        };
+                    }
                     (between / (group_count as f64 - 1.0)) / (within / (n - group_count) as f64)
                 })
             }
@@ -238,48 +246,47 @@ impl CommunityTest {
                 })
             }
             CommunityTest::Permdisp => {
-                // The samples as points, so that centroids can be taken.
-                let points: &[Vec<f64>] = match ordination {
-                    Some(ordination) => &ordination.positions,
-                    None => {
-                        let Some(ordination) = pcoa(distances) else {
-                            return PermutationRun::finished(undefined);
-                        };
-                        found = ordination.positions;
-                        &found
-                    }
-                };
-                let axes = points.first().map_or(0, Vec::len);
-                // The points one after another, for speed.
-                let flat: Vec<f64> = points.iter().flatten().copied().collect();
+                // The distance of a sample to the centroid of its group, in
+                // the space of every principal coordinate, follows from the
+                // distances alone (Anderson 2006, as vegan's betadisper):
+                // its square is the mean squared distance to the samples of
+                // the group less half the mean squared distance between
+                // them. For a distance that is not Euclidean (Bray-Curtis,
+                // Jaccard) this takes the axes with negative eigenvalues
+                // into account, as the method does; an earlier version
+                // placed the samples on the positive axes only, as
+                // scikit-bio does, which gave other values of F. A square
+                // below zero is taken as zero, as in vegan.
+                let _ = ordination;
+                let squared: Vec<f64> = (0..n)
+                    .flat_map(|i| (0..n).map(move |j| (i, j)))
+                    .map(|(i, j)| distances.get(i, j) * distances.get(i, j))
+                    .collect();
                 let mut sizes = vec![0.0; group_count];
                 for &g in groups {
                     sizes[g] += 1.0;
                 }
                 Box::new(move |groups: &[usize]| {
-                    let mut centroids = vec![0.0; axes * group_count];
-                    for (point, &g) in flat.chunks_exact(axes.max(1)).zip(groups) {
-                        let centroid = &mut centroids[g * axes..(g + 1) * axes];
-                        for (sum, value) in centroid.iter_mut().zip(point) {
-                            *sum += value;
-                        }
-                    }
-                    for (centroid, size) in centroids.chunks_exact_mut(axes.max(1)).zip(&sizes) {
-                        for value in centroid.iter_mut() {
-                            *value /= size;
-                        }
+                    let mut to_group = vec![0.0; n];
+                    let mut among = vec![0.0; group_count];
+                    for i in 0..n {
+                        let gi = groups[i];
+                        let sum: f64 = squared[i * n..(i + 1) * n]
+                            .iter()
+                            .zip(groups)
+                            .filter(|(_, &g)| g == gi)
+                            .map(|(d2, _)| d2)
+                            .sum();
+                        to_group[i] = sum;
+                        among[gi] += sum;
                     }
                     // One-way analysis of variance of the distances of the
                     // samples to the centroid of their group.
-                    let spread: Vec<f64> = flat
-                        .chunks_exact(axes.max(1))
-                        .zip(groups)
-                        .map(|(point, &g)| {
-                            point
-                                .iter()
-                                .zip(&centroids[g * axes..(g + 1) * axes])
-                                .map(|(a, b)| (a - b) * (a - b))
-                                .sum::<f64>()
+                    let spread: Vec<f64> = (0..n)
+                        .map(|i| {
+                            let size = sizes[groups[i]];
+                            (to_group[i] / size - among[groups[i]] / (2.0 * size * size))
+                                .max(0.0)
                                 .sqrt()
                         })
                         .collect();
@@ -298,6 +305,13 @@ impl CommunityTest {
                         .zip(groups)
                         .map(|(value, &g)| (value - group_means[g]) * (value - group_means[g]))
                         .sum();
+                    // Samples all as far from their centroid as the others
+                    // of their group (every group of two, or of one) leave
+                    // nothing to compare the groups with: no statistic.
+                    let scale: f64 = spread.iter().map(|v| v * v).sum();
+                    if within <= 1e-10 * scale.max(f64::MIN_POSITIVE) {
+                        return f64::NAN;
+                    }
                     (between / (group_count as f64 - 1.0)) / (within / (n - group_count) as f64)
                 })
             }
@@ -317,7 +331,12 @@ impl CommunityTest {
             // A permutation that only swaps samples within their groups
             // gives the observed statistic again, up to rounding; it must
             // count.
-            threshold: observed - 1e-9 * observed.abs().max(1e-300),
+            // (An infinite statistic is matched by infinite ones only.)
+            threshold: if observed.is_infinite() {
+                observed
+            } else {
+                observed - 1e-9 * observed.abs().max(1e-300)
+            },
             shuffled: groups.to_vec(),
             blocks: None,
             as_extreme: 1,
@@ -564,6 +583,10 @@ pub fn pairwise_permanova(
 /// samples in `groups` groups: the sum of squares between the groups over
 /// the total, which is F (k - 1) / (F (k - 1) + (n - k)).
 pub fn permanova_r2(pseudo_f: f64, samples: usize, groups: usize) -> f64 {
+    if pseudo_f == f64::INFINITY {
+        // No variation within the groups: they account for all of it.
+        return 1.0;
+    }
     let between = pseudo_f * (groups as f64 - 1.0);
     between / (between + (samples as f64 - groups as f64))
 }
@@ -811,7 +834,11 @@ mod tests {
 
     /// Statistics from scikit-bio 0.7.4 on the same Bray-Curtis distances;
     /// its p-values, from other random permutations, were 0.032 and 0.267
-    /// (PERMANOVA), 0.015 and 0.255 (ANOSIM), 0.147 and 0.022 (PERMDISP).
+    /// (PERMANOVA), 0.015 and 0.255 (ANOSIM). PERMDISP is not compared with
+    /// scikit-bio, which measures the distances to the centroids on the
+    /// principal coordinates with positive eigenvalues only (F = 2.0787
+    /// here, where vegan's betadisper gives 1.8916): it follows vegan, and
+    /// tests/reference_community.rs compares it with vegan 2.7.5.
     #[test]
     fn statistics_match_scikit_bio() {
         let cases = [
@@ -829,13 +856,6 @@ mod tests {
             ),
             (CommunityTest::Anosim, &TWO[..], 1.0, 0.015),
             (CommunityTest::Anosim, &THREE[..], 0.25, 0.255),
-            (CommunityTest::Permdisp, &TWO[..], 2.078741925721348, 0.147),
-            (
-                CommunityTest::Permdisp,
-                &THREE[..],
-                99.72676199454071,
-                0.022,
-            ),
         ];
         for (test, groups, statistic, p_value) in cases {
             let result = run(test, groups);

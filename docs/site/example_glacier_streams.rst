@@ -95,7 +95,7 @@ The :ref:`ordination plot <plot-ordination>`, a PCoA of the families, with its c
    Samples placed by the Bray-Curtis distances between their families.
 
 They do (PERMANOVA pseudo-F = 6.9, R² = 0.27, p = 0.001), and their dispersions do not
-(PERMDISP p = 0.75), so the ranges differ in where their communities lie,
+(PERMDISP p = 0.64), so the ranges differ in where their communities lie,
 not in how variable they are. ``stamp-cli community`` (or the Community
 table in the window) lists these tests with every pair of ranges and the
 diversity of each, without a plot; adjusted for water temperature and

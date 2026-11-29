@@ -281,6 +281,19 @@ fn analyses_reproduce_the_python_reference_tables() {
             columns.push(actual.column_ending("% upper CI"));
         }
         let note = actual.column("Note");
+        // Two v2 bugs in the chi-square tests and in Yates' correction are
+        // fixed (a feature that is the whole of one sample; a correction
+        // that moved counts past their expected values). The core's
+        // golden_stats.rs checks how those p-values relate to v2's.
+        let fixed_chi_square = matches!(
+            case.test.as_deref(),
+            Some(
+                "Chi-square test"
+                    | "Chi-square test (w/ Yates')"
+                    | "G-test (w/ Yates')"
+                    | "G-test (w/ Yates') + Fisher's"
+            )
+        );
 
         let expected_rows = expected.by_key(case.key_columns);
         for row in &actual.rows {
@@ -303,7 +316,7 @@ fn analyses_reproduce_the_python_reference_tables() {
                     case.id,
                     row[note]
                 );
-            } else {
+            } else if !fixed_chi_square {
                 assert_eq!(row[note], reference[note], "{}", case.id);
             }
             let white_fisher =
@@ -315,7 +328,7 @@ fn analyses_reproduce_the_python_reference_tables() {
                     &row[..case.key_columns],
                     actual.headings[column]
                 );
-                if small_kruskal && column == columns[0] {
+                if (small_kruskal || fixed_chi_square) && column == columns[0] {
                     continue;
                 }
                 if white_fisher && actual.headings[column].contains("% ") {
@@ -327,6 +340,18 @@ fn analyses_reproduce_the_python_reference_tables() {
                     // one; the port caps it (see docs/CHANGES_FROM_PYTHON.md).
                     let p: f64 = reference.parse().unwrap();
                     reference = p.min(1.0).to_string();
+                }
+                if case.mode == "two_samples" && actual.headings[column].contains("% ") {
+                    // v2 let the limits of a difference between proportions
+                    // run past -100% and 100%; they stop there now.
+                    let limit: f64 = reference.parse().unwrap();
+                    if case
+                        .ci_method
+                        .as_deref()
+                        .is_some_and(|m| m.starts_with("DP:"))
+                    {
+                        reference = limit.clamp(-100.0, 100.0).to_string();
+                    }
                 }
                 close(&context, &reference, &row[column]);
             }

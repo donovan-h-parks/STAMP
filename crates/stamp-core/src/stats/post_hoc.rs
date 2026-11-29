@@ -218,12 +218,13 @@ fn games_howell(groups: &[&[f64]], coverage: f64) -> Result<(PairStats, &'static
 
             let mut vn1 = sample_variance(groups[i]) / ni;
             let mut vn2 = sample_variance(groups[j]) / nj;
-            if vn1 == 0.0 {
+            // Only two groups without any variation leave the test
+            // undefined; with one such group it is as usual (the other's
+            // variance and degrees of freedom), as SciPy's tukey_hsd gives
+            // it. An earlier version replaced a single zero as well.
+            if vn1 == 0.0 && vn2 == 0.0 {
                 note = ZERO_GROUP_VARIANCE;
                 vn1 = 1e-6;
-            }
-            if vn2 == 0.0 {
-                note = ZERO_GROUP_VARIANCE;
                 vn2 = 1e-6;
             }
             let df = (vn1 + vn2) * (vn1 + vn2) / (vn1 * vn1 / (ni - 1.0) + vn2 * vn2 / (nj - 1.0));
@@ -521,7 +522,7 @@ mod tests {
     }
 
     // The groups A, B and C above, as `y <- c(A, B, C)` and
-    // `g <- factor(rep(1:3, c(5, 6, 7)))` in R 4.4.3. R reports group j
+    // `g <- factor(rep(1:3, c(5, 6, 7)))` in R 4.5.3. R reports group j
     // minus group i, so its signs are the reverse of ours.
 
     /// `PMCMRplus::gamesHowellTest(y, g)` (1.9.12) for the p-values. Its
@@ -608,7 +609,7 @@ mod tests {
         );
     }
 
-    /// `DescTools::ScheffeTest(aov(y ~ g))` (DescTools 0.99.59).
+    /// `DescTools::ScheffeTest(aov(y ~ g))` (DescTools 0.99.60).
     #[test]
     fn scheffe_values() {
         let r = run(PostHocTest::Scheffe);
@@ -794,7 +795,7 @@ mod tests {
     }
 
     /// `dunn.test(y, g, method = "bonferroni", altp = TRUE)` from the R
-    /// package dunn.test 1.4.1 (z = -3.1015, -0.5498 and 2.7969), which
+    /// package dunn.test 1.4.3 (z = -3.1015, -0.5498 and 2.7969), which
     /// agrees with a computation from the definition in SciPy 1.17.
     #[test]
     fn dunn_values() {

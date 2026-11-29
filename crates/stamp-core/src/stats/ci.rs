@@ -87,9 +87,12 @@ impl SampleCi {
                     // multiplied it by z as well.
                     offset += (1.0 / total1 + 1.0 / total2) / 2.0;
                 }
+                // A difference between proportions lies between -100% and
+                // 100%, and so do its limits (as in R's DescTools; STAMP
+                // v2 let them run past).
                 CiOutcome {
-                    lower: (diff - offset) * 100.0,
-                    upper: (diff + offset) * 100.0,
+                    lower: ((diff - offset) * 100.0).max(-100.0),
+                    upper: ((diff + offset) * 100.0).min(100.0),
                     effect_size: diff * 100.0,
                     note,
                 }
@@ -111,8 +114,8 @@ impl SampleCi {
                         + roots2[0] * (1.0 - roots2[0]) / total2)
                         .sqrt();
                 CiOutcome {
-                    lower: (diff - lower) * 100.0,
-                    upper: (diff + upper) * 100.0,
+                    lower: ((diff - lower) * 100.0).max(-100.0),
+                    upper: ((diff + upper) * 100.0).min(100.0),
                     effect_size: diff * 100.0,
                     note,
                 }
@@ -180,8 +183,8 @@ mod tests {
     use super::*;
 
     // Tables as (feature in sample 1, feature in sample 2, total of sample
-    // 1, total of sample 2). Reference values are from R 4.4.3 with
-    // DescTools 0.99.59, at 95% coverage:
+    // 1, total of sample 2). Reference values are from R 4.5.3 with
+    // DescTools 0.99.60, at 95% coverage:
     // - `BinomDiffCI(s1, t1, s2, t2, method = "wald")`, `"waldcc"` and
     //   `"score"` (Newcombe's hybrid score interval, his method 10), in
     //   percent;
@@ -260,10 +263,11 @@ mod tests {
         ] {
             check(ci, t, effect * percent, lower * percent, upper * percent);
         }
-        // The Wald intervals are not clipped to [-1, 1], unlike R's.
+        // The Wald limits stop at -100% and 100%, as DescTools's do
+        // (BinomDiffCI(3, 4, 1, 4, method = "wald"): -0.100113959544413, 1).
         let r = DiffBetweenPropAsymptotic.run(3.0, 1.0, 4.0, 4.0, 0.95, 0.5);
         assert!((r.lower - -10.011395954441349).abs() < 1e-9);
-        assert!(r.upper > 100.0);
+        assert_eq!(r.upper, 100.0);
     }
 
     #[test]

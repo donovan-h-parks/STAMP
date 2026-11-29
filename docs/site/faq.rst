@@ -39,8 +39,8 @@ Which test should I use?
    two groups, check important results with a rank-based test.
 
 Why do my results change slightly each time I change the seed?
-   Bootstrap, permutation and White's tests, Storey's FDR and the community
-   tests use random resampling. A fixed seed (Settings > Preferences) makes
+   Bootstrap, permutation and White's tests and the community tests use
+   random resampling. A fixed seed (Settings > Preferences) makes
    results repeatable; differences between seeds show how much the results
    depend on chance. Increase the number of replicates to reduce them.
 

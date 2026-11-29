@@ -327,8 +327,10 @@ Add an entry here whenever a feature is added that v2 did not have.
   which can by itself make PERMANOVA significant?) and **ANOSIM** (the
   older rank-based alternative). Each p-value comes from permuting the
   group labels (999 times unless changed), with the random numbers seeded
-  so that a result can be repeated. The statistics agree with scikit-bio.
-  They are written above the PCoA plot, and printed by the command line
+  so that a result can be repeated. The statistics agree with vegan's
+  `adonis2`, `anosim` and `betadisper` (PERMDISP by Anderson's definition,
+  with every principal coordinate, which is not scikit-bio's for distances
+  that are not Euclidean). They are written above the PCoA plot, and printed by the command line
   when it draws one.
 - **The community analysis**: the tests of whole communities have a place
   of their own, apart from the tests of features. A **Community** section

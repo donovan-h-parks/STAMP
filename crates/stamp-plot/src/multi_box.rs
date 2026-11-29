@@ -1744,3 +1744,84 @@ mod tests {
         assert_eq!(texts(&plot(&[], None, &BoxOptions::default())), [NOTHING]);
     }
 }
+
+/// The reader of the reference values that the tests of stamp-core use;
+/// `scatter.rs` takes it from here.
+#[cfg(test)]
+#[path = "../../stamp-core/tests/reference_support/mod.rs"]
+pub(crate) mod reference_support;
+
+/// The violin's density estimate against R and SciPy. The reference values
+/// are in `tests/reference/values/python_plot.json` (written by
+/// `tests/reference/cases_python.py`, which names the versions); the test
+/// is here because `violin_profile` is not public.
+#[cfg(test)]
+mod reference_tests {
+    use super::reference_support::{Suite, Tol};
+    use super::violin_profile;
+
+    #[test]
+    fn violin_profile_is_a_gaussian_kernel_density_with_rs_bandwidth() {
+        let mut suite = Suite::load("python_plot.json");
+        suite.each("violin_profile", |suite, case| {
+            let values = case.input_vec("values");
+            for steps in case.input_vec("steps") {
+                let steps = steps as usize;
+                let ours = violin_profile(&values, steps);
+                if !case.ran() {
+                    // A single value, or values all alike (R's bandwidth is
+                    // then a made-up one): no shape to show.
+                    suite.holds(
+                        case,
+                        "one value, or no variation: no profile",
+                        ours.is_none(),
+                    );
+                    continue;
+                }
+                let Some(ours) = ours else {
+                    suite.holds(case, "STAMP gives no profile", false);
+                    continue;
+                };
+                let (at, width): (Vec<f64>, Vec<f64>) = ours.into_iter().unzip();
+                let scale = values.iter().fold(0.0f64, |a, b| a.max(b.abs()));
+                suite.close_all(
+                    case,
+                    &format!("positions ({steps} steps)"),
+                    &at,
+                    &case.expected_vec(&format!("at_{steps}")),
+                    Tol::new(0.0, 1e-12 * scale),
+                );
+                // The estimate itself: a Gaussian kernel of R's bandwidth
+                // (bw.nrd0, Silverman's rule) on every value, summed by
+                // SciPy's gaussian_kde at the same positions. Widths are
+                // relative to the widest, and sums of exponentials.
+                suite.close_all(
+                    case,
+                    &format!("relative width ({steps} steps)"),
+                    &width,
+                    &case.expected_vec(&format!("relative_width_{steps}")),
+                    Tol::new(1e-9, 1e-12),
+                );
+                // R's own density() bins the values on a grid of 512
+                // points and smooths with a Fourier transform, so it is
+                // approximate: within 0.2% of the peak (0.13% at worst here) while the grid
+                // is finer than the bandwidth, and not comparable when it
+                // is not (an extreme outlier stretches the grid).
+                let (low, high) = (at[0], at[steps - 1]);
+                if (high - low) / 511.0 < 0.5 * case.expected("bandwidth") {
+                    suite.close_all(
+                        case,
+                        &format!("relative width against R's density() ({steps} steps)"),
+                        &width,
+                        &case.expected_vec(&format!("relative_width_r_density_{steps}")),
+                        Tol::new(0.0, R_DENSITY),
+                    );
+                }
+            }
+        });
+        suite.finish();
+    }
+
+    /// How closely R's binned `density()` follows the exact estimate.
+    const R_DENSITY: f64 = 2e-3;
+}

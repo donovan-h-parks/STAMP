@@ -39,10 +39,14 @@ GUI screenshots: the GUI tests render the real interface with a software rasteri
 STAMP_SCREENSHOTS=/some/dir cargo test -p stamp-gui --release --test ui
 ```
 
-Reference values for the statistics unit tests come from R, SciPy and scikit-bio; each test names its source. The R values are produced by `tests/reference/reference_values.R`:
+Every statistical method is checked against a trusted source (R, then R packages, then SciPy, then scikit-bio), on ordinary data, too few samples, data that break its requirements and data with outliers, and on the glacier example. The scripts in `tests/reference` write the expected values, with the versions of their sources, to `tests/reference/values/*.json.gz`; `crates/stamp-core/tests/reference_*.rs` compare STAMP with them and fail if a method lacks one of the four kinds of data. `tests/reference/README.md` explains the scheme, where a source was found wanting, and where STAMP deliberately differs. **A new or changed statistical method needs cases there.**
 
 ```bash
-cd tests/reference && pixi run Rscript reference_values.R
+cd tests/reference
+pixi run Rscript cases_features.R                       # also cases_glacier.R, cases_adjusted.R
+OMP_NUM_THREADS=1 pixi run Rscript cases_community.R    # about 9 minutes; much slower with a threaded BLAS
+pixi run python cases_python.py                         # about 5 minutes
+pixi run Rscript reference_values.R                     # the older values pasted into the unit tests
 ```
 
 Reference outputs from the Python version (only needed when adding reference cases):

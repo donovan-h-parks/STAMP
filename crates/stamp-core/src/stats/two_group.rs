@@ -305,7 +305,7 @@ pub(crate) fn proportions(seq: &[f64], parent: &[f64]) -> (Vec<f64>, bool) {
 }
 
 fn mean(values: &[f64]) -> f64 {
-    values.iter().sum::<f64>() / values.len() as f64
+    super::mean(values)
 }
 
 fn too_few_samples() -> GroupOutcome {
@@ -654,8 +654,12 @@ pub(super) fn signed_rank_tails(prop1: &[f64], prop2: &[f64]) -> (f64, f64) {
 /// samples in pairs, taken in the order given.
 ///
 /// Pairs with no difference are left out; the p-value is exact for 50
-/// pairs or fewer and otherwise from the normal approximation, as in
-/// SciPy. The interval for the mean difference comes from the bootstrap,
+/// pairs that differ or fewer, tied differences included (the permutation
+/// distribution of the tied ranks, as R's `exactRankTests::wilcox.exact`),
+/// and otherwise from the normal approximation without a continuity
+/// correction (SciPy's; R's `wilcox.test` corrects for continuity). SciPy's
+/// default and R's `wilcox.test` fall back on the normal approximation as
+/// soon as there are ties or zeros (SciPy from 14 pairs). The interval for the mean difference comes from the bootstrap,
 /// resampling the pairs.
 pub fn wilcoxon_signed_rank(
     prop1: &[f64],
@@ -932,7 +936,7 @@ mod tests {
         .remove(0)
     }
 
-    // Reference values from R 4.4.3: `t.test(a, b, var.equal = TRUE)` and
+    // Reference values from R 4.5.3: `t.test(a, b, var.equal = TRUE)` and
     // `var.equal = FALSE` (Welch), with `alternative = "greater"` for the
     // one-sided p-value. The parent count is one, so the proportions are
     // the values themselves; effect sizes and intervals are in percent.
@@ -1078,7 +1082,7 @@ mod tests {
     // White's non-parametric t-test (White, Nagarajan and Pop 2009) is the
     // test of Metastats (detect_DA_features.r, 4/14/2009). Its permutation
     // p-values are random, so the reference values are the exact p-values
-    // they estimate: R 4.4.3 enumerates every split of the samples into
+    // they estimate: R 4.5.3 enumerates every split of the samples into
     // the two groups (tests/reference/reference_values.R, "White's
     // non-parametric t-test"), each as likely as any other under a random
     // permutation. The statistic is checked against `t.test(var.equal =

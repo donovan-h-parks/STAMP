@@ -293,7 +293,7 @@ Preferences
   keep their own colours, on a white page, whatever the scheme;
 * the **random seed** of every resampling method, the community tests
   included, and the number of **replicates** of the resampling methods of
-  the feature tests (bootstrap, permutation, White's test, Storey's FDR;
+  the feature tests (bootstrap, permutation, White's test;
   the community tests have their own number of permutations, in the
   Community section). The same seed gives the same results every time;
 * the **pseudocount** added where a ratio would otherwise be undefined

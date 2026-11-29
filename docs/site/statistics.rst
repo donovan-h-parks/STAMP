@@ -108,8 +108,8 @@ data were seen. When in doubt, use two-sided tests.
 Resampling and the random seed
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Several methods (bootstrap and permutation tests, White's test, Storey's
-FDR, the community tests) work by reshuffling or resampling the data
+Several methods (bootstrap and permutation tests, White's test, the
+community tests) work by reshuffling or resampling the data
 thousands of times. Their results vary slightly with the random numbers
 drawn. STAMP uses a fixed **random seed** (Settings > Preferences), so the
 same data give the same results every time; changing the seed shows how
@@ -165,7 +165,10 @@ p-values <p-value-labels>`).
   reaches 0.95, as R's *qvalue* requires. Otherwise it takes *pi_0* = 1,
   which gives the Benjamini-Hochberg q-values, and says so under the
   correction. *Correction info* shows the estimate, *lambda*, how many
-  p-values lie above it, the standard error and the *pi_0* used.
+  p-values lie above it, the standard error and the *pi_0* used. The
+  estimate and *lambda* are those of R's *qvalue*
+  (``pi0est(p, pi0.method = "bootstrap")``), and do not depend on the
+  random seed.
 
 .. tip::
 
@@ -214,7 +217,10 @@ G-test, G-test (w/ Yates')
    A test of a 2×2 table based on the likelihood ratio, using an
    approximation that is accurate when every count is large (as a rule of
    thumb, at least 5 to 20). Yates' correction makes the approximation more
-   cautious for smaller counts. Two-sided only.
+   cautious for smaller counts: each count is moved half a sequence towards
+   the count expected if the samples did not differ, but never past it, so
+   two samples whose counts are within half a sequence of those expected
+   give p = 1 (as R's ``chisq.test`` does). Two-sided only.
 
 Chi-square test, Chi-square test (w/ Yates')
    The classic test of a 2×2 table, with the same kind of approximation as
@@ -908,7 +914,11 @@ ANOSIM
 
 PERMDISP
    Tests whether the groups differ in their **spread** (how variable the
-   samples within each group are), not in their position.
+   samples within each group are), not in their position: an analysis of
+   variance of the distances of the samples to the centroid of their group
+   (Anderson 2006), as vegan's ``betadisper`` computes them. Its p-value
+   comes from shuffling the samples between the groups. With groups of two
+   samples there is nothing to compare, and it gives no result.
 
 Pairwise tests
    With three or more groups, the tests above say only that *some* groups

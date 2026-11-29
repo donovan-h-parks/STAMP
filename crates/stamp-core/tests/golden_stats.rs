@@ -429,6 +429,9 @@ fn two_sample_statistics_match_python() {
         );
 
         let mut correction_rows = Vec::new();
+        // Set when a p-value deliberately differs from v2's: the corrected
+        // p-values of the whole table then differ too.
+        let mut differs_from_v2 = false;
         for row in &results.rows {
             let feature = profile.profile.feature(&row.feature).unwrap();
             let expected = table.row(&feature.hierarchy);
@@ -452,16 +455,46 @@ fn two_sample_statistics_match_python() {
                     // at one (see docs/CHANGES_FROM_PYTHON.md).
                     python_p = python_p.min(1.0);
                 }
-                check(
-                    &context,
-                    "p-value",
-                    python_p,
-                    row.p_value,
-                    relative,
-                    absolute,
+                // Two v2 bugs in the chi-square tests, fixed (see
+                // docs/CHANGES_FROM_PYTHON.md): Yates' correction moved a
+                // count past its expected value when they were less than
+                // half a sequence apart, where R's chisq.test gives p = 1;
+                // and a feature that was the whole of one sample only got
+                // p = 1 whatever the other sample held.
+                let chi_square = matches!(test, SampleTest::ChiSquare | SampleTest::ChiSquareYates);
+                // The same holds for the G-test with Yates' correction
+                // (and so for "G-test (w/ Yates') + Fisher's" where it is
+                // the G-test that runs).
+                let yates = matches!(
+                    test,
+                    SampleTest::ChiSquareYates | SampleTest::GTestYates | SampleTest::GTestFisher
                 );
+                let nearly_expected = yates && {
+                    let n = row.parent_seq1 + row.parent_seq2;
+                    let expected1 = (row.seq1 + row.seq2) * row.parent_seq1 / n;
+                    (row.seq1 - expected1).abs() < 0.5 && (row.p_value - python_p).abs() > 1e-9
+                };
+                let whole_of_one =
+                    chi_square && (row.seq1 == row.parent_seq1) != (row.seq2 == row.parent_seq2);
+                if nearly_expected && !whole_of_one {
+                    assert!((row.p_value - 1.0).abs() < 1e-6, "{context}");
+                    assert!(python_p < 1.0, "{context}");
+                    differs_from_v2 = true;
+                } else if whole_of_one {
+                    assert_eq!(python_p, 1.0, "{context}");
+                    differs_from_v2 = true;
+                } else {
+                    check(
+                        &context,
+                        "p-value",
+                        python_p,
+                        row.p_value,
+                        relative,
+                        absolute,
+                    );
+                    assert_eq!(row.note, expected[c_note], "{context}");
+                }
                 assert_eq!(row.p_value_corrected, row.p_value);
-                assert_eq!(row.note, expected[c_note], "{context}");
                 correction_rows.push((expected, row.p_value));
             }
             check(
@@ -473,14 +506,26 @@ fn two_sample_statistics_match_python() {
                 CI_ABS,
             );
             let mut python_ci = (number(&expected[c_lower]), number(&expected[c_upper]));
+            // v2 let the limits of a difference between proportions run
+            // past -100% and 100% (149% for a feature of a nearly empty
+            // parent); they now stop there, as in R's DescTools.
+            let within = |ci: (f64, f64)| {
+                if ci_method.is_ratio() {
+                    ci
+                } else {
+                    (ci.0.max(-100.0), ci.1.min(100.0))
+                }
+            };
+            let raw_ci = python_ci;
+            python_ci = within(python_ci);
             match ci_method {
                 SampleCi::DiffBetweenPropAsymptoticCc => {
-                    python_ci = without_v2_cc_bug(
-                        python_ci,
+                    python_ci = within(without_v2_cc_bug(
+                        raw_ci,
                         (row.parent_seq1, row.parent_seq2),
                         coverage,
                         settings.pseudocount,
-                    );
+                    ));
                     check_ci(&context, python_ci, (row.lower_ci, row.upper_ci), 1.0);
                 }
                 SampleCi::NewcombeWilson => {
@@ -537,7 +582,7 @@ fn two_sample_statistics_match_python() {
                 );
             }
         }
-        if !case.stochastic {
+        if !case.stochastic && !differs_from_v2 {
             check_corrections(&table, &correction_rows, 1.0 - coverage, p_tolerance(test));
         }
         checked += 1;
@@ -824,6 +869,7 @@ fn post_hoc_statistics_match_python() {
     let mut checked = 0;
     let (mut crashes_fixed, mut welch_rows, mut bounds) = (0, 0, 0);
     let mut pooled_fixed = 0;
+    let mut one_constant_group = 0;
     /// How far a confidence limit may be from Python's table-based one.
     const STUDENTIZED_CI_REL: f64 = 5e-3;
     for case in cases("post_hoc") {
@@ -884,6 +930,25 @@ fn post_hoc_statistics_match_python() {
                 }
                 let studentized =
                     matches!(test, PostHocTest::TukeyKramer | PostHocTest::GamesHowell);
+                // v2's Games-Howell replaced the variance of a group
+                // without variation by 1e-6 even when the other group of
+                // the pair varied, which widened the interval and raised
+                // the p-value; the test is defined there, and is now
+                // computed as SciPy's tukey_hsd(equal_var = False) does
+                // (see reference_python.rs). Such pairs differ from v2.
+                if test == PostHocTest::GamesHowell {
+                    let feature_data = profile.profile.feature(feature).unwrap();
+                    let groups = profile.percentages(feature_data);
+                    let constant = |name: &str| {
+                        let at = profile.group_names.iter().position(|g| g == name).unwrap();
+                        groups[at].iter().all(|v| *v == groups[at][0])
+                    };
+                    let (first, second) = comparison.label.split_once(" : ").unwrap();
+                    if constant(first) != constant(second) {
+                        one_constant_group += 1;
+                        continue;
+                    }
+                }
                 if studentized {
                     // Python read a bound from tables; the computed value
                     // must fall within it. The slack covers the tables'
@@ -944,7 +1009,16 @@ fn post_hoc_statistics_match_python() {
                         scale,
                     );
                 }
-                assert_eq!(result.note, row[7], "{context}");
+                // v2 noted a replaced variance for any constant group; the
+                // note now marks only pairs of two constant groups.
+                if test == PostHocTest::GamesHowell && result.note.is_empty() {
+                    assert!(
+                        row[7].is_empty() || row[7].contains("zero variance"),
+                        "{context}"
+                    );
+                } else {
+                    assert_eq!(result.note, row[7], "{context}");
+                }
                 if test == PostHocTest::WelchUncorrected {
                     welch_rows += 1;
                 }
@@ -955,6 +1029,7 @@ fn post_hoc_statistics_match_python() {
     assert!(checked >= 18, "only {checked} post-hoc cases checked");
     assert!(crashes_fixed > 0 && welch_rows > 0 && bounds > 0);
     assert!(pooled_fixed > 0);
+    assert!(one_constant_group > 0);
 }
 
 #[test]

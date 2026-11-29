@@ -694,9 +694,8 @@ pub struct MultiGroupsArgs {
     /// Keep only features with an eta-squared effect size of at least this value
     #[arg(long, value_name = "MINIMUM")]
     pub min_effect_size: Option<f64>,
-    /// Seed of the random number generator (used by the Storey correction
-    /// and by the community tests and rarefying of the plots of whole
-    /// communities)
+    /// Seed of the random number generator (used by the community tests
+    /// and rarefying of the plots of whole communities)
     #[arg(long, default_value_t = 1)]
     pub seed: u64,
     #[command(flatten)]
@@ -750,9 +749,8 @@ pub struct CorrelationArgs {
     /// Metadata field whose groups colour the points of the scatter plot
     #[arg(long, value_name = "FIELD")]
     pub group_field: Option<String>,
-    /// Seed of the random number generator (used by the Storey correction
-    /// and by the community tests and rarefying of the plots of whole
-    /// communities)
+    /// Seed of the random number generator (used by the community tests
+    /// and rarefying of the plots of whole communities)
     #[arg(long, default_value_t = 1)]
     pub seed: u64,
     #[command(flatten)]

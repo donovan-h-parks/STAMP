@@ -420,7 +420,7 @@ mod tests {
         );
     }
 
-    // Reference values from R 4.4.3: `oneway.test(y ~ g, var.equal = TRUE)`
+    // Reference values from R 4.5.3: `oneway.test(y ~ g, var.equal = TRUE)`
     // for ANOVA and `kruskal.test(y, g)` for the Kruskal-Wallis test.
     #[test]
     fn anova_values() {
@@ -486,7 +486,7 @@ mod tests {
     }
 
     /// Small groups, which STAMP v2 refused (reporting p = 1). Reference
-    /// values from R 4.4.3: `kruskal.test(y, g)$p.value`.
+    /// values from R 4.5.3: `kruskal.test(y, g)$p.value`.
     #[test]
     fn kruskal_wallis_small_groups_match_r() {
         use MultiGroupTest::KruskalWallis;
@@ -518,7 +518,7 @@ mod tests {
         assert_eq!(note, "");
     }
 
-    /// Reference values from R 4.4.3: `oneway.test(y ~ g, var.equal =
+    /// Reference values from R 4.5.3: `oneway.test(y ~ g, var.equal =
     /// FALSE)$p.value` (tests/reference/reference_values.R).
     #[test]
     fn welch_anova_values() {
@@ -616,7 +616,7 @@ mod tests {
         assert_eq!(WelchAnova.run(&[&c]).0, 1.0);
     }
 
-    /// Reference values from R 4.4.3 with DescTools 0.99.59:
+    /// Reference values from R 4.5.3 with DescTools 0.99.60:
     /// `LeveneTest(y, g, center = median)` (tests/reference/reference_values.R).
     #[test]
     fn brown_forsythe_values() {

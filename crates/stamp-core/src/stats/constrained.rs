@@ -273,8 +273,16 @@ pub fn cca(
             gram[k * n + i] = value;
         }
     }
+    const ALIKE: &str = "Degenerate CCA: the samples are all alike in composition";
+    // The total inertia (the chi-square statistic of the table over its
+    // total). Samples of the same composition leave only rounding error
+    // there, which is no variation to explain.
+    let inertia: f64 = (0..n).map(|i| gram[i * n + i]).sum();
+    if inertia <= 1e-12 {
+        return Err(ALIKE.to_string());
+    }
     let Some((response, _)) = super::pca::coordinates(&gram, n, usize::MAX) else {
-        return Err("Degenerate CCA: the samples are all alike in composition".to_string());
+        return Err(ALIKE.to_string());
     };
     fit(
         ConstrainedMethod::Cca,
@@ -977,7 +985,7 @@ mod tests {
     use crate::stats::rng_from_seed;
 
     // The data of the constrained-ordination section of
-    // tests/reference/reference_values.R; values from vegan 2.7.5 (R 4.4).
+    // tests/reference/reference_values.R; values from vegan 2.7.5 (R 4.5.3).
     const COUNTS: [[f64; 6]; 10] = [
         [10.0, 0.0, 3.0, 5.0, 8.0, 1.0],
         [4.0, 2.0, 9.0, 0.0, 3.0, 7.0],

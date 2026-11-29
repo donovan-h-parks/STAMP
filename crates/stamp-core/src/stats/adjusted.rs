@@ -573,6 +573,12 @@ fn log_det(l: &[Vec<f64>]) -> f64 {
 
 const GROUPS_ALIASED: &str = "degenerate case: the groups cannot be told apart from the covariates";
 const FIELD_ALIASED: &str = "degenerate case: the field cannot be told apart from the covariates";
+/// Every adjusted method declines (p = 1 with this note) when the samples
+/// are no more than the columns of the design: the groups, the covariates
+/// and the intercept. Such a model is saturated, with nothing left over to
+/// judge the groups by. R's `lm` gives no test there either; `logistf` and
+/// `ordinal::clm` do return a number (the penalty, or the ordering of the
+/// values, still gives a likelihood), which rests on the model alone.
 const TOO_FEW_FOR_MODEL: &str = "degenerate case: too few samples for the number of covariates";
 const NO_RESIDUAL_VARIANCE: &str =
     "degenerate case: no variance is left once the covariates are taken into account";
@@ -1179,6 +1185,9 @@ fn firth_state(x: &[&[f64]], y: &[f64], beta: &[f64]) -> Option<(f64, Vec<Vec<f6
     Some((loglik + 0.5 * log_det(&l), l, probabilities))
 }
 
+/// The most steps a Firth fit takes.
+const FIRTH_ITERATIONS: usize = 20_000;
+
 /// Firth's penalised logistic regression, with the coefficients in
 /// `fixed` held at their values (the penalty is always that of the whole
 /// model, as in R's `logistf`). Newton-Raphson on the modified score, with
@@ -1192,16 +1201,9 @@ fn firth(x: &[&[f64]], y: &[f64], fixed: &[(usize, f64)], start: &[f64]) -> Opti
     let free: Vec<usize> = (0..p)
         .filter(|j| !fixed.iter().any(|f| f.0 == *j))
         .collect();
-    let (mut loglik, mut l, mut probabilities) = firth_state(x, y, &beta)?;
-    // Each step raises the penalised likelihood, so that if the limit is
-    // reached on a nearly flat likelihood (as R's logistf can) the fit is
-    // the best found. A fit still gaining when the iterations run out has
-    // not converged, and is not given.
-    let mut gain = f64::INFINITY;
-    let mut exhausted = true;
-    for _ in 0..1000 {
-        let covariance = cholesky_inverse(&l);
-        // Modified score: X'(y - pi + h (1/2 - pi)), h the leverages.
+    // Modified score: X'(y - pi + h (1/2 - pi)), h the leverages.
+    let modified_score = |l: &[Vec<f64>], probabilities: &[f64]| -> Vec<f64> {
+        let covariance = cholesky_inverse(l);
         let mut score = vec![0.0; p];
         for i in 0..n {
             let pi = probabilities[i];
@@ -1218,6 +1220,23 @@ fn firth(x: &[&[f64]], y: &[f64], fixed: &[(usize, f64)], start: &[f64]) -> Opti
                 *s += x[a][i] * residual;
             }
         }
+        score
+    };
+    let size_of = |score: &[f64]| free.iter().fold(0.0f64, |m, &a| m.max(score[a].abs()));
+    let (mut loglik, mut l, mut probabilities) = firth_state(x, y, &beta)?;
+    // Each step raises the penalised likelihood, so that if the limit is
+    // reached on a nearly flat likelihood (as R's logistf can) the fit is
+    // the best found. A fit still gaining when the iterations run out has
+    // not converged, and is not given.
+    let mut gain = f64::INFINITY;
+    let mut exhausted = true;
+    // The steps use the information of the unpenalised likelihood, so on a
+    // nearly flat likelihood each closes only a part of the remaining
+    // distance: such fits take thousands of steps (a limit of 1000 left
+    // estimates 7e-4 short of logistf's).
+    for _ in 0..FIRTH_ITERATIONS {
+        let covariance = cholesky_inverse(&l);
+        let score = modified_score(&l, &probabilities);
         // Step for the free coefficients.
         let information: Vec<Vec<f64>> = {
             let full = cholesky_full(&l);
@@ -1236,7 +1255,10 @@ fn firth(x: &[&[f64]], y: &[f64], fixed: &[(usize, f64)], start: &[f64]) -> Opti
         }
         let score_size = free_score.iter().fold(0.0f64, |m, s| m.max(s.abs()));
         let size = beta.iter().fold(1.0f64, |m, b| m.max(b.abs()));
-        if largest <= 1e-10 * size && score_size <= 1e-8 * size {
+        // Converged when the step is negligible. (A looser rule, a step
+        // under 1e-8 of the largest coefficient, left small coefficients
+        // 1e-6 short beside a large intercept.)
+        if largest <= 1e-12 * size && score_size <= 1e-8 * size {
             return Some(FirthFit {
                 beta,
                 loglik,
@@ -1251,7 +1273,17 @@ fn firth(x: &[&[f64]], y: &[f64], fixed: &[(usize, f64)], start: &[f64]) -> Opti
                 trial[j] += step * d;
             }
             if let Some((trial_loglik, trial_l, trial_p)) = firth_state(x, y, &trial) {
-                if trial_loglik >= loglik - 1e-12 * loglik.abs().max(1.0) {
+                // The step must raise the penalised likelihood or, once
+                // the likelihood no longer tells two points apart, bring
+                // the score nearer zero. (Taking any step that lowered the
+                // likelihood by less than rounding might allow let the fit
+                // bounce for ever between two points either side of the
+                // maximum of a flat likelihood, a full step being twice
+                // too long there; it then stopped 2e-4 from the estimate.)
+                let level = trial_loglik >= loglik - 1e-12 * loglik.abs().max(1.0);
+                if trial_loglik > loglik
+                    || (level && size_of(&modified_score(&trial_l, &trial_p)) < 0.9 * score_size)
+                {
                     let change = trial_loglik - loglik;
                     beta = trial;
                     loglik = trial_loglik;
@@ -1259,15 +1291,6 @@ fn firth(x: &[&[f64]], y: &[f64], fixed: &[(usize, f64)], start: &[f64]) -> Opti
                     probabilities = trial_p;
                     accepted = true;
                     gain = change.abs() / loglik.abs().max(1.0);
-                    if change.abs() < 1e-14 * loglik.abs().max(1.0) && largest * step <= 1e-8 * size
-                    {
-                        let covariance = cholesky_inverse(&l);
-                        return Some(FirthFit {
-                            beta,
-                            loglik,
-                            covariance,
-                        });
-                    }
                     break;
                 }
             }
@@ -1308,6 +1331,15 @@ fn cholesky_full(l: &[Vec<f64>]) -> Vec<Vec<f64>> {
 /// coefficient `j`: where twice the fall in the penalised log likelihood,
 /// with the coefficient held there and the others refitted, reaches
 /// `critical`. `direction` is -1 for the lower end and 1 for the upper.
+///
+/// With the coefficient held, the penalised likelihood of the others can
+/// have more than one maximum when the data are separated or nearly so,
+/// and the profile likelihood is the highest. Each refit is tried from the
+/// last fit and from the estimates, and the better kept. A maximum that
+/// neither start reaches is missed: seen for 99% upper limits of odds
+/// ratios of e^9 and more, where the limit is then that of R's logistf,
+/// which follows the fit from the estimates, and lies inside the limit of
+/// the definition (24.07 for 25.00).
 fn profile_bound(
     x: &[&[f64]],
     y: &[f64],
@@ -1319,8 +1351,23 @@ fn profile_bound(
     let target = full.loglik - critical / 2.0;
     let mut start = full.beta.clone();
     let value_at = |c: f64, start: &mut Vec<f64>| -> Option<f64> {
-        // From the last fit, or else from the estimates.
-        let fit = firth(x, y, &[(j, c)], start).or_else(|| firth(x, y, &[(j, c)], &full.beta))?;
+        // The better of the fits from the last fit and from the estimates.
+        // With the coefficient held, the likelihood of the others can have
+        // two maxima (under separation): following only the last fit, the
+        // search stayed on the branch it met at the far end of its bracket
+        // and gave a limit that was the root of the lower one.
+        let warm = firth(x, y, &[(j, c)], start);
+        let cold = firth(x, y, &[(j, c)], &full.beta);
+        let fit = match (warm, cold) {
+            (Some(a), Some(b)) => {
+                if a.loglik >= b.loglik {
+                    a
+                } else {
+                    b
+                }
+            }
+            (a, b) => a.or(b)?,
+        };
         *start = fit.beta;
         Some(fit.loglik - target)
     };
@@ -1712,7 +1759,7 @@ mod tests {
 
     #[test]
     fn linear_model_matches_r_lm() {
-        // R 4.4 lm, summary.lm, confint and anova.
+        // R 4.5.3 lm, summary.lm, confint and anova.
         check_lm(
             &two(&[]).linear_model(&Y),
             [

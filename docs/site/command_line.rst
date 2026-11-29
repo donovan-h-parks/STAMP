@@ -385,14 +385,14 @@ run. For the glacier-fed streams::
    Measure               Test       Comparison                    Statistic  Value   R-squared  p-value  p-value (Holm)
    Bray-Curtis distance  PERMANOVA  All groups                    pseudo-F   6.8499  0.2689     0.001
    Bray-Curtis distance  ANOSIM     All groups                    R          0.3434             0.001
-   Bray-Curtis distance  PERMDISP   All groups                    F          1.0274             0.747
+   Bray-Curtis distance  PERMDISP   All groups                    F          1.1736             0.643
    Bray-Curtis distance  PERMANOVA  Caucasus vs Ecuadorian Andes  pseudo-F   8.1069  0.1797     0.001    0.036
    ...
    Shannon index         Kruskal-Wallis H-test  All groups                                      0.010
 
 (numbers shortened here; the file holds them in full). The mountain ranges
 differ in composition (PERMANOVA R² = 0.27) without differing in spread
-(PERMDISP p = 0.75).
+(PERMDISP p = 0.64).
 
 ``--pair-field FIELD``
    The groups are paired or matched: the field says which samples came

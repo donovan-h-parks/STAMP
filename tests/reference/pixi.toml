@@ -3,8 +3,10 @@ name = "stamp-reference-values"
 channels = ["conda-forge", "bioconda"]
 platforms = ["linux-64"]
 
+# R 4.5 is the newest R for which conda-forge and bioconda build every
+# package below (r-binom and bioconductor-qvalue have no R 4.6 builds yet).
 [dependencies]
-r-base = "4.4.*"
+r-base = "4.5.*"
 r-desctools = "*"
 "r-dunn.test" = "*"
 r-pmcmrplus = "*"
@@ -13,8 +15,14 @@ r-coin = "*"
 r-logistf = "*"
 r-ordinal = "*"
 r-binom = "*"
+r-jsonlite = "*"
+r-ppcor = "*"
+r-rstatix = "*"
+r-exactranktests = "*"
+matplotlib-base = "*"
 bioconductor-qvalue = "*"
 statsmodels = "*"
 scikit-posthocs = "*"
 scipy = "*"
-python = "3.11.*"
+python = "3.13.*"
+scikit-bio = "*"

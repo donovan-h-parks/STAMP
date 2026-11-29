@@ -305,7 +305,7 @@ mod tests {
         close(chao2(&[2, 3], 0), 2.0);
     }
 
-    /// Reference values from R 4.4.3 with vegan 2.7.5:
+    /// Reference values from R 4.5.3 with vegan 2.7.5:
     /// - `rarefy(x, sample)`, the expected number of features in a random
     ///   subsample (Hurlbert 1971);
     /// - `estimateR(x)["S.chao1"]`, the bias-corrected Chao1;
