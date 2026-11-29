@@ -7,9 +7,10 @@ meaningful step, and when it finishes.
 ## Status
 
 **Idle (2026-11-30).** Last task: **the ten design items of the review**
-(user: "Implement all ten items, using your recommended options"), DONE
-but **NOT committed or pushed** (the user has not asked). Everything is in
-the working tree on `rust-port`; builds in `target/community`. Run at the
+(user: "Implement all ten items, using your recommended options"), DONE,
+**committed and pushed** to `rust-port` (f84a23d, "One design for every
+test; plots grouped by the analysis they show"). Builds in
+`target/community`. Run at the
 end, all clean: `cargo fmt --all -- --check`, clippy (`-D warnings`),
 `cargo test --workspace --release` (every suite passed) and the Sphinx
 build (`-W`, via `pixi exec`, see memory). The Windows package is not
