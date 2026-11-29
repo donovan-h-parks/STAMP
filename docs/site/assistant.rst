@@ -408,7 +408,7 @@ the clipboard:
 - the top 50 rows of the results table, smallest corrected p-value first.
 
 Paste it into a chat with Claude, ChatGPT, Gemini or another assistant, and
-ask your question below it. **Assistant > Copy plot image** copies the plot
+ask your question below it. **Edit > Copy image** copies the plot
 itself, for assistants that read images; paste it into the same message.
 
 This works with any subscription. The assistant sees only what you paste,

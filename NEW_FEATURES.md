@@ -23,7 +23,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   `docs/site/assistant.rst`). "Copy description for AI" copies the data,
   the analysis settings, a description of the plot on screen (its text and
   every item with its tooltip values) and the top results, to paste into
-  any chat assistant; "Copy plot image" copies the plot. On the desktop,
+  any chat assistant; "Edit > Copy image" copies the plot. On the desktop,
   "Open Claude Code" connects Anthropic's Claude Code (with the user's own
   Claude subscription) to the window through a Model Context Protocol
   server on 127.0.0.1 with a per-session token: it can read the session,
@@ -108,8 +108,9 @@ Add an entry here whenever a feature is added that v2 did not have.
   streams in nine mountain ranges (Michoud et al. 2025), an upstream and a
   downstream reach of each stream, with the measurements made at each
   (`examples/GlacierFedStreams`). It opens in the two-group analysis with
-  the downstream reaches compared with the upstream ones by the Wilcoxon
-  signed-rank test, paired by glacier. The documentation has a worked
+  the downstream reaches compared with the upstream ones by the
+  Mann-Whitney U test, unpaired like any data when first loaded; choosing
+  *Glacier* in "Samples paired by" gives the Wilcoxon signed-rank test. The documentation has a worked
   example on it (`docs/site/example_glacier_streams.rst`): map, PCoA and
   group heatmap of the mountain ranges, the paired test with the paired
   box plot, correlation with pH, co-occurrence.
@@ -444,6 +445,27 @@ Add an entry here whenever a feature is added that v2 did not have.
 
 ## Window
 
+- **Edit menu**: **Undo** and **Redo** (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y)
+  step through up to 50 changes to the analysis and the plot, whichever
+  control or assistant made them: changes are found by comparing the
+  settings with how they were at the last frame (`History`,
+  `StampApp::undo`, `redo`), changes within 0.75 s of each other are one
+  step, selecting a feature is none, and loading data clears the history.
+  *Copy image* puts the plot on the clipboard as a picture (it was "Copy
+  plot image" in the Assistant menu), *Copy feature name* the name of the
+  selected feature, and *Copy feature statistics* its row of the results
+  table with the headings, without the columns of each sample
+  (`copy_plot_image`, `copy_feature_name`, `copy_feature_statistics`).
+- **Find features in the Feature table**: a search box shows only the
+  features whose name contains the text typed, whatever its case
+  (`set_feature_search`).
+- **The Results table shows the statistics alone**; *Show sample specific
+  results* adds the columns of each sample. The saved table always has
+  them (`set_results_sample_columns`).
+- **A Results table button in the Statistics section**, like the Community
+  table and ANCOM table buttons of theirs; all three now bring their table
+  to the front when it is already shown behind another tab (they did so
+  only when it was hidden; `StampApp::open_frame`).
 - **Analysis wizard** (Assistant > Analysis wizard, and a button at the top of
   the Statistics panel; `crates/stamp-gui/src/wizard.rs`, `wizard_ui.rs`,
   `docs/site/wizard.rst`), in front of STAMP's other windows; it stays open

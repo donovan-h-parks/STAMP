@@ -276,7 +276,8 @@ Community tests
 The tests above are of each feature. The **Community** section of the
 Statistics frame, beneath Filtering, tests whole communities: whether the groups differ
 in composition and in diversity, or whether composition and diversity
-follow the numeric field. They run, in the background, for the samples and
+follow the numeric field. (Two samples are not groups of communities, and
+the section is not shown for them.) They run, in the background, for the samples and
 groups of the analysis (those its results are for, after the sample filter,
 the paired or matched samples, and the samples left out for want of a
 covariate's value), whatever plot is shown, and again whenever their

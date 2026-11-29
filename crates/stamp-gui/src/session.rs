@@ -479,8 +479,10 @@ impl Session {
             Some(field) => self.set_group_field(&field),
             None => self.group_field = None,
         }
+        // Data start unpaired and unadjusted; fields of other metadata
+        // mean nothing here.
         self.groups.pair_field = None;
-        // Fields of other metadata mean nothing here.
+        self.multi.pair_field = None;
         self.groups.adjust_for.clear();
         self.multi.adjust_for.clear();
         self.correlation.adjust_for.clear();

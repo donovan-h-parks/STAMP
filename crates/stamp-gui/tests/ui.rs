@@ -2138,9 +2138,9 @@ fn filter_is_named_for_q_values_under_a_false_discovery_rate() {
         let frame = layout.tiles.rect(tile).expect("the frame was laid out");
         let (left, top) = (frame.min.x as usize, frame.min.y as usize);
         (left + 42..left + 140)
-            // Below the Design section, the wizard's button, the statistics
-            // and the filters' heading.
-            .flat_map(|x| (top + 438..top + 460).map(move |y| (x, y)))
+            // Below the Design section, the wizard's button, the statistics,
+            // the Results table button and the filters' heading.
+            .flat_map(|x| (top + 464..top + 486).map(move |y| (x, y)))
             .map(|(x, y)| shot.pixel(x, y))
             .collect::<Vec<_>>()
     };
@@ -2517,20 +2517,30 @@ fn glacier_example_loads_with_its_own_settings() {
         from_file.sample_total("GL100_DN")
     );
     // Its own starting settings: families, downstream against upstream
-    // reach of each glacier's stream, as pairs.
+    // reach of each glacier's stream. Like any data it starts unpaired and
+    // unadjusted.
     assert_eq!(session.profile_level, "Family");
     assert_eq!(session.group_field.as_deref(), Some("Reach"));
     assert_eq!(harness.app.mode, Mode::TwoGroups);
     assert_eq!(session.groups.group1, "Downstream");
     assert_eq!(session.groups.group2.as_deref(), Some("Upstream"));
-    assert_eq!(session.groups.analysis.test, GroupTest::WilcoxonSignedRank);
+    assert_eq!(session.groups.analysis.test, GroupTest::MannWhitney);
     assert_eq!(
         session.groups.analysis.correction,
         Correction::BenjaminiHochberg
     );
-    assert_eq!(session.groups.pair_field.as_deref(), Some("Glacier"));
+    for mode in [Mode::TwoGroups, Mode::MultipleGroups, Mode::Correlation] {
+        assert_eq!(session.pair_field(mode), None);
+        assert!(session.adjust_for(mode).is_empty());
+    }
     assert_eq!(session.correlation.field.as_deref(), Some("pH"));
     assert!(session.error(Mode::TwoGroups).is_none());
+    harness.screenshot("glacier_unpaired");
+    // Samples paired by Glacier: the test takes its paired form.
+    harness.app.set_pair_field(Mode::TwoGroups, Some("Glacier"));
+    harness.settle();
+    let session = &harness.app.session;
+    assert_eq!(session.groups.analysis.test, GroupTest::WilcoxonSignedRank);
     // 73 glaciers have a sample of both reaches.
     assert_eq!(
         session.groups.pairing.as_deref(),
@@ -4934,11 +4944,11 @@ fn the_assistant_menu_has_icons() {
     let mut harness = Harness::enterotypes();
     harness.settle();
     let closed = harness.screenshot("assistant_menu_closed");
-    // File, View, Settings, then Assistant on the menu bar.
+    // File, Edit, View, Settings, then Assistant on the menu bar.
     let app = &mut harness.app;
     harness
         .renderer
-        .click(egui::pos2(165.0, 10.0), |ui| app.draw(ui));
+        .click(egui::pos2(200.0, 10.0), |ui| app.draw(ui));
     let app = &mut harness.app;
     harness.renderer.run(10, |ui| app.draw(ui));
     let open = harness.screenshot("assistant_menu");
@@ -4946,6 +4956,212 @@ fn the_assistant_menu_has_icons() {
         (0..closed.pixels.len()).any(|i| closed.pixels[i] != open.pixels[i]),
         "the menu did not open"
     );
+}
+
+/// The Edit menu copies the plot as an image and the name of the selected
+/// feature; the name is copied only when a feature is selected.
+#[test]
+fn the_edit_menu_copies_the_image_and_the_feature_name() {
+    let mut harness = Harness::new();
+    harness.settle();
+    assert_eq!(harness.app.copy_feature_name(&harness.renderer.ctx), None);
+
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    harness.app.select_feature("Firmicutes");
+    harness.settle();
+    assert_eq!(
+        harness.app.copy_feature_name(&harness.renderer.ctx),
+        Some("Firmicutes".to_string())
+    );
+
+    // File, then Edit on the menu bar.
+    let closed = harness.screenshot("edit_menu_closed");
+    let app = &mut harness.app;
+    harness
+        .renderer
+        .click(egui::pos2(48.0, 10.0), |ui| app.draw(ui));
+    let app = &mut harness.app;
+    harness.renderer.run(10, |ui| app.draw(ui));
+    let open = harness.screenshot("edit_menu");
+    assert!(
+        (0..closed.pixels.len()).any(|i| closed.pixels[i] != open.pixels[i]),
+        "the menu did not open"
+    );
+}
+
+/// Edit > Undo and Redo step through the changes to the analysis and the
+/// plot, whichever control made them; changes made together are one step,
+/// loading data and selecting a feature are none, and a new change ends
+/// what could be redone.
+#[test]
+fn undo_and_redo_step_through_changes() {
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    // More than the time within which changes count as one step.
+    fn wait(harness: &mut Harness) {
+        let app = &mut harness.app;
+        harness.renderer.run(60, |ui| app.draw(ui));
+        harness.settle();
+    }
+    wait(&mut harness);
+    assert!(!harness.app.can_undo(), "loading data is not a step");
+    assert!(!harness.app.undo());
+    harness.app.select_feature("Firmicutes");
+    wait(&mut harness);
+    assert!(!harness.app.can_undo(), "selecting a feature is not a step");
+
+    let (mode, plot) = (harness.app.mode, harness.app.plot_kind());
+    let other = *PlotKind::available(mode)
+        .iter()
+        .find(|kind| **kind != plot)
+        .unwrap();
+    harness.app.set_plot_kind(other);
+    wait(&mut harness);
+    assert!(harness.app.can_undo() && !harness.app.can_redo());
+    // Two changes made together: one step.
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_p_value_filter(Some(0.01));
+    wait(&mut harness);
+    let filtered = harness.app.feature_table().len();
+
+    assert!(harness.app.undo());
+    wait(&mut harness);
+    assert_eq!((harness.app.mode, harness.app.plot_kind()), (mode, other));
+    assert!(harness.app.undo());
+    wait(&mut harness);
+    assert_eq!((harness.app.mode, harness.app.plot_kind()), (mode, plot));
+    assert!(!harness.app.can_undo());
+    assert!(harness.app.can_redo(), "undoing is not a change");
+
+    assert!(harness.app.redo());
+    wait(&mut harness);
+    assert_eq!(harness.app.plot_kind(), other);
+    assert!(harness.app.redo());
+    wait(&mut harness);
+    assert_eq!(harness.app.mode, Mode::MultipleGroups);
+    assert_eq!(harness.app.feature_table().len(), filtered);
+    assert!(!harness.app.can_redo());
+
+    // A change after an undo: nothing to redo.
+    assert!(harness.app.undo());
+    wait(&mut harness);
+    harness.app.set_p_value_filter(Some(0.5));
+    wait(&mut harness);
+    assert!(harness.app.can_undo() && !harness.app.can_redo());
+
+    // Other data: nothing of the old data to go back to.
+    harness.app.load_profile(
+        "Enterotypes.profile.spf",
+        &example("EnterotypesArumugam/Enterotypes.profile.spf"),
+    );
+    wait(&mut harness);
+    assert!(!harness.app.can_undo() && !harness.app.can_redo());
+}
+
+/// Edit > Copy feature statistics: the headings and the row of the results
+/// table for the selected feature, without the columns of each sample.
+#[test]
+fn feature_statistics_are_the_row_of_the_results_table() {
+    let mut harness = Harness::new();
+    harness.settle();
+    assert_eq!(harness.app.feature_statistics(), None);
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    harness.app.select_feature("Firmicutes");
+    harness.settle();
+    let text = harness
+        .app
+        .copy_feature_statistics(&harness.renderer.ctx)
+        .unwrap();
+    let lines: Vec<Vec<&str>> = text.lines().map(|l| l.split('\t').collect()).collect();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].len(), lines[1].len());
+    assert_eq!(lines[1][0], "Firmicutes");
+    assert_eq!(lines[0].last(), Some(&"Note"));
+    for heading in ["p-values", "p-values (corrected)", "95.0% lower CI"] {
+        assert!(lines[0].contains(&heading), "{heading} in {:?}", lines[0]);
+    }
+    // The same cells as the results table has for the feature.
+    let table = harness.app.results_table();
+    let row = table.rows.iter().find(|r| r[0] == "Firmicutes").unwrap();
+    assert_eq!(lines[1][..], row[..lines[1].len()]);
+    assert!(
+        table.headings.len() > lines[0].len(),
+        "sample columns left out"
+    );
+}
+
+/// The Results table shows the statistics of the features; the columns of
+/// each sample are added by "Show sample specific results". The table
+/// that is downloaded has them either way.
+#[test]
+fn the_results_table_hides_the_sample_columns_until_asked() {
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    let all = harness.app.results_table().headings.clone();
+    let shown = harness.app.results_table_headings();
+    assert_eq!(shown.last().map(String::as_str), Some("Note"));
+    assert!(shown.len() < all.len());
+    assert_eq!(shown[..], all[..shown.len()]);
+    harness.screenshot("results_table_without_samples");
+    harness.app.set_results_sample_columns(true);
+    harness.settle();
+    assert_eq!(harness.app.results_table_headings(), all);
+    harness.screenshot("results_table_with_samples");
+}
+
+/// The table buttons of the Statistics frame (Results table, Community
+/// table, ANCOM table) show their table and bring its tab to the front,
+/// also when it is already shown behind another tab.
+#[test]
+fn a_table_button_brings_its_table_to_the_front() {
+    use stamp_gui::layout::{is_in_front, Frame};
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    assert!(is_in_front(harness.app.layout(), Frame::Results));
+    harness.app.open_frame(Frame::Community);
+    harness.settle();
+    assert!(harness.app.frame_shown(Frame::Community));
+    assert!(is_in_front(harness.app.layout(), Frame::Community));
+    assert!(!is_in_front(harness.app.layout(), Frame::Results));
+    // Shown, but behind the Community table.
+    harness.app.open_frame(Frame::Results);
+    harness.settle();
+    assert!(is_in_front(harness.app.layout(), Frame::Results));
+    harness.app.open_frame(Frame::Ancom);
+    harness.settle();
+    assert!(is_in_front(harness.app.layout(), Frame::Ancom));
+    harness.app.open_frame(Frame::Community);
+    harness.settle();
+    assert!(is_in_front(harness.app.layout(), Frame::Community));
+}
+
+/// The search box of the Feature table shows the features whose name
+/// contains what is typed, whatever its case.
+#[test]
+fn the_feature_table_is_searched_by_name() {
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    let all = harness.app.feature_table().len();
+    harness.app.set_feature_search(" BACT ");
+    harness.settle();
+    let found: Vec<String> = harness
+        .app
+        .feature_table()
+        .iter()
+        .map(|row| row.feature.clone())
+        .collect();
+    assert!(!found.is_empty() && found.len() < all);
+    assert!(found.iter().all(|f| f.to_lowercase().contains("bact")));
+    assert!(found.contains(&"Bacteroidetes".to_string()));
+    harness.screenshot("feature_search");
+    harness.app.set_feature_search("no such feature");
+    harness.settle();
+    assert!(harness.app.feature_table().is_empty());
+    harness.screenshot("feature_search_none");
+    harness.app.set_feature_search("");
+    assert_eq!(harness.app.feature_table().len(), all);
 }
 
 /// STAMP starts with Profile and groups and Statistics as tabs on the left,
@@ -5063,9 +5279,9 @@ fn arrow_keys_move_through_the_feature_table() {
     let before = selected(&harness);
     key(&mut harness, egui::Key::ArrowDown);
     assert_eq!(selected(&harness), before);
-    // The second row of the body: below the checkbox, the separator and
-    // the heading.
-    let second = egui::pos2(table.min.x + 40.0, table.min.y + 74.0);
+    // The second row of the body: below the checkbox, the search box, the
+    // separator and the heading.
+    let second = egui::pos2(table.min.x + 40.0, table.min.y + 97.0);
     let app = &mut harness.app;
     harness.renderer.click(second, |ui| app.draw(ui));
     harness.settle();

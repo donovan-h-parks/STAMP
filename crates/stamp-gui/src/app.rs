@@ -971,6 +971,10 @@ mod shortcut {
     pub const GROUPS: KeyboardShortcut = command(Key::L);
     pub const METADATA: KeyboardShortcut = command(Key::M);
     pub const RESULTS: KeyboardShortcut = command(Key::T);
+    pub const UNDO: KeyboardShortcut = command(Key::Z);
+    pub const REDO: KeyboardShortcut =
+        KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
+    pub const REDO_Y: KeyboardShortcut = command(Key::Y);
 }
 
 /// A profile in another format that is being opened: the file, and what
@@ -1234,7 +1238,7 @@ pub struct StampApp {
     /// The same for the feature table, which also depends on whether only
     /// active features are shown.
     feature_rows_version: u64,
-    feature_order: Cached<(u64, bool, SortState), Vec<usize>>,
+    feature_order: Cached<(u64, bool, SortState, String), Vec<usize>>,
     /// The last highlighting choices, for the session generation, mode and
     /// level they were found for.
     highlight_cache: Cached<(u64, Mode, String), Vec<String>>,
@@ -1325,6 +1329,15 @@ pub struct StampApp {
     /// it uses (profile level, samples, groups, numeric field), so that
     /// undoing the analysis it sets up undoes those choices too.
     wizard_before: Option<AssistantSnapshot>,
+    /// The changes that Edit > Undo and Redo step through.
+    history: History,
+    /// What is typed in the search box of the Feature table.
+    feature_search: String,
+    /// Whether the Results table shows the columns of each sample.
+    results_sample_columns: bool,
+    /// A frame to bring to the front of its tabs when the frames are next
+    /// drawn (the layout is out of reach while they are being drawn).
+    front_wanted: Option<Frame>,
     /// Scroll the Feature table to the selected feature, chosen elsewhere
     /// (the analysis wizard, the assistant).
     scroll_to_selected: std::cell::Cell<bool>,
@@ -1351,6 +1364,50 @@ struct AssistantSnapshot {
     custom_plots: Vec<std::sync::Arc<crate::plots::CustomPlot>>,
     shown_custom: usize,
 }
+
+impl AssistantSnapshot {
+    /// Whether nothing that Undo steps through differs. The selected
+    /// feature is put back by Undo, but selecting one is not a step.
+    fn same_settings(&self, other: &AssistantSnapshot) -> bool {
+        self.mode == other.mode
+            && self.plot_kinds == other.plot_kinds
+            && self.plot_settings == other.plot_settings
+            && self.filters == other.filters
+            && self.analysis == other.analysis
+            && self.group_colors == other.group_colors
+            && self.other_samples_color == other.other_samples_color
+            && self.switched_off == other.switched_off
+            && self.shown_custom == other.shown_custom
+            && self.custom_plots.len() == other.custom_plots.len()
+            && self
+                .custom_plots
+                .iter()
+                .zip(&other.custom_plots)
+                .all(|(a, b)| std::sync::Arc::ptr_eq(a, b))
+    }
+}
+
+/// The changes to the analysis and the plot that Edit > Undo and Redo step
+/// through. Changes are noticed by comparing how things are with how they
+/// were when last looked at, so every control and the assistant are
+/// covered without each having to say what it changed.
+#[derive(Default)]
+struct History {
+    /// How things were before each step, most recent last.
+    undo: Vec<AssistantSnapshot>,
+    /// What was undone, most recent last.
+    redo: Vec<AssistantSnapshot>,
+    /// How things were when last looked at.
+    tracked: Option<AssistantSnapshot>,
+    /// Changes before this time (in seconds) belong to the step last
+    /// begun: a number being typed or dragged is one step.
+    merge_until: f64,
+    /// The time when last looked at.
+    now: f64,
+}
+
+/// Changes less than this many seconds apart are one step of Undo.
+const UNDO_MERGE_SECONDS: f64 = 0.75;
 
 /// The settings of the analyses that the assistant can change.
 #[derive(Clone, PartialEq)]
@@ -1559,6 +1616,10 @@ impl StampApp {
             plot_placement: None,
             assistant: assistant::State::default(),
             assistant_undo: Vec::new(),
+            history: History::default(),
+            feature_search: String::new(),
+            results_sample_columns: false,
+            front_wanted: None,
             wizard_before: None,
             scroll_to_selected: std::cell::Cell::new(false),
             layout: layout::default_tree(),
@@ -2476,6 +2537,15 @@ impl StampApp {
         if pressed(&shortcut::EXIT) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        // A text field that is being typed in has an undo of its own.
+        if !ctx.egui_wants_keyboard_input() {
+            // Redo first: its keys include those of Undo.
+            if pressed(&shortcut::REDO) || pressed(&shortcut::REDO_Y) {
+                self.redo();
+            } else if pressed(&shortcut::UNDO) {
+                self.undo();
+            }
+        }
     }
 
     /// Switch the p-value filter of every analysis on, at a level, or off.
@@ -2769,6 +2839,88 @@ impl StampApp {
         let Some(snapshot) = self.assistant_undo.pop() else {
             return false;
         };
+        self.restore_snapshot(snapshot);
+        true
+    }
+
+    /// Look for a change since the last frame, for Edit > Undo.
+    fn track_changes(&mut self, ctx: &egui::Context) {
+        if self.session.tree.is_none() {
+            return;
+        }
+        self.history.now = ctx.input(|i| i.time);
+        // A slider being dragged is one change, seen when it is let go.
+        if !ctx.input(|i| i.pointer.any_down()) {
+            self.note_change();
+        }
+    }
+
+    /// Begin a step of Undo if the analysis or the plot is not as it was
+    /// when last looked at.
+    fn note_change(&mut self) {
+        let current = self.snapshot();
+        let changed = self
+            .history
+            .tracked
+            .as_ref()
+            .is_some_and(|tracked| !tracked.same_settings(&current));
+        let before = self.history.tracked.replace(current);
+        if !changed {
+            return;
+        }
+        if self.history.now > self.history.merge_until {
+            self.history.undo.extend(before);
+            if self.history.undo.len() > MAX_ASSISTANT_UNDO {
+                self.history.undo.remove(0);
+            }
+        }
+        self.history.redo.clear();
+        self.history.merge_until = self.history.now + UNDO_MERGE_SECONDS;
+    }
+
+    /// Whether there is a change to the analysis or the plot to undo.
+    pub fn can_undo(&self) -> bool {
+        !self.history.undo.is_empty()
+    }
+
+    /// Whether a change has been undone and can be made again.
+    pub fn can_redo(&self) -> bool {
+        !self.history.redo.is_empty()
+    }
+
+    /// Edit > Undo: put the analysis and the plot back as they were before
+    /// the last change to them. False if there is nothing to undo.
+    pub fn undo(&mut self) -> bool {
+        self.note_change();
+        let Some(before) = self.history.undo.pop() else {
+            return false;
+        };
+        self.history.redo.push(self.snapshot());
+        self.step_to(before);
+        true
+    }
+
+    /// Edit > Redo: make the change last undone again. False if there is
+    /// none.
+    pub fn redo(&mut self) -> bool {
+        self.note_change();
+        let Some(after) = self.history.redo.pop() else {
+            return false;
+        };
+        self.history.undo.push(self.snapshot());
+        self.step_to(after);
+        true
+    }
+
+    /// Go to a step of the history, without that counting as a change.
+    fn step_to(&mut self, snapshot: AssistantSnapshot) {
+        self.restore_snapshot(snapshot);
+        self.history.tracked = Some(self.snapshot());
+        self.history.merge_until = f64::NEG_INFINITY;
+    }
+
+    /// Put the analysis and the plots back as a snapshot has them.
+    fn restore_snapshot(&mut self, snapshot: AssistantSnapshot) {
         self.mode = snapshot.mode;
         self.plot_kinds = snapshot.plot_kinds;
         self.plot_settings = snapshot.plot_settings;
@@ -2792,7 +2944,6 @@ impl StampApp {
         self.session.shown_custom = snapshot.shown_custom;
         self.apply_filters();
         self.view_dirty = true;
-        true
     }
 
     /// Hand the window a request from the assistant, as the server does.
@@ -2924,7 +3075,40 @@ impl StampApp {
         &self.figure
     }
 
-    /// The results table as shown: the rows that pass the filters.
+    /// Show the columns of each sample in the Results table, as ticking
+    /// "Show sample specific results" does, or hide them.
+    pub fn set_results_sample_columns(&mut self, shown: bool) {
+        self.results_sample_columns = shown;
+    }
+
+    /// The headings of the columns the Results table shows: without those
+    /// of each sample unless they were asked for.
+    pub fn results_table_headings(&mut self) -> Vec<String> {
+        let columns = self.results_columns();
+        self.results_table().headings[..columns].to_vec()
+    }
+
+    /// How many columns of the results table are of the features (up to
+    /// the note); those after them are of each sample.
+    fn feature_columns(&self) -> usize {
+        let headings = &self.table.headings;
+        headings
+            .iter()
+            .position(|heading| heading == "Note")
+            .map_or(headings.len(), |note| note + 1)
+    }
+
+    /// How many columns of the results table are shown.
+    fn results_columns(&self) -> usize {
+        if self.results_sample_columns {
+            self.table.headings.len()
+        } else {
+            self.feature_columns()
+        }
+    }
+
+    /// The results table: the rows that pass the filters, with every
+    /// column (the Results table hides those of each sample unless asked).
     pub fn results_table(&mut self) -> &Table {
         while self.table_pending.is_some() {
             self.continue_table(f64::INFINITY);
@@ -3055,11 +3239,13 @@ impl StampApp {
             .feature_rows
             .iter()
             .filter(|row| row.active || !self.show_only_active_features)
+            .filter(|row| matches_search(&row.feature, &self.feature_search))
             .collect();
         let key = (
             self.feature_rows_version,
             self.show_only_active_features,
             self.feature_sort,
+            self.feature_search.clone(),
         );
         let mut cache = self.feature_order.borrow_mut();
         if cache.as_ref().is_none_or(|(cached, _)| *cached != key) {
@@ -3070,6 +3256,13 @@ impl StampApp {
         }
         let (_, order) = cache.as_ref().expect("just filled");
         order.iter().map(|&index| rows[index]).collect()
+    }
+
+    /// Show only the features whose name contains this text, whatever its
+    /// case, in the Feature table, as typing in its search box does. Empty
+    /// text shows every feature.
+    pub fn set_feature_search(&mut self, text: &str) {
+        self.feature_search = text.to_string();
     }
 
     /// Sort the feature table by a column, as clicking its heading does;
@@ -3164,6 +3357,7 @@ impl StampApp {
             Ok(()) => {
                 // Changes to another dataset cannot be undone in this one.
                 self.assistant_undo.clear();
+                self.history = History::default();
                 self.wizard_before = None;
                 self.filters = starting_filters();
                 self.selections = Default::default();
@@ -3201,6 +3395,7 @@ impl StampApp {
         self.session.load_metadata(name, text)?;
         // Changes made with other metadata cannot be undone with this.
         self.assistant_undo.clear();
+        self.history = History::default();
         self.wizard_before = None;
         self.mode = Mode::TwoGroups;
         if !self.session.warnings.is_empty() {
@@ -3247,9 +3442,11 @@ impl StampApp {
 
     /// Settings the glacier-fed stream example starts with: the comparison
     /// the two reaches of each stream were sampled for. Families, the
-    /// samples grouped by reach, downstream against upstream with a
-    /// Wilcoxon signed-rank test that pairs the two samples of a glacier,
-    /// and the Benjamini-Hochberg correction for the 1,392 named families.
+    /// samples grouped by reach, downstream against upstream with the
+    /// Mann-Whitney U test, and the Benjamini-Hochberg correction for the
+    /// 1,392 named families. Like any data, it starts unpaired: choosing
+    /// *Glacier* in "Samples paired by" pairs the two samples of each
+    /// stream and turns the test into the Wilcoxon signed-rank test.
     /// Correlations are with pH.
     fn glacier_settings(&mut self) {
         use stamp_core::stats::correction::Correction;
@@ -3259,9 +3456,8 @@ impl StampApp {
         session.set_group_field("Reach");
         session.groups.group1 = "Downstream".to_string();
         session.groups.group2 = Some("Upstream".to_string());
-        session.groups.analysis.test = GroupTest::WilcoxonSignedRank;
+        session.groups.analysis.test = GroupTest::MannWhitney;
         session.groups.analysis.correction = Correction::BenjaminiHochberg;
-        session.groups.pair_field = Some("Glacier".to_string());
         session.correlation.field = Some("pH".to_string());
         session.invalidate_all();
         self.apply_filters();
@@ -3324,6 +3520,55 @@ impl StampApp {
             },
             ctx,
         );
+    }
+
+    /// Put the name of the selected feature on the clipboard, and return
+    /// it; `None`, and nothing copied, when no feature is selected.
+    pub fn copy_feature_name(&self, ctx: &egui::Context) -> Option<String> {
+        let name = self.session.selected_feature.clone()?;
+        ctx.copy_text(name.clone());
+        Some(name)
+    }
+
+    /// The statistics of the selected feature as two lines of tab-separated
+    /// text, headings then values: the columns of the results table up to
+    /// its note, without those of each sample. `None` when no feature is
+    /// selected or the analysis has no result for it.
+    pub fn feature_statistics(&self) -> Option<String> {
+        let feature = self.session.selected_feature.as_deref()?;
+        let s = &self.session;
+        macro_rules! row {
+            ($output:expr) => {
+                $output
+                    .as_ref()?
+                    .1
+                    .rows
+                    .iter()
+                    .position(|row| row.feature == feature)?
+            };
+        }
+        let row = match self.mode {
+            Mode::TwoSamples => row!(s.samples.output),
+            Mode::TwoGroups => row!(s.groups.output),
+            Mode::MultipleGroups => row!(s.multi.output),
+            Mode::Correlation => row!(s.correlation.output),
+        };
+        let table = self.results_table_part(&[row]);
+        let values = table.rows.first()?;
+        let columns = table
+            .headings
+            .iter()
+            .position(|heading| heading == "Note")
+            .map_or(table.headings.len(), |note| note + 1);
+        let line = |cells: &[String]| cells[..columns.min(cells.len())].join("\t");
+        Some(format!("{}\n{}", line(&table.headings), line(values)))
+    }
+
+    /// Put [`Self::feature_statistics`] on the clipboard, and return it.
+    pub fn copy_feature_statistics(&self, ctx: &egui::Context) -> Option<String> {
+        let text = self.feature_statistics()?;
+        ctx.copy_text(text.clone());
+        Some(text)
     }
 
     /// Act on files that have been opened or converted since the last frame.
@@ -3750,6 +3995,7 @@ impl StampApp {
     /// Draw the whole interface for one frame.
     pub fn draw(&mut self, ui: &mut egui::Ui) {
         self.handle_file_events(&ui.ctx().clone());
+        self.track_changes(&ui.ctx().clone());
         self.handle_shortcuts(ui.ctx());
         self.serve_assistant(&ui.ctx().clone());
         if self.keep_choices_valid() {
@@ -3846,6 +4092,13 @@ impl StampApp {
         }
     }
 
+    /// Show a frame and bring it to the front of the tabs it shares its
+    /// place with, as the table buttons of the Statistics frame do.
+    pub fn open_frame(&mut self, frame: Frame) {
+        self.show_frame(frame, true);
+        self.front_wanted = Some(frame);
+    }
+
     /// The arrangement of the frames.
     pub fn layout(&self) -> &egui_tiles::Tree<Frame> {
         &self.layout
@@ -3891,6 +4144,9 @@ impl StampApp {
         layout::sync_visibility(&mut tree, started, |frame| self.frame_shown(frame));
         if !started && self.frame_shown(Frame::Metadata) {
             layout::bring_to_front(&mut tree, Frame::Metadata);
+        }
+        if let Some(frame) = self.front_wanted.take() {
+            layout::bring_to_front(&mut tree, frame);
         }
         if std::mem::take(&mut self.fit_layout) {
             let width = analysis_buttons_width(ui.ctx());
@@ -4041,6 +4297,64 @@ impl StampApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
+            ui.menu_button("Edit", |ui| {
+                let undo = item(
+                    icons::ARROW_COUNTER_CLOCKWISE,
+                    "Undo",
+                    Some(&shortcut::UNDO),
+                );
+                if ui
+                    .add_enabled(self.can_undo(), undo)
+                    .on_hover_text(
+                        "Put the analysis and the plot back as they were before the last change",
+                    )
+                    .clicked()
+                {
+                    self.undo();
+                }
+                let redo = item(icons::ARROW_CLOCKWISE, "Redo", Some(&shortcut::REDO));
+                if ui
+                    .add_enabled(self.can_redo(), redo)
+                    .on_hover_text("Make the change last undone again")
+                    .clicked()
+                {
+                    self.redo();
+                }
+                ui.separator();
+                let image = ui
+                    .add_enabled(
+                        self.session.tree.is_some(),
+                        egui::Button::new(icons::label(icons::IMAGE, "Copy image")),
+                    )
+                    .on_hover_text("Copy the plot as an image")
+                    .on_disabled_hover_text("Load a profile first");
+                if image.clicked() {
+                    self.copy_plot_image(&ctx);
+                }
+                let name = ui
+                    .add_enabled(
+                        self.session.selected_feature.is_some(),
+                        egui::Button::new(icons::label(icons::TAG, "Copy feature name")),
+                    )
+                    .on_hover_text("Copy the name of the selected feature")
+                    .on_disabled_hover_text("Select a feature first");
+                if name.clicked() {
+                    self.copy_feature_name(&ctx);
+                }
+                let statistics = ui
+                    .add_enabled(
+                        self.feature_statistics().is_some(),
+                        egui::Button::new(icons::label(icons::COPY, "Copy feature statistics")),
+                    )
+                    .on_hover_text(
+                        "Copy the row of the results table for the selected feature, without \
+                         the columns of each sample, to paste into a spreadsheet or a document",
+                    )
+                    .on_disabled_hover_text("Select a feature that has results first");
+                if statistics.clicked() {
+                    self.copy_feature_statistics(&ctx);
+                }
+            });
             ui.menu_button("View", |ui| {
                 // A frame that is shown has its item drawn as selected.
                 let mut toggle =
@@ -4065,11 +4379,12 @@ impl StampApp {
                 );
                 toggle(ui, Frame::ConfigurePlot, icons::PAINT_BRUSH, None);
                 toggle(ui, Frame::Features, icons::LIST, None);
-                toggle(ui, Frame::Results, icons::TABLE, Some(&shortcut::RESULTS));
                 toggle(ui, Frame::Metadata, icons::ROWS, Some(&shortcut::METADATA));
                 toggle(ui, Frame::ProfileTable, icons::GRID_FOUR, None);
-                toggle(ui, Frame::Community, icons::FLASK, None);
-                toggle(ui, Frame::Ancom, icons::FLASK, None);
+                // The tables of results, together and with one icon.
+                toggle(ui, Frame::Results, icons::TABLE, Some(&shortcut::RESULTS));
+                toggle(ui, Frame::Community, icons::TABLE, None);
+                toggle(ui, Frame::Ancom, icons::TABLE, None);
                 ui.separator();
                 toggle(ui, Frame::ClaudeCode, icons::TERMINAL, None);
                 let activity = item(icons::PULSE, "Assistant activity", None)
@@ -4428,9 +4743,24 @@ impl StampApp {
         if self.mode != Mode::TwoSamples && self.session.metadata.is_some() {
             section(ui, "Design", |ui| self.design_section(ui));
         }
-        section(ui, "Statistics", |ui| self.statistics_section(ui));
+        section(ui, "Statistics", |ui| {
+            self.statistics_section(ui);
+            if self.session.tree.is_some() {
+                ui.add_space(2.0);
+                if ui
+                    .button(icons::label(icons::TABLE, "Results table"))
+                    .on_hover_text("Every feature with its statistics")
+                    .clicked()
+                {
+                    self.open_frame(Frame::Results);
+                }
+            }
+        });
         section(ui, "Filtering", |ui| self.filtering_section(ui));
-        section(ui, "Community", |ui| self.community_section(ui));
+        // Two samples are not groups of communities: nothing to test.
+        if self.mode != Mode::TwoSamples {
+            section(ui, "Community", |ui| self.community_section(ui));
+        }
         if matches!(self.mode, Mode::TwoGroups | Mode::MultipleGroups) {
             // Folded away to begin with: an analysis of its own, run when
             // asked for.
@@ -4535,12 +4865,11 @@ impl StampApp {
         }
         ui.add_space(2.0);
         if ui
-            .button(icons::label(icons::FLASK, "ANCOM table"))
+            .button(icons::label(icons::TABLE, "ANCOM table"))
             .on_hover_text("Every feature with its W, whether it differs, and its effect")
             .clicked()
         {
-            self.show_frame(Frame::Ancom, true);
-            layout::bring_to_front(&mut self.layout, Frame::Ancom);
+            self.open_frame(Frame::Ancom);
         }
     }
 
@@ -4749,10 +5078,6 @@ impl StampApp {
             return;
         }
         let mode = self.mode;
-        if mode == Mode::TwoSamples {
-            ui.label(crate::session::NO_COMMUNITY_FOR_SAMPLES);
-            return;
-        }
         let mut settings = self.session.community;
         let paired = self.session.pair_field(mode).is_some();
         let groups = match mode {
@@ -4867,12 +5192,11 @@ impl StampApp {
         }
         ui.add_space(2.0);
         if ui
-            .button(icons::label(icons::FLASK, "Community table"))
+            .button(icons::label(icons::TABLE, "Community table"))
             .on_hover_text("Every community test, with every pair of groups")
             .clicked()
         {
-            self.show_frame(Frame::Community, true);
-            layout::bring_to_front(&mut self.layout, Frame::Community);
+            self.open_frame(Frame::Community);
         }
     }
 
@@ -6096,11 +6420,36 @@ impl StampApp {
             &mut self.show_only_active_features,
             "Show only active features",
         );
+        let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+        let across = egui::Layout::right_to_left(egui::Align::Center);
+        ui.allocate_ui_with_layout(row, across, |ui| {
+            let clear = !self.feature_search.is_empty()
+                && ui
+                    .small_button("\u{d7}")
+                    .on_hover_text("Show every feature")
+                    .clicked();
+            if clear {
+                self.feature_search.clear();
+            }
+            ui.add(
+                egui::TextEdit::singleline(&mut self.feature_search)
+                    .hint_text(icons::label(icons::MAGNIFYING_GLASS, "Find features"))
+                    .desired_width(f32::INFINITY),
+            )
+            .on_hover_text("Show only the features whose name contains this text");
+        });
         ui.separator();
         let mut sort = self.feature_sort;
         let rows = self.feature_table();
         if rows.is_empty() {
-            ui.label("No features to show.");
+            ui.label(if self.feature_search.is_empty() {
+                "No features to show.".to_string()
+            } else {
+                format!(
+                    "No feature contains \u{201c}{}\u{201d}.",
+                    self.feature_search
+                )
+            });
             return;
         }
         let selected = self.session.selected_feature.clone();
@@ -6311,15 +6660,31 @@ impl StampApp {
         let mut sort = self.table_sort;
         let order = self.results_table_order();
         let mut only_active_changed = false;
+        let has_sample_columns = self.feature_columns() < self.table.headings.len();
+        let columns = self.results_columns();
         egui::Frame::NONE.show(ui, |ui| {
             ui.horizontal(|ui| {
                 download = ui
                     .add_enabled(!self.table.rows.is_empty(), egui::Button::new("Download"))
-                    .on_hover_text("Save this table as a tab-separated file")
+                    .on_hover_text(
+                        "Save this table as a tab-separated file, with the columns of each \
+                         sample whether or not they are shown",
+                    )
                     .clicked();
                 only_active_changed = ui
                     .checkbox(&mut self.results_only_active, "Show only active features")
                     .changed();
+                ui.add_enabled(
+                    has_sample_columns,
+                    egui::Checkbox::new(
+                        &mut self.results_sample_columns,
+                        "Show sample specific results",
+                    ),
+                )
+                .on_hover_text(
+                    "Add the columns of each sample: its sequences, those of its parent and \
+                     its proportion",
+                );
                 ui.label(format!("{} features", self.table.rows.len()));
             });
             if let Some(pending) = &self.table_pending {
@@ -6363,14 +6728,16 @@ impl StampApp {
                     .sense(egui::Sense::click())
                     .columns(
                         Column::auto().at_least(70.0).clip(true).resizable(true),
-                        self.table.headings.len(),
+                        columns,
                     )
                     // Only cells in view are drawn: a table of a thousand
                     // samples has thousands of columns, and laying out
                     // the text of all of them in every row slows every
                     // frame.
                     .header(20.0, |mut header| {
-                        for (column, heading) in self.table.headings.iter().enumerate() {
+                        for (column, heading) in
+                            self.table.headings.iter().take(columns).enumerate()
+                        {
                             header.col(|ui| {
                                 if ui.is_rect_visible(ui.max_rect()) {
                                     sort.heading(ui, column, heading);
@@ -6384,7 +6751,7 @@ impl StampApp {
                             row.set_selected(
                                 selected == self.table_features.get(index).map(String::as_str),
                             );
-                            for cell in &self.table.rows[index] {
+                            for cell in self.table.rows[index].iter().take(columns) {
                                 row.col(|ui| {
                                     if ui.is_rect_visible(ui.max_rect()) {
                                         plain_label(ui, shorten_number(cell));
@@ -6751,6 +7118,13 @@ pub(crate) fn ancom_summary_line(result: &stamp_core::stats::ancom::AncomResult)
     }
 }
 
+/// Whether a feature's name contains the text of a search box, whatever
+/// the case of either. Spaces around the text do not count.
+fn matches_search(feature: &str, search: &str) -> bool {
+    let search = search.trim();
+    search.is_empty() || feature.to_lowercase().contains(&search.to_lowercase())
+}
+
 /// The fewest and most permutations of the community tests.
 const MIN_PERMUTATIONS: usize = 9;
 const MAX_PERMUTATIONS: usize = 99_999;
@@ -6781,7 +7155,13 @@ pub(crate) fn community_summary_lines(results: &CommunityResults) -> Vec<String>
             "Paired: permuted and compared within the {subjects} subjects"
         ));
     }
-    lines.extend(results.tests.iter().map(community_plots::groups_test_line));
+    // The number of permutations is in the control above these lines.
+    lines.extend(
+        results
+            .tests
+            .iter()
+            .map(community_plots::groups_test_summary),
+    );
     let pairs = community_plots::pairwise_permanova(results);
     if !pairs.is_empty() {
         let differ = pairs.iter().filter(|p| p.p_value_corrected <= 0.05).count();

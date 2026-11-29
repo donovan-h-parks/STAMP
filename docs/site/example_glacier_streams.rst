@@ -35,8 +35,9 @@ the source repository, with a ``readme.txt`` that says how they were made:
 In the window, **File > Open example data > Glacier-fed streams** opens
 them in the *Two groups* analysis at the Family level, set up for the
 comparison of the reaches made below: downstream against upstream with the
-Wilcoxon signed-rank test, the samples paired by ``Glacier``, and the
-Benjamini-Hochberg correction.
+Mann-Whitney U test and the Benjamini-Hochberg correction. Like any data,
+they open unpaired (*Samples paired by: Not paired*) and unadjusted
+(*Adjust for: None*); the pairing by ``Glacier`` is chosen below.
 
 .. important::
 
@@ -150,8 +151,9 @@ belong together::
 
 STAMP reports ``Paired by Glacier: 73 pairs; 12 samples without a partner
 left out``. In the window, choose *Glacier* in **Samples paired by** (the
-Design section of the Statistics frame): the test list then offers the
-paired tests.
+Design section of the Statistics frame): the Mann-Whitney U test the
+example opens with becomes the Wilcoxon signed-rank test, and the test
+list then offers the paired tests.
 
 .. figure:: images/glacier_reach_families.png
    :width: 100%

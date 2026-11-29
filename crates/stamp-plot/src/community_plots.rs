@@ -451,6 +451,17 @@ pub use stamp_core::stats::community::permanova_r2;
 /// The outcome of a test of all the groups as a line of text. PERMANOVA
 /// also gives R squared, the size of the difference its p-value is about.
 pub fn groups_test_line(test: &GroupsTest) -> String {
+    let line = groups_test_summary(test);
+    if test.result.statistic.is_nan() {
+        line
+    } else {
+        format!("{line} ({} permutations)", test.result.permutations)
+    }
+}
+
+/// [`groups_test_line`] without the number of permutations, for where that
+/// number is shown beside it (the Statistics panel).
+pub fn groups_test_summary(test: &GroupsTest) -> String {
     let (name, result) = (test.test.name(), &test.result);
     if result.statistic.is_nan() {
         format!("{name}: needs at least two groups, and more samples than groups")
@@ -460,11 +471,10 @@ pub fn groups_test_line(test: &GroupsTest) -> String {
             .map(|r2| format!(", R\u{b2} = {r2:.3}"))
             .unwrap_or_default();
         format!(
-            "{name}: {} = {:.3}{size}, p = {} ({} permutations)",
+            "{name}: {} = {:.3}{size}, p = {}",
             test.test.statistic_name(),
             result.statistic,
             format_p_value(result.p_value, -15),
-            result.permutations
         )
     }
 }

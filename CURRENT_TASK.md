@@ -6,7 +6,40 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-11-30).** Last task: **full review of the unit tests of every
+**Idle (2026-11-30).** Last task: **two small changes to the Community
+section of the Statistics frame** (user). DONE, committed and pushed (2026-11-30). (1) Its
+result lines no longer end "(N permutations)" (the number is in the
+Permutations control above them; plots and the command line keep it):
+`groups_test_summary` in `crates/stamp-plot/src/community_plots.rs`, used by
+`community_summary_lines` in `crates/stamp-gui/src/app.rs`. (2) The section
+is not shown for two samples (`app.rs`, where the sections are drawn).
+Docs: `analyses.rst`, `main_window.rst`, image `gui_community.png`. fmt,
+clippy, `cargo test --workspace --release` and Sphinx clean.
+Then (user): an **Edit menu** between File and View with Undo, Redo, Copy
+image (was Assistant > Copy plot image), Copy feature name and Copy feature
+statistics; a **Find features** box in the Feature table; the **Results
+table hides the columns of each sample** until "Show sample specific
+results" is ticked; a **Results table button** in the Statistics section,
+and the three table buttons bring their tab to the front
+(`StampApp::open_frame`, `front_wanted`). DONE, committed and pushed (2026-11-30). Code:
+`app.rs` (`History`, `track_changes`, `undo`, `redo`, `feature_statistics`,
+`matches_search`, `results_columns`), `icons.rs` (three icons; font subset
+rebuilt with `scripts/icons/subset.sh`), `assistant/window.rs`. Tests in
+`tests/ui.rs`. Docs: `main_window.rst`, `assistant.rst`, NEW_FEATURES, the
+`gui_*` images the tests render. Six images the tests do not reproduce
+(`gui_configure_plot`, `gui_correction_info`, `gui_custom_plot`,
+`gui_metadata_table`, `gui_profile_table`, `gui_select_features`) still
+show the old window.
+
+Then (user): **data start unpaired and unadjusted**. The glacier example
+no longer opens paired by Glacier with the Wilcoxon signed-rank test: it
+opens with the Mann-Whitney U test and *Not paired* (`glacier_settings` in
+`app.rs`); new metadata also clears the pair field of multiple groups
+(`Session::load_metadata`; it cleared only that of two groups). Test
+`glacier_example_loads_with_its_own_settings`; docs
+`example_glacier_streams.rst`, NEW_FEATURES. Committed and pushed (2026-11-30).
+
+Before that: **full review of the unit tests of every
 statistical method** (user: validate every method against a trusted source,
 R > R packages > SciPy/Matplotlib > scikit-bio > authors' implementation;
 four kinds of data; the glacier data; flag sources that look wrong). DONE,

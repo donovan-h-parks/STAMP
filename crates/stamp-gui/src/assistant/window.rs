@@ -65,17 +65,8 @@ pub(crate) fn menu(app: &mut StampApp, ui: &mut egui::Ui) {
         app.show_notice(
             "A description of the session, the plot and the top results is on the clipboard.\n\
              Paste it into a chat with an AI assistant and ask your question. To include the \
-             plot itself, also use Copy plot image and paste that too.",
+             plot itself, also use Edit > Copy image and paste that too.",
         );
-    }
-    let image = ui
-        .add_enabled(
-            app.session.tree.is_some(),
-            egui::Button::new(icons::label(icons::IMAGE, "Copy plot image")),
-        )
-        .on_hover_text("Copy the plot as an image, to paste into a chat");
-    if image.clicked() {
-        app.copy_plot_image(ui.ctx());
     }
     ui.separator();
     if ui

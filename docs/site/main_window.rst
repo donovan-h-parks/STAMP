@@ -77,6 +77,8 @@ Feature table (right)
 
 The feature table lists every feature with its effect size and p-value.
 Tick *Show only active features* to hide those removed by the filters.
+Type in *Find features* to show only the features with that text in their
+name, whatever its case; the × beside the box shows every feature again.
 Click a feature to show it in the plots of a single feature (bar, box and
 post-hoc plots) and to highlight it in the prevalence-abundance plot. While
 the box plot is shown, Ctrl+click (Cmd+click on a Mac) adds a feature to the
@@ -102,13 +104,17 @@ them, from top to bottom:
 * **Statistics**: the samples or groups compared, the statistical test, the
   confidence interval method and coverage, and the multiple-test correction.
   *Correction info* summarises the correction (for example, the estimated
-  proportion of true null hypotheses for Storey's FDR).
+  proportion of true null hypotheses for Storey's FDR). **Results table**
+  shows the table of every feature with its statistics, in front of the
+  tabs it shares its place with, as **Community table** and **ANCOM table**
+  do for theirs.
 * **Filtering**: which features are *active*, by p-value, number of
   sequences and effect size, or chosen by hand with *Select specific
   features*.
-* **Community**: the tests of whole communities (PERMANOVA, ANOSIM,
-  PERMDISP, the Mantel test, alpha diversity), their distance, treatment of
-  the samples, permutations and diversity test, and their main results;
+* **Community** (not for two samples): the tests of whole communities
+  (PERMANOVA, ANOSIM, PERMDISP, the Mantel test, alpha diversity), their
+  distance, treatment of the samples, permutations and diversity test, and
+  their main results;
   **Community table** lists them all (see :ref:`community-analysis`).
 * **ANCOM** (two groups, multiple groups; folded away until opened): the
   test and significance level of ANCOM, **Run ANCOM**, and the **ANCOM
@@ -167,12 +173,14 @@ bar at the bottom of the window, with a **Cancel** button:
 Tables
 ------
 
-* **View > Results table** (shown when STAMP starts) shows the full results
-  along the bottom of the window: every feature with its hierarchy,
-  statistics and the counts of every sample, as saved by **File > Save
-  results table**. *Show only active
-  features* hides those removed by the filters; **Download** saves the
-  table.
+* **View > Results table** (shown when STAMP starts; also the **Results
+  table** button of the Statistics section) shows the results along the
+  bottom of the window: every feature with its hierarchy and statistics.
+  *Show only active features* hides those removed by the filters. *Show
+  sample specific results* adds the columns of each sample (its sequences,
+  those of its parent and its proportion), which are left out to begin
+  with. **Download** saves the table as **File > Save results table**
+  does, with the columns of each sample whether or not they are shown.
 * **View > Metadata table** shows the metadata along the bottom of the
   window. Untick a sample to leave it out of every analysis, or use the
   filter to tick or untick all samples matching a condition (for example,
@@ -272,6 +280,29 @@ Saving plots
   programs such as Inkscape or Adobe Illustrator. The text of a PDF is real
   text in the plot's font, which is embedded, so it can be searched and
   copied.
+
+**Edit > Copy image** puts the current plot on the clipboard as a picture,
+to paste into a document, a presentation or a chat.
+
+The Edit menu
+-------------
+
+* **Undo** (Ctrl+Z) puts the analysis and the plot back as they were
+  before the last change to them: the kind of analysis, the samples or
+  groups compared, the test and its settings, the filters, the plot and
+  its options, group colours, and samples switched off. **Redo**
+  (Ctrl+Shift+Z or Ctrl+Y) makes the change again. Up to 50 changes are
+  kept; changes made within a moment of each other (a number being typed
+  or dragged) are undone together. Selecting a feature and moving frames
+  are not changes, and loading a profile or metadata file starts afresh.
+  While a text box is being typed in, the keys undo the typing instead.
+* **Copy image** copies the plot, as above.
+* **Copy feature name** puts the name of the selected feature on the
+  clipboard, for example to search for it elsewhere.
+* **Copy feature statistics** puts the selected feature's row of the
+  results table there, with its headings, as tab-separated text that
+  pastes into a spreadsheet as two rows. The columns of each sample are
+  left out.
 
 **View > Send plot to window** opens the current plot in a window of its own,
 so that several plots can be compared side by side. It is a window of
