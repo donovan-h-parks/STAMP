@@ -346,7 +346,7 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 /// mean and multiplied by the square roots of the weights: the space the
 /// response is projected onto. Columns that add nothing (constant, or
 /// combinations of others) are left out.
-fn basis(columns: &[&[f64]], weights: &[f64], start: &[Vec<f64>]) -> Vec<Vec<f64>> {
+pub(crate) fn basis(columns: &[&[f64]], weights: &[f64], start: &[Vec<f64>]) -> Vec<Vec<f64>> {
     let mut found: Vec<Vec<f64>> = Vec::new();
     for column in columns {
         let mean: f64 = column.iter().zip(weights).map(|(x, w)| x * w).sum();
@@ -632,7 +632,7 @@ impl ConstrainedModel {
             permutations,
             current: None,
             overall: None,
-            variables: Vec::new(),
+            margins: None,
         }
     }
 
@@ -651,25 +651,25 @@ impl ConstrainedModel {
 /// The permutation tests of a [`ConstrainedModel`]: of the whole model,
 /// then of each variable given the others, a permutation at a time. The
 /// outcome does not depend on where the run pauses.
+///
+/// Both follow vegan (`anova.cca`, and for the variables `by = "margin"`):
+/// the samples of the response are permuted, taking their weights with them
+/// in CCA, against the explanatory columns as they are. A variable's
+/// statistic is what the model loses without it, per column, over what the
+/// whole model leaves per residual degree of freedom, and every variable is
+/// judged on the same permutations.
 pub struct ConstrainedTestRun {
     data: TestData,
     permutations: usize,
     current: Option<OneTest>,
     overall: Option<ConstrainedTest>,
-    variables: Vec<ConstrainedTest>,
+    margins: Option<Margins>,
 }
 
-/// One test under way: of the columns `tested` given the columns `given`.
+/// The test of the whole model under way.
 struct OneTest {
-    name: String,
-    /// The residuals of the response on the given columns, which are
-    /// permuted.
-    residuals: Vec<Vec<f64>>,
-    given: Vec<Vec<f64>>,
-    tested: Vec<Vec<f64>>,
-    /// Their bases with the samples' own weights.
-    q_given: Vec<Vec<f64>>,
-    q_tested: Vec<Vec<f64>>,
+    /// The basis of the explanatory columns with the samples' own weights.
+    q: Vec<Vec<f64>>,
     df: usize,
     residual_df: usize,
     explained: f64,
@@ -679,57 +679,92 @@ struct OneTest {
     done: usize,
 }
 
+/// The tests of each variable given the others under way.
+struct Margins {
+    /// The bases with the samples' own weights: of every column, and for
+    /// each variable of what it adds to the others.
+    bases: MarginBases,
+    /// The columns each variable adds to the others (its degrees of
+    /// freedom), which permuting the samples does not change.
+    df: Vec<usize>,
+    residual_df: usize,
+    explained: Vec<f64>,
+    observed: Vec<f64>,
+    shuffled: Vec<usize>,
+    as_extreme: Vec<usize>,
+    done: usize,
+}
+
+struct MarginBases {
+    full: Vec<Vec<f64>>,
+    added: Vec<Vec<Vec<f64>>>,
+}
+
 /// Square root of the machine epsilon, the tolerance vegan allows when it
 /// compares permuted statistics with the observed one.
-const EPS: f64 = 1.490_116_119_384_765_6e-8;
+pub(crate) const EPS: f64 = 1.490_116_119_384_765_6e-8;
+
+/// The weights of the samples taken in `order`.
+fn weights_in(data: &TestData, order: &[usize]) -> Vec<f64> {
+    order.iter().map(|&i| data.weights[i]).collect()
+}
 
 impl OneTest {
-    /// The test of `tested` (indices of terms) given the other terms.
-    fn new(data: &TestData, name: String, tested: &[usize]) -> OneTest {
+    fn new(data: &TestData) -> OneTest {
         let n = data.response.len();
-        let mut given = Vec::new();
-        let mut columns = Vec::new();
-        for (t, term) in data.terms.iter().enumerate() {
-            let target = if tested.contains(&t) {
-                &mut columns
-            } else {
-                &mut given
-            };
-            target.extend(term.columns.iter().cloned());
-        }
-        let (q_given, q_tested) = bases(&given, &columns, &data.weights);
-        // The response less what the given columns account for.
-        let b = project(&q_given, &data.response, None);
-        let mut residuals = data.response.clone();
-        for (qm, bm) in q_given.iter().zip(&b) {
-            for (row, &qi) in residuals.iter_mut().zip(qm) {
-                for (x, y) in row.iter_mut().zip(bm) {
-                    *x -= qi * y;
-                }
-            }
-        }
-        let df = q_tested.len();
-        let rank = q_given.len() + df;
-        let residual_df = n.saturating_sub(rank + 1);
-        let total = squares(&data.response);
+        let columns: Vec<&[f64]> = data
+            .terms
+            .iter()
+            .flat_map(|t| t.columns.iter().map(Vec::as_slice))
+            .collect();
+        let q = basis(&columns, &data.weights, &[]);
+        let df = q.len();
+        let residual_df = n.saturating_sub(df + 1);
         let identity: Vec<usize> = (0..n).collect();
-        let (explained_ss, observed) =
-            statistic(&residuals, &q_given, &q_tested, &identity, df, residual_df);
-        OneTest {
-            name,
-            residuals,
-            given,
-            tested: columns,
-            q_given,
-            q_tested,
+        let mut test = OneTest {
+            q,
             df,
             residual_df,
-            explained: explained_ss / total,
-            observed,
+            explained: 0.0,
+            observed: f64::NAN,
             shuffled: identity,
             as_extreme: 0,
             done: 0,
+        };
+        let (explained, observed) = test.statistic(data);
+        test.explained = explained / squares(&data.response);
+        test.observed = observed;
+        test
+    }
+
+    /// What the model accounts for with the samples in their current
+    /// order, and the pseudo-F ratio: that per column over what is left
+    /// per residual degree of freedom.
+    fn statistic(&self, data: &TestData) -> (f64, f64) {
+        if self.df == 0 || self.residual_df == 0 {
+            return (0.0, f64::NAN);
         }
+        let rebuilt;
+        let q = if data.weighted {
+            // The samples take their weights with them, so the columns are
+            // weighted anew.
+            let weights = weights_in(data, &self.shuffled);
+            let columns: Vec<&[f64]> = data
+                .terms
+                .iter()
+                .flat_map(|t| t.columns.iter().map(Vec::as_slice))
+                .collect();
+            rebuilt = basis(&columns, &weights, &[]);
+            &rebuilt
+        } else {
+            &self.q
+        };
+        let fitted = squares(&project(q, &data.response, Some(&self.shuffled)));
+        let left = squares(&data.response) - fitted;
+        (
+            fitted,
+            (fitted / self.df as f64) / (left / self.residual_df as f64),
+        )
     }
 
     fn result(&self, permutations: usize) -> ConstrainedTest {
@@ -739,7 +774,7 @@ impl OneTest {
             (self.as_extreme + 1) as f64 / (permutations + 1) as f64
         };
         ConstrainedTest {
-            name: self.name.clone(),
+            name: String::new(),
             df: self.df,
             explained: self.explained,
             statistic: self.observed,
@@ -749,81 +784,115 @@ impl OneTest {
     }
 }
 
-/// Orthonormal bases of the given columns and of what the tested columns
-/// add to them.
-fn bases(
-    given: &[Vec<f64>],
-    tested: &[Vec<f64>],
-    weights: &[f64],
-) -> (Vec<Vec<f64>>, Vec<Vec<f64>>) {
-    let given_refs: Vec<&[f64]> = given.iter().map(Vec::as_slice).collect();
-    let tested_refs: Vec<&[f64]> = tested.iter().map(Vec::as_slice).collect();
-    let q_given = basis(&given_refs, weights, &[]);
-    let q_tested = basis(&tested_refs, weights, &q_given);
-    (q_given, q_tested)
+impl MarginBases {
+    /// The bases of the terms' columns weighted by `weights`.
+    fn new(data: &TestData, weights: &[f64]) -> MarginBases {
+        let all: Vec<&[f64]> = data
+            .terms
+            .iter()
+            .flat_map(|t| t.columns.iter().map(Vec::as_slice))
+            .collect();
+        let added = (0..data.terms.len())
+            .map(|tested| {
+                let given: Vec<&[f64]> = data
+                    .terms
+                    .iter()
+                    .enumerate()
+                    .filter(|(t, _)| *t != tested)
+                    .flat_map(|(_, t)| t.columns.iter().map(Vec::as_slice))
+                    .collect();
+                let own: Vec<&[f64]> = data.terms[tested]
+                    .columns
+                    .iter()
+                    .map(Vec::as_slice)
+                    .collect();
+                let q_given = basis(&given, weights, &[]);
+                basis(&own, weights, &q_given)
+            })
+            .collect();
+        MarginBases {
+            full: basis(&all, weights, &[]),
+            added,
+        }
+    }
 }
 
-/// The variation the tested columns account for in `residuals` taken in
-/// `order`, and the pseudo-F ratio: what they account for per column over
-/// what is left per residual degree of freedom. The rows are first freed
-/// of what the given columns account for (in the bases given, found for
-/// the permutation).
-fn statistic(
-    residuals: &[Vec<f64>],
-    q_given: &[Vec<f64>],
-    q_tested: &[Vec<f64>],
-    order: &[usize],
-    df: usize,
-    residual_df: usize,
-) -> (f64, f64) {
-    if df == 0 || residual_df == 0 {
-        return (0.0, f64::NAN);
+impl Margins {
+    fn new(data: &TestData) -> Margins {
+        let n = data.response.len();
+        let bases = MarginBases::new(data, &data.weights);
+        let terms = data.terms.len();
+        let mut margins = Margins {
+            df: bases.added.iter().map(Vec::len).collect(),
+            residual_df: n.saturating_sub(bases.full.len() + 1),
+            bases,
+            explained: Vec::new(),
+            observed: Vec::new(),
+            shuffled: (0..n).collect(),
+            as_extreme: vec![0; terms],
+            done: 0,
+        };
+        let total = squares(&data.response);
+        let (added, statistics) = margins.statistics(data);
+        margins.explained = added.iter().map(|a| a / total).collect();
+        margins.observed = statistics;
+        margins
     }
-    let all: f64 = order
-        .iter()
-        .map(|&i| dot(&residuals[i], &residuals[i]))
-        .sum();
-    let given = squares(&project(q_given, residuals, Some(order)));
-    let tested = squares(&project(q_tested, residuals, Some(order)));
-    let left = all - given - tested;
-    let f = (tested / df as f64) / (left / residual_df as f64);
-    (tested, f)
+
+    /// For each variable, with the samples in their current order: what the
+    /// model loses without it, and its pseudo-F ratio (`NaN` for a variable
+    /// that adds nothing to the others, or with no degrees of freedom left).
+    fn statistics(&self, data: &TestData) -> (Vec<f64>, Vec<f64>) {
+        let order = &self.shuffled;
+        let rebuilt;
+        let bases = if data.weighted {
+            rebuilt = MarginBases::new(data, &weights_in(data, order));
+            &rebuilt
+        } else {
+            &self.bases
+        };
+        let fitted = squares(&project(&bases.full, &data.response, Some(order)));
+        let left = squares(&data.response) - fitted;
+        let added: Vec<f64> = bases
+            .added
+            .iter()
+            .map(|q| squares(&project(q, &data.response, Some(order))))
+            .collect();
+        let statistics = added
+            .iter()
+            .zip(&self.df)
+            .map(|(&added, &df)| {
+                if df == 0 || self.residual_df == 0 {
+                    f64::NAN
+                } else {
+                    (added / df as f64) / (left / self.residual_df as f64)
+                }
+            })
+            .collect();
+        (added, statistics)
+    }
+
+    fn results(&self, data: &TestData, permutations: usize) -> Vec<ConstrainedTest> {
+        data.terms
+            .iter()
+            .enumerate()
+            .map(|(t, term)| ConstrainedTest {
+                name: term.name.clone(),
+                df: self.df[t],
+                explained: self.explained[t],
+                statistic: self.observed[t],
+                p_value: if permutations == 0 || self.observed[t].is_nan() {
+                    f64::NAN
+                } else {
+                    (self.as_extreme[t] + 1) as f64 / (permutations + 1) as f64
+                },
+                permutations,
+            })
+            .collect()
+    }
 }
 
 impl ConstrainedTestRun {
-    /// The statistic of `test` with its samples in their current order.
-    fn statistic_of(data: &TestData, test: &OneTest) -> f64 {
-        let rebuilt;
-        let (given, tested) = if data.weighted || !test.given.is_empty() {
-            // The samples take their weights and their values of the given
-            // variables with them (as vegan does), so the bases are found
-            // anew.
-            let order = &test.shuffled;
-            let weights: Vec<f64> = if data.weighted {
-                order.iter().map(|&i| data.weights[i]).collect()
-            } else {
-                data.weights.clone()
-            };
-            let given: Vec<Vec<f64>> = test
-                .given
-                .iter()
-                .map(|column| order.iter().map(|&i| column[i]).collect())
-                .collect();
-            rebuilt = bases(&given, &test.tested, &weights);
-            (&rebuilt.0, &rebuilt.1)
-        } else {
-            (&test.q_given, &test.q_tested)
-        };
-        statistic(
-            &test.residuals,
-            given,
-            tested,
-            &test.shuffled,
-            test.df,
-            test.residual_df,
-        )
-        .1
-    }
     /// Make further permutations, drawing on `rng`, which must be the same
     /// on every call. `pace` is asked before each, with what is being done
     /// and how many of how many permutations are made.
@@ -832,38 +901,17 @@ impl ConstrainedTestRun {
         rng: &mut StampRng,
         pace: &mut dyn FnMut(&str, usize, usize) -> Control,
     ) -> Step<ConstrainedTests> {
-        let terms = self.data.terms.len();
-        loop {
-            // The tests, in order: the whole model, then each variable if
-            // there are several.
-            let next = if self.overall.is_none() {
-                Some(None)
-            } else if terms > 1 && self.variables.len() < terms {
-                Some(Some(self.variables.len()))
-            } else {
-                None
-            };
-            let Some(which) = next else {
-                let Some(overall) = self.overall.clone() else {
-                    unreachable!("the overall test is done first");
-                };
-                return Step::Done(ConstrainedTests {
-                    overall,
-                    variables: self.variables.clone(),
-                });
-            };
-            let data = &self.data;
-            let current = self.current.get_or_insert_with(|| match which {
-                None => OneTest::new(data, String::new(), &(0..terms).collect::<Vec<_>>()),
-                Some(t) => OneTest::new(data, data.terms[t].name.clone(), &[t]),
-            });
-            let label = match which {
-                None => "Permutation test of the model".to_string(),
-                Some(_) => format!("Permutation test of {}", current.name),
-            };
+        let data = &self.data;
+        // The whole model first.
+        if self.overall.is_none() {
+            let current = self.current.get_or_insert_with(|| OneTest::new(data));
             if !current.observed.is_nan() {
                 while current.done < self.permutations {
-                    match pace(&label, current.done, self.permutations) {
+                    match pace(
+                        "Permutation test of the model",
+                        current.done,
+                        self.permutations,
+                    ) {
                         Control::Continue => {}
                         Control::Pause => return Step::Paused,
                         Control::Cancel => return Step::Cancelled,
@@ -871,20 +919,54 @@ impl ConstrainedTestRun {
                     for i in (1..current.shuffled.len()).rev() {
                         current.shuffled.swap(i, random_index(rng, i + 1));
                     }
-                    let f = Self::statistic_of(data, current);
-                    if f >= current.observed - EPS {
+                    if current.statistic(data).1 >= current.observed - EPS {
                         current.as_extreme += 1;
                     }
                     current.done += 1;
                 }
             }
-            let result = current.result(self.permutations);
+            self.overall = Some(current.result(self.permutations));
             self.current = None;
-            match which {
-                None => self.overall = Some(result),
-                Some(_) => self.variables.push(result),
+        }
+        let Some(overall) = self.overall.clone() else {
+            unreachable!("the overall test is done first");
+        };
+        // Then each variable given the others, if there are several, all
+        // on the same permutations.
+        if data.terms.len() < 2 {
+            return Step::Done(ConstrainedTests {
+                overall,
+                variables: Vec::new(),
+            });
+        }
+        let margins = self.margins.get_or_insert_with(|| Margins::new(data));
+        if margins.observed.iter().any(|f| !f.is_nan()) {
+            while margins.done < self.permutations {
+                match pace(
+                    "Permutation tests of the variables",
+                    margins.done,
+                    self.permutations,
+                ) {
+                    Control::Continue => {}
+                    Control::Pause => return Step::Paused,
+                    Control::Cancel => return Step::Cancelled,
+                }
+                for i in (1..margins.shuffled.len()).rev() {
+                    margins.shuffled.swap(i, random_index(rng, i + 1));
+                }
+                let (_, statistics) = margins.statistics(data);
+                for (t, f) in statistics.iter().enumerate() {
+                    if *f >= margins.observed[t] - EPS {
+                        margins.as_extreme[t] += 1;
+                    }
+                }
+                margins.done += 1;
             }
         }
+        Step::Done(ConstrainedTests {
+            overall,
+            variables: margins.results(data, self.permutations),
+        })
     }
 }
 
@@ -1235,43 +1317,101 @@ mod tests {
         assert!(db_rda(&bray_curtis(), &[], 2).is_err());
     }
 
+    /// The statistics of three given permutations (the sample each
+    /// position takes), which the permutation scheme must reproduce: of the
+    /// model as vegan's `permutest`, and of each variable as `anova(...,
+    /// by = "margin")` computes them (from `permutest` of the model with and
+    /// without the variable; see reference_values.R).
+    const PERMUTATIONS: [[usize; 10]; 3] = [
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 0],
+        [9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
+        [2, 0, 1, 5, 3, 4, 8, 6, 7, 9],
+    ];
+
     #[test]
-    fn permuted_statistics_match_vegan() {
+    fn permuted_statistics_of_the_model_match_vegan() {
+        let model = cca(&table(), &[ph(), temp(), site()], 2).unwrap();
+        let mut test = OneTest::new(&model.data);
+        let vegan = [0.906858240189294, 0.558747396641928, 0.726927421587267];
+        for (order, f) in PERMUTATIONS.iter().zip(vegan) {
+            test.shuffled = order.to_vec();
+            close(test.statistic(&model.data).1, f, 1e-9);
+        }
+    }
+
+    #[test]
+    fn permuted_statistics_of_each_variable_match_vegan() {
+        // (model, index of the variable, observed F, F of the permutations)
         let variables = [ph(), temp(), site()];
-        let permutations = [
-            [1usize, 2, 3, 4, 5, 6, 7, 8, 9, 0],
-            [9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
-            [2, 0, 1, 5, 3, 4, 8, 6, 7, 9],
-        ];
         let cases = [
             (
                 cca(&table(), &variables, 2).unwrap(),
-                vec![2],
-                [0.987447069898537, 0.895327578647209, 1.050286936274562],
+                2,
+                0.89532757864721,
+                [0.846866783119933, 0.648711157576304, 0.454159260700984],
             ),
             (
                 cca(&table(), &variables, 2).unwrap(),
-                vec![0],
-                [0.402894741482948, 0.723568047852394, 0.452771736373422],
-            ),
-            (
-                cca(&table(), &variables, 2).unwrap(),
-                vec![0, 1, 2],
-                [0.906858240189294, 0.558747396641928, 0.726927421587267],
+                0,
+                3.91123195668002,
+                [1.07911009375517, 0.627974931474396, 0.757506864728123],
             ),
             (
                 db_rda(&bray_curtis(), &variables, 2).unwrap(),
-                vec![2],
-                [1.24208051086687, 1.35827533792728, 1.77062337765818],
+                2,
+                1.35827533792728,
+                [1.05060548576645, 0.970572454669141, 0.857142140761356],
             ),
         ];
-        for (model, tested, vegan) in cases {
-            let mut test = OneTest::new(&model.data, String::new(), &tested);
-            for (order, f) in permutations.iter().zip(vegan) {
-                test.shuffled = order.to_vec();
-                let ours = ConstrainedTestRun::statistic_of(&model.data, &test);
-                close(ours, f, 1e-9);
+        for (model, variable, observed, vegan) in cases {
+            let mut margins = Margins::new(&model.data);
+            close(margins.observed[variable], observed, 1e-9);
+            for (order, f) in PERMUTATIONS.iter().zip(vegan) {
+                margins.shuffled = order.to_vec();
+                close(margins.statistics(&model.data).1[variable], f, 1e-9);
             }
         }
+    }
+
+    /// Batch is partly nested in Site (every sample of site A is of batch
+    /// p, and no other is), so each has one degree of freedom given the
+    /// other, not two. Permuting the samples must not change that: tested
+    /// against columns that moved with the samples, the permuted statistics
+    /// were nearly all larger than the observed one, and the p-value near 1.
+    #[test]
+    fn nested_variables_keep_their_degrees_of_freedom_when_permuted() {
+        let batch = Variable {
+            name: "Batch".to_string(),
+            values: Values::Categories("pqrprqpqrp".chars().map(|c| c.to_string()).collect()),
+        };
+        let cases = [
+            (
+                db_rda(&bray_curtis(), &[site(), batch.clone()], 2).unwrap(),
+                1.0095588731872,
+                [0.86080875172062, 1.0095588731872, 1.5549460395418],
+            ),
+            (
+                cca(&table(), &[site(), batch.clone()], 2).unwrap(),
+                0.67097656351348,
+                [0.655235933901989, 0.670976563513487, 0.942179840816394],
+            ),
+        ];
+        for (model, observed, vegan) in cases {
+            let mut margins = Margins::new(&model.data);
+            assert_eq!(margins.df, [1, 1]);
+            assert_eq!(margins.residual_df, 6);
+            close(margins.observed[0], observed, 1e-9);
+            for (order, f) in PERMUTATIONS.iter().zip(vegan) {
+                margins.shuffled = order.to_vec();
+                close(margins.statistics(&model.data).1[0], f, 1e-9);
+            }
+        }
+        // The p-values are no longer pinned at one.
+        let model = db_rda(&bray_curtis(), &[site(), batch], 2).unwrap();
+        let tests = model.tests(199, &mut rng_from_seed(1));
+        assert!(
+            tests.variables.iter().all(|t| t.p_value < 0.95),
+            "{tests:?}"
+        );
     }
 }

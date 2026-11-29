@@ -5,6 +5,7 @@
 
 use super::ancom::AncomResult;
 use super::co_occurrence::{CoOccurrence, Partner};
+use super::community_analysis::{marginal_label, CommunityResults};
 use super::correlation::CorrelationMethod;
 use super::post_hoc::PostHocResult;
 use super::results::{
@@ -677,6 +678,143 @@ pub fn post_hoc_table(feature: &str, result: &PostHocResult, coverage: f64) -> T
         })
         .collect();
     Table { headings, rows }
+}
+
+/// Headings of the community results table ([`community_table`]).
+pub const COMMUNITY_HEADINGS: [&str; 10] = [
+    "Measure",
+    "Test",
+    "Comparison",
+    "Statistic",
+    "Value",
+    "R-squared",
+    "p-value",
+    "p-value (Holm)",
+    "Permutations",
+    "Note",
+];
+
+/// Table of the community analysis: the tests of composition (of all the
+/// groups, of each pair of groups, the Mantel test and the multi-factor
+/// PERMANOVA), then the test of each diversity measure. Cells that do not
+/// apply are empty.
+pub fn community_table(results: &CommunityResults) -> Table {
+    let number = |value: f64| {
+        if value.is_nan() {
+            String::new()
+        } else {
+            num(value)
+        }
+    };
+    let optional = |value: Option<f64>| value.map_or(String::new(), number);
+    let distance = format!("{} distance", results.settings.distance.name());
+    let permutations = results.settings.permutations.to_string();
+    let undefined = |statistic: f64, why: &str| {
+        if statistic.is_nan() {
+            why.to_string()
+        } else {
+            String::new()
+        }
+    };
+    let mut rows = Vec::new();
+    for test in &results.tests {
+        rows.push(vec![
+            distance.clone(),
+            test.test.name().to_string(),
+            "All groups".to_string(),
+            test.test.statistic_name().to_string(),
+            number(test.result.statistic),
+            optional(test.r2),
+            number(test.result.p_value),
+            String::new(),
+            permutations.clone(),
+            undefined(
+                test.result.statistic,
+                "Needs at least two groups, and more samples than groups",
+            ),
+        ]);
+    }
+    for pair in &results.pairwise {
+        rows.push(vec![
+            distance.clone(),
+            pair.test.name().to_string(),
+            format!(
+                "{} vs {}",
+                results.groups[pair.first], results.groups[pair.second]
+            ),
+            pair.test.statistic_name().to_string(),
+            number(pair.result.statistic),
+            optional(pair.r2),
+            number(pair.result.p_value),
+            number(pair.p_value_corrected),
+            permutations.clone(),
+            undefined(pair.result.statistic, "Too few samples"),
+        ]);
+    }
+    if let Some(mantel) = &results.mantel {
+        rows.push(vec![
+            distance.clone(),
+            "Mantel test".to_string(),
+            format!("Difference in {}", results.field),
+            results.settings.correlation.coefficient_name().to_string(),
+            number(mantel.statistic),
+            String::new(),
+            number(mantel.p_value),
+            String::new(),
+            permutations.clone(),
+            if mantel.statistic.is_nan() {
+                "Needs at least three samples whose distances vary".to_string()
+            } else if results.adjusted_for.is_empty() {
+                String::new()
+            } else {
+                "Not adjusted for the covariates".to_string()
+            },
+        ]);
+    }
+    if let Some(model) = &results.model {
+        for term in &model.terms {
+            rows.push(vec![
+                distance.clone(),
+                "PERMANOVA (multi-factor)".to_string(),
+                marginal_label(term),
+                "pseudo-F".to_string(),
+                number(term.statistic),
+                number(term.r2),
+                number(term.p_value),
+                String::new(),
+                permutations.clone(),
+                undefined(
+                    term.statistic,
+                    "Adds nothing to the other variables, or too few samples",
+                ),
+            ]);
+        }
+    }
+    let comparison = if results.groups.is_empty() {
+        results.field.clone()
+    } else {
+        "All groups".to_string()
+    };
+    for test in &results.diversity {
+        rows.push(vec![
+            test.metric.name().to_string(),
+            test.test.clone(),
+            comparison.clone(),
+            test.statistic
+                .map_or(String::new(), |(name, _)| name.to_string()),
+            test.statistic
+                .map_or(String::new(), |(_, value)| number(value)),
+            String::new(),
+            number(test.p_value),
+            String::new(),
+            String::new(),
+            test.note.clone(),
+        ]);
+    }
+    Table {
+        headings: COMMUNITY_HEADINGS.iter().map(|h| h.to_string()).collect(),
+        rows,
+    }
 }
 
 #[cfg(test)]

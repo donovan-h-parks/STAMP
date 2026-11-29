@@ -4,10 +4,15 @@
 
 use std::sync::Arc;
 
+use stamp_core::metadata::Scope;
 use stamp_core::stats::adjusted::{AdjustedMethod, Covariates};
 use stamp_core::stats::ci::SampleCi;
+use stamp_core::stats::community_analysis::{
+    CommunityAnalysisRun, CommunityDesign, CommunityResults, CommunitySettings,
+};
 use stamp_core::stats::correction::Correction;
 use stamp_core::stats::correlation::CorrelationMethod;
+use stamp_core::stats::diversity::CommunityTable;
 use stamp_core::stats::multi_group::{MultiGroupEffectSize, MultiGroupTest};
 use stamp_core::stats::post_hoc::{PostHocResult, PostHocTest};
 use stamp_core::stats::results::{
@@ -195,7 +200,40 @@ pub struct Session {
     /// Ordination layouts already computed, reused while only how the
     /// plot looks changes.
     pub ordinations: crate::plots::OrdinationCache,
+    /// The settings of the community analysis, shared by every kind of
+    /// analysis and by the plots of whole communities.
+    pub community: CommunitySettings,
+    /// The community analysis of each kind of analysis.
+    community_runs: [CommunitySlot; 4],
+    /// Increases whenever community results change, so that plots that
+    /// show them are drawn again.
+    pub community_generation: u64,
 }
+
+/// What the community analysis gives: its results, or why there are none.
+pub type CommunityOutcome = Result<Arc<CommunityResults>, String>;
+
+/// The community analysis of one kind of analysis: what it was started
+/// from, and its job or its outcome.
+#[derive(Default)]
+struct CommunitySlot {
+    /// A hash of what the permutation tests are computed from; zero for
+    /// nothing.
+    key: u64,
+    job: Option<Job<Option<Result<CommunityResults, String>>>>,
+    outcome: Option<CommunityOutcome>,
+    /// The design and covariates of the analysis, for running the tests of
+    /// diversity again when only their setting changes.
+    inputs: Option<(CommunityDesign, Covariates)>,
+}
+
+/// Why the community analysis of a two-sample analysis is not run.
+pub const NO_COMMUNITY_FOR_SAMPLES: &str =
+    "The community tests compare groups of samples or follow a numeric field; \
+     they need more than two samples.";
+
+/// The message left when the community analysis is cancelled.
+pub const COMMUNITY_CANCELLED: &str = "The community tests were cancelled.";
 
 /// How a run paces itself inside a job: it reports its progress, stops
 /// for good once the job is cancelled, and pauses when its time is up.
@@ -321,6 +359,9 @@ impl Default for Session {
             jobs: [None, None, None, None],
             generation: 0,
             ordinations: Default::default(),
+            community: CommunitySettings::default(),
+            community_runs: Default::default(),
+            community_generation: 0,
         }
     }
 }
@@ -338,6 +379,8 @@ impl Session {
         *self = Session {
             stats: self.stats,
             seed: self.seed,
+            community: self.community,
+            community_generation: self.community_generation + 1,
             other_samples_color: self.other_samples_color,
             // Never the same number as for earlier data, so that plots and
             // tables kept by the window for it are not taken for this.
@@ -399,15 +442,18 @@ impl Session {
     }
 
     /// A description of everything in the session that a plot is drawn
-    /// from, other than the selected feature: two plots of the same kind and
-    /// settings drawn from sessions with the same fingerprint are the same.
-    /// The window uses it to keep plots it has already drawn.
+    /// from, other than the selected feature and the outcome of the
+    /// community tests (see [`Session::community_generation`]): two plots of
+    /// the same kind and settings drawn from sessions with the same
+    /// fingerprint are the same. The window uses it to keep plots it has
+    /// already drawn.
     pub fn plot_fingerprint(&self) -> String {
         let mut colors: Vec<(&String, &stamp_plot::Color)> = self.group_colors.iter().collect();
         colors.sort_by(|a, b| a.0.cmp(b.0));
         format!(
-            "{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{:?}",
+            "{}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{:?}",
             self.generation,
+            self.community,
             self.seed,
             self.profile_level,
             self.parent_level,
@@ -806,10 +852,12 @@ impl Session {
     }
 
     /// The metadata of an analysis adjusted for `fields`: samples with no
-    /// value for one of them are switched off. Also the number of samples
-    /// switched off.
-    fn adjusted_metadata(&self, fields: &[String]) -> Option<(Metadata, usize)> {
-        Some(self.metadata.as_ref()?.leave_out_missing(fields))
+    /// value for one of them are switched off. Also the number of the
+    /// samples of the analysis (`scope`) that were switched off.
+    fn adjusted_metadata(&self, fields: &[String], scope: Scope<'_>) -> Option<(Metadata, usize)> {
+        let metadata = self.metadata.as_ref()?;
+        let (adjusted, left_out) = metadata.leave_out_missing(fields);
+        Some((adjusted, metadata.count_in(&left_out, scope)))
     }
 
     /// The samples grouped by the chosen metadata field.
@@ -1012,6 +1060,241 @@ impl Session {
         }
     }
 
+    /// What the community analysis of `mode` is computed from: the samples
+    /// of the analysis's results, by its groups or numeric field, with its
+    /// covariates. `None` while there are no results, and for two samples.
+    fn community_inputs(&self, mode: Mode) -> Option<(Vec<String>, CommunityDesign, Covariates)> {
+        let field = self.group_field.clone().unwrap_or_default();
+        match mode {
+            Mode::TwoSamples => None,
+            Mode::TwoGroups => {
+                let (profile, _) = self.groups.output.as_ref()?;
+                let first = profile.samples_in_group1().len();
+                let samples = profile.profile.sample_names.clone();
+                let of_sample = (0..samples.len())
+                    .map(|i| usize::from(i >= first))
+                    .collect();
+                Some((
+                    samples,
+                    CommunityDesign::Groups {
+                        field,
+                        names: vec![profile.group_name1.clone(), profile.group_name2.clone()],
+                        of_sample,
+                    },
+                    profile.covariates.clone(),
+                ))
+            }
+            Mode::MultipleGroups => {
+                let (profile, _) = self.multi.output.as_ref()?;
+                let of_sample = profile
+                    .samples_in_groups()
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(group, members)| std::iter::repeat_n(group, members.len()))
+                    .collect();
+                Some((
+                    profile.profile.sample_names.clone(),
+                    CommunityDesign::Groups {
+                        field,
+                        names: profile.group_names.clone(),
+                        of_sample,
+                    },
+                    profile.covariates.clone(),
+                ))
+            }
+            Mode::Correlation => {
+                let (profile, _) = self.correlation.output.as_ref()?;
+                Some((
+                    profile.profile.sample_names.clone(),
+                    CommunityDesign::Numeric {
+                        field: profile.field.clone(),
+                        values: profile.values.clone(),
+                    },
+                    profile.covariates.clone(),
+                ))
+            }
+        }
+    }
+
+    /// Start the community analysis of `mode` if what it is computed from
+    /// has changed, and collect its outcome once finished. Returns true
+    /// while it runs, so the caller should check again soon. It waits for
+    /// the analysis of the features, whose samples it uses.
+    pub fn update_community(&mut self, mode: Mode) -> bool {
+        use std::hash::{Hash, Hasher};
+        let index = mode_index(mode);
+        let numeric = mode == Mode::Correlation;
+        // Results for another distance, treatment of the samples or number
+        // of permutations are not shown as those of the current settings,
+        // even while the analysis of the features runs.
+        let slot = &mut self.community_runs[index];
+        if let Some(Ok(results)) = &slot.outcome {
+            if !results
+                .settings
+                .same_permutation_tests(&self.community, numeric)
+            {
+                *slot = CommunitySlot::default();
+                self.community_generation += 1;
+            }
+        }
+        if self.is_running(mode) || self.dirty[index] {
+            return false;
+        }
+        let Some(tree) = self.tree.clone() else {
+            return false;
+        };
+        let Some((samples, design, covariates)) = self.community_inputs(mode) else {
+            let slot = &mut self.community_runs[index];
+            if slot.key != 0 {
+                *slot = CommunitySlot::default();
+                self.community_generation += 1;
+            }
+            return false;
+        };
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        // The diversity test (and, for groups, the correlation) is left
+        // out: it changes no permutation test, and the tests of diversity
+        // are run again below without them.
+        (
+            &samples,
+            format!(
+                "{design:?}|{covariates:?}|{:?}|{:?}|{}|{:?}",
+                self.community.distance,
+                self.community.normalisation,
+                self.community.permutations,
+                numeric.then_some(self.community.correlation),
+            ),
+            &self.profile_level,
+            format!("{:?}", self.unclassified),
+            self.seed,
+            Arc::as_ptr(&tree) as usize,
+        )
+            .hash(&mut hasher);
+        let key = hasher.finish().max(1);
+        let slot = &mut self.community_runs[index];
+        if slot.key != key {
+            slot.key = key;
+            slot.outcome = None;
+            slot.inputs = Some((design.clone(), covariates.clone()));
+            let (level, unclassified, settings, seed) = (
+                self.profile_level.clone(),
+                self.unclassified,
+                self.community,
+                self.seed,
+            );
+            let mut design = Some((design, covariates));
+            let mut run: Option<CommunityAnalysisRun> = None;
+            let mut last = String::new();
+            slot.job = Some(Job::spawn_steps(move |progress, out_of_time| {
+                if run.is_none() {
+                    let names: Vec<&str> = samples.iter().map(String::as_str).collect();
+                    let mut rng = rng_from_seed(seed);
+                    let table = tree
+                        .profile(&names, None, &level, unclassified)
+                        .map_err(|e| e.to_string())
+                        .and_then(|profile| {
+                            CommunityTable::new(&profile, settings.normalisation, &mut rng)
+                                .map_err(str::to_string)
+                        });
+                    let table = match table {
+                        Ok(table) => table,
+                        Err(message) => return Some(Some(Err(message))),
+                    };
+                    let (design, covariates) = design.take()?;
+                    run = Some(CommunityAnalysisRun::new(
+                        &table, design, covariates, settings, rng,
+                    ));
+                }
+                let current = run.as_mut()?;
+                let mut pace = |stage: &str, done: usize, total: usize| {
+                    if !progress.report_stage(stage, done, total) {
+                        Control::Cancel
+                    } else if last != stage {
+                        last = stage.to_string();
+                        Control::Pause
+                    } else if out_of_time() {
+                        Control::Pause
+                    } else {
+                        Control::Continue
+                    }
+                };
+                match current.advance(&mut pace) {
+                    Step::Done(results) => Some(Some(Ok(results))),
+                    Step::Paused => None,
+                    Step::Cancelled => Some(None),
+                }
+            }));
+            self.community_generation += 1;
+        }
+        let slot = &mut self.community_runs[index];
+        if let Some(job) = &slot.job {
+            let outcome = match job.poll() {
+                Err(true) => return true,
+                Ok(Some(Ok(results))) => Ok(Arc::new(results)),
+                Ok(Some(Err(message))) => Err(message),
+                Ok(None) => Err(COMMUNITY_CANCELLED.to_string()),
+                Err(false) => Err("The community tests stopped unexpectedly.".to_string()),
+            };
+            slot.job = None;
+            slot.outcome = Some(outcome);
+            self.community_generation += 1;
+        }
+        // Another diversity test (or a job started before it was chosen):
+        // the tests of diversity alone are run again, which takes no time.
+        if let (Some(Ok(results)), Some((design, covariates))) = (&slot.outcome, &slot.inputs) {
+            if results.settings != self.community {
+                let refreshed = results.with_diversity_tests(design, covariates, self.community);
+                slot.outcome = Some(Ok(Arc::new(refreshed)));
+                self.community_generation += 1;
+            }
+        }
+        false
+    }
+
+    /// The outcome of the community analysis of `mode`, once it has one.
+    pub fn community_outcome(&self, mode: Mode) -> Option<&CommunityOutcome> {
+        self.community_runs[mode_index(mode)].outcome.as_ref()
+    }
+
+    /// The results of the community analysis of `mode`, if it has them.
+    pub fn community_results(&self, mode: Mode) -> Option<&Arc<CommunityResults>> {
+        self.community_outcome(mode)?.as_ref().ok()
+    }
+
+    /// What the running community analysis of `mode` is doing, and how
+    /// many of how many pieces of it are done.
+    pub fn community_progress(&self, mode: Mode) -> Option<(String, (usize, usize))> {
+        let job = self.community_runs[mode_index(mode)].job.as_ref()?;
+        Some((job.progress().stage(), job.progress().counts()))
+    }
+
+    /// Stop the running community analysis of `mode`. It is not started
+    /// again until something it is computed from changes, or
+    /// [`rerun_community`](Self::rerun_community) is called.
+    pub fn cancel_community(&mut self, mode: Mode) {
+        let slot = &mut self.community_runs[mode_index(mode)];
+        if slot.job.take().is_some() {
+            slot.outcome = Some(Err(COMMUNITY_CANCELLED.to_string()));
+            self.community_generation += 1;
+        }
+    }
+
+    /// Compute the community analysis of `mode` again (after it was
+    /// cancelled).
+    pub fn rerun_community(&mut self, mode: Mode) {
+        self.community_runs[mode_index(mode)] = CommunitySlot::default();
+        self.community_generation += 1;
+    }
+
+    /// Run the feature analysis and then the community analysis of `mode`
+    /// to completion. For tests and scripts.
+    pub fn run_community_to_completion(&mut self, mode: Mode) {
+        self.run_to_completion(mode);
+        while self.update_community(mode) {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
     fn parent(&self) -> Option<String> {
         self.parent_level.clone()
     }
@@ -1054,7 +1337,18 @@ impl Session {
                 }
                 let adjust_for = self.groups.adjust_for.clone();
                 // Samples with no value for a covariate take no part.
-                let adjusted = self.adjusted_metadata(&adjust_for);
+                let compared: Vec<String> = std::iter::once(self.groups.group1.clone())
+                    .chain(self.groups.group2.clone())
+                    .collect();
+                let scope = match (&self.group_field, &self.groups.group2) {
+                    (Some(field), Some(_)) => Scope::Groups {
+                        field,
+                        names: &compared,
+                    },
+                    // Against all other samples, every sample takes part.
+                    _ => Scope::Every,
+                };
+                let adjusted = self.adjusted_metadata(&adjust_for, scope);
                 let groups = match (&adjusted, &self.group_field) {
                     (Some((metadata, _)), Some(field)) => metadata.groups(field).ok(),
                     _ => None,
@@ -1143,7 +1437,11 @@ impl Session {
                     return None;
                 }
                 let adjust_for = self.correlation.adjust_for.clone();
-                let adjusted = self.adjusted_metadata(&adjust_for);
+                let scope = match &self.correlation.field {
+                    Some(field) => Scope::Number(field),
+                    None => Scope::Every,
+                };
+                let adjusted = self.adjusted_metadata(&adjust_for, scope);
                 let (Some((metadata, _)), Some(field)) =
                     (adjusted.clone(), self.correlation.field.clone())
                 else {
@@ -1196,7 +1494,14 @@ impl Session {
                     return None;
                 }
                 let adjust_for = self.multi.adjust_for.clone();
-                let adjusted = self.adjusted_metadata(&adjust_for);
+                let scope = match &self.group_field {
+                    Some(field) => Scope::Groups {
+                        field,
+                        names: &self.multi.active_groups,
+                    },
+                    None => Scope::Every,
+                };
+                let adjusted = self.adjusted_metadata(&adjust_for, scope);
                 let groups = match (&adjusted, &self.group_field) {
                     (Some((metadata, _)), Some(field)) => metadata.groups(field).ok(),
                     _ => None,

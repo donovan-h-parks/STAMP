@@ -155,46 +155,14 @@ impl Styling {
     }
 }
 
-/// True if a metadata value stands for no value: empty, `NA`, `N/A`,
-/// `NaN`, `null` or `None` (in any case).
-pub fn is_missing(value: &str) -> bool {
-    let value = value.trim();
-    value.is_empty()
-        || ["na", "n/a", "nan", "null", "none"]
-            .iter()
-            .any(|m| value.eq_ignore_ascii_case(m))
-}
-
-/// The number a metadata value holds, if any.
-pub fn number(value: &str) -> Option<f64> {
-    if is_missing(value) {
-        return None;
-    }
-    value.trim().parse::<f64>().ok().filter(|v| v.is_finite())
-}
+pub use stamp_core::metadata::{is_missing, number};
 
 /// True if a metadata field holds numbers: at least three of its values
 /// are numbers, and they make up at least 90% of the values given (not
 /// missing by [`is_missing`]). Other values (an occasional "unknown") are
 /// then treated as missing.
 pub fn is_numeric_field(metadata: &Metadata, field: &str) -> bool {
-    if !metadata.fields().iter().any(|f| f == field) {
-        return false;
-    }
-    let (mut given, mut numbers) = (0usize, 0usize);
-    for sample in metadata.samples() {
-        let Some(value) = metadata.value(sample, field) else {
-            continue;
-        };
-        if is_missing(value) {
-            continue;
-        }
-        given += 1;
-        if number(value).is_some() {
-            numbers += 1;
-        }
-    }
-    numbers >= 3 && numbers as f64 >= 0.9 * given as f64
+    metadata.holds_numbers(field)
 }
 
 /// The values of a categorical field for each sample that has one.

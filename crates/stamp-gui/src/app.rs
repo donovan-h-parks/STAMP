@@ -11,8 +11,10 @@ use eframe::egui::{self, Color32, RichText};
 use stamp_core::import::profiler::ProfilerFormat;
 use stamp_core::stats::adjusted::{AdjustedMethod, Covariates};
 use stamp_core::stats::ci::SampleCi;
+use stamp_core::stats::community_analysis::{CommunityResults, CommunitySettings, DiversityTest};
 use stamp_core::stats::correction::Correction;
 use stamp_core::stats::correlation::CorrelationMethod;
+use stamp_core::stats::diversity::{Distance, Normalisation};
 use stamp_core::stats::effect_size::{GroupEffectSize, SampleEffectSize};
 use stamp_core::stats::multi_group::MultiGroupTest;
 use stamp_core::stats::post_hoc::PostHocTest;
@@ -21,7 +23,7 @@ use stamp_core::stats::results::{
     format_p_value, FilterOperator, GroupCountFilter, SampleCountFilter,
 };
 use stamp_core::stats::table::{
-    correlation_table, group_table, multi_group_table, sample_table, Table,
+    community_table, correlation_table, group_table, multi_group_table, sample_table, Table,
 };
 use stamp_core::stats::two_group::GroupTest;
 use stamp_core::stats::two_sample::SampleTest;
@@ -1017,6 +1019,8 @@ pub struct Saved {
     pub replicates: usize,
     pub pseudocount: f64,
     pub other_samples_color: stamp_plot::Color,
+    /// The settings of the community analysis (Statistics > Community).
+    pub community: CommunitySettings,
     pub plots: PlotSettings,
     /// The [`DEFAULTS_VERSION`] the plot settings were saved under; zero
     /// for settings saved before there was one.
@@ -1096,6 +1100,7 @@ impl Default for Saved {
             replicates: session.stats.replicates,
             pseudocount: session.stats.pseudocount,
             other_samples_color: session.other_samples_color,
+            community: session.community,
             plots: PlotSettings::default(),
             // What settings read from an older store, lacking the field,
             // are taken to be.
@@ -1225,6 +1230,10 @@ pub struct StampApp {
     effect_heading: &'static str,
     view_dirty: bool,
     seen_generation: u64,
+    seen_community: u64,
+    /// Whether the Community table is shown, and its sorting.
+    show_community_table: bool,
+    community_sort: SortState,
     /// Which parts of the window are shown (the View menu).
     show_profile_panel: bool,
     show_properties_panel: bool,
@@ -1346,6 +1355,8 @@ struct AnalysisSettings {
     /// The fields each analysis of groups and the correlation are
     /// adjusted for.
     adjust_for: [Vec<String>; 3],
+    /// The settings of the community analysis.
+    community: CommunitySettings,
 }
 
 impl AnalysisSettings {
@@ -1381,6 +1392,7 @@ impl AnalysisSettings {
                 session.multi.adjust_for.clone(),
                 session.correlation.adjust_for.clone(),
             ],
+            community: session.community,
         }
     }
 
@@ -1412,6 +1424,7 @@ impl AnalysisSettings {
             session.multi.adjust_for,
             session.correlation.adjust_for,
         ] = self.adjust_for;
+        session.community = self.community;
     }
 }
 
@@ -1477,6 +1490,9 @@ impl StampApp {
             effect_heading: "Effect size",
             view_dirty: true,
             seen_generation: 0,
+            seen_community: 0,
+            show_community_table: false,
+            community_sort: SortState::default(),
             show_profile_panel: true,
             show_properties_panel: true,
             show_feature_table: true,
@@ -1613,12 +1629,16 @@ impl StampApp {
     /// `plot` shown (the recommendation's first plot if `None`). The
     /// wizard stays open. Assistant > Undo assistant's last change puts
     /// back what was there before. Returns false if the wizard has no
-    /// recommendation yet.
+    /// recommendation yet, or it is an adjusted test with no field chosen
+    /// to adjust for.
     pub fn apply_wizard(&mut self, plot: Option<PlotKind>) -> bool {
         let facts = self.wizard_facts();
         let Some(recommendation) = self.wizard.recommendation(&facts) else {
             return false;
         };
+        if self.wizard.needs_covariates() {
+            return false;
+        }
         let before = self.wizard_before.take().unwrap_or_else(|| self.snapshot());
         self.push_undo(before);
         let change = &recommendation.change;
@@ -1658,6 +1678,14 @@ impl StampApp {
         }
         if let Some(method) = change.method {
             session.correlation.analysis.method = method;
+            // A correlation that cannot be adjusted is not left with fields
+            // to adjust for, which would refuse the analysis.
+            if !method.can_be_adjusted() {
+                session.correlation.adjust_for.clear();
+            }
+        }
+        if let Some(test) = change.diversity_test {
+            session.community.diversity_test = test;
         }
         if let Some(correction) = change.correction {
             match mode {
@@ -1823,7 +1851,7 @@ impl StampApp {
         self.figures_built
     }
 
-    /// Number of ordination layouts (PCoA with its tests, NMDS)
+    /// Number of slow parts of plots (ordination layouts, distances, ANCOM)
     /// computed so far, not counting those reused when only the look of the
     /// plot changed.
     pub fn ordinations_computed(&self) -> usize {
@@ -1842,7 +1870,10 @@ impl StampApp {
     /// True while a profile is read, or an analysis or the slow part of
     /// the plot is computed.
     pub fn is_busy(&self) -> bool {
-        self.session.is_running(self.mode) || self.plot_job.is_some() || self.loading.is_some()
+        self.session.is_running(self.mode)
+            || self.session.community_progress(self.mode).is_some()
+            || self.plot_job.is_some()
+            || self.loading.is_some()
     }
 
     /// What is said while a profile is read from files.
@@ -2239,6 +2270,7 @@ impl StampApp {
             replicates: self.session.stats.replicates,
             pseudocount: self.session.stats.pseudocount,
             other_samples_color: self.session.other_samples_color,
+            community: self.session.community,
             plots: self.plot_settings.clone(),
             defaults_version: DEFAULTS_VERSION,
             assistant_program: self.assistant_program().to_string(),
@@ -2283,6 +2315,13 @@ impl StampApp {
         self.session.stats.replicates = saved.replicates.clamp(10, 1_000_000);
         self.session.stats.pseudocount = saved.pseudocount.clamp(0.0, 10.0);
         self.session.other_samples_color = saved.other_samples_color;
+        self.session.community = CommunitySettings {
+            permutations: saved
+                .community
+                .permutations
+                .clamp(MIN_PERMUTATIONS, MAX_PERMUTATIONS),
+            ..saved.community
+        };
         self.plot_settings = saved.plots;
         if let Some(agent) = assistant::launch::Agent::ALL
             .into_iter()
@@ -3325,6 +3364,7 @@ impl StampApp {
             post_hoc_coverage: Some(self.session.multi.post_hoc_coverage),
             lat_field: metadata.and_then(|m| stamp_plot::map_plot::coordinate_fields(m).0),
             lon_field: metadata.and_then(|m| stamp_plot::map_plot::coordinate_fields(m).1),
+            community: community_summary(&self.session.community),
         }
     }
 
@@ -3332,7 +3372,7 @@ impl StampApp {
     fn refresh_view(&mut self) {
         self.plot_settings.highlighted = self.highlighted_features();
         // A plot already drawn from the same data and settings is reused:
-        // some plots (ANCOM, the community tests, NMDS, rarefaction) take a
+        // some plots (ANCOM, ordinations, rarefaction) take a
         // while to compute, and the view is refreshed for many reasons.
         let kind = self.plot_kind();
         let feature = if kind.uses_selected_feature(self.mode)
@@ -3345,8 +3385,16 @@ impl StampApp {
         } else {
             None
         };
+        // The plots that show the community tests are drawn again when
+        // they finish; the others need not be.
+        let community = match kind {
+            PlotKind::Ordination | PlotKind::DistanceBox | PlotKind::Mantel => {
+                self.session.community_generation
+            }
+            _ => 0,
+        };
         let key = format!(
-            "{:?}|{:?}|{feature:?}|{}|{:?}",
+            "{:?}|{:?}|{feature:?}|{}|{community}|{:?}",
             self.mode,
             kind,
             self.session.plot_fingerprint(),
@@ -3641,8 +3689,17 @@ impl StampApp {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(50));
         }
+        if self.session.update_community(self.mode) {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        }
         if self.session.generation != self.seen_generation {
             self.seen_generation = self.session.generation;
+            self.view_dirty = true;
+        }
+        if self.session.community_generation != self.seen_community {
+            // Plots that show the community tests are drawn again.
+            self.seen_community = self.session.community_generation;
             self.view_dirty = true;
         }
         self.poll_plot_job(ui.ctx());
@@ -3676,6 +3733,7 @@ impl StampApp {
             Frame::Metadata => self.show_metadata_table,
             Frame::Results => self.show_table,
             Frame::ProfileTable => self.show_profile_table,
+            Frame::Community => self.show_community_table,
             Frame::ConfigurePlot => self.show_plot_config,
             Frame::ClaudeCode => self.assistant.show_terminal,
         }
@@ -3691,6 +3749,7 @@ impl StampApp {
             Frame::Metadata => self.show_metadata_table = shown,
             Frame::Results => self.show_table = shown,
             Frame::ProfileTable => self.show_profile_table = shown,
+            Frame::Community => self.show_community_table = shown,
             Frame::ConfigurePlot => self.show_plot_config = shown,
             Frame::ClaudeCode => self.assistant.show_terminal = shown,
         }
@@ -3805,6 +3864,9 @@ impl StampApp {
             }
             Frame::ProfileTable => {
                 padded.show(ui, |ui| self.profile_table_panel(ui));
+            }
+            Frame::Community => {
+                padded.show(ui, |ui| self.community_table_panel(ui));
             }
             Frame::ConfigurePlot => {
                 padded.show(ui, |ui| self.plot_config_ui(ui));
@@ -3925,6 +3987,7 @@ impl StampApp {
                 toggle(ui, Frame::Results, icons::TABLE, Some(&shortcut::RESULTS));
                 toggle(ui, Frame::Metadata, icons::ROWS, Some(&shortcut::METADATA));
                 toggle(ui, Frame::ProfileTable, icons::GRID_FOUR, None);
+                toggle(ui, Frame::Community, icons::FLASK, None);
                 ui.separator();
                 toggle(ui, Frame::ClaudeCode, icons::TERMINAL, None);
                 let activity = item(icons::PULSE, "Assistant activity", None)
@@ -3988,6 +4051,20 @@ impl StampApp {
                 );
                 if ui.small_button("Cancel").clicked() {
                     self.session.cancel(self.mode);
+                }
+            }
+            if let Some((stage, counts)) = self.session.community_progress(self.mode) {
+                ui.separator();
+                let text = format!("Community: {}", progress_text(&stage, counts));
+                let bar = match counts {
+                    (done, total) if total > 0 => {
+                        egui::ProgressBar::new(done.min(total) as f32 / total as f32)
+                    }
+                    _ => egui::ProgressBar::new(0.0).animate(true),
+                };
+                ui.add(bar.desired_width(260.0).text(text));
+                if ui.small_button("Cancel").clicked() {
+                    self.session.cancel_community(self.mode);
                 }
             }
             if let Some((stage, fraction)) = self.plot_progress() {
@@ -4254,6 +4331,204 @@ impl StampApp {
         ui.separator();
         section(ui, "Statistics", |ui| self.statistics_section(ui));
         section(ui, "Filtering", |ui| self.filtering_section(ui));
+        section(ui, "Community", |ui| self.community_section(ui));
+    }
+
+    /// The community analysis: its settings and the outcome of its main
+    /// tests, which the Community table lists in full.
+    fn community_section(&mut self, ui: &mut egui::Ui) {
+        if self.session.tree.is_none() {
+            ui.label("Load a profile to test whole communities.");
+            return;
+        }
+        let mode = self.mode;
+        if mode == Mode::TwoSamples {
+            ui.label(crate::session::NO_COMMUNITY_FOR_SAMPLES);
+            return;
+        }
+        let mut settings = self.session.community;
+        let groups = match mode {
+            Mode::TwoGroups => 2,
+            _ => self
+                .session
+                .community_results(mode)
+                .map_or(3, |r| r.groups.len().max(3)),
+        };
+        egui::Grid::new("community-settings")
+            .num_columns(2)
+            .show(ui, |ui| {
+                row(ui, "Distance:", |ui| {
+                    let distances = named(&Distance::ALL, Distance::name);
+                    choose(ui, "community-distance", &mut settings.distance, &distances)
+                });
+                row(ui, "Samples:", |ui| {
+                    let choices = named(&Normalisation::ALL, Normalisation::name);
+                    choose(
+                        ui,
+                        "community-normalisation",
+                        &mut settings.normalisation,
+                        &choices,
+                    )
+                });
+                row(ui, "Permutations:", |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut settings.permutations)
+                            .range(MIN_PERMUTATIONS..=MAX_PERMUTATIONS),
+                    )
+                    .on_hover_text("Permutations of each permutation test")
+                    .changed()
+                });
+                if mode == Mode::Correlation {
+                    row(ui, "Correlation:", |ui| {
+                        let methods = named(&CorrelationMethod::ALL, CorrelationMethod::name);
+                        choose(
+                            ui,
+                            "community-correlation",
+                            &mut settings.correlation,
+                            &methods,
+                        )
+                    });
+                } else {
+                    row(ui, "Diversity test:", |ui| {
+                        let tests: Vec<(DiversityTest, String)> = DiversityTest::ALL
+                            .iter()
+                            .map(|&t| (t, t.name(groups).to_string()))
+                            .collect();
+                        choose(
+                            ui,
+                            "community-diversity",
+                            &mut settings.diversity_test,
+                            &tests,
+                        )
+                    });
+                }
+            });
+        if settings != self.session.community {
+            self.session.community = settings;
+        }
+        ui.add_space(4.0);
+        match self.session.community_outcome(mode) {
+            None if self.session.community_progress(mode).is_some() => {
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new());
+                    ui.label("Running the community tests...");
+                });
+            }
+            None => {
+                ui.label("The community tests run once the analysis has results.");
+            }
+            Some(Err(message)) => {
+                let message = message.clone();
+                ui.label(&message);
+                if message == crate::session::COMMUNITY_CANCELLED
+                    && ui.button("Run again").clicked()
+                {
+                    self.session.rerun_community(mode);
+                }
+            }
+            Some(Ok(results)) => {
+                let results = Arc::clone(results);
+                for line in community_summary_lines(&results) {
+                    ui.label(line);
+                }
+            }
+        }
+        ui.add_space(2.0);
+        if ui
+            .button(icons::label(icons::FLASK, "Community table"))
+            .on_hover_text("Every community test, with every pair of groups")
+            .clicked()
+        {
+            self.show_frame(Frame::Community, true);
+            layout::bring_to_front(&mut self.layout, Frame::Community);
+        }
+    }
+
+    /// The Community table: every test of the community analysis.
+    fn community_table_panel(&mut self, ui: &mut egui::Ui) {
+        use egui_extras::{Column, TableBuilder};
+        ui.add_space(2.0);
+        let mode = self.mode;
+        if mode == Mode::TwoSamples {
+            ui.label(crate::session::NO_COMMUNITY_FOR_SAMPLES);
+            return;
+        }
+        let results = match self.session.community_outcome(mode) {
+            None => {
+                ui.label(if self.session.community_progress(mode).is_some() {
+                    "Running the community tests..."
+                } else {
+                    "The community tests run once the analysis has results."
+                });
+                return;
+            }
+            Some(Err(message)) => {
+                ui.label(message.as_str());
+                return;
+            }
+            Some(Ok(results)) => Arc::clone(results),
+        };
+        let table = community_table(&results);
+        ui.horizontal_wrapped(|ui| {
+            ui.strong("Community tests");
+            ui.separator();
+            let summary = match &results.groups[..] {
+                [] => format!("{} samples, against {}", results.samples, results.field),
+                groups => format!("{} samples in {} groups", results.samples, groups.len()),
+            };
+            ui.label(format!(
+                "{summary}; {}",
+                community_summary(&results.settings)
+            ));
+            if !results.adjusted_for.is_empty() {
+                ui.separator();
+                ui.label(format!("Adjusted for {}", results.adjusted_for.join(", ")));
+            }
+            ui.separator();
+            if ui
+                .button(icons::label(icons::DOWNLOAD, "Download"))
+                .on_hover_text("Save the table as tab-separated text")
+                .clicked()
+            {
+                self.platform.request(
+                    Request::Save {
+                        name: "community.tsv".to_string(),
+                        bytes: table.to_tsv().into_bytes(),
+                    },
+                    ui.ctx(),
+                );
+            }
+        });
+        ui.separator();
+        let mut sort = self.community_sort;
+        let order = sort.order(table.rows.len(), |row, column| {
+            table.rows[row].get(column).map_or("", String::as_str)
+        });
+        egui::ScrollArea::horizontal().show(ui, |ui| {
+            TableBuilder::new(ui)
+                .id_salt("community-table")
+                .striped(true)
+                .columns(
+                    Column::auto().at_least(70.0).clip(true).resizable(true),
+                    table.headings.len(),
+                )
+                .header(20.0, |mut header| {
+                    for (column, heading) in table.headings.iter().enumerate() {
+                        header.col(|ui| sort.heading(ui, column, heading));
+                    }
+                })
+                .body(|body| {
+                    body.rows(18.0, order.len(), |mut table_row| {
+                        let row = &table.rows[order[table_row.index()]];
+                        for cell in row {
+                            table_row.col(|ui| {
+                                plain_label(ui, shorten_number(cell));
+                            });
+                        }
+                    });
+                });
+        });
+        self.community_sort = sort;
     }
 
     /// Keep what the current analysis compares among what can be chosen:
@@ -4743,7 +5018,13 @@ impl StampApp {
                             )
                         });
                         row(ui, "Effect size:", |ui| {
-                            ui.label(state.analysis.effect_size.name());
+                            // Adjusted for covariates, it is the share of
+                            // what they leave that the groups explain.
+                            ui.label(if state.adjust_for.is_empty() {
+                                state.analysis.effect_size.name()
+                            } else {
+                                "Partial eta-squared"
+                            });
                             false
                         });
                         let mut chosen = state.analysis.correction;
@@ -6094,6 +6375,82 @@ impl StampApp {
             self.notice = None;
         }
     }
+}
+
+/// The fewest and most permutations of the community tests.
+const MIN_PERMUTATIONS: usize = 9;
+const MAX_PERMUTATIONS: usize = 99_999;
+
+/// The distance and treatment of the samples of the community analysis:
+/// "Bray-Curtis distance, proportions, 999 permutations".
+pub(crate) fn community_summary(settings: &CommunitySettings) -> String {
+    let samples = match settings.normalisation {
+        Normalisation::Proportions => "proportions",
+        Normalisation::Rarefy => "rarefied to the smallest sample",
+    };
+    format!(
+        "{} distance, {samples}, {} permutations",
+        settings.distance.name(),
+        settings.permutations
+    )
+}
+
+/// The outcome of the main community tests, a line each, for the
+/// Statistics panel: the tests of all the groups (or the Mantel test), how
+/// many pairs of groups differ, the multi-factor PERMANOVA, and the test of
+/// each diversity measure.
+pub(crate) fn community_summary_lines(results: &CommunityResults) -> Vec<String> {
+    use stamp_plot::community_plots;
+    let mut lines: Vec<String> = results
+        .tests
+        .iter()
+        .map(community_plots::groups_test_line)
+        .collect();
+    let pairs = community_plots::pairwise_permanova(results);
+    if !pairs.is_empty() {
+        let differ = pairs.iter().filter(|p| p.p_value_corrected <= 0.05).count();
+        lines.push(format!(
+            "Pairwise PERMANOVA: {differ} of {} pairs of groups differ (Holm p \u{2264} 0.05)",
+            pairs.len()
+        ));
+    }
+    if let Some(mantel) = &results.mantel {
+        lines.push(if mantel.statistic.is_nan() {
+            "Mantel test: undefined, the distances do not vary".to_string()
+        } else {
+            format!(
+                "Mantel test: {} = {:.3}, p = {}",
+                results.settings.correlation.coefficient_name(),
+                mantel.statistic,
+                format_p_value(mantel.p_value, -15)
+            )
+        });
+    }
+    if let Some(model) = &results.model {
+        for term in &model.terms {
+            let label = stamp_core::stats::community_analysis::marginal_label(term);
+            lines.push(if term.statistic.is_nan() {
+                format!("PERMANOVA of {label}: adds nothing")
+            } else {
+                format!(
+                    "PERMANOVA of {label}: R\u{b2} = {:.3}, p = {}",
+                    term.r2,
+                    format_p_value(term.p_value, -15)
+                )
+            });
+        }
+    }
+    for test in &results.diversity {
+        if !test.p_value.is_nan() {
+            lines.push(format!(
+                "{}: p = {} ({})",
+                test.metric.name(),
+                format_p_value(test.p_value, -15),
+                test.test
+            ));
+        }
+    }
+    lines
 }
 
 /// Numbers in the table are shown with six significant digits; the saved

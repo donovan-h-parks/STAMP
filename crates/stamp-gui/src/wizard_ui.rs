@@ -715,8 +715,15 @@ fn result(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
         .num_columns(3)
         .spacing([12.0, 3.0])
         .show(ui, |ui| {
+            // An adjusted test cannot be set up before its fields are
+            // chosen.
+            let ready = !app.wizard.needs_covariates();
             for (plot, purpose) in &recommendation.plots {
-                if ui.small_button("Show").clicked() {
+                if ui
+                    .add_enabled(ready, egui::Button::new("Show").small())
+                    .on_disabled_hover_text("First tick the fields to adjust for, above")
+                    .clicked()
+                {
                     show_plot = Some(Some(*plot));
                 }
                 ui.label(RichText::new(plot.name()).strong());

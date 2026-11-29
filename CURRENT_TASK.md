@@ -6,7 +6,95 @@ meaningful step, and when it finishes.
 
 ## Status
 
-Idle. Finished and committed (2026-11-29, the covariate-adjustment
+**Review fixes (2026-11-29, the colour-scheme session). The user asked
+for a full review of the Community changes and of covariate adjustment
+(e4d20ce), then "Fix every bug listed". Items 1-4 below are FIXED (with
+tests, docs, CHANGES #83; R reference lines added); item 5 (logic and
+design suggestions) is NOT done and awaits the user's decisions.
+Committed and pushed with the Community section (2026-11-30, "Community
+tests: a section, table and command of their own; review fixes"); the
+Windows package is not rebuilt. Findings as reported:**
+1. `adjusted.rs` ordinal regression: a feature that separates the groups
+   (e.g. absent from one group) "did not converge", p = 1 (glacier, Genus,
+   Hemisphere, `--test mann-whitney --adjust-for pH`: 2114 of 5015; R's clm
+   gives small p). Fix: converge on the likelihood. In pushed e4d20ce.
+2. `adjusted.rs` Firth: step cap + 1000 iterations returns an unconverged
+   fit with no note for badly scaled numeric covariates (Age + 1e6, dates
+   as YYYYMMDD). Fix: centre/scale numeric covariate columns; flag the
+   iteration limit.
+3. `permanova.rs` (uncommitted) and `constrained.rs` marginal tests (pushed
+   a414205): when the tested field is partly nested in a given field
+   (coal: Environment given Company) the permuted bases gain rank and
+   p ~ 1 (vegan `anova(by="margin")`/adonis2: 0.06). Also the null is
+   vegan's permutest(Condition) scheme, not by="margin" as the docs say.
+   Fix: permute the response against fixed full/reduced bases
+   (anova.ccabymargin); also removes the always-zero `given_ss` cost.
+4. Smaller: wizard Adjusted design with no field applies an unadjusted
+   t-test; "NA" makes a numeric covariate categorical; left-out count
+   includes samples outside the analysis; wizard texts still say the
+   distance is in Configure plot; stale test lines while the feature
+   analysis reruns; job key reruns permutations for the diversity test;
+   `--permutations 0` accepted by plot commands; "-0" R-squared; two-group
+   diversity note dropped; duplicate `--adjust-for` names; MG panel label
+   "Eta-squared" when partial.
+5. Logic: community tests ignore pairing (regression for the alpha plot
+   vs #78); two "Correlation" choices in correlation mode (CLI uses one);
+   Adjust for sits in the feature section but drives both; no ordination
+   in Correlation; ANCOM and co-occurrence still own their tests in
+   Configure plot; two-sample Bar plot under "One feature"; assistant
+   cannot set Adjust for or community settings; At a glance table lacks
+   adjusted tests / multi-factor PERMANOVA and files Mantel under
+   relationships.
+
+
+Idle. **Finished and committed** (2026-11-30, the colour-scheme session): **Community section.**
+User asked: community-level tests get their own place, separate from the
+per-feature tests: a Community section in the Statistics panel (distance,
+permutations; runs PERMANOVA, ANOSIM, PERMDISP whatever plot is shown); a
+results table of the overall tests and every pairwise comparison, savable
+like the other tables; a command-line command that reports them without a
+plot; the line above the ordination plot stays, as a view of those
+results; multi-factor PERMANOVA with "Adjust for". Agreed design (my
+proposal, user said "Yes, build it"): Mantel and diversity tests move
+there too; the alpha diversity plot gets its own test choice (rank test by
+default) instead of the analysis's test; db-RDA/CCA tests stay with the
+ordination plot; distance/normalisation/permutations move from Configure
+plot to Statistics > Community; CLI flags become analysis flags.
+
+Plan / progress:
+- [x] core `stats/permanova.rs` (multi-factor PERMANOVA on Gower's matrix,
+  adonis2 by="margin"; matches vegan exactly, incl. permuted F; R lines
+  added to reference_values.R)
+- [x] core `stats/community_analysis.rs` (CommunitySettings, DiversityTest,
+  CommunityDesign, CommunityAnalysisRun, CommunityResults,
+  diversity_test, alpha_values); `PairwiseRun::of(test, ..)`;
+  `permanova_r2` moved to core; `Covariates::term_columns`;
+  `table::community_table`
+- [x] GUI: Session community settings + job per mode
+  (`update_community`, `community_outcome`, cancel/rerun); Statistics >
+  Community section; status bar progress; `Frame::Community` (Community
+  table, LAYOUT_VERSION 5); plots read results (ordination notes for
+  PCoA/NMDS, distance box PERMDISP p-value, Mantel); alpha plots use
+  DiversityTest; distance/normalisation/permutations removed from
+  PlotSettings (Saved::community); wizard sets the diversity test;
+  assistant description lists the community results
+- [x] CLI `community` command (`--numeric`, `--method`, `--adjust-for`);
+  `CommunityArgs` (`--distance`, `--rarefy`, `--permutations`,
+  `--diversity-test`) flattened into PlotArgs
+- [x] tests (core, plot, GUI `community_tests_have_their_own_section_and_table`,
+  CLI `the_community_command_tests_whole_communities`); docs (analyses
+  "Community tests" section, statistics, plots, main_window,
+  command_line, choosing_a_test, wizard, faq, glacier example, changes);
+  images gui_community.png, gui_plot_progress.png (now NMDS),
+  mg_nmds.png, mg_distance_box.png; NEW_FEATURES; CHANGES #82; Sphinx
+  build passes with -W (via `pixi exec --spec sphinx ...`).
+- [x] fmt, clippy and `cargo test --workspace --release` pass (builds in
+  `target/community`). Committed and pushed; the Windows package is
+  not rebuilt. Left for later: partial Mantel test; a numeric-field
+  PERMANOVA without covariates; the manuscript (outside the repo) does not
+  describe the Community section.
+
+Before this task: Idle. Finished and committed (2026-11-29, the covariate-adjustment
 session; test lists renamed to the adjusted methods afterwards): **covariate adjustment** ("Adjust for"), items 1-3 of the plan:
 linear model, Firth logistic regression on presence/absence, rank-based
 adjusted tests. fmt, clippy and `cargo test --workspace --release` pass.
@@ -1243,7 +1331,19 @@ window to redraw. Committed on `rust-port-llm`, since merged into `rust-port`.
 
 ## Next
 
-Nothing queued. A plan for an assistant built on Claude Code (local MCP
+- **Manuscript to update for covariate adjustment** (noted 2026-11-29,
+  commit e4d20ce). `/srv/projects/donovan/stamp/manuscript/manuscript.md`
+  (outside the repository) does not yet describe the adjusted tests:
+  "Adjust for" with the linear model, Firth logistic regression, the
+  stratified Wilcoxon and Kruskal-Wallis tests and ordinal regression;
+  the test list naming the method that runs; the wizard's third design
+  answer; `--adjust-for`. Likely places: Table 1 rows, the wizard
+  paragraph, and the methods and results outlines. Citation candidates
+  (not yet cited): Firth 1993, Heinze & Schemper 2002 (logistf),
+  Hothorn et al. 2006 (coin), McCullagh 1980 (proportional odds),
+  Wirbel et al. and Pelto et al. for the use in microbiome studies.
+
+A plan for an assistant built on Claude Code (local MCP
 server in the desktop app, launching Claude Code) is in
 `docs/ASSISTANT_PLAN.md`, saved but not started. What v2 has that the port still lacks is listed under "Not
 yet ported" in `docs/CHANGES_FROM_PYTHON.md`; `docs/ROADMAP.md` lists what

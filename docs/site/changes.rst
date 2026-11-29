@@ -24,7 +24,9 @@ Communities
    Rarefaction and rank-abundance curves; alpha diversity (observed
    features, Shannon, Simpson, Chao1); Bray-Curtis, Jaccard, Aitchison and
    Euclidean distances; PCoA and NMDS; PERMANOVA, ANOSIM, PERMDISP and the Mantel
-   test; shared-feature plots (UpSet and Venn).
+   test, with pairwise tests and a multi-factor PERMANOVA, in a Community
+   section and table of their own (``stamp-cli community``); shared-feature
+   plots (UpSet and Venn).
 
 Plots
    Volcano, composition and correlation plots; plots grouped by the

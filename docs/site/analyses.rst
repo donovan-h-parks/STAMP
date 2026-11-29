@@ -3,7 +3,9 @@ Analyses
 
 STAMP offers four kinds of analysis, chosen by the tabs at the top of the
 Statistics frame. Each tests every feature of the profile on its own, then
-lets you filter the results and explore them in plots.
+lets you filter the results and explore them in plots. Beside the tests of
+the features, the **community tests** ask whether the groups differ as
+whole communities (see `Community tests`_).
 
 .. list-table::
    :header-rows: 1
@@ -147,8 +149,10 @@ Adjust for
    numeric field, or several) for the rank tests. Tests with no adjusted
    form leave the list; if one was chosen, the nearest adjusted method
    takes its place (Welch's and White's t-tests and Welch's ANOVA become
-   the linear model, Spearman's correlation the partial correlation). Samples with no value for a chosen field are left out,
-   and a line beneath the control says how many. The field that makes the
+   the linear model, Spearman's correlation the partial correlation). Samples with no value for a chosen field (an
+   empty cell, NA and the like, or text in a field of numbers) are left out,
+   and a line beneath the control says how many of the samples compared
+   those are. The field that makes the
    groups (or the numeric field) cannot also be adjusted for. See
    :ref:`adjusting`.
 
@@ -206,3 +210,74 @@ Effect size filters
 
 The number of active features is shown at the bottom of the filtering
 panel and in the status bar.
+
+.. _community-analysis:
+
+Community tests
+---------------
+
+The tests above are of each feature. The **Community** section at the foot
+of the Statistics frame tests whole communities: whether the groups differ
+in composition and in diversity, or whether composition and diversity
+follow the numeric field. They run, in the background, for the samples and
+groups of the analysis (those its results are for, after the sample filter,
+the paired or matched samples, and the samples left out for want of a
+covariate's value), whatever plot is shown, and again whenever their
+settings or the analysis change. The status bar shows their progress, with a
+**Cancel** button; once cancelled, **Run again** in the section starts them
+again. There are none for two samples, which have one sample on each side.
+
+Distance
+   The distance between samples of the tests of composition and of the
+   plots of whole communities: Bray-Curtis, Jaccard, Aitchison or
+   Euclidean (see :doc:`statistics`).
+
+Samples
+   *Proportions* uses every sequence; *Rarefy to the smallest sample*
+   first draws as many sequences from every sample as the smallest has
+   (needs counts of sequences).
+
+Permutations
+   The permutations of each permutation test (999 by default).
+
+Diversity test (two groups, multiple groups)
+   The test of each alpha diversity measure between the groups: the
+   Mann-Whitney U test or the Kruskal-Wallis H-test (the default), the
+   t-test or ANOVA, or Welch's t-test or Welch's ANOVA.
+
+Correlation (correlation)
+   Spearman's or Pearson's correlation, of the Mantel test and of each
+   diversity measure with the numeric field.
+
+Beneath the settings are the main results, a line each: for groups,
+PERMANOVA (with R²), ANOSIM and PERMDISP of all the groups, how many pairs
+of groups differ by pairwise PERMANOVA, and the test of each diversity
+measure; for a numeric field, the Mantel test and the correlation of each
+diversity measure. With fields chosen in *Adjust for*, the diversity tests
+are adjusted for them and a multi-factor PERMANOVA tests the group field (or
+the numeric field) and each of them given the others; the PERMANOVA, ANOSIM
+and PERMDISP of the groups alone are not adjusted, nor is the Mantel test.
+See :ref:`community-tests` for what each test asks.
+
+**Community table** (beneath the results, or **View > Community table**)
+lists every test, along the bottom of the window: the tests of all the
+groups, then each test of every pair of groups (with Holm-corrected
+p-values), the Mantel test, the multi-factor PERMANOVA, and the test of each
+diversity measure. Its columns are *Measure* (the distance or the diversity
+measure), *Test*, *Comparison* (*All groups*, a pair such as *Core vs Deep
+cutting*, a field given others, or the numeric field), *Statistic* and its
+*Value*, *R-squared* (PERMANOVA), *p-value*, *p-value (Holm)* (pairs),
+*Permutations* and a *Note* where a test could not be run. **Download**
+saves it as tab-separated text. On the command line, ``stamp-cli community``
+writes the same table (see :ref:`cli-community`).
+
+The plots show these results: the ordination plot (PCoA and NMDS) writes the
+tests of the groups above the samples, the distance box plot gives
+PERMDISP, the Mantel test plot the Mantel test, and the alpha diversity
+plots the diversity test of their measure.
+
+.. figure:: images/gui_community.png
+   :width: 100%
+
+   The Community section of the Statistics frame and the Community table,
+   for the four sample types of the coal seam gas example.

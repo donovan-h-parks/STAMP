@@ -762,19 +762,21 @@ Alpha diversity plot
 ^^^^^^^^^^^^^^^^^^^^
 
 *Two groups, multiple groups.* The diversity of each sample, by group, with
-a test of whether the groups differ: the test chosen in the *Statistics*
-panel (``--test`` on the command line), run on the diversity of the
-samples, and named after the p-value. A test that cannot take a number
-such as diversity is replaced by the rank test for as many groups
-(Mann-Whitney U for two, Kruskal-Wallis for more), and the plot says which
-it stands in for: the tests of presence and absence (Fisher's exact,
-McNemar's, chi-square) and White's test, which works on counts. So are the
-paired tests and the Friedman test when the groups are not of the same size
-and so cannot be in pairs. Diversity is often skewed, Chao1 and observed
-features especially, so a rank test is a safe choice. The measure (observed
-features, Shannon, Simpson, Chao1) is chosen in *Configure plot*; see
-:doc:`statistics` for what each means. The value axis names the measure and
-the profile level it is of, for example *Shannon index (Genus)*.
+a test of whether the groups differ, named after the p-value: the
+**diversity test** of the community tests, chosen in the Community section
+of the Statistics frame (``--diversity-test`` on the command line). It is
+the Mann-Whitney U test (two groups) or the Kruskal-Wallis H-test by
+default, since diversity is often skewed, Chao1 and observed features
+especially; the t-test or ANOVA, or Welch's tests, can be chosen instead.
+The test of the features plays no part. With fields chosen in *Adjust for*,
+the test is adjusted for them (a stratified test or ordinal regression in
+place of the rank test, the linear model in place of the others), and the
+plot names it so. The Community table lists the test of every measure. The
+measure (observed features, Shannon, Simpson, Chao1) is chosen in
+*Configure plot*; see :doc:`statistics` for what each means. Whether the
+samples are rarefied is chosen in the Community section (``--rarefy``). The
+value axis names the measure and the profile level it is of, for example
+*Shannon index (Genus)*.
 
 .. figure:: images/mg_alpha_diversity.png
    :width: 80%
@@ -828,9 +830,11 @@ Alpha diversity scatter plot
 *Correlation.* The diversity of each sample against the numeric field: one
 point per sample, coloured by the groups of the group field, with the
 least-squares line and the correlation (Spearman's or Pearson's, as chosen
-for the analysis), its p-value and the number of samples. The measure and
-whether the samples are rarefied are chosen in *Configure plot*, as for the
-box plot.
+in the Community section; on the command line, the ``--method`` of the
+analysis), its p-value and the number of samples. With fields chosen in
+*Adjust for*, the correlation is the partial correlation, adjusted for
+them. The measure is chosen in *Configure plot*, and whether the samples
+are rarefied in the Community section.
 
 **What to look for.** Whether diversity rises or falls along the variable,
 and whether the trend is carried by all the samples or by a few at one end
@@ -854,18 +858,20 @@ Ordination plot
 **Method**, at the top of Configure plot (``--ordination`` on the command
 line), chooses how the samples are placed:
 
-* **PCoA** (the default): principal coordinates of a distance, with the
-  community tests above the plot;
+* **PCoA** (the default): principal coordinates of a distance;
 * **NMDS**: non-metric multidimensional scaling of a distance;
 * **db-RDA** (distance-based redundancy analysis) and **CCA** (canonical
   correspondence analysis): *constrained* ordinations, which relate the
   samples to several metadata fields at once (see :ref:`plot-constrained`).
 
 PCoA and NMDS draw the differences between the samples, whatever causes
-them; db-RDA and CCA draw the part of them that the chosen fields account
-for, and test how much each field explains. Colours, shapes, the legend and
-the figure size are set the same way for every method (see
-:ref:`ordination-colours`).
+them, with the community tests above the plot; db-RDA and CCA draw the part
+of them that the chosen fields account for, and test how much each field
+explains. The distance and the treatment of the samples are those of the
+community tests, chosen in the Community section of the Statistics frame
+(``--distance`` and ``--rarefy`` on the command line). Colours, shapes, the
+legend and the figure size are set in Configure plot the same way for every
+method (see :ref:`ordination-colours`).
 
 PCoA
 """"
@@ -877,8 +883,8 @@ samples differ most, PCo2 the next, at right angles to it, and so on; each
 axis gives the share of all variation it captures. Three panels show PCo1
 against PCo2, PCo3 against PCo2 and PCo1 against PCo3.
 
-The distance, chosen in *Configure plot* (``--distance`` on the command
-line), decides what "similar" means:
+The distance, chosen in the Community section of the Statistics frame
+(``--distance`` on the command line), decides what "similar" means:
 
 * **Bray-Curtis** (the default): the share of the abundance two samples do
   not have in common; driven by the abundant features.
@@ -892,8 +898,13 @@ line), decides what "similar" means:
   abundant features.
 
 Above the plot are the results of PERMANOVA, ANOSIM and PERMDISP, which
-test whether the groups differ as a whole; see :ref:`the community tests
-<community-tests>` for how to read them.
+test whether the groups differ as a whole: the community tests, which run
+whatever plot is shown and are listed in full in the Community table (see
+:ref:`community-analysis`); the plot shows them, and *Show community tests*
+in Configure plot hides them. See :ref:`the community tests
+<community-tests>` for how to read them. While the tests run, the plot says
+so above the samples. With fields chosen in *Adjust for*, the multi-factor
+PERMANOVA follows them.
 
 With all three panels shown, the legend of the groups is drawn in the empty
 space at the bottom right, below the PCo3 against PCo2 panel, so that it
@@ -913,7 +924,8 @@ With three or more groups, **pairwise PERMANOVA** follows the three tests:
 PERMANOVA between every two groups, on their samples alone, with p-values
 corrected for the number of pairs by Holm's method. Up to six pairs are
 listed above the plot; with more, the plot says how many of the pairs
-differ, and the command line lists them all.
+differ, and the Community table and the command line list them all (the
+table with pairwise ANOSIM and PERMDISP too).
 
 **What to look for.** Whether groups form separate clouds. Here
 Enterotype 1 lies to the left along PCo1, which captures 30% of the
@@ -942,8 +954,10 @@ no units, and only the relative positions of samples mean anything.
 
    NMDS of the coal seam gas samples (Bray-Curtis distance).
 
-**What to look for.** First the **stress** above the plot (here 0.16,
-fair): see :ref:`nmds-stress`. Then the groups: here the shallow
+Above the plot are the **stress** and, as for PCoA, the community tests.
+
+**What to look for.** First the stress (here 0.16, fair): see
+:ref:`nmds-stress`. Then the groups: here the shallow
 cuttings form a tight cluster, core samples sit beside them, and deep
 cuttings and produced water spread widely.
 
@@ -963,8 +977,8 @@ axes are the main directions of what the variables leave unexplained
 Configure plot (``--constrain`` on the command line, separated by commas);
 with none ticked, the field that defines the groups is used.
 
-* **db-RDA** (Legendre and Anderson 1999) works on the distance chosen for
-  the plot, as PCoA does: with Bray-Curtis it answers "how much of the
+* **db-RDA** (Legendre and Anderson 1999) works on the distance of the
+  community tests, as PCoA does: with Bray-Curtis it answers "how much of the
   Bray-Curtis variation do these fields explain?". With the Euclidean
   distance it is an ordinary redundancy analysis (RDA) of the proportions,
   and with the Aitchison distance an RDA of the centred log ratios. Axes
@@ -989,7 +1003,9 @@ Above the plot are what the variables explain together (R², with the
 adjusted R² for db-RDA, which allows for the number of variables) and,
 unless *Show permutation tests* is unticked, permutation tests (see
 :ref:`constrained-tests`): of the whole model, and, with more than one
-variable, of each variable given the others.
+variable, of each variable given the others. These tests are the
+ordination's own, of the variables chosen for it, and are not among the
+community tests; they use the community tests' number of permutations.
 
 .. figure:: images/glacier_db_rda.png
    :width: 100%
@@ -1066,7 +1082,7 @@ value are not hidden under hundreds with a low one. *Marker size* and
 
 .. important::
 
-   PERMANOVA, ANOSIM and PERMDISP above the PCoA always compare the
+   PERMANOVA, ANOSIM and PERMDISP above the PCoA and NMDS always compare the
    **groups of the analysis** (the group field), never the colours or
    shapes; the plot says so when it is coloured by something else. To test
    another field, make it the group field, or choose db-RDA with it as an
@@ -1083,7 +1099,9 @@ Distance box plot
 ^^^^^^^^^^^^^^^^^
 
 *Two groups, multiple groups.* The distances between every pair of samples
-of each group, and between samples of different groups (the last box).
+of each group, and between samples of different groups (the last box),
+by the distance of the community tests, with the p-value of PERMDISP from
+the community tests in the corner.
 
 .. figure:: images/mg_distance_box.png
    :width: 80%
@@ -1104,7 +1122,8 @@ Mantel test plot
 *Correlation.* One point per **pair** of samples: the difference in the
 metadata number between the two samples along the bottom, the distance
 between their communities up the side. Above the plot is the Mantel test of
-whether the two are correlated.
+whether the two are correlated, from the community tests (the distance,
+permutations and correlation of the Community section).
 
 **What to look for.** A rising cloud of points and a significant Mantel
 test: samples that differ more in the number differ more in composition. A

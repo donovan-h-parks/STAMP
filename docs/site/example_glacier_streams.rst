@@ -96,7 +96,13 @@ The :ref:`ordination plot <plot-ordination>`, a PCoA of the families, with its c
 
 They do (PERMANOVA pseudo-F = 6.9, R² = 0.27, p = 0.001), and their dispersions do not
 (PERMDISP p = 0.75), so the ranges differ in where their communities lie,
-not in how variable they are. The table lists the test of each family
+not in how variable they are. ``stamp-cli community`` (or the Community
+table in the window) lists these tests with every pair of ranges and the
+diversity of each, without a plot; adjusted for water temperature and
+reach (``--adjust-for Water_temp_C,Reach``), the ranges still account for
+26% of the variation (multi-factor PERMANOVA, p = 0.001), and the families
+differ in diversity between the ranges too (Kruskal-Wallis on the Shannon
+index, p = 0.01). The table lists the test of each family
 across the ranges; 806 of the 1,392 named families differ at q <= 0.05
 (coverage that SingleM could not place in a family counts towards the
 total of each sample but is not tested; see :doc:`input_files`).

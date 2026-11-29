@@ -235,27 +235,17 @@ enum Covariate {
 pub struct Covariates {
     names: Vec<String>,
     columns: Vec<Covariate>,
-    /// Active samples left out of the analysis because a covariate has no
-    /// value for them.
+    /// Samples left out of the analysis (they would otherwise have been
+    /// in it) because a covariate has no value for them.
     pub left_out: usize,
 }
 
-/// True if every value of the field that is not empty is a number (and
-/// there is at least one): the field is then a numeric covariate.
+/// True if the field is a numeric covariate: it holds numbers
+/// ([`Metadata::holds_numbers`]: at least three, making up at least 90% of its
+/// values; a value that is not a number then counts as missing). Any other
+/// field is categorical.
 pub fn is_numeric_covariate(metadata: &Metadata, field: &str) -> bool {
-    let mut any = false;
-    for sample in metadata.samples() {
-        match metadata.value(sample, field) {
-            Some(value) if !text::strip(value).is_empty() => {
-                if !text::parse_float(value).is_some_and(f64::is_finite) {
-                    return false;
-                }
-                any = true;
-            }
-            _ => {}
-        }
-    }
-    any
+    metadata.holds_numbers(field)
 }
 
 impl Covariates {
@@ -267,8 +257,9 @@ impl Covariates {
     /// The covariates named by `fields`, for `samples` (the samples of a
     /// profile, in its order), each of which must have a value for every
     /// field (see [`Metadata::leave_out_missing`]). A field is numeric if
-    /// all its values are numbers, and categorical otherwise; the levels
-    /// of a categorical field are those of these samples.
+    /// it holds numbers ([`is_numeric_covariate`]), and categorical
+    /// otherwise; the levels of a categorical field are those of these
+    /// samples.
     pub fn from_metadata(
         metadata: &Metadata,
         fields: &[String],
@@ -281,13 +272,17 @@ impl Covariates {
                     "Unknown metadata field '{field}'."
                 )));
             }
+            let numeric = is_numeric_covariate(metadata, field);
             let values: Vec<&str> = samples
                 .iter()
                 .map(|s| {
                     metadata
                         .value(s, field)
                         .map(text::strip)
-                        .filter(|v| !v.is_empty())
+                        .filter(|v| {
+                            !crate::metadata::is_missing(v)
+                                && (!numeric || crate::metadata::number(v).is_some())
+                        })
                         .ok_or_else(|| {
                             StampError::new(format!(
                                 "Sample '{s}' has no value for the covariate '{field}'."
@@ -295,7 +290,7 @@ impl Covariates {
                         })
                 })
                 .collect::<Result<_>>()?;
-            if is_numeric_covariate(metadata, field) {
+            if numeric {
                 columns.push(Covariate::Numeric(
                     values
                         .iter()
@@ -320,8 +315,8 @@ impl Covariates {
         })
     }
 
-    /// The same covariates, recording that `left_out` active samples were
-    /// left out for want of a value.
+    /// The same covariates, recording that `left_out` samples that would
+    /// have been in the analysis were left out for want of a value.
     pub fn with_left_out(mut self, left_out: usize) -> Covariates {
         self.left_out = left_out;
         self
@@ -365,13 +360,21 @@ impl Covariates {
     }
 
     /// Columns of the design matrix for the covariates: a numeric
-    /// covariate as it is, a categorical one as an indicator for each
-    /// level but the first. An intercept is not included.
+    /// covariate centred on its mean and divided by its standard deviation,
+    /// a categorical one as an indicator for each level but the first. An
+    /// intercept is not included.
+    ///
+    /// Centring and scaling change no test of the variable of interest (the
+    /// columns span the same space with the intercept), but keep the fits
+    /// well conditioned whatever the units of the covariate: a year, a date
+    /// written as a number or a concentration in tiny units would otherwise
+    /// be nearly indistinguishable from the intercept, and the iterative
+    /// fits could not reach their coefficients.
     fn design_columns(&self) -> Vec<Vec<f64>> {
         let mut out = Vec::new();
         for column in &self.columns {
             match column {
-                Covariate::Numeric(values) => out.push(values.clone()),
+                Covariate::Numeric(values) => out.push(standardised(values)),
                 Covariate::Categorical(codes, levels) => {
                     for level in 1..*levels {
                         out.push(
@@ -387,6 +390,23 @@ impl Covariates {
         out
     }
 
+    /// The design columns of each covariate (as
+    /// [`design_columns`](Self::design_columns) makes them), with its name.
+    pub fn term_columns(&self) -> Vec<(String, Vec<Vec<f64>>)> {
+        self.names
+            .iter()
+            .zip(&self.columns)
+            .map(|(name, column)| {
+                let one = Covariates {
+                    names: vec![name.clone()],
+                    columns: vec![column.clone()],
+                    left_out: 0,
+                };
+                (name.clone(), one.design_columns())
+            })
+            .collect()
+    }
+
     /// The adjustment of results computed with these covariates.
     pub fn adjustment(&self, method: AdjustedMethod) -> Adjustment {
         Adjustment {
@@ -395,6 +415,22 @@ impl Covariates {
             left_out: self.left_out,
         }
     }
+}
+
+/// The values less their mean, over their standard deviation; as they are
+/// if they do not vary (the column is then left out as a copy of the
+/// intercept).
+fn standardised(values: &[f64]) -> Vec<f64> {
+    let n = values.len() as f64;
+    if values.is_empty() {
+        return Vec::new();
+    }
+    let mean = values.iter().sum::<f64>() / n;
+    let spread = (values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / n).sqrt();
+    if !(spread > 1e-12 * mean.abs().max(f64::MIN_POSITIVE) && spread.is_finite()) {
+        return values.to_vec();
+    }
+    values.iter().map(|v| (v - mean) / spread).collect()
 }
 
 // ------------------------------------------------------- linear algebra
@@ -542,6 +578,8 @@ const NO_RESIDUAL_VARIANCE: &str =
     "degenerate case: no variance is left once the covariates are taken into account";
 const NO_VARIATION: &str = "degenerate case: the feature has the same value in every sample";
 const NOT_CONVERGED: &str = "degenerate case: the model fit did not converge";
+const NOT_COMPARABLE_IN_STRATA: &str =
+    "degenerate case: the groups cannot be compared within the levels of the covariate";
 const PRESENT_EVERYWHERE: &str = "degenerate case: the feature is present in every sample";
 const ABSENT_EVERYWHERE: &str = "degenerate case: the feature is absent from every sample";
 
@@ -969,7 +1007,10 @@ impl Design {
             // The first group's rank sum, standardised.
             let variance = covariance[0][0];
             if variance <= 0.0 {
-                return RankFit::degenerate(NO_VARIATION);
+                // The values vary (or the test would not have got here), so
+                // it is the strata that leave nothing to compare: each
+                // holds one group, or one sample, or equal values.
+                return RankFit::degenerate(NOT_COMPARABLE_IN_STRATA);
             }
             let z = deviation[0] / variance.sqrt();
             return RankFit {
@@ -990,7 +1031,7 @@ impl Design {
                 p_value: chi2_sf(statistic, df as f64),
                 note: "",
             },
-            _ => RankFit::degenerate(NO_VARIATION),
+            _ => RankFit::degenerate(NOT_COMPARABLE_IN_STRATA),
         }
     }
 
@@ -1153,8 +1194,11 @@ fn firth(x: &[&[f64]], y: &[f64], fixed: &[(usize, f64)], start: &[f64]) -> Opti
         .collect();
     let (mut loglik, mut l, mut probabilities) = firth_state(x, y, &beta)?;
     // Each step raises the penalised likelihood, so that if the limit is
-    // reached (on a nearly flat likelihood, as R's logistf can) the fit is
-    // the best found.
+    // reached on a nearly flat likelihood (as R's logistf can) the fit is
+    // the best found. A fit still gaining when the iterations run out has
+    // not converged, and is not given.
+    let mut gain = f64::INFINITY;
+    let mut exhausted = true;
     for _ in 0..1000 {
         let covariance = cholesky_inverse(&l);
         // Modified score: X'(y - pi + h (1/2 - pi)), h the leverages.
@@ -1214,6 +1258,7 @@ fn firth(x: &[&[f64]], y: &[f64], fixed: &[(usize, f64)], start: &[f64]) -> Opti
                     l = trial_l;
                     probabilities = trial_p;
                     accepted = true;
+                    gain = change.abs() / loglik.abs().max(1.0);
                     if change.abs() < 1e-14 * loglik.abs().max(1.0) && largest * step <= 1e-8 * size
                     {
                         let covariance = cholesky_inverse(&l);
@@ -1230,8 +1275,12 @@ fn firth(x: &[&[f64]], y: &[f64], fixed: &[(usize, f64)], start: &[f64]) -> Opti
         }
         if !accepted {
             // No step improves the fit: it is at its maximum, to rounding.
+            exhausted = false;
             break;
         }
+    }
+    if exhausted && gain > 1e-8 {
+        return None;
     }
     let covariance = cholesky_inverse(&l);
     Some(FirthFit {
@@ -1450,6 +1499,13 @@ fn tridiagonal_solve(diagonal: &[f64], below: &[f64], r: &[f64]) -> Vec<f64> {
 /// method, using the structure of the Hessian (tridiagonal in the
 /// thresholds) so that a step costs time in proportion to the number of
 /// categories.
+///
+/// When a column separates the values (every sample of one group at or
+/// below every sample of the other, as for a feature absent from a group)
+/// the likelihood has no maximum: a coefficient grows without end while
+/// the likelihood rises to a limit. The fit then stops once the likelihood
+/// no longer changes, which gives the likelihood-ratio statistic its
+/// limit, as `ordinal::clm` reports it.
 fn ordinal_fit(x: &[&[f64]], codes: &[usize], levels: usize) -> Option<OrdinalFit> {
     let (n, m, p) = (codes.len(), levels - 1, x.len());
     let mut counts = vec![0.0; levels];
@@ -1478,7 +1534,12 @@ fn ordinal_fit(x: &[&[f64]], codes: &[usize], levels: usize) -> Option<OrdinalFi
         });
     }
     let (mut loglik, mut gradient, mut hessian) = ordinal_state(x, codes, levels, &theta, &beta)?;
-    for _ in 0..200 {
+    // The gain in the likelihood of the last step, relative to its size.
+    let mut gain = f64::INFINITY;
+    // A gain this small has settled the likelihood-ratio statistic to more
+    // digits than are reported.
+    const SETTLED: f64 = 1e-12;
+    for iteration in 0..200 {
         let (diagonal, below, cross, coefficients) = &hessian;
         // Newton step: solve (-H) delta = gradient through the Schur
         // complement of the threshold block.
@@ -1504,7 +1565,11 @@ fn ordinal_fit(x: &[&[f64]], codes: &[usize], levels: usize) -> Option<OrdinalFi
                         .sum::<f64>();
             }
         }
-        let l = cholesky(&schur)?;
+        let Some(l) = cholesky(&schur) else {
+            // Far out along a separating column the Hessian is singular
+            // to rounding; the likelihood has by then reached its limit.
+            return (iteration > 0 && gain <= 1e-6).then_some(OrdinalFit { beta, loglik });
+        };
         let delta_beta = cholesky_solve(&l, &rhs);
         let delta_theta: Vec<f64> = (0..m)
             .map(|t| {
@@ -1544,7 +1609,8 @@ fn ordinal_fit(x: &[&[f64]], codes: &[usize], levels: usize) -> Option<OrdinalFi
                         beta = trial_beta;
                         (loglik, gradient, hessian) = state;
                         accepted = true;
-                        if change.abs() < 1e-15 * loglik.abs().max(1.0) && largest * step <= 1e-8 {
+                        gain = change.abs() / loglik.abs().max(1.0);
+                        if gain < 1e-15 && largest * step <= 1e-8 {
                             return Some(OrdinalFit { beta, loglik });
                         }
                         break;
@@ -1553,11 +1619,13 @@ fn ordinal_fit(x: &[&[f64]], codes: &[usize], levels: usize) -> Option<OrdinalFi
             }
             step /= 2.0;
         }
-        if !accepted {
+        if !accepted || gain < SETTLED {
             return Some(OrdinalFit { beta, loglik });
         }
     }
-    None
+    // Still climbing slowly: close enough only if the likelihood has all
+    // but stopped changing.
+    (gain <= 1e-6).then_some(OrdinalFit { beta, loglik })
 }
 
 #[cfg(test)]
@@ -1834,6 +1902,20 @@ mod tests {
     }
 
     #[test]
+    fn strata_that_hold_one_group_each_leave_nothing_to_compare() {
+        // The covariate's levels are the groups: within a level there is
+        // nothing to compare, which is not that the feature does not vary.
+        let mut covariates = Covariates::none();
+        covariates.names.push("Batch".to_string());
+        let strata: Vec<usize> = (0..20).map(|i| usize::from(i >= 9) + i % 2 * 2).collect();
+        // Levels 0 and 2 hold group 1 only, levels 1 and 3 group 2 only.
+        covariates.columns.push(Covariate::Categorical(strata, 4));
+        let fit = Design::two_groups(&covariates, 9, 20).rank_test(&Y);
+        assert_eq!(fit.p_value, 1.0);
+        assert_eq!(fit.note, NOT_COMPARABLE_IN_STRATA);
+    }
+
+    #[test]
     fn ordinal_regression_matches_clm() {
         // ordinal::clm (logit link), likelihood-ratio test of the model
         // with the groups against the model without them.
@@ -1851,6 +1933,78 @@ mod tests {
         close(rank.statistic, 2.1274942892792552, 1e-8);
         assert_eq!(rank.df, 2.0);
         close(rank.p_value, 0.34516001957140185, 1e-8);
+    }
+
+    #[test]
+    fn ordinal_regression_of_separated_values_reaches_the_limit_of_the_likelihood() {
+        // A feature absent from every sample of group 2: the coefficient of
+        // the groups has no finite maximum, and ordinal::clm reports the
+        // likelihood-ratio statistic at the limit of the likelihood (with a
+        // warning that the Hessian is singular).
+        let mut y = Y;
+        y[9..].iter_mut().for_each(|v| *v = 0.0);
+        let rank = two(&[C::Age]).rank_test(&y);
+        assert_eq!(rank.note, "");
+        close(rank.statistic, 22.49748657162, 1e-6);
+        close(rank.p_value, 2.1041873795745e-06, 1e-10);
+        assert!(rank.z > 0.0, "group 1 has the larger values");
+        let rank = two(&[C::Age, C::Sex]).rank_test(&y);
+        close(rank.statistic, 22.6613624304326, 1e-6);
+        // Three groups, the feature absent from the first.
+        let mut y = Y;
+        y[..6].iter_mut().for_each(|v| *v = 0.0);
+        let rank = three(&[C::Age]).rank_test(&y);
+        assert_eq!(rank.note, "");
+        close(rank.statistic, 15.3532535173094, 1e-6);
+        assert_eq!(rank.df, 2.0);
+    }
+
+    #[test]
+    fn the_units_of_a_numeric_covariate_do_not_change_a_test() {
+        // Age as it is, in millionths, and with a million added (a year or
+        // a date written as a number): the same model, and so the same
+        // tests. Unscaled, the iterative fits could not reach the
+        // coefficients of the last two (Firth's estimate came out as 0.40,
+        // p = 0.31, for logistf's 1.877, p = 0.050).
+        let design = |age: Vec<f64>| {
+            let mut covariates = Covariates::none();
+            covariates.names.push("Age".to_string());
+            covariates.columns.push(Covariate::Numeric(age));
+            Design::two_groups(&covariates, 9, 20)
+        };
+        let plain = design(AGE.to_vec());
+        let logistic = plain.logistic(&present(&PRESENT), 0.95);
+        // logistf, presence on age and the groups.
+        close(logistic.estimate, 1.8771901331250935, 1e-7);
+        close(logistic.p_value, 0.050317715392196649, 1e-7);
+        let rank = plain.rank_test(&Y);
+        let linear = plain.linear_model(&Y);
+        for age in [
+            AGE.iter().map(|a| a * 1e-6).collect::<Vec<f64>>(),
+            AGE.iter().map(|a| a + 1e6).collect(),
+            AGE.iter().map(|a| a + 1e9).collect(),
+        ] {
+            let other = design(age);
+            let fit = other.logistic(&present(&PRESENT), 0.95);
+            assert_eq!(fit.note, "");
+            close(fit.estimate, logistic.estimate, 1e-6);
+            close(fit.p_value, logistic.p_value, 1e-6);
+            close(fit.lower, logistic.lower, 1e-5);
+            close(fit.upper, logistic.upper, 1e-5);
+            let fit = other.rank_test(&Y);
+            assert_eq!(fit.note, "");
+            close(fit.statistic, rank.statistic, 1e-6);
+            let fit = other.linear_model(&Y);
+            close(fit.estimate, linear.estimate, 1e-6);
+            close(fit.p_value, linear.p_value, 1e-6);
+        }
+        // A covariate that does not vary is left out, as before.
+        let constant = design(vec![0.1; 20]);
+        close(
+            constant.linear_model(&Y).p_value,
+            two(&[]).linear_model(&Y).p_value,
+            1e-12,
+        );
     }
 
     #[test]

@@ -22,6 +22,9 @@ Command             What it does
 ``correlation``     Correlate every feature with a numeric metadata field
 ``ancom``           Find features that differ between groups by ANCOM
 ``co-occurrence``   Correlate features with each other across samples
+``community``       Test whole communities: PERMANOVA, ANOSIM, PERMDISP
+                    and diversity between groups, or the Mantel test and
+                    diversity against a numeric field
 ``convert``         Convert another tool's output to a STAMP profile
 ==================  =======================================================
 
@@ -286,9 +289,12 @@ and need ``--pair-field FIELD``, the metadata field that names the subject
 of each sample; subjects without exactly one sample in every group are left
 out, and the number matched is reported.
 
-With ``--plot-type ordination`` (a PCoA) and three or more groups, PERMANOVA between
-every pair of groups is reported after the community tests, with
-Holm-corrected p-values.
+With ``--plot-type ordination`` (PCoA or NMDS), the community tests the plot
+shows are also reported on standard error: PERMANOVA, ANOSIM and PERMDISP
+and, with three or more groups, PERMANOVA between every pair of groups with
+Holm-corrected p-values (every pair, though the plot lists at most six).
+``stamp-cli community`` reports every community test without a plot (see
+:ref:`cli-community`).
 
 Correlation
 -----------
@@ -307,7 +313,72 @@ partial correlation given other fields, in the column *Partial correlation
 from zero. ``--group-field`` colours the points of the correlation scatter
 plot by group. ``--plot-type alpha-diversity`` plots the diversity of each
 sample (``--alpha-metric``, ``--rarefy``) against the field instead, with
-their correlation.
+their correlation by ``--method`` (the partial correlation with
+``--adjust-for``); ``--plot-type mantel`` the distances against the
+differences in the field, with the Mantel test (``--distance``,
+``--permutations``).
+
+.. _cli-community:
+
+Community tests
+---------------
+
+::
+
+   stamp-cli community --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
+       --field Mountain_range --profile-level Family > ranges_community.tsv
+
+Tests whole communities rather than each feature, and writes the table of
+the community tests (as **View > Community table** shows it; see
+:ref:`community-analysis`) without drawing a plot. By default it compares
+the groups of ``--field`` (every group with samples, or those named by
+``--group``): PERMANOVA (with R²), ANOSIM and PERMDISP of all the groups,
+the same three tests between every pair of groups when there are three or
+more (Holm-corrected for the number of pairs), and the test of each alpha
+diversity measure between the groups. With ``--numeric``, ``--field`` holds
+a number for each sample, and the table holds the Mantel test of the
+distances against the differences in the number and the correlation
+(``--method``, ``spearman`` by default, or ``pearson``) of each diversity
+measure with it; samples without a number are left out.
+
+The columns are ``Measure`` (the distance, or the diversity measure),
+``Test``, ``Comparison`` (``All groups``, a pair such as ``Caucasus vs
+Greenland``, a field given others, or the numeric field), ``Statistic``,
+``Value``, ``R-squared`` (PERMANOVA), ``p-value``, ``p-value (Holm)``
+(pairs), ``Permutations`` and ``Note``, which says why a test could not be
+run. For the glacier-fed streams::
+
+   Measure               Test       Comparison                    Statistic  Value   R-squared  p-value  p-value (Holm)
+   Bray-Curtis distance  PERMANOVA  All groups                    pseudo-F   6.8499  0.2689     0.001
+   Bray-Curtis distance  ANOSIM     All groups                    R          0.3434             0.001
+   Bray-Curtis distance  PERMDISP   All groups                    F          1.0274             0.747
+   Bray-Curtis distance  PERMANOVA  Caucasus vs Ecuadorian Andes  pseudo-F   8.1069  0.1797     0.001    0.036
+   ...
+   Shannon index         Kruskal-Wallis H-test  All groups                                      0.010
+
+(numbers shortened here; the file holds them in full). The mountain ranges
+differ in composition (PERMANOVA R² = 0.27) without differing in spread
+(PERMDISP p = 0.75).
+
+``--adjust-for FIELD,FIELD``
+   Adds a multi-factor PERMANOVA (``PERMANOVA (multi-factor)``) of
+   ``--field`` and each of these fields, each given the others (see
+   :ref:`multi-factor PERMANOVA <multi-factor-permanova>`), and adjusts the diversity tests. Samples
+   with no value for one of the fields are left out. For example,
+   ``--adjust-for Water_temp_C,Reach`` gives *Mountain_range, given
+   Water_temp_C, Reach*: pseudo-F = 6.68, R² = 0.26, p = 0.001.
+``--distance``, ``--rarefy``, ``--permutations N``, ``--diversity-test``
+   As for the plots (below): the distance (default ``bray-curtis``),
+   rarefying to the smallest sample, the permutations of each test (default
+   999) and the diversity test between groups (``rank``, the default:
+   Mann-Whitney U or Kruskal-Wallis; ``means``: t-test or ANOVA;
+   ``welch``: Welch's t-test or Welch's ANOVA).
+``--seed``
+   The seed of the permutations and of rarefying (default 1).
+
+The usual options choose the samples (``--where``, ``--where-not``,
+``--exclude-sample``) and the profile level, and ``--output`` names the
+file.
 
 .. _cli-co-occurrence:
 
@@ -408,10 +479,22 @@ features left after the filters.
 ``--font``, ``--tick-font-size``, ``--axis-label-font-size``, ``--legend-font-size``
    Font (``arial``, ``times-new-roman``, ``courier-new``, ``dejavu-sans``)
    and sizes in points.
-``--alpha-metric``, ``--distance``
-   The diversity measure, and the distance of the community plots:
-   ``bray-curtis`` (default), ``jaccard``, ``aitchison`` or ``euclidean``
-   (a PCoA of Euclidean distances is a PCA of the proportions).
+``--alpha-metric``
+   The measure of the alpha diversity plots: ``observed``, ``shannon``
+   (default), ``simpson`` or ``chao1``.
+``--distance``, ``--rarefy``, ``--permutations N``, ``--diversity-test TEST``
+   The settings of the community tests, which the plots of whole
+   communities use and show (the Community section of the Statistics
+   frame): the distance, ``bray-curtis`` (default), ``jaccard``,
+   ``aitchison`` or ``euclidean`` (a PCoA of Euclidean distances is a PCA
+   of the proportions); rarefying every sample to the smallest before
+   distances and diversity are measured; the permutations of each test
+   (default 999, at least 1; also those of db-RDA and CCA); and the test of the alpha
+   diversity plot, ``rank`` (default; Mann-Whitney U or Kruskal-Wallis),
+   ``means`` (t-test or ANOVA) or ``welch`` (Welch's t-test or Welch's
+   ANOVA), whatever the ``--test`` of the features. With ``--adjust-for``
+   the diversity test is adjusted, and the PCoA reports the multi-factor
+   PERMANOVA too.
 ``--shared-style``, ``--min-prevalence PERCENT``, ``--no-presence-filter``, ``--absent-below PERCENT``
    The shared-features plot: ``upset`` (default) or ``venn``; a feature is
    present in a group if found in at least ``--min-prevalence`` percent of
@@ -433,7 +516,7 @@ The ordination plot
 samples by the method of ``--ordination``; see :ref:`plot-ordination`.
 
 ``--ordination METHOD``
-   ``pcoa`` (default; with PERMANOVA, ANOSIM and PERMDISP), ``nmds``,
+   ``pcoa`` (default) or ``nmds``, with PERMANOVA, ANOSIM and PERMDISP;
    ``db-rda`` (distance-based redundancy analysis of ``--distance``) or
    ``cca`` (canonical correspondence analysis of the abundances).
 ``--constrain FIELD,FIELD...``
@@ -444,8 +527,8 @@ samples by the method of ``--ordination``; see :ref:`plot-ordination`.
 
 db-RDA and CCA report on standard error (after the notes on the feature
 tests), as on the plot, the samples left
-out, what the fields explain together and the permutation tests (999
-permutations, with ``--seed``) of the model and of each field given the
+out, what the fields explain together and the permutation tests
+(``--permutations``, 999 by default, with ``--seed``) of the model and of each field given the
 others; see :ref:`constrained-tests`. For example, the families of the
 glacier-fed streams on the water chemistry and glacier coverage::
 

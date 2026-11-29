@@ -208,6 +208,32 @@ pub fn session(app: &StampApp) -> String {
     if let Some(error) = s.error(app.mode) {
         let _ = writeln!(out, "- Error: {error}");
     }
+    // The tests of whole communities (Statistics > Community).
+    if app.mode != Mode::TwoSamples {
+        let _ = writeln!(out, "\n## Community tests\n");
+        let _ = writeln!(
+            out,
+            "- Settings: {}; diversity test: {}",
+            crate::app::community_summary(&s.community),
+            match app.mode {
+                Mode::Correlation => s.community.correlation.name().to_string(),
+                _ => s.community.diversity_test.long_name(),
+            }
+        );
+        match s.community_outcome(app.mode) {
+            Some(Ok(results)) => {
+                for line in crate::app::community_summary_lines(results) {
+                    let _ = writeln!(out, "- {line}");
+                }
+            }
+            Some(Err(message)) => {
+                let _ = writeln!(out, "- {message}");
+            }
+            None => {
+                let _ = writeln!(out, "- Running, or waiting for the analysis");
+            }
+        }
+    }
     out
 }
 
@@ -479,11 +505,6 @@ pub fn plot_kind_named(name: &str) -> Option<PlotKind> {
 /// The fields of [`crate::plots::PlotSettings`] that belong to a plot (as
 /// `PlotSettings::reset` resets them).
 pub fn option_fields(mode: Mode, kind: PlotKind) -> &'static [&'static str] {
-    const COMMUNITY: [&str; 3] = [
-        "community_normalisation",
-        "community_distance",
-        "community_permutations",
-    ];
     match kind {
         PlotKind::ExtendedErrorBar => &["error_bar", "error_bar_sequence_counts"],
         PlotKind::PostHoc => &["post_hoc", "post_hoc_only_significant"],
@@ -505,29 +526,20 @@ pub fn option_fields(mode: Mode, kind: PlotKind) -> &'static [&'static str] {
         PlotKind::Rarefaction => &["rarefaction"],
         PlotKind::Volcano => &["volcano"],
         PlotKind::CorrelationScatter => &["correlation"],
-        PlotKind::AlphaScatter => &["correlation", "alpha_metric", "community_normalisation"],
+        PlotKind::AlphaScatter => &["correlation", "alpha_metric"],
         PlotKind::Composition => &["composition"],
         PlotKind::SharedFeatures => &["shared"],
         PlotKind::RankAbundance => &["rank_abundance"],
         PlotKind::Ancom => &["ancom", "ancom_test", "ancom_alpha"],
-        PlotKind::Mantel => &["mantel", COMMUNITY[0], COMMUNITY[1], COMMUNITY[2]],
-        PlotKind::AlphaDiversity => &[
-            "alpha_metric",
-            "alpha_box",
-            COMMUNITY[0],
-            COMMUNITY[1],
-            COMMUNITY[2],
-        ],
+        PlotKind::Mantel => &["mantel"],
+        PlotKind::AlphaDiversity => &["alpha_metric", "alpha_box"],
         PlotKind::Ordination => &[
             "ordination_method",
             "ordination",
             "ordination_show_tests",
             "ordination_variables",
-            COMMUNITY[0],
-            COMMUNITY[1],
-            COMMUNITY[2],
         ],
-        PlotKind::DistanceBox => &["distance_box", COMMUNITY[0], COMMUNITY[1], COMMUNITY[2]],
+        PlotKind::DistanceBox => &["distance_box"],
         PlotKind::Heatmap => &["heatmap", "heatmap_only_active", "heatmap_sequence_counts"],
         PlotKind::GroupHeatmap => &[
             "group_heatmap",

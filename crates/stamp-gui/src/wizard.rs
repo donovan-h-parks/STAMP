@@ -6,6 +6,7 @@
 //! `docs/WIZARD_PLAN.md`.
 
 use stamp_core::stats::adjusted::AdjustedMethod;
+use stamp_core::stats::community_analysis::DiversityTest;
 use stamp_core::stats::correction::Correction;
 use stamp_core::stats::correlation::CorrelationMethod;
 use stamp_core::stats::multi_group::MultiGroupTest;
@@ -763,6 +764,8 @@ pub struct Change {
     pub show_pairs: bool,
     /// The fields the test is adjusted for (empty: not adjusted).
     pub adjust_for: Option<Vec<String>>,
+    /// The test of diversity of the community analysis.
+    pub diversity_test: Option<DiversityTest>,
 }
 
 /// Where a path through the wizard ends.
@@ -869,6 +872,15 @@ const ADJUSTED_CAUTION: &str = "The adjustment accounts only for the fields chos
     proportions as they are, not adjusted.";
 
 impl Wizard {
+    /// True if the answers lead to an adjusted test but no field to adjust
+    /// for has been chosen: the recommendation cannot be set up yet (it
+    /// would be the plain test, not an adjusted one).
+    pub fn needs_covariates(&self) -> bool {
+        self.question == Some(Question::Differ)
+            && self.design == Some(Design::Adjusted)
+            && self.covariates.is_empty()
+    }
+
     /// The fields of an adjusted design, as the settings list them.
     fn covariates_text(&self) -> String {
         if self.covariates.is_empty() {
@@ -2016,7 +2028,8 @@ pub const GLANCE: [Row; 18] = {
             [
                 "Does the whole community change along a measured variable?",
                 "Asks whether samples that differ more in the variable also differ more \
-                 in composition.",
+                 in composition. One of the community tests (the Community section of the \
+                 Statistics panel); the Mantel test plot shows it.",
                 "A numeric metadata field. The p-value is found by shuffling the samples.",
             ],
         ),
@@ -2029,7 +2042,8 @@ pub const GLANCE: [Row; 18] = {
                 "Do the groups differ in overall composition, and not only feature by \
                  feature?",
                 "Asks whether samples are more alike within the groups than between \
-                 them. Shown above the ordination plot (PCoA), with PERMDISP and ANOSIM.",
+                 them. One of the community tests (the Community section of the Statistics \
+                 panel), with PERMDISP and ANOSIM; the ordination plot shows them.",
                 "Groups that are similarly spread out, which PERMDISP checks. The p-value \
                  is found by shuffling the samples.",
             ],
@@ -2043,8 +2057,8 @@ pub const GLANCE: [Row; 18] = {
                 "Do the groups differ in how many features their samples hold, or how \
                  evenly?",
                 "Compares the diversity of the samples of the groups (Mann-Whitney for two, \
-                 Kruskal-Wallis for more). Shown with the alpha diversity plot, which runs \
-                 the test of the Statistics panel.",
+                 Kruskal-Wallis for more). Shown with the alpha diversity plot and in the \
+                 Community section of the Statistics panel.",
                 "Samples sequenced to a similar depth, or rarefied: more sequences find \
                  more features.",
             ],
@@ -2176,7 +2190,10 @@ fn communities(comparison: Comparison) -> Recommendation {
             "The Mantel test asks whether samples that are close in the measured number are \
              also alike in composition: it correlates the difference in the number between \
              every two samples with the distance between their communities, and finds its \
-             p-value by shuffling the samples.",
+             p-value by shuffling the samples. It is one of the community tests, which run \
+             whatever plot is shown: its distance, permutations and correlation are set in \
+             the Community section of the Statistics panel, and the Community table lists \
+             it with the correlation of each diversity measure.",
             vec![(
                 PlotKind::Mantel,
                 "community distance against difference in the number",
@@ -2196,16 +2213,20 @@ fn communities(comparison: Comparison) -> Recommendation {
             ];
             let why = if comparison == Comparison::MultipleGroups {
                 "The ordination plot (PCoA) places the samples so that those with similar \
-                 composition lie close together. Above it, PERMANOVA tests whether the groups sit in \
-                 different places, PERMDISP whether they differ in how spread out they are \
-                 (which alone can make PERMANOVA significant), and ANOSIM is an older \
-                 alternative. Pairwise PERMANOVA then says which groups differ from which."
+                 composition lie close together. Above it are the community tests, which run \
+                 whatever plot is shown (the Community section of the Statistics panel): \
+                 PERMANOVA tests whether the groups sit in different places, PERMDISP \
+                 whether they differ in how spread out they are (which alone can make \
+                 PERMANOVA significant), and ANOSIM is an older alternative. Pairwise tests \
+                 then say which groups differ from which; the Community table lists every \
+                 pair."
             } else {
                 "The ordination plot (PCoA) places the samples so that those with similar \
-                 composition lie close together. Above it, PERMANOVA tests whether the two groups sit in \
-                 different places, PERMDISP whether they differ in how spread out they are \
-                 (which alone can make PERMANOVA significant), and ANOSIM is an older \
-                 alternative."
+                 composition lie close together. Above it are the community tests, which run \
+                 whatever plot is shown (the Community section of the Statistics panel): \
+                 PERMANOVA tests whether the two groups sit in different places, PERMDISP \
+                 whether they differ in how spread out they are (which alone can make \
+                 PERMANOVA significant), and ANOSIM is an older alternative."
             };
             let mut recommendation = plots_only(
                 "PCoA plot with PERMANOVA",
@@ -2215,12 +2236,15 @@ fn communities(comparison: Comparison) -> Recommendation {
                 None,
             );
             recommendation.alternatives = vec![
-                "Another distance (Configure plot): Jaccard looks only at which features are \
-                 present, Aitchison allows for a few features dominating.",
+                "Another distance (Statistics > Community): Jaccard looks only at which \
+                 features are present, Aitchison allows for a few features dominating.",
                 "NMDS (Method, in Configure plot): another map of the same distances, as a \
                  check that does not assume they are Euclidean.",
                 "db-RDA or CCA (Method, in Configure plot): how much several metadata fields \
                  together account for, with a test of each.",
+                "If the groups differ in another variable (age, site): tick it under Adjust \
+                 for in the Statistics panel, and a multi-factor PERMANOVA tests the groups \
+                 given that variable.",
             ];
             recommendation.report = Some(
                 "You report: the distance, the PERMANOVA pseudo-F and p-value with the \
@@ -2263,17 +2287,17 @@ fn diversity(comparison: Comparison, facts: &Facts) -> Recommendation {
             "Alpha diversity scatter plot",
             Mode::Correlation,
             "The diversity of each sample is plotted against the measured number, with their \
-             correlation and its p-value. Choose the measure in Configure plot: observed \
-             features counts them, Shannon and Simpson also weigh how evenly the sequences \
-             are shared.",
+             correlation and its p-value (the correlation of Statistics > Community). Choose \
+             the measure in Configure plot: observed features counts them, Shannon and \
+             Simpson also weigh how evenly the sequences are shared.",
             vec![(
                 PlotKind::AlphaScatter,
                 "diversity of each sample against the number",
             )],
             Some(
                 "The number of features found rises with the number of sequences read: \
-                 rarefy the samples (Configure plot) unless they were sequenced to similar \
-                 depths.",
+                 rarefy the samples (Statistics > Community) unless they were sequenced to \
+                 similar depths.",
             ),
         ),
         _ => {
@@ -2287,9 +2311,9 @@ fn diversity(comparison: Comparison, facts: &Facts) -> Recommendation {
                     "whether the samples were sequenced deeply enough",
                 ));
             }
-            // The plot runs the analysis's test on the diversity of the
-            // samples: a rank test, which does not assume diversity is
-            // normally distributed.
+            // The plot runs the community analysis's test of diversity: a
+            // rank test, which does not assume diversity is normally
+            // distributed. The test of the features is left as it is.
             let two = comparison.mode() == Mode::TwoGroups;
             let (test, heading, why) = if two {
                 (
@@ -2310,22 +2334,22 @@ fn diversity(comparison: Comparison, facts: &Facts) -> Recommendation {
                 heading,
                 comparison.mode(),
                 &format!(
-                    "{why} The plot runs the test chosen in the Statistics panel, which this \
-                     sets. Choose the measure in Configure plot: observed features counts \
-                     them, Shannon and Simpson also weigh how evenly the sequences are \
-                     shared, and Chao1 estimates the features not yet seen."
+                    "{why} The test is the diversity test of the Community section of the \
+                     Statistics panel, which this sets; it tests every measure, and the plot \
+                     shows one. Choose the measure in Configure plot: observed features \
+                     counts them, Shannon and Simpson also weigh how evenly the sequences \
+                     are shared, and Chao1 estimates the features not yet seen."
                 ),
                 plots,
                 Some(
                     "The number of features found rises with the number of sequences read: \
-                     rarefy the samples (Configure plot) unless they were sequenced to \
-                     similar depths.",
+                     rarefy the samples (Statistics > Community) unless they were sequenced \
+                     to similar depths.",
                 ),
             );
-            recommendation.settings = vec![("Statistical test", test.to_string())];
+            recommendation.settings = vec![("Diversity test", test.to_string())];
             recommendation.change = Change {
-                group_test: two.then_some(GroupTest::MannWhitney),
-                multi_test: (!two).then_some((MultiGroupTest::KruskalWallis, PostHocTest::Dunn)),
+                diversity_test: Some(DiversityTest::Rank),
                 ..Change::default()
             };
             recommendation.report = Some(if two {
@@ -3061,5 +3085,23 @@ mod tests {
             assert!(!setting.title().is_empty());
             assert!(setting.info().len() > 150, "{setting:?}");
         }
+    }
+
+    #[test]
+    fn an_adjusted_design_needs_a_field_before_it_can_be_set_up() {
+        let mut wizard = Wizard {
+            comparison: Some(Comparison::TwoGroups),
+            question: Some(Question::Differ),
+            design: Some(Design::Adjusted),
+            data: Some(Data::Typical),
+            ..Wizard::default()
+        };
+        assert!(wizard.needs_covariates());
+        wizard.covariates = vec!["Age".to_string()];
+        assert!(!wizard.needs_covariates());
+        // Only the adjusted design asks for fields.
+        wizard.covariates.clear();
+        wizard.design = Some(Design::Independent);
+        assert!(!wizard.needs_covariates());
     }
 }

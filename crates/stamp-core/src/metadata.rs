@@ -257,22 +257,51 @@ impl Metadata {
         })
     }
 
+    /// True if a field holds numbers: at least three of its values are
+    /// numbers, and they make up at least 90% of the values given (not
+    /// missing by [`is_missing`]). Other values (an occasional "unknown")
+    /// are then treated as missing. (Compare [`Metadata::is_numeric`],
+    /// which asks that every value is a number.)
+    pub fn holds_numbers(&self, field: &str) -> bool {
+        let Some(f) = self.field_index(field) else {
+            return false;
+        };
+        let (mut given, mut numbers) = (0usize, 0usize);
+        for row in &self.values {
+            if is_missing(&row[f]) {
+                continue;
+            }
+            given += 1;
+            if number(&row[f]).is_some() {
+                numbers += 1;
+            }
+        }
+        numbers >= 3 && numbers as f64 >= 0.9 * given as f64
+    }
+
     /// A copy in which the active samples that have no value for one of
     /// `fields` are switched off, for an analysis adjusted for those
-    /// fields (covariates), and the number of samples switched off.
-    pub fn leave_out_missing(&self, fields: &[String]) -> (Metadata, usize) {
+    /// fields (covariates), and the samples switched off. A sample has no
+    /// value if the cell is missing ([`is_missing`]: empty, "NA" and the
+    /// like) or, in a field that holds numbers ([`Metadata::holds_numbers`]),
+    /// is not a number.
+    pub fn leave_out_missing(&self, fields: &[String]) -> (Metadata, Vec<String>) {
         let mut out = self.clone();
-        let mut left_out = 0;
-        let indices: Vec<usize> = fields.iter().filter_map(|f| self.field_index(f)).collect();
+        let mut left_out = Vec::new();
+        let indices: Vec<(usize, bool)> = fields
+            .iter()
+            .filter_map(|f| Some((self.field_index(f)?, self.holds_numbers(f))))
+            .collect();
         for i in 0..self.samples.len() {
             if self.active[i]
                 && self.selected[i]
-                && indices
-                    .iter()
-                    .any(|&f| text::strip(&self.values[i][f]).is_empty())
+                && indices.iter().any(|&(f, numeric)| {
+                    let value = &self.values[i][f];
+                    is_missing(value) || (numeric && number(value).is_none())
+                })
             {
                 out.active[i] = false;
-                left_out += 1;
+                left_out.push(self.samples[i].clone());
             }
         }
         (out, left_out)
@@ -493,6 +522,65 @@ impl Groups {
     }
 }
 
+/// The samples an analysis takes from the metadata, for counting how many
+/// of them were left out of it ([`Metadata::count_in`]).
+#[derive(Debug, Clone, Copy)]
+pub enum Scope<'a> {
+    /// Every active sample (one group against all other samples).
+    Every,
+    /// The samples of some groups of a field.
+    Groups { field: &'a str, names: &'a [String] },
+    /// The samples with a number in a field (a correlation).
+    Number(&'a str),
+}
+
+impl Metadata {
+    /// How many of `samples` an analysis of `scope` would take from this
+    /// metadata: of the samples left out for want of a covariate's value
+    /// ([`Metadata::leave_out_missing`]), those that were otherwise part of
+    /// the analysis.
+    pub fn count_in(&self, samples: &[String], scope: Scope<'_>) -> usize {
+        match scope {
+            Scope::Every => samples.len(),
+            Scope::Groups { field, names } => {
+                let Ok(groups) = self.groups(field) else {
+                    return 0;
+                };
+                samples
+                    .iter()
+                    .filter(|sample| {
+                        names
+                            .iter()
+                            .any(|g| groups.samples(g).is_some_and(|m| m.contains(sample)))
+                    })
+                    .count()
+            }
+            Scope::Number(field) => samples
+                .iter()
+                .filter(|sample| self.value(sample, field).and_then(number).is_some())
+                .count(),
+        }
+    }
+}
+
+/// True if a metadata value stands for no value: empty, `NA`, `N/A`,
+/// `NaN`, `null` or `None` (in any case).
+pub fn is_missing(value: &str) -> bool {
+    let value = text::strip(value);
+    value.is_empty()
+        || ["na", "n/a", "nan", "null", "none"]
+            .iter()
+            .any(|m| value.eq_ignore_ascii_case(m))
+}
+
+/// The number a metadata value holds, if any.
+pub fn number(value: &str) -> Option<f64> {
+    if is_missing(value) {
+        return None;
+    }
+    text::parse_float(value).filter(|v| v.is_finite())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -601,5 +689,60 @@ mod tests {
             warnings,
             ["Missing metadata for the following samples: S3, S4"]
         );
+    }
+
+    #[test]
+    fn a_field_of_numbers_with_a_stray_value_is_still_numeric() {
+        let spf = "F\tS1\tS2\tS3\tS4\tS5\tS6\tS7\tS8\tS9\tS10\tS11\tS12\nx\t1\t1\t1\t1\t1\t1\t1\t1\t1\t1\t1\t1\n";
+        let tree = crate::ProfileTree::read(spf).unwrap();
+        let mut text = "Id\tGroup\tTemp\tSite\tFew\n".to_string();
+        for i in 1..=12 {
+            let temp = match i {
+                3 => "NA".to_string(),
+                7 => "unknown".to_string(),
+                9 => String::new(),
+                _ => format!("{}.5", i),
+            };
+            let group = ["A", "B", "C"][i % 3];
+            let few = if i <= 2 { "1" } else { "x" };
+            text.push_str(&format!("S{i}\t{group}\t{temp}\tsite{}\t{few}\n", i % 2));
+        }
+        let (meta, _) = Metadata::read(&text, &tree).unwrap();
+        // Ten of the eleven values given are numbers ("NA" and the empty
+        // cell are missing, not values).
+        assert!(meta.holds_numbers("Temp"));
+        assert!(!meta.is_numeric("Temp"));
+        assert!(!meta.holds_numbers("Site"));
+        assert!(!meta.holds_numbers("Few"), "two numbers are too few");
+        assert!(is_missing(" n/a ") && is_missing("") && !is_missing("0"));
+        assert_eq!(number("2.5"), Some(2.5));
+        assert_eq!(number("NaN"), None);
+
+        // Left out: the samples with no number in the numeric field, the
+        // stray "unknown" among them.
+        let (adjusted, left_out) = meta.leave_out_missing(&["Temp".to_string()]);
+        assert_eq!(left_out, ["S3", "S7", "S9"]);
+        assert!(!adjusted.is_active("S7") && adjusted.is_active("S8"));
+        // A categorical field leaves out only the missing.
+        assert!(meta.leave_out_missing(&["Site".to_string()]).1.is_empty());
+
+        // Of those left out, the ones an analysis would have taken: S3 and
+        // S9 are of group A, S7 of group B.
+        let names = |list: &[&str]| list.iter().map(|g| g.to_string()).collect::<Vec<_>>();
+        assert_eq!(meta.count_in(&left_out, Scope::Every), 3);
+        let groups = |list: &[&str]| {
+            let names = names(list);
+            meta.count_in(
+                &left_out,
+                Scope::Groups {
+                    field: "Group",
+                    names: &names,
+                },
+            )
+        };
+        assert_eq!(groups(&["A", "C"]), 2);
+        assert_eq!(groups(&["C"]), 0);
+        assert_eq!(meta.count_in(&left_out, Scope::Number("Temp")), 0);
+        assert_eq!(meta.count_in(&left_out, Scope::Number("Few")), 0);
     }
 }

@@ -6,6 +6,11 @@ use std::path::Path;
 
 use stamp_core::import::profiler::{self, ProfilerFormat};
 use stamp_core::import::{biom, cog, mothur, sandpiper, singlem, NamedText};
+use stamp_core::metadata::Scope;
+use stamp_core::stats::adjusted::Covariates;
+use stamp_core::stats::community_analysis::{
+    CommunityAnalysisRun, CommunityDesign, CommunityResults, CommunitySettings,
+};
 use stamp_core::stats::correction::Correction;
 use stamp_core::stats::multi_group::MultiGroupEffectSize;
 use stamp_core::stats::results::{
@@ -15,8 +20,8 @@ use stamp_core::stats::results::{
     SampleCountFilter, SampleFilter,
 };
 use stamp_core::stats::table::{
-    ancom_table, post_hoc_table, sample_table, write_correlation_table, write_group_table,
-    write_multi_group_table, Table,
+    ancom_table, community_table, post_hoc_table, sample_table, write_correlation_table,
+    write_group_table, write_multi_group_table, Table,
 };
 use stamp_core::stats::{rng_from_seed, StatsSettings};
 use stamp_core::{Groups, Metadata, MultiGroupProfile, ProfileTree, SampleSelection, SecondGroup};
@@ -42,6 +47,7 @@ pub fn run(cli: Cli) -> CliResult {
         Command::Correlation(args) => with_fonts(fonts_of(&args.plot)?, || correlation(args)),
         Command::Ancom(args) => with_fonts(fonts_of(&args.plot)?, || ancom(args)),
         Command::CoOccurrence(args) => with_fonts(fonts_of(&args.plot)?, || co_occurrence(args)),
+        Command::Community(args) => community(args),
         Command::Convert(args) => convert(args.format),
     }
 }
@@ -236,6 +242,137 @@ fn run_community(
         Step::Done(output) => output,
         Step::Paused | Step::Cancelled => unreachable!("never paused or cancelled"),
     }
+}
+
+/// The community analysis of `samples` of the tree by `design`, adjusted
+/// for `covariates` (in the order of the samples), showing its progress.
+/// The samples are rarefied, if they are, with the random numbers of
+/// `seed`, as the plots of whole communities rarefy them.
+#[allow(clippy::too_many_arguments)]
+fn community_results(
+    tree: &ProfileTree,
+    samples: &[String],
+    profile_level: &str,
+    unclassified: stamp_core::Unclassified,
+    design: CommunityDesign,
+    covariates: Covariates,
+    settings: CommunitySettings,
+    seed: u64,
+) -> CliResult<CommunityResults> {
+    use stamp_core::stats::diversity::CommunityTable;
+    use stamp_core::stats::results::{Control, Step};
+    let names: Vec<&str> = samples.iter().map(String::as_str).collect();
+    let mut rng = rng_from_seed(seed);
+    let profile = core(tree.profile(&names, None, profile_level, unclassified))?;
+    let table =
+        CommunityTable::new(&profile, settings.normalisation, &mut rng).map_err(str::to_string)?;
+    let mut run = CommunityAnalysisRun::new(&table, design, covariates, settings, rng);
+    let task = Task::start("Community tests");
+    match run.advance(&mut |stage, done, total| {
+        task.set(stage, done, total);
+        Control::Continue
+    }) {
+        Step::Done(results) => Ok(results),
+        Step::Paused | Step::Cancelled => unreachable!("never paused or cancelled"),
+    }
+}
+
+/// The groups of a profile of several groups, as the community analysis
+/// takes them.
+fn groups_design(field: &str, profile: &MultiGroupProfile) -> CommunityDesign {
+    CommunityDesign::Groups {
+        field: field.to_string(),
+        names: profile.group_names.clone(),
+        of_sample: profile
+            .samples_in_groups()
+            .iter()
+            .enumerate()
+            .flat_map(|(group, members)| std::iter::repeat_n(group, members.len()))
+            .collect(),
+    }
+}
+
+/// Test whole communities, without drawing a plot: the table of the
+/// community analysis.
+fn community(args: CommunityCommandArgs) -> CliResult {
+    use stamp_core::stats::correlation::CorrelationMethod;
+    let tree = load_profile(&args.profile.profile, args.profile.profile_format)?;
+    let (_, profile_level) = levels(&tree, &args.profile);
+    let unclassified = args.profile.unclassified.into();
+    let method: CorrelationMethod = args.method.into();
+    let settings = args.community.settings(method);
+    let (samples, design, covariates) = if args.numeric {
+        if !args.groups.is_empty() {
+            return Err("--group compares groups; it cannot be used with --numeric".to_string());
+        }
+        let metadata = load_metadata(
+            &tree,
+            &args.metadata.metadata,
+            &args.metadata.excluded_samples,
+            &args.metadata.sample_filter,
+        )?;
+        let field = &args.metadata.field;
+        let (metadata, left_out) =
+            adjusted_metadata(metadata, &args.adjust_for, field, Scope::Number(field))?;
+        let profile =
+            core(tree.correlation_profile(&metadata, field, None, profile_level, unclassified))
+                .map_err(|e| {
+                    format!(
+                        "{e} Fields in the metadata file: {}.",
+                        metadata.fields().join(", ")
+                    )
+                })?;
+        if profile.values.len() < 3 {
+            return Err(format!(
+                "the community tests need at least three samples with a number for '{field}'; {} \
+                 found",
+                profile.values.len()
+            ));
+        }
+        if profile.without_value > 0 {
+            eprintln!(
+                "{} of the samples have no number for '{field}' and are left out.",
+                profile.without_value
+            );
+        }
+        let covariates = covariates(&metadata, &args.adjust_for, &profile.profile, left_out)?;
+        (
+            profile.profile.sample_names.clone(),
+            CommunityDesign::Numeric {
+                field: field.clone(),
+                values: profile.values.clone(),
+            },
+            covariates,
+        )
+    } else {
+        let (profile, _) = multi_group_profile_and_metadata(
+            &tree,
+            &args.profile,
+            &args.metadata,
+            &args.groups,
+            None,
+            &args.adjust_for,
+        )?;
+        (
+            profile.profile.sample_names.clone(),
+            groups_design(&args.metadata.field, &profile),
+            profile.covariates.clone(),
+        )
+    };
+    let results = community_results(
+        &tree,
+        &samples,
+        profile_level,
+        unclassified,
+        design,
+        covariates,
+        settings,
+        args.seed,
+    )?;
+    if let Some(depth) = results.depth {
+        eprintln!("Samples rarefied to {depth} sequences.");
+    }
+    write_table(args.profile.output.as_deref(), &community_table(&results))
 }
 
 /// Read the metadata, report its warnings, apply the sample filter and
@@ -640,7 +777,19 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
             "t-test, fisher-presence or mann-whitney",
         ));
     }
-    let (metadata, left_out) = adjusted_metadata(metadata, &args.adjust_for, &args.metadata.field)?;
+    let compared: Vec<String> = std::iter::once(args.group1.clone())
+        .chain(args.group2.clone())
+        .collect();
+    let scope = match &args.group2 {
+        Some(_) => Scope::Groups {
+            field: &args.metadata.field,
+            names: &compared,
+        },
+        // Against all other samples, every sample takes part.
+        None => Scope::Every,
+    };
+    let (metadata, left_out) =
+        adjusted_metadata(metadata, &args.adjust_for, &args.metadata.field, scope)?;
     let mut groups = groups_of(&metadata, &args.metadata.field)?;
     match (test.is_paired(), &args.pair_field) {
         (true, Some(field)) => {
@@ -926,7 +1075,7 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
                 let samples = &profile.profile.sample_names;
                 community_figure(
                     kind,
-                    stamp_plot::community_plots::AlphaTest::TwoGroups(test),
+                    &profile.covariates,
                     &tree,
                     samples,
                     profile_level,
@@ -1006,7 +1155,17 @@ fn multi_group_profile_and_metadata(
         &metadata_args.excluded_samples,
         &metadata_args.sample_filter,
     )?;
-    let (metadata, left_out) = adjusted_metadata(metadata, adjust_for, &metadata_args.field)?;
+    // Every group with samples, unless some are named.
+    let scope = if requested.is_empty() {
+        Scope::Every
+    } else {
+        Scope::Groups {
+            field: &metadata_args.field,
+            names: requested,
+        }
+    };
+    let (metadata, left_out) =
+        adjusted_metadata(metadata, adjust_for, &metadata_args.field, scope)?;
     let mut groups = groups_of(&metadata, &metadata_args.field)?;
     let (parent_level, profile_level) = levels(tree, profile_args);
     if let Some(field) = pair_field {
@@ -1066,21 +1225,26 @@ fn cannot_adjust(test: &str, adjustable: &str) -> String {
 }
 
 /// The metadata of an analysis adjusted for `fields`, with the samples that
-/// have no value for one of them switched off, and how many those are.
-/// `own` is the field the samples are grouped or correlated by.
+/// have no value for one of them switched off, and how many of the samples
+/// of the analysis (`scope`) those are. `own` is the field the samples are
+/// grouped or correlated by.
 fn adjusted_metadata(
     metadata: Metadata,
     fields: &[String],
     own: &str,
+    scope: Scope<'_>,
 ) -> CliResult<(Metadata, usize)> {
     if fields.is_empty() {
         return Ok((metadata, 0));
     }
-    for field in fields {
+    for (i, field) in fields.iter().enumerate() {
         if field == own {
             return Err(format!(
                 "'{field}' is the field being analysed and cannot also be adjusted for"
             ));
+        }
+        if fields[..i].contains(field) {
+            return Err(format!("'{field}' is given twice in --adjust-for"));
         }
         if !metadata.fields().iter().any(|f| f == field) {
             return Err(format!(
@@ -1090,14 +1254,15 @@ fn adjusted_metadata(
             ));
         }
     }
-    let (metadata, left_out) = metadata.leave_out_missing(fields);
+    let (adjusted, left_out) = metadata.leave_out_missing(fields);
+    let left_out = metadata.count_in(&left_out, scope);
     if left_out > 0 {
         eprintln!(
             "{left_out} of the samples have no value for a field of --adjust-for and are left \
              out."
         );
     }
-    Ok((metadata, left_out))
+    Ok((adjusted, left_out))
 }
 
 /// The covariates of a profile adjusted for `fields`.
@@ -1392,7 +1557,7 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
             | PlotTypeArg::Ordination
             | PlotTypeArg::DistanceBox) => community_figure(
                 kind,
-                stamp_plot::community_plots::AlphaTest::MultipleGroups(test),
+                &profile.covariates,
                 &tree,
                 &profile.profile.sample_names,
                 levels(&tree, &args.profile).1,
@@ -1506,7 +1671,12 @@ fn correlation(args: CorrelationArgs) -> CliResult {
             method.name()
         ));
     }
-    let (metadata, left_out) = adjusted_metadata(metadata, &args.adjust_for, &args.field)?;
+    let (metadata, left_out) = adjusted_metadata(
+        metadata,
+        &args.adjust_for,
+        &args.field,
+        Scope::Number(&args.field),
+    )?;
     let (parent_level, profile_level) = levels(&tree, &args.profile);
     let profile = core(tree.correlation_profile(
         &metadata,
@@ -1564,6 +1734,10 @@ fn correlation(args: CorrelationArgs) -> CliResult {
         use stamp_plot::{correlation_plot, volcano};
         let plot = &args.plot;
         let height = plot.plot_height.unwrap_or(6.0);
+        // The Mantel and alpha diversity plots correlate as the analysis
+        // does.
+        let method = analysis.method;
+        let settings = plot.community.settings(method);
         let figure = match plot.plot_type.unwrap_or(PlotTypeArg::CorrelationScatter) {
             PlotTypeArg::CorrelationScatter => {
                 let ranked: Vec<String> = rows.iter().map(|r| r.feature.clone()).collect();
@@ -1623,7 +1797,6 @@ fn correlation(args: CorrelationArgs) -> CliResult {
                 plot,
             ),
             PlotTypeArg::AlphaDiversity => {
-                use stamp_core::stats::diversity::{AlphaMetric, Normalisation};
                 use stamp_plot::community_plots::{self, Community};
                 let samples = &profile.profile.sample_names;
                 let community = Community::from_tree(
@@ -1633,24 +1806,16 @@ fn correlation(args: CorrelationArgs) -> CliResult {
                     args.profile.unclassified.into(),
                     vec![0; samples.len()],
                     vec![String::new()],
-                    if plot.rarefy {
-                        Normalisation::Rarefy
-                    } else {
-                        Normalisation::Proportions
-                    },
+                    settings.normalisation,
                     &mut rng_from_seed(args.seed),
                 )?;
                 let data = community_plots::alpha_correlation(
                     &community,
-                    match plot.alpha_metric {
-                        AlphaMetricArg::Observed => AlphaMetric::Observed,
-                        AlphaMetricArg::Shannon => AlphaMetric::Shannon,
-                        AlphaMetricArg::Simpson => AlphaMetric::Simpson,
-                        AlphaMetricArg::Chao1 => AlphaMetric::Chao1,
-                    },
+                    alpha_metric_of(plot),
                     &profile.field,
                     &profile.values,
-                    analysis.method,
+                    &profile.covariates,
+                    &settings,
                 )?;
                 if let Some(statistics) = &data.statistics {
                     eprintln!("{} against {}: {statistics}", data.feature, data.field);
@@ -1665,75 +1830,64 @@ fn correlation(args: CorrelationArgs) -> CliResult {
                 )
             }
             PlotTypeArg::Mantel => {
-                use stamp_core::stats::diversity::Normalisation;
                 use stamp_plot::community_plots::{self, Community};
                 let samples = &profile.profile.sample_names;
-                let mut rng = rng_from_seed(args.seed);
-                let community = Community::from_tree(
+                let results = community_results(
                     &tree,
                     samples,
                     profile_level,
                     args.profile.unclassified.into(),
-                    vec![0; samples.len()],
-                    vec![String::new()],
-                    if plot.rarefy {
-                        Normalisation::Rarefy
-                    } else {
-                        Normalisation::Proportions
-                    },
-                    &mut rng,
-                )?;
-                let distance = distance_of(plot);
-                // The test is run once, for the report and the plot.
-                let mut run = community_plots::CommunityRun::new(
-                    community,
-                    distance,
-                    community_plots::CommunityJob::Mantel {
+                    CommunityDesign::Numeric {
+                        field: profile.field.clone(),
                         values: profile.values.clone(),
-                        method: analysis.method,
-                        permutations: 999,
                     },
-                    rng_from_seed(args.seed),
-                );
-                let output = run_community(&mut run);
-                let community = run.community();
-                let options = correlation_plot::Options {
-                    width: plot.plot_width,
-                    height,
-                    unique_shapes: false,
-                    legend: stamp_plot::axes::LegendPosition::None,
-                    ..Default::default()
-                };
-                match output {
-                    community_plots::CommunityOutput::Mantel {
-                        matrix,
-                        differences,
-                        test,
-                    } => {
-                        eprintln!(
-                            "Mantel test of {} distance against difference in {}: {} = {:.4}, p = {} (999 permutations)",
-                            distance.name(),
-                            profile.field,
-                            analysis.method.coefficient_name(),
-                            test.statistic,
-                            stamp_core::stats::results::format_p_value(test.p_value, -15)
-                        );
-                        community_plots::draw_mantel(
-                            community,
-                            &profile.field,
-                            distance,
-                            analysis.method,
-                            &matrix,
-                            &differences,
-                            &test,
-                            &options,
-                        )
-                    }
-                    community_plots::CommunityOutput::Unavailable(message) => {
-                        stamp_plot::Figure::message(&message)
-                    }
-                    _ => unreachable!("a Mantel test was asked for"),
+                    Covariates::none(),
+                    settings,
+                    args.seed,
+                )?;
+                let distance = settings.distance;
+                let test = results.mantel;
+                if let Some(test) = &test {
+                    eprintln!(
+                        "Mantel test of {} distance against difference in {}: {} = {:.4}, p = {} \
+                         ({} permutations)",
+                        distance.name(),
+                        profile.field,
+                        method.coefficient_name(),
+                        test.statistic,
+                        stamp_core::stats::results::format_p_value(test.p_value, -15),
+                        test.permutations
+                    );
                 }
+                let community = Community {
+                    samples: samples.clone(),
+                    sample_groups: vec![0; samples.len()],
+                    groups: vec![String::new()],
+                    group_colors: Vec::new(),
+                    styling: Default::default(),
+                    profile_level: profile_level.to_string(),
+                    table: stamp_core::stats::diversity::CommunityTable {
+                        abundances: Vec::new(),
+                        set_aside: Vec::new(),
+                        depth: results.depth,
+                    },
+                };
+                community_plots::draw_mantel(
+                    &community,
+                    &profile.field,
+                    distance,
+                    method,
+                    &results.distances,
+                    &community_plots::differences_of(&profile.values),
+                    test.as_ref(),
+                    &correlation_plot::Options {
+                        width: plot.plot_width,
+                        height,
+                        unique_shapes: false,
+                        legend: stamp_plot::axes::LegendPosition::None,
+                        ..Default::default()
+                    },
+                )
             }
             PlotTypeArg::Map => {
                 let samples = &profile.profile.sample_names;
@@ -2292,14 +2446,28 @@ fn unavailable(kind: PlotTypeArg, context: &str) -> String {
     format!("the {name} plot is not available for {context}")
 }
 
-/// One of the plots of whole communities. The outcome of the community
-/// tests (PCoA), or of the permutation tests of db-RDA and CCA, is also
-/// reported. `explain` gives the metadata and the field of the analysis,
+/// The measure of the alpha diversity plots.
+fn alpha_metric_of(plot: &PlotArgs) -> stamp_core::stats::diversity::AlphaMetric {
+    use stamp_core::stats::diversity::AlphaMetric;
+    match plot.alpha_metric {
+        AlphaMetricArg::Observed => AlphaMetric::Observed,
+        AlphaMetricArg::Shannon => AlphaMetric::Shannon,
+        AlphaMetricArg::Simpson => AlphaMetric::Simpson,
+        AlphaMetricArg::Chao1 => AlphaMetric::Chao1,
+    }
+}
+
+/// One of the plots of whole communities. The community tests the plot
+/// shows (PCoA and NMDS: PERMANOVA, ANOSIM and PERMDISP; the distance box
+/// plot: PERMDISP), or the permutation tests of db-RDA and CCA, are also
+/// reported. `covariates` (in the order of the samples) adjust the
+/// diversity test and add a multi-factor PERMANOVA. `explain` gives the
+/// metadata and the field of the analysis, which defines the groups and is
 /// the default explanatory variable of db-RDA and CCA.
 #[allow(clippy::too_many_arguments)]
 fn community_figure(
     kind: PlotTypeArg,
-    alpha_test: stamp_plot::community_plots::AlphaTest,
+    covariates: &Covariates,
     tree: &ProfileTree,
     samples: &[String],
     profile_level: &str,
@@ -2312,11 +2480,40 @@ fn community_figure(
     explain: (&Metadata, &str),
     styling: stamp_plot::ordination_style::Styling,
 ) -> CliResult<stamp_plot::Figure> {
-    use stamp_core::stats::diversity::{AlphaMetric, Normalisation};
+    use stamp_core::stats::correlation::CorrelationMethod;
     use stamp_plot::community_plots::{self, Community, OrdinationMethod};
     use stamp_plot::feature_plots;
 
+    let settings = plot.community.settings(CorrelationMethod::Spearman);
     let method = OrdinationMethod::from(ordination.ordination);
+    let boxes = feature_plots::BoxOptions {
+        width: plot.plot_width,
+        height: plot.plot_height.unwrap_or(6.0),
+        style: plot.box_style.into(),
+        ..Default::default()
+    };
+    // The community tests of the samples and groups of the analysis, which
+    // the unconstrained ordinations and the distance box plot show.
+    let tests = match (kind, method.constrained()) {
+        (PlotTypeArg::Ordination, None) | (PlotTypeArg::DistanceBox, _) => {
+            let design = CommunityDesign::Groups {
+                field: explain.1.to_string(),
+                names: groups.clone(),
+                of_sample: sample_groups.clone(),
+            };
+            Some(community_results(
+                tree,
+                samples,
+                profile_level,
+                unclassified,
+                design,
+                covariates.clone(),
+                settings,
+                seed,
+            )?)
+        }
+        _ => None,
+    };
     // db-RDA and CCA keep the samples with a value for every explanatory
     // variable.
     let (mut samples, mut sample_groups) = (samples.to_vec(), sample_groups);
@@ -2340,34 +2537,26 @@ fn community_figure(
         unclassified,
         sample_groups,
         groups,
-        if plot.rarefy {
-            Normalisation::Rarefy
-        } else {
-            Normalisation::Proportions
-        },
+        settings.normalisation,
         &mut rng,
     )?;
     community.styling = styling;
     let ordination_options = ordination_options(plot, ordination)?;
-    let distance = distance_of(plot);
-    let boxes = feature_plots::BoxOptions {
-        width: plot.plot_width,
-        height: plot.plot_height.unwrap_or(6.0),
-        style: plot.box_style.into(),
-        ..Default::default()
-    };
+    let distance = settings.distance;
     Ok(match kind {
-        PlotTypeArg::AlphaDiversity => community_plots::alpha_plot(
-            &community,
-            match plot.alpha_metric {
-                AlphaMetricArg::Observed => AlphaMetric::Observed,
-                AlphaMetricArg::Shannon => AlphaMetric::Shannon,
-                AlphaMetricArg::Simpson => AlphaMetric::Simpson,
-                AlphaMetricArg::Chao1 => AlphaMetric::Chao1,
-            },
-            alpha_test,
-            &boxes,
-        ),
+        PlotTypeArg::AlphaDiversity => {
+            let metric = alpha_metric_of(plot);
+            let test = community_plots::alpha_test(&community, metric, covariates, &settings);
+            if !test.p_value.is_nan() {
+                eprintln!(
+                    "{}: p = {} ({})",
+                    metric.name(),
+                    stamp_core::stats::results::format_p_value(test.p_value, -15),
+                    test.test
+                );
+            }
+            community_plots::alpha_plot(&community, metric, covariates, &settings, &boxes)
+        }
         kind => {
             use community_plots::{CommunityJob, CommunityOutput, CommunityRun};
             let job = match (kind, method.constrained(), explanatory) {
@@ -2375,45 +2564,57 @@ fn community_figure(
                     CommunityJob::Constrained {
                         method: constrained,
                         variables: found.variables,
-                        tests: Some(999),
+                        tests: Some(settings.permutations),
                         notes: found.note.into_iter().collect(),
                     }
                 }
                 (PlotTypeArg::Ordination, _, _) if method == OrdinationMethod::Nmds => {
                     CommunityJob::Nmds
                 }
-                (PlotTypeArg::Ordination, _, _) => CommunityJob::Pcoa { tests: Some(999) },
+                (PlotTypeArg::Ordination, _, _) => CommunityJob::Pcoa,
                 _ => CommunityJob::Distances,
             };
-            // The tests are run once, for the report and the plot.
+            let lines = tests.as_ref().map(community_plots::community_test_lines);
+            if kind == PlotTypeArg::Ordination {
+                for line in lines.iter().flatten() {
+                    eprintln!("{line}");
+                }
+                // Every pair, however many: the plot lists only a few.
+                if let Some(results) = &tests {
+                    let pairs = community_plots::pairwise_permanova(results);
+                    if pairs.len() > 6 {
+                        eprintln!("Every pair:");
+                        for pair in &pairs {
+                            eprintln!("  {}", pair.line());
+                        }
+                    }
+                }
+            }
             let mut run = CommunityRun::new(community, distance, job, rng_from_seed(seed));
             let output = run_community(&mut run);
             let community = run.community();
             match output {
                 CommunityOutput::Layout(Ok(layout)) => {
-                    // What db-RDA and CCA explain, and any samples left out.
+                    // What db-RDA and CCA explain, any samples left out,
+                    // and their tests.
                     if method.constrained().is_some() {
-                        for line in &layout.notes {
+                        for line in layout.notes.iter().chain(layout.tests.iter().flatten()) {
                             eprintln!("{line}");
                         }
                     }
-                    for line in layout.tests.iter().flatten() {
-                        eprintln!("{line}");
-                    }
-                    // Every pair, however many: the plot lists only a few.
-                    if !layout.pairwise.is_empty() {
-                        eprintln!("Pairwise PERMANOVA (Holm-corrected p-values):");
-                        for pair in &layout.pairwise {
-                            eprintln!("  {}", pair.line());
-                        }
-                    }
                     match method {
-                        OrdinationMethod::Pcoa => {
-                            community_plots::draw_pcoa(community, &layout, &ordination_options)
-                        }
-                        OrdinationMethod::Nmds => {
-                            community_plots::draw_nmds(community, &layout, &ordination_options)
-                        }
+                        OrdinationMethod::Pcoa => community_plots::draw_pcoa(
+                            community,
+                            &layout,
+                            lines.as_deref(),
+                            &ordination_options,
+                        ),
+                        OrdinationMethod::Nmds => community_plots::draw_nmds(
+                            community,
+                            &layout,
+                            lines.as_deref(),
+                            &ordination_options,
+                        ),
                         OrdinationMethod::DbRda | OrdinationMethod::Cca => {
                             community_plots::draw_constrained(
                                 community,
@@ -2424,12 +2625,15 @@ fn community_figure(
                     }
                 }
                 CommunityOutput::Distances(matrix) => {
-                    community_plots::draw_distance_box(community, distance, &matrix, &boxes)
+                    if let Some(line) = tests.as_ref().and_then(community_plots::permdisp_line) {
+                        eprintln!("{line}");
+                    }
+                    let permdisp = tests.as_ref().and_then(community_plots::permdisp_p_value);
+                    community_plots::draw_distance_box(
+                        community, distance, &matrix, permdisp, &boxes,
+                    )
                 }
-                CommunityOutput::Layout(Err(message)) | CommunityOutput::Unavailable(message) => {
-                    stamp_plot::Figure::message(&message)
-                }
-                CommunityOutput::Mantel { .. } => unreachable!("no Mantel test was asked for"),
+                CommunityOutput::Layout(Err(message)) => stamp_plot::Figure::message(&message),
             }
         }
     })
@@ -2605,17 +2809,6 @@ fn ordination_styling(
 fn warn_of_repeated_colors(groups: usize) {
     if let Some(note) = stamp_plot::axes::repeated_colors_note(groups) {
         eprintln!("Warning: {note}");
-    }
-}
-
-/// The distance chosen for the plots of whole communities.
-fn distance_of(plot: &PlotArgs) -> stamp_core::stats::diversity::Distance {
-    use stamp_core::stats::diversity::Distance;
-    match plot.distance {
-        DistanceArg::BrayCurtis => Distance::BrayCurtis,
-        DistanceArg::Jaccard => Distance::Jaccard,
-        DistanceArg::Aitchison => Distance::Aitchison,
-        DistanceArg::Euclidean => Distance::Euclidean,
     }
 }
 

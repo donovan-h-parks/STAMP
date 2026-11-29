@@ -1,0 +1,1001 @@
+//! The community analysis: tests of whole communities rather than of each
+//! feature. For groups of samples: PERMANOVA, ANOSIM and PERMDISP of all the
+//! groups and of every pair of them, and a test of each alpha diversity
+//! measure between the groups. For a numeric metadata field: the Mantel
+//! test of the distances against the differences in the field, and the
+//! correlation of each diversity measure with it. With covariates, a
+//! multi-factor PERMANOVA tests the groups (or the field) and each covariate
+//! given the others, and the diversity tests are adjusted.
+//!
+//! [`CommunityAnalysisRun`] carries it out a piece at a time. Random
+//! numbers are drawn in a fixed order (the tests of all the groups, then the
+//! pairwise tests, then the multi-factor PERMANOVA; or the Mantel test, then
+//! the multi-factor PERMANOVA), so the outcome does not depend on where it
+//! pauses.
+
+use super::adjusted::{AdjustedMethod, Covariates, Design, PARTIAL_CORRELATION};
+use super::community::{
+    permanova_r2, CommunityTest, MantelRun, PairwiseRun, PermutationRun, PermutationTest,
+};
+use super::correlation::{correlation_p_value, CorrelationMethod};
+use super::diversity::Normalisation;
+use super::diversity::{AlphaMetric, CommunityTable, Distance, DistanceMatrix, DistanceRun};
+use super::multi_group::MultiGroupTest;
+use super::permanova::{MarginalTest, ModelRun, ModelTests, Term};
+use super::results::{Control, Step};
+use super::two_group::GroupTest;
+use super::StampRng;
+
+/// The test of a difference in alpha diversity between groups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum DiversityTest {
+    /// The Mann-Whitney U test (two groups) or the Kruskal-Wallis test.
+    Rank,
+    /// The t-test (two groups) or ANOVA.
+    Means,
+    /// Welch's t-test (two groups) or Welch's ANOVA.
+    Welch,
+}
+
+impl DiversityTest {
+    pub const ALL: [DiversityTest; 3] = [
+        DiversityTest::Rank,
+        DiversityTest::Means,
+        DiversityTest::Welch,
+    ];
+
+    /// The test for two groups.
+    pub fn two_groups(self) -> GroupTest {
+        match self {
+            DiversityTest::Rank => GroupTest::MannWhitney,
+            DiversityTest::Means => GroupTest::TTest,
+            DiversityTest::Welch => GroupTest::Welch,
+        }
+    }
+
+    /// The test for more than two groups.
+    pub fn multiple_groups(self) -> MultiGroupTest {
+        match self {
+            DiversityTest::Rank => MultiGroupTest::KruskalWallis,
+            DiversityTest::Means => MultiGroupTest::Anova,
+            DiversityTest::Welch => MultiGroupTest::WelchAnova,
+        }
+    }
+
+    /// Its name for `groups` groups.
+    pub fn name(self, groups: usize) -> &'static str {
+        if groups == 2 {
+            self.two_groups().name()
+        } else {
+            self.multiple_groups().name()
+        }
+    }
+
+    /// Its name for two groups and for more, as one choice: "Mann-Whitney
+    /// U test / Kruskal-Wallis H-test".
+    pub fn long_name(self) -> String {
+        format!(
+            "{} / {}",
+            self.two_groups().name(),
+            self.multiple_groups().name()
+        )
+    }
+}
+
+/// What the community analysis is run with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct CommunitySettings {
+    /// The distance between samples of the tests of composition.
+    pub distance: Distance,
+    /// How samples are made comparable before distances and diversity are
+    /// measured.
+    pub normalisation: Normalisation,
+    /// Permutations of each permutation test.
+    pub permutations: usize,
+    /// The test of diversity between groups.
+    pub diversity_test: DiversityTest,
+    /// The correlation of the Mantel test and of diversity with a numeric
+    /// field.
+    pub correlation: CorrelationMethod,
+}
+
+impl Default for CommunitySettings {
+    fn default() -> Self {
+        CommunitySettings {
+            distance: Distance::BrayCurtis,
+            normalisation: Normalisation::Proportions,
+            permutations: 999,
+            diversity_test: DiversityTest::Rank,
+            correlation: CorrelationMethod::Spearman,
+        }
+    }
+}
+
+/// What the samples are compared by.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CommunityDesign {
+    /// Groups: `of_sample[i]` is the group of sample `i`, an index into
+    /// `names`. `field` is the metadata field that defines them.
+    Groups {
+        field: String,
+        names: Vec<String>,
+        of_sample: Vec<usize>,
+    },
+    /// A number for each sample, from the metadata field `field`.
+    Numeric { field: String, values: Vec<f64> },
+}
+
+impl CommunityDesign {
+    /// The metadata field of the design.
+    pub fn field(&self) -> &str {
+        match self {
+            CommunityDesign::Groups { field, .. } | CommunityDesign::Numeric { field, .. } => field,
+        }
+    }
+
+    /// The groups with samples, renumbered from zero in their order, and
+    /// the group of each sample in that numbering.
+    fn dense_groups(&self) -> (Vec<String>, Vec<usize>) {
+        let CommunityDesign::Groups {
+            names, of_sample, ..
+        } = self
+        else {
+            return (Vec::new(), Vec::new());
+        };
+        let mut used: Vec<usize> = of_sample.clone();
+        used.sort_unstable();
+        used.dedup();
+        let renumbered = of_sample
+            .iter()
+            .map(|g| used.iter().position(|u| u == g).unwrap_or(0))
+            .collect();
+        (used.iter().map(|&g| names[g].clone()).collect(), renumbered)
+    }
+}
+
+/// A test of all the groups.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GroupsTest {
+    pub test: CommunityTest,
+    pub result: PermutationTest,
+    /// For PERMANOVA, the share of the variation the groups account for.
+    pub r2: Option<f64>,
+}
+
+/// A test between two of the groups.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PairTest {
+    /// The two groups, as indices into [`CommunityResults::groups`].
+    pub first: usize,
+    pub second: usize,
+    pub test: CommunityTest,
+    pub result: PermutationTest,
+    /// The p-value corrected by Holm's method for the number of pairs.
+    pub p_value_corrected: f64,
+    /// For PERMANOVA, the share of the variation of the two groups' samples
+    /// that the grouping accounts for.
+    pub r2: Option<f64>,
+}
+
+/// The test of one alpha diversity measure.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiversityResult {
+    pub metric: AlphaMetric,
+    /// The test that was run, as named in results ("Kruskal-Wallis H-test",
+    /// "Linear model, adjusted for Age").
+    pub test: String,
+    /// The coefficient of a correlation, with its name.
+    pub statistic: Option<(&'static str, f64)>,
+    /// `NaN` if the test could not be run (see `note`).
+    pub p_value: f64,
+    /// Why the test could not be run or is unreliable, if it is.
+    pub note: String,
+}
+
+/// What the community analysis finds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CommunityResults {
+    pub settings: CommunitySettings,
+    /// The metadata field of the design.
+    pub field: String,
+    pub samples: usize,
+    /// The depth the samples were rarefied to, if they were.
+    pub depth: Option<u64>,
+    /// The groups compared, those with samples (empty for a numeric field).
+    pub groups: Vec<String>,
+    /// The distances between the samples.
+    pub distances: DistanceMatrix,
+    /// PERMANOVA, ANOSIM and PERMDISP of all the groups.
+    pub tests: Vec<GroupsTest>,
+    /// The same tests between every pair of groups, when there are more
+    /// than two.
+    pub pairwise: Vec<PairTest>,
+    /// The Mantel test of the distances against the differences in the
+    /// numeric field.
+    pub mantel: Option<PermutationTest>,
+    /// The multi-factor PERMANOVA, when there are covariates.
+    pub model: Option<ModelTests>,
+    pub diversity: Vec<DiversityResult>,
+    /// The value of each diversity measure ([`AlphaMetric::ALL`]) for each
+    /// sample, which the diversity tests were run on.
+    pub alpha: Vec<Vec<f64>>,
+    /// The covariates, and the samples of the analysis left out for want of
+    /// a value.
+    pub adjusted_for: Vec<String>,
+    pub left_out: usize,
+}
+
+impl CommunitySettings {
+    /// True if `other` asks for the same distances and permutation tests of
+    /// a design: the settings may differ in the diversity test, and for
+    /// groups in the correlation, which only the tests of diversity use
+    /// (see [`CommunityResults::with_diversity_tests`]).
+    pub fn same_permutation_tests(&self, other: &CommunitySettings, numeric: bool) -> bool {
+        self.distance == other.distance
+            && self.normalisation == other.normalisation
+            && self.permutations == other.permutations
+            && (!numeric || self.correlation == other.correlation)
+    }
+}
+
+impl CommunityResults {
+    /// The same results with the tests of diversity run by other settings
+    /// (which must ask for the same permutation tests: see
+    /// [`CommunitySettings::same_permutation_tests`]), so that choosing
+    /// another diversity test does not make every permutation again.
+    pub fn with_diversity_tests(
+        &self,
+        design: &CommunityDesign,
+        covariates: &Covariates,
+        settings: CommunitySettings,
+    ) -> CommunityResults {
+        CommunityResults {
+            settings,
+            diversity: AlphaMetric::ALL
+                .iter()
+                .zip(&self.alpha)
+                .map(|(&metric, values)| {
+                    diversity_test(metric, values, design, covariates, &settings)
+                })
+                .collect(),
+            ..self.clone()
+        }
+    }
+
+    /// The test of all the groups by `test`, if it was run.
+    pub fn groups_test(&self, test: CommunityTest) -> Option<&GroupsTest> {
+        self.tests.iter().find(|t| t.test == test)
+    }
+
+    /// The diversity test of `metric`.
+    pub fn diversity_of(&self, metric: AlphaMetric) -> Option<&DiversityResult> {
+        self.diversity.iter().find(|d| d.metric == metric)
+    }
+}
+
+/// The value of an alpha diversity measure for each sample of a table.
+pub fn alpha_values(table: &CommunityTable, metric: AlphaMetric) -> Vec<f64> {
+    (0..table.abundances.len())
+        .map(|sample| metric.value(&table.alpha_abundances(sample)))
+        .collect()
+}
+
+/// Why a diversity measure has no values: Chao1 of fractional abundances.
+pub const CHAO1_NEEDS_COUNTS: &str =
+    "The Chao1 estimate needs counts of sequences, and this profile holds fractional values";
+
+/// The test of a difference in diversity (`values`, one per sample) by the
+/// design, adjusted for the covariates if there are any. `metric` only
+/// labels the result.
+pub fn diversity_test(
+    metric: AlphaMetric,
+    values: &[f64],
+    design: &CommunityDesign,
+    covariates: &Covariates,
+    settings: &CommunitySettings,
+) -> DiversityResult {
+    let mut result = DiversityResult {
+        metric,
+        test: String::new(),
+        statistic: None,
+        p_value: f64::NAN,
+        note: String::new(),
+    };
+    let adjusted = |name: &str| {
+        covariates
+            .adjustment(AdjustedMethod::LinearModel)
+            .named(name)
+    };
+    if values.iter().any(|v| v.is_nan()) {
+        result.test = match design {
+            CommunityDesign::Groups { .. } => settings
+                .diversity_test
+                .name(design.dense_groups().0.len())
+                .to_string(),
+            CommunityDesign::Numeric { .. } => settings.correlation.name().to_string(),
+        };
+        result.note = CHAO1_NEEDS_COUNTS.to_string();
+        return result;
+    }
+    match design {
+        CommunityDesign::Groups { .. } => {
+            let (names, groups) = design.dense_groups();
+            let count = names.len();
+            result.test = settings.diversity_test.name(count).to_string();
+            if count < 2 {
+                result.note = "Needs at least two groups".to_string();
+                return result;
+            }
+            if covariates.is_empty() {
+                let members: Vec<Vec<f64>> = (0..count)
+                    .map(|g| {
+                        values
+                            .iter()
+                            .zip(&groups)
+                            .filter(|(_, &s)| s == g)
+                            .map(|(&v, _)| v)
+                            .collect()
+                    })
+                    .collect();
+                if count == 2 {
+                    let (a, b) = (&members[0], &members[1]);
+                    // The t-tests say when a group is too small for them.
+                    let (p, note) = match settings.diversity_test {
+                        DiversityTest::Means => {
+                            let outcome = super::two_group::t_test(a, b, 0.95);
+                            (outcome.two_sided, outcome.note)
+                        }
+                        DiversityTest::Welch => {
+                            let outcome = super::two_group::welch(a, b, 0.95);
+                            (outcome.two_sided, outcome.note)
+                        }
+                        DiversityTest::Rank => (
+                            GroupTest::MannWhitney
+                                .p_values(a, b)
+                                .map_or(f64::NAN, |(_, two_sided)| two_sided),
+                            "",
+                        ),
+                    };
+                    result.p_value = p;
+                    result.note = note.to_string();
+                } else {
+                    let slices: Vec<&[f64]> = members.iter().map(Vec::as_slice).collect();
+                    let (p, note) = settings.diversity_test.multiple_groups().run(&slices);
+                    result.p_value = p;
+                    result.note = note.to_string();
+                }
+                return result;
+            }
+            // The adjusted tests take the samples ordered by group.
+            let mut order: Vec<usize> = (0..values.len()).collect();
+            order.sort_by_key(|&i| groups[i]);
+            let sizes: Vec<usize> = (0..count)
+                .map(|g| groups.iter().filter(|&&s| s == g).count())
+                .collect();
+            let covariates = covariates.select(&order);
+            let y: Vec<f64> = order.iter().map(|&i| values[i]).collect();
+            let model = if count == 2 {
+                Design::two_groups(&covariates, sizes[0], y.len())
+            } else {
+                Design::groups(&covariates, &sizes)
+            };
+            let (method, p, note) = match settings.diversity_test {
+                DiversityTest::Rank => {
+                    let method =
+                        AdjustedMethod::rank_based(covariates.strata().is_some(), count == 2);
+                    let fit = model.rank_test(&y);
+                    (method, fit.p_value, fit.note)
+                }
+                DiversityTest::Means | DiversityTest::Welch => {
+                    let fit = model.linear_model(&y);
+                    (AdjustedMethod::LinearModel, fit.p_value, fit.note)
+                }
+            };
+            result.test = covariates.adjustment(method).test_name();
+            result.p_value = p;
+            result.note = note.to_string();
+        }
+        CommunityDesign::Numeric { values: field, .. } => {
+            let method = settings.correlation;
+            if covariates.is_empty() {
+                result.test = method.name().to_string();
+                match method.coefficient(field, values) {
+                    Some(r) => {
+                        result.statistic = Some((method.coefficient_name(), r));
+                        result.p_value = correlation_p_value(r, values.len());
+                    }
+                    None => {
+                        result.note = "No correlation: too few samples, or values that do not vary"
+                            .to_string();
+                    }
+                }
+            } else {
+                // Only Pearson's correlation has an adjusted form.
+                result.test = adjusted(PARTIAL_CORRELATION);
+                let fit = Design::numeric(covariates, field).linear_model(values);
+                result.statistic = Some(("partial r", fit.partial_r()));
+                result.p_value = fit.p_value;
+                result.note = fit.note.to_string();
+            }
+        }
+    }
+    result
+}
+
+/// The terms of a multi-factor PERMANOVA: the design's variable, then the
+/// covariates.
+fn model_terms(design: &CommunityDesign, covariates: &Covariates) -> Vec<Term> {
+    let mut terms = Vec::new();
+    match design {
+        CommunityDesign::Groups { field, .. } => {
+            let (names, groups) = design.dense_groups();
+            terms.push(Term {
+                name: field.clone(),
+                columns: (1..names.len())
+                    .map(|g| {
+                        groups
+                            .iter()
+                            .map(|&s| f64::from(u8::from(s == g)))
+                            .collect()
+                    })
+                    .collect(),
+            });
+        }
+        CommunityDesign::Numeric { field, values } => terms.push(Term {
+            name: field.clone(),
+            columns: vec![values.clone()],
+        }),
+    }
+    terms.extend(
+        covariates
+            .term_columns()
+            .into_iter()
+            .map(|(name, columns)| Term { name, columns }),
+    );
+    terms
+}
+
+/// The community analysis carried out a piece at a time (see the module
+/// documentation).
+pub struct CommunityAnalysisRun {
+    design: CommunityDesign,
+    covariates: Covariates,
+    settings: CommunitySettings,
+    depth: Option<u64>,
+    samples: usize,
+    rng: StampRng,
+    diversity: Vec<DiversityResult>,
+    alpha: Vec<Vec<f64>>,
+    distance_run: DistanceRun,
+    distances: Option<DistanceMatrix>,
+    groups: Vec<String>,
+    of_sample: Vec<usize>,
+    tests: Vec<GroupsTest>,
+    current: Option<PermutationRun>,
+    pairwise: Vec<PairTest>,
+    pair_run: Option<PairwiseRun>,
+    mantel: Option<PermutationTest>,
+    mantel_run: Option<MantelRun>,
+    model: Option<ModelTests>,
+    model_run: Option<ModelRun>,
+}
+
+/// The pairwise tests, in the order they are run.
+const PAIRWISE: [CommunityTest; 3] = [
+    CommunityTest::Permanova,
+    CommunityTest::Anosim,
+    CommunityTest::Permdisp,
+];
+
+impl CommunityAnalysisRun {
+    /// The analysis of the samples of `table` (made with the settings'
+    /// normalisation) by `design`, adjusted for `covariates` (in the order
+    /// of the samples), drawing on `rng` for the permutations.
+    pub fn new(
+        table: &CommunityTable,
+        design: CommunityDesign,
+        covariates: Covariates,
+        settings: CommunitySettings,
+        rng: StampRng,
+    ) -> CommunityAnalysisRun {
+        let alpha: Vec<Vec<f64>> = AlphaMetric::ALL
+            .iter()
+            .map(|&metric| alpha_values(table, metric))
+            .collect();
+        let diversity = AlphaMetric::ALL
+            .iter()
+            .zip(&alpha)
+            .map(|(&metric, values)| {
+                diversity_test(metric, values, &design, &covariates, &settings)
+            })
+            .collect();
+        let (groups, of_sample) = design.dense_groups();
+        CommunityAnalysisRun {
+            covariates,
+            depth: table.depth,
+            samples: table.abundances.len(),
+            rng,
+            diversity,
+            alpha,
+            distance_run: table.distance_run(settings.distance),
+            distances: None,
+            groups,
+            of_sample,
+            design,
+            settings,
+            tests: Vec::new(),
+            current: None,
+            pairwise: Vec::new(),
+            pair_run: None,
+            mantel: None,
+            mantel_run: None,
+            model: None,
+            model_run: None,
+        }
+    }
+
+    /// Carry the work further. `pace` is asked before each piece, with what
+    /// is being done and how many of how many pieces of it are done (a
+    /// total of zero when it cannot be told).
+    pub fn advance(
+        &mut self,
+        pace: &mut dyn FnMut(&str, usize, usize) -> Control,
+    ) -> Step<CommunityResults> {
+        let permutations = self.settings.permutations;
+        if self.distances.is_none() {
+            let label = format!("Computing {} distances", self.settings.distance.name());
+            match self
+                .distance_run
+                .advance(&mut |done, total| pace(&label, done, total))
+            {
+                Step::Done(matrix) => self.distances = Some(matrix),
+                Step::Paused => return Step::Paused,
+                Step::Cancelled => return Step::Cancelled,
+            }
+        }
+        let Some(matrix) = self.distances.as_ref() else {
+            unreachable!("found above");
+        };
+        match &self.design {
+            CommunityDesign::Groups { .. } => {
+                while self.tests.len() < CommunityTest::ALL.len() {
+                    let test = CommunityTest::ALL[self.tests.len()];
+                    if self.current.is_none() {
+                        if test == CommunityTest::Permdisp {
+                            // Finding the principal coordinates is one piece.
+                            match pace("Finding the principal coordinates", 0, 0) {
+                                Control::Continue => {}
+                                Control::Pause => return Step::Paused,
+                                Control::Cancel => return Step::Cancelled,
+                            }
+                        }
+                        self.current =
+                            Some(test.start(matrix, &self.of_sample, permutations, None));
+                    }
+                    let Some(run) = self.current.as_mut() else {
+                        unreachable!("started above");
+                    };
+                    let result = match run.advance(&mut self.rng, &mut |done, total| {
+                        pace(test.name(), done, total)
+                    }) {
+                        Step::Done(result) => result,
+                        Step::Paused => return Step::Paused,
+                        Step::Cancelled => return Step::Cancelled,
+                    };
+                    let r2 = (test == CommunityTest::Permanova && !result.statistic.is_nan())
+                        .then(|| permanova_r2(result.statistic, self.samples, self.groups.len()));
+                    self.tests.push(GroupsTest { test, result, r2 });
+                    self.current = None;
+                }
+                if self.groups.len() >= 3 {
+                    let pairs = self.groups.len() * (self.groups.len() - 1) / 2;
+                    while self.pairwise.len() < PAIRWISE.len() * pairs {
+                        let test = PAIRWISE[self.pairwise.len() / pairs];
+                        let of_sample = &self.of_sample;
+                        let run = self
+                            .pair_run
+                            .get_or_insert_with(|| PairwiseRun::of(test, of_sample, permutations));
+                        let label = format!("Pairwise {}", test.name());
+                        let found = match run.advance(matrix, &mut self.rng, &mut |done, total| {
+                            pace(&label, done, total)
+                        }) {
+                            Step::Done(found) => found,
+                            Step::Paused => return Step::Paused,
+                            Step::Cancelled => return Step::Cancelled,
+                        };
+                        let sizes: Vec<usize> = (0..self.groups.len())
+                            .map(|g| self.of_sample.iter().filter(|&&s| s == g).count())
+                            .collect();
+                        self.pairwise.extend(found.into_iter().map(|t| {
+                            PairTest {
+                                first: t.first,
+                                second: t.second,
+                                test,
+                                result: t.test,
+                                p_value_corrected: t.p_value_corrected,
+                                r2: (test == CommunityTest::Permanova
+                                    && !t.test.statistic.is_nan())
+                                .then(|| {
+                                    permanova_r2(
+                                        t.test.statistic,
+                                        sizes[t.first] + sizes[t.second],
+                                        2,
+                                    )
+                                }),
+                            }
+                        }));
+                        self.pair_run = None;
+                    }
+                }
+            }
+            CommunityDesign::Numeric { values, .. } => {
+                if self.mantel.is_none() {
+                    if values.len() < 3 {
+                        self.mantel = Some(PermutationTest {
+                            statistic: f64::NAN,
+                            p_value: f64::NAN,
+                            permutations,
+                        });
+                    } else {
+                        let method = self.settings.correlation;
+                        let run = self.mantel_run.get_or_insert_with(|| {
+                            let differences = DistanceMatrix::from_fn(values.len(), |i, j| {
+                                (values[i] - values[j]).abs()
+                            });
+                            MantelRun::new(&differences, matrix, method, permutations)
+                        });
+                        match run.advance(&mut self.rng, &mut |done, total| {
+                            pace("Mantel test", done, total)
+                        }) {
+                            Step::Done(test) => self.mantel = Some(test),
+                            Step::Paused => return Step::Paused,
+                            Step::Cancelled => return Step::Cancelled,
+                        }
+                        self.mantel_run = None;
+                    }
+                }
+            }
+        }
+        if !self.covariates.is_empty() && self.model.is_none() {
+            let (design, covariates) = (&self.design, &self.covariates);
+            let run = self.model_run.get_or_insert_with(|| {
+                ModelRun::new(matrix, model_terms(design, covariates), permutations)
+            });
+            match run.advance(&mut self.rng, pace) {
+                Step::Done(tests) => self.model = Some(tests),
+                Step::Paused => return Step::Paused,
+                Step::Cancelled => return Step::Cancelled,
+            }
+            self.model_run = None;
+        }
+        let Some(distances) = self.distances.clone() else {
+            unreachable!("found above");
+        };
+        Step::Done(CommunityResults {
+            settings: self.settings,
+            field: self.design.field().to_string(),
+            samples: self.samples,
+            depth: self.depth,
+            groups: self.groups.clone(),
+            distances,
+            tests: self.tests.clone(),
+            pairwise: self.pairwise.clone(),
+            mantel: self.mantel,
+            model: self.model.clone(),
+            diversity: self.diversity.clone(),
+            alpha: self.alpha.clone(),
+            adjusted_for: self.covariates.names().to_vec(),
+            left_out: self.covariates.left_out,
+        })
+    }
+}
+
+/// [`CommunityAnalysisRun`] carried out in one piece.
+pub fn community_analysis(
+    table: &CommunityTable,
+    design: CommunityDesign,
+    covariates: Covariates,
+    settings: CommunitySettings,
+    rng: StampRng,
+) -> CommunityResults {
+    let mut run = CommunityAnalysisRun::new(table, design, covariates, settings, rng);
+    match run.advance(&mut |_, _, _| Control::Continue) {
+        Step::Done(results) => results,
+        Step::Paused | Step::Cancelled => unreachable!("never paused or cancelled"),
+    }
+}
+
+/// A marginal test as it is described in results: "Site, given pH, Temp".
+pub fn marginal_label(test: &MarginalTest) -> String {
+    if test.given.is_empty() {
+        test.name.clone()
+    } else {
+        format!("{}, given {}", test.name, test.given.join(", "))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stats::community::pairwise_permanova;
+    use crate::stats::rng_from_seed;
+
+    fn table() -> CommunityTable {
+        // Three groups of four samples with different compositions.
+        let rows = [
+            [50.0, 30.0, 10.0, 10.0, 0.0],
+            [48.0, 32.0, 12.0, 8.0, 0.0],
+            [55.0, 25.0, 9.0, 10.0, 1.0],
+            [52.0, 29.0, 11.0, 7.0, 1.0],
+            [10.0, 20.0, 50.0, 15.0, 5.0],
+            [12.0, 18.0, 48.0, 17.0, 5.0],
+            [9.0, 22.0, 52.0, 12.0, 5.0],
+            [11.0, 21.0, 47.0, 16.0, 5.0],
+            [30.0, 5.0, 5.0, 40.0, 20.0],
+            [28.0, 6.0, 7.0, 39.0, 20.0],
+            [33.0, 4.0, 3.0, 42.0, 18.0],
+            [29.0, 7.0, 6.0, 38.0, 20.0],
+        ];
+        CommunityTable::of_features(rows.iter().map(|r| r.to_vec()).collect())
+    }
+
+    fn groups() -> CommunityDesign {
+        CommunityDesign::Groups {
+            field: "Site".to_string(),
+            names: vec!["A".into(), "B".into(), "C".into()],
+            of_sample: (0..12).map(|i| i / 4).collect(),
+        }
+    }
+
+    fn settings(permutations: usize) -> CommunitySettings {
+        CommunitySettings {
+            permutations,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn groups_are_tested_together_and_in_pairs() {
+        let results = community_analysis(
+            &table(),
+            groups(),
+            Covariates::none(),
+            settings(99),
+            rng_from_seed(1),
+        );
+        assert_eq!(results.groups, ["A", "B", "C"]);
+        assert_eq!(results.samples, 12);
+        // The tests of all the groups draw the first random numbers, as the
+        // tests above the PCoA plot did, so their outcome is the same.
+        let mut rng = rng_from_seed(1);
+        let matrix = table().distances(Distance::BrayCurtis);
+        let of_sample: Vec<usize> = (0..12).map(|i| i / 4).collect();
+        for (k, test) in CommunityTest::ALL.iter().enumerate() {
+            let expected = test.run(&matrix, &of_sample, 99, &mut rng);
+            assert_eq!(results.tests[k].test, *test);
+            assert_eq!(results.tests[k].result, expected);
+        }
+        let permanova = results.groups_test(CommunityTest::Permanova).unwrap();
+        assert!(permanova.r2.unwrap() > 0.9, "{permanova:?}");
+        assert!(results.tests[1].r2.is_none());
+        // Then PERMANOVA of each pair, which pairwise_permanova gives too.
+        let pairs = pairwise_permanova(&matrix, &of_sample, 99, &mut rng);
+        assert_eq!(results.pairwise.len(), 9);
+        for (ours, theirs) in results.pairwise.iter().zip(&pairs) {
+            assert_eq!(ours.test, CommunityTest::Permanova);
+            assert_eq!((ours.first, ours.second), (theirs.first, theirs.second));
+            assert_eq!(ours.result, theirs.test);
+            assert_eq!(ours.p_value_corrected, theirs.p_value_corrected);
+        }
+        assert_eq!(
+            results.pairwise.iter().map(|p| p.test).collect::<Vec<_>>()[3..6],
+            [CommunityTest::Anosim; 3]
+        );
+        assert!(results.mantel.is_none() && results.model.is_none());
+        // Every diversity measure but Chao1, which needs counts, is tested.
+        assert_eq!(results.diversity.len(), 4);
+        let shannon = results.diversity_of(AlphaMetric::Shannon).unwrap();
+        assert_eq!(shannon.test, "Kruskal-Wallis H-test");
+        assert!(
+            shannon.p_value > 0.0 && shannon.p_value < 0.05,
+            "{shannon:?}"
+        );
+    }
+
+    #[test]
+    fn two_groups_have_no_pairwise_tests() {
+        let design = CommunityDesign::Groups {
+            field: "Site".to_string(),
+            names: vec!["A".into(), "B".into(), "C".into()],
+            // C has no samples: it is not one of the groups compared.
+            of_sample: (0..12).map(|i| usize::from(i >= 6)).collect(),
+        };
+        let results = community_analysis(
+            &table(),
+            design,
+            Covariates::none(),
+            settings(19),
+            rng_from_seed(1),
+        );
+        assert_eq!(results.groups, ["A", "B"]);
+        assert!(results.pairwise.is_empty());
+        assert_eq!(
+            results.diversity_of(AlphaMetric::Simpson).unwrap().test,
+            "Mann-Whitney U test"
+        );
+    }
+
+    #[test]
+    fn a_numeric_field_is_tested_by_mantel_and_correlation() {
+        let values: Vec<f64> = (0..12).map(|i| (i / 4) as f64 * 10.0 + i as f64).collect();
+        let design = CommunityDesign::Numeric {
+            field: "Depth".to_string(),
+            values: values.clone(),
+        };
+        let results = community_analysis(
+            &table(),
+            design,
+            Covariates::none(),
+            settings(99),
+            rng_from_seed(2),
+        );
+        let mantel = results.mantel.unwrap();
+        assert!(
+            mantel.statistic > 0.3 && mantel.p_value < 0.05,
+            "{mantel:?}"
+        );
+        assert!(results.tests.is_empty() && results.pairwise.is_empty());
+        let observed = results.diversity_of(AlphaMetric::Shannon).unwrap();
+        assert_eq!(observed.test, "Spearman rank correlation");
+        assert_eq!(observed.statistic.unwrap().0, "rho");
+    }
+
+    #[test]
+    fn covariates_add_a_multi_factor_permanova_and_adjust_diversity() {
+        use crate::Metadata;
+        let samples: Vec<String> = (0..12).map(|i| format!("S{i}")).collect();
+        let mut text = "Id\tSite\tAge\n".to_string();
+        for (i, s) in samples.iter().enumerate() {
+            text.push_str(&format!(
+                "{s}\t{}\t{}\n",
+                ["A", "B", "C"][i / 4],
+                20 + (i * 7) % 11
+            ));
+        }
+        let profile = format!("F\t{}\nx\t{}\n", samples.join("\t"), ["1"; 12].join("\t"));
+        let tree = crate::ProfileTree::read(&profile).unwrap();
+        let (metadata, _) = Metadata::read(&text, &tree).unwrap();
+        let covariates =
+            Covariates::from_metadata(&metadata, &["Age".to_string()], &samples).unwrap();
+        let results = community_analysis(
+            &table(),
+            groups(),
+            covariates,
+            settings(49),
+            rng_from_seed(1),
+        );
+        let model = results.model.as_ref().unwrap();
+        assert_eq!(model.terms.len(), 2);
+        assert_eq!(marginal_label(&model.terms[0]), "Site, given Age");
+        assert_eq!(model.terms[0].df, 2);
+        assert!(model.terms[0].p_value <= 0.05, "{:?}", model.terms[0]);
+        assert_eq!(results.adjusted_for, ["Age"]);
+        let shannon = results.diversity_of(AlphaMetric::Shannon).unwrap();
+        assert_eq!(shannon.test, "Ordinal regression, adjusted for Age");
+        // The tests of all the groups are not adjusted, and still come first.
+        let plain = community_analysis(
+            &table(),
+            groups(),
+            Covariates::none(),
+            settings(49),
+            rng_from_seed(1),
+        );
+        assert_eq!(results.tests, plain.tests);
+        assert_eq!(results.pairwise, plain.pairwise);
+    }
+
+    #[test]
+    fn another_diversity_test_does_not_need_the_permutations_again() {
+        let results = community_analysis(
+            &table(),
+            groups(),
+            Covariates::none(),
+            settings(29),
+            rng_from_seed(5),
+        );
+        let welch = CommunitySettings {
+            diversity_test: DiversityTest::Welch,
+            ..settings(29)
+        };
+        assert!(results.settings.same_permutation_tests(&welch, false));
+        let refreshed = results.with_diversity_tests(&groups(), &Covariates::none(), welch);
+        // What running it all again with the other test gives.
+        let again = community_analysis(
+            &table(),
+            groups(),
+            Covariates::none(),
+            welch,
+            rng_from_seed(5),
+        );
+        assert_eq!(refreshed, again);
+        assert_eq!(
+            refreshed.diversity_of(AlphaMetric::Shannon).unwrap().test,
+            "Welch's ANOVA"
+        );
+        // Another distance or number of permutations does need them; for a
+        // numeric field so does another correlation (the Mantel test's).
+        let jaccard = CommunitySettings {
+            distance: Distance::Jaccard,
+            ..settings(29)
+        };
+        assert!(!results.settings.same_permutation_tests(&jaccard, false));
+        assert!(!results
+            .settings
+            .same_permutation_tests(&settings(99), false));
+        let pearson = CommunitySettings {
+            correlation: CorrelationMethod::Pearson,
+            ..settings(29)
+        };
+        assert!(results.settings.same_permutation_tests(&pearson, false));
+        assert!(!results.settings.same_permutation_tests(&pearson, true));
+    }
+
+    #[test]
+    fn a_group_too_small_for_the_test_of_diversity_is_said_to_be() {
+        // Two groups, the second of one sample: the t-tests cannot run.
+        let design = CommunityDesign::Groups {
+            field: "Site".to_string(),
+            names: vec!["A".into(), "B".into()],
+            of_sample: (0..12).map(|i| usize::from(i == 11)).collect(),
+        };
+        for test in [DiversityTest::Means, DiversityTest::Welch] {
+            let values = alpha_values(&table(), AlphaMetric::Shannon);
+            let result = diversity_test(
+                AlphaMetric::Shannon,
+                &values,
+                &design,
+                &Covariates::none(),
+                &CommunitySettings {
+                    diversity_test: test,
+                    ..Default::default()
+                },
+            );
+            assert!(!result.note.is_empty(), "{test:?}: {result:?}");
+        }
+    }
+
+    #[test]
+    fn the_analysis_does_not_depend_on_where_it_pauses() {
+        let whole = community_analysis(
+            &table(),
+            groups(),
+            Covariates::none(),
+            settings(29),
+            rng_from_seed(5),
+        );
+        let mut run = CommunityAnalysisRun::new(
+            &table(),
+            groups(),
+            Covariates::none(),
+            settings(29),
+            rng_from_seed(5),
+        );
+        let mut calls = 0;
+        let paused = loop {
+            match run.advance(&mut |_, _, _| {
+                calls += 1;
+                if calls % 7 == 0 {
+                    Control::Pause
+                } else {
+                    Control::Continue
+                }
+            }) {
+                Step::Done(results) => break results,
+                Step::Paused => {}
+                Step::Cancelled => unreachable!(),
+            }
+        };
+        assert_eq!(whole, paused);
+    }
+}

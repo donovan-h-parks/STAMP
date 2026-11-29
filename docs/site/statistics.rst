@@ -621,11 +621,18 @@ differ once the other variable is taken into account? For a correlation, the
 question is whether the feature follows the number among samples with the
 same values of the other variables.
 
-*Adjust for* takes any number of metadata fields. A field whose values are
-all numbers (age, pH) is a **numeric** covariate; any other field (sex,
-site, a yes/no medication column) is **categorical**. Samples with no value
-for one of the chosen fields are left out of the analysis, and the
-Statistics panel says how many.
+*Adjust for* takes any number of metadata fields. A field that holds
+numbers (age, pH) is a **numeric** covariate; any other field (sex, site, a
+yes/no medication column) is **categorical**. A field holds numbers if at
+least three of its values are numbers and they make up at least 90% of the
+values given, so that an occasional "unknown" does not turn a column of
+measurements into categories. Samples with no value for one of the chosen
+fields are left out of the analysis, and the Statistics panel says how many
+of the samples compared those are: a sample has no value if its cell is
+empty or reads NA, N/A, NaN, null or none, or, in a numeric field, is not a
+number. A numeric covariate is centred and scaled before the models are
+fitted, which changes no test and makes the fits independent of its units
+(a year or a date written as a number is as good as an age).
 
 With fields chosen, the test list offers only the tests that have an
 adjusted form, each under the name of the method that then runs: the
@@ -710,7 +717,11 @@ Ordinal regression
    feature as ordered categories, so that, as for a rank test, only their
    order counts. It is tested by the likelihood-ratio test, and fitted
    anew for each feature, which takes longer than the other tests on large
-   data sets.
+   data sets. A feature whose values in one group all lie at or below those
+   of the other (most often one absent from a group) has no finite
+   coefficient; the test statistic is then that of the limit the likelihood
+   approaches, as R's ``ordinal::clm`` reports it, so that the clearest
+   differences are not lost.
 
 Both rank-based forms report, as their effect size, the adjusted
 difference in mean proportions from the linear model with the same
@@ -736,6 +747,11 @@ most replicable results of the methods they compared.
      or two variables, not many.
    * Only the main test is adjusted. The post-hoc tests, the box and bar
      plots, and the effect-size filters show the proportions as they are.
+   * The community analysis follows *Adjust for* too: the diversity tests
+     take their adjusted forms (the rank test a stratified test or ordinal
+     regression, the t-test, ANOVA and Welch's tests the linear model, a
+     correlation the partial correlation), and a multi-factor PERMANOVA tests
+     the groups given the covariates (see :ref:`multi-factor PERMANOVA <multi-factor-permanova>`).
 
 .. _co-occurrence:
 
@@ -816,9 +832,14 @@ Simpson index
    features (0 to 1). Mostly reflects the dominant features: a community
    dominated by one feature has a value near 0.
 
-The **alpha diversity plot** compares the groups with the test chosen in
-the *Statistics* panel, or a rank test where that test cannot take a
-diversity (see :doc:`plots`).
+The community analysis tests every measure (see `Community tests`_): between
+groups with the **diversity test** of the Community section, the
+Mann-Whitney U test (two groups) or the Kruskal-Wallis test by default, or
+the t-test, ANOVA or Welch's tests; against a numeric field with Spearman's
+or Pearson's correlation. The **alpha diversity plot** shows the test of the
+measure it draws (see :doc:`plots`). The test of the features chosen above
+plays no part: diversity is one number for each sample, often skewed, and
+needs a test of its own.
 
 Distances between samples (beta diversity)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -854,9 +875,16 @@ Community tests
 ^^^^^^^^^^^^^^^
 
 These tests ask whether groups of samples differ as a whole. They work on
-the distances between samples, get their p-values by shuffling the samples
-between groups (999 times by default), and are reported above the
-**ordination plot** when its method is PCoA.
+the distances between samples and get their p-values by shuffling the
+samples between groups (999 times by default). They are the **community
+analysis**, which has a section of its own in the *Statistics* panel (the
+distance, how the samples are made comparable, the number of permutations
+and the diversity test) and a table of its own, **View > Community table**,
+listing every test (see :ref:`community-analysis`). They are run for the
+samples and groups of the analysis whatever plot is shown; the **ordination
+plot** (PCoA or NMDS) shows them above the plot, and the distance box plot
+shows PERMDISP. On the command line, ``stamp-cli community`` reports them
+(see :ref:`cli-community`).
 
 PERMANOVA
    Permutational analysis of variance (Anderson 2001): are samples more
@@ -879,14 +907,39 @@ PERMDISP
    Tests whether the groups differ in their **spread** (how variable the
    samples within each group are), not in their position.
 
-Pairwise PERMANOVA
+Pairwise tests
    With three or more groups, the tests above say only that *some* groups
-   differ. Pairwise PERMANOVA then tests every two groups on their samples
-   alone, and corrects the p-values for the number of pairs by Holm's
-   method: the community-level counterpart of a post-hoc test. A pair of
-   small groups cannot reach a small p-value (two groups of three samples
-   allow only ten distinct groupings), so a pair that "does not differ" may
-   simply have too few samples.
+   differ. PERMANOVA, ANOSIM and PERMDISP are then run for every two groups
+   on their samples alone, and the p-values of each test are corrected for
+   the number of pairs by Holm's method: the community-level counterpart of
+   a post-hoc test. The ordination plot lists the pairwise PERMANOVA (or
+   counts the pairs that differ, when there are many); the Community table
+   lists every pair by every test. A pair of small groups cannot reach a
+   small p-value (two groups of three samples allow only ten distinct
+   groupings), so a pair that "does not differ" may simply have too few
+   samples.
+
+.. _multi-factor-permanova:
+
+Multi-factor PERMANOVA
+   When the analysis is adjusted for other fields (*Adjust for*, see
+   :ref:`adjusting`), the community analysis adds a PERMANOVA of the group
+   field and each of those fields together (McArdle and Anderson 2001),
+   testing each **given the others**: whether the groups differ in
+   composition beyond what age and sex, say, account for, and how much of the
+   variation (R²) each field accounts for on its own share. It is the test
+   of vegan's ``adonis2(..., by = "margin")``: a field's statistic is what
+   the model loses without it, per column, over what the whole model leaves
+   per residual degree of freedom; the samples are shuffled against the
+   fields as they are, every field is judged on the same permutations, and
+   every eigenvalue of the distances is kept (as ``adonis2`` and ``dbrda``
+   do), so with no other field it is exactly the PERMANOVA above. Its
+   statistics, for the data and for given permutations, are those of vegan
+   2.7. A field partly nested in another (each company sampling one or two
+   of the environments) is tested on the columns it still adds. The
+   PERMANOVA, ANOSIM and PERMDISP of the groups alone are still reported,
+   unadjusted. In a correlation analysis the numeric field takes the place
+   of the groups.
 
 .. figure:: images/mg_pcoa.png
    :width: 90%
@@ -956,18 +1009,22 @@ R²
    R² (vegan estimates one by permutation), and STAMP gives none.
 
 Tests
+   These tests belong to the ordination (the variables are its own choice),
+   and are shown with it rather than in the community analysis.
    The statistic is a pseudo-F: the variation explained per column over the
    variation left per residual degree of freedom. Its p-value comes from
    shuffling the samples (999 times by default). The **model** test shuffles
    the samples against all the variables. With more than one variable,
    each is also tested **given the others** (the *marginal* test of vegan's
-   ``anova(..., by = "margin")``): the share it explains beyond what the
-   others explain, with the residuals of the model without it shuffled,
-   each sample taking its values of the other variables (and, in CCA, its
-   weight) with it. The statistics of given permutations are those of
+   ``anova(..., by = "margin")``): what the model loses without it, per
+   column, over what the whole model leaves per residual degree of freedom.
+   The samples are shuffled against the variables as they are (in CCA each
+   sample takes its weight with it), and every variable is judged on the
+   same permutations. The statistics of given permutations are those of
    vegan 2.7, and the tests use the same seed as the other permutation
-   tests. A variable that adds nothing to the others (one that is a
-   combination of them) is said to.
+   tests. A variable partly nested in another is tested on the columns it
+   still adds; one that adds nothing to the others (a combination of them)
+   is said to.
 
 .. tip::
 
@@ -982,13 +1039,15 @@ Tests
 Mantel test
 ^^^^^^^^^^^
 
-The Mantel test (in the correlation analysis) asks whether samples that
-differ more in a number (pH, say) also differ more in composition. It
-correlates the distance between every pair of samples with the difference
-in the number for that pair, using Pearson or Spearman correlation as
-chosen for the analysis, and gets its p-value by shuffling the samples.
-A positive correlation means that samples with similar values have similar
-communities.
+The Mantel test (the community analysis of a correlation analysis) asks
+whether samples that differ more in a number (pH, say) also differ more in
+composition. It correlates the distance between every pair of samples with
+the difference in the number for that pair, using the Pearson or Spearman
+correlation chosen in the Community section (on the command line, the
+``--method`` of the analysis), and gets its p-value by shuffling the
+samples. A positive correlation means that samples with similar values have
+similar communities. It is not adjusted for the fields of *Adjust for*; the
+multi-factor PERMANOVA is (see above).
 
 The Mantel test complements the correlation of single features: a
 community may change with pH as a whole even when no single feature

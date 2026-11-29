@@ -252,13 +252,13 @@ Add an entry here whenever a feature is added that v2 did not have.
   mean proportions (bootstrap); the centred log-ratio transform does not
   apply. Command line: `--test fisher-presence`, `--test mcnemar
   --pair-field FIELD`, `--test chi-square-presence`.
-- **Pairwise PERMANOVA**: with three or more groups, the PCoA plot's
-  community tests are followed by PERMANOVA between every two groups, on
-  their samples alone, with Holm-corrected p-values
-  (`community::PairwiseRun`, resumable like the other tests; its random
-  numbers are drawn after theirs, so their results are unchanged). Up to
-  six pairs are listed above the plot, more are counted; the command line
-  prints every pair.
+- **Pairwise PERMANOVA, ANOSIM and PERMDISP**: with three or more groups,
+  the community tests are followed by each test between every two groups,
+  on their samples alone, with Holm-corrected p-values
+  (`community::PairwiseRun::of`, resumable like the other tests; its random
+  numbers are drawn after theirs, so their results are unchanged). The
+  ordination plot lists up to six pairs of the PERMANOVA and counts more;
+  the Community table and the command line list every pair.
 - **Mann-Whitney U test** (Wilcoxon rank-sum test) for two groups: a
   rank-based test that does not assume the proportions are normally
   distributed. The p-value is exact when there are no ties and either
@@ -330,6 +330,33 @@ Add an entry here whenever a feature is added that v2 did not have.
   so that a result can be repeated. The statistics agree with scikit-bio.
   They are written above the PCoA plot, and printed by the command line
   when it draws one.
+- **The community analysis**: the tests of whole communities have a place
+  of their own, apart from the tests of features. A **Community** section
+  at the foot of the Statistics frame holds their settings (distance,
+  proportions or rarefied, permutations, the diversity test or the
+  correlation) and their main results, and **View > Community table** lists
+  every test (with **Download**). For groups: PERMANOVA (with R²), ANOSIM
+  and PERMDISP of all the groups, the same three tests between every pair
+  of groups (Holm-corrected), and the test of each alpha diversity measure
+  (Mann-Whitney U / Kruskal-Wallis by default, or the t-test / ANOVA, or
+  Welch's tests). For a numeric field (correlation): the Mantel test and the
+  correlation of each diversity measure. They run in the background for the
+  samples and groups of the analysis's results, whatever plot is shown, with
+  their progress and Cancel in the status bar; the ordination plot (PCoA,
+  NMDS), the distance box plot (PERMDISP), the Mantel plot and the alpha
+  diversity plots show them. `stamp-cli community` writes the same table
+  without a plot (`--numeric` for a numeric field, `--adjust-for`,
+  `--distance`, `--rarefy`, `--permutations`, `--diversity-test`, `--seed`).
+  Core: `stats::community_analysis` (`CommunityAnalysisRun`, resumable),
+  `table::community_table`; GUI: `Session::update_community`,
+  `layout::Frame::Community`.
+- **Multi-factor PERMANOVA**: with fields in *Adjust for*, the community
+  analysis tests the group field (or the numeric field) and each of those
+  fields given the others, with R² for each, as vegan's `adonis2(...,
+  by = "margin")` (every eigenvalue kept; the samples permuted against the
+  fields as they are, all fields on the same permutations; permuted
+  statistics reproduced exactly, also for a field partly nested in another;
+  `stats::permanova`). The diversity tests are adjusted too.
 - **Distances between samples**: Bray-Curtis (on proportions), Jaccard (on
   which features are present) and Aitchison (Euclidean distance after the
   centred log-ratio transform, with zeros replaced multiplicatively).
@@ -367,7 +394,11 @@ Add an entry here whenever a feature is added that v2 did not have.
   "Stratified Wilcoxon test", "Ordinal regression", "Partial correlation
   (Pearson)"), and a test with no adjusted form switches to the nearest
   method (Welch's t-test to the linear model, for example). Samples
-  with no value for a covariate are left out, and the number is shown. The
+  with no value for a covariate (an empty cell, "NA" and the like, or text
+  in a field of numbers) are left out, and the number of the samples
+  compared that were is shown. A field is numeric if at least three of its
+  values are numbers, making up 90% of those given; numeric covariates are
+  centred and scaled, so that their units do not matter to the fits. The
   analysis wizard asks whether another variable differs between the groups
   (a third answer to its design question) and recommends an adjusted test.
   Reference values from R's `lm`, `logistf`, `coin` and `ordinal::clm`
@@ -653,8 +684,8 @@ Add an entry here whenever a feature is added that v2 did not have.
   the Mantel test above it. On the command line: `stamp-cli correlation
   --plot-type mantel`, which also prints the test.
 - **Alpha diversity plot**, for two groups and multiple groups: the chosen
-  diversity measure of the samples of each group, with the Kruskal-Wallis
-  p-value. The value axis names the measure and the profile level
+  diversity measure of the samples of each group, with the p-value of the
+  community analysis's diversity test. The value axis names the measure and the profile level
   ("Simpson index (Genus)"). On the command line:
   `--plot-type alpha-diversity`, with
   `--alpha-metric observed|shannon|simpson|chao1` and `--rarefy`.

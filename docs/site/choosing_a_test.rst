@@ -109,8 +109,9 @@ Correlation
   it is not thrown by a few extreme samples.
 * **Pearson** when the relationship is linear and the data have no extreme
   values.
-* To ask whether the community as a whole changes with the number, use the
-  **Mantel test plot**.
+* To ask whether the community as a whole changes with the number, look at
+  the Mantel test in the **Community** section of the Statistics frame (and
+  the **Mantel test plot**).
 * To ask which features rise and fall with *each other*, use the
   **Co-occurrence heatmap**, and its scatter view to look at any one pair.
 
@@ -171,6 +172,11 @@ Multiple test correction
 Community-level questions
 -------------------------
 
+The community tests are run for every analysis of groups or of a numeric
+field, whatever plot is shown; their main results are in the **Community**
+section of the Statistics frame, and every test in the **Community table**
+(see :ref:`community-analysis`). The plots show them.
+
 .. list-table::
    :header-rows: 1
    :widths: 50 50
@@ -178,21 +184,26 @@ Community-level questions
    * - Question
      - Where to look
    * - Do the groups differ in composition overall?
-     - **Ordination plot**: PCoA (PERMANOVA, ANOSIM and PERMDISP), NMDS
+     - PERMANOVA, ANOSIM and PERMDISP (Community section); the
+       **ordination plot** (PCoA, NMDS) shows them
    * - Which of three or more groups differ in composition?
-     - Pairwise PERMANOVA on the **ordination plot** (PCoA)
+     - Pairwise PERMANOVA (Community table; the **ordination plot**)
    * - Are the samples of one group more variable than another?
-     - PERMDISP on the **ordination plot** (PCoA); **Distance box plot**
+     - PERMDISP (Community section); **Distance box plot**
+   * - Do the groups differ once other fields are allowed for?
+     - Multi-factor PERMANOVA, with fields in *Adjust for* (Community table)
    * - How much of the composition do several metadata fields explain?
      - **Ordination plot**: db-RDA or CCA, with a test of each field
    * - Do the groups differ in diversity?
-     - **Alpha diversity plot**
+     - The diversity tests (Community section); **Alpha diversity plot**
    * - Does diversity change with a measured number?
-     - **Alpha diversity scatter plot** (Correlation)
+     - The diversity correlations (Community section, Correlation);
+       **Alpha diversity scatter plot**
    * - Have the samples been sequenced deeply enough?
      - **Rarefaction curves**
    * - Does composition change with a measured number?
-     - **Mantel test plot**
+     - The Mantel test (Community section, Correlation); **Mantel test
+       plot**
    * - Which features differ, robustly to compositional effects?
      - **ANCOM plot**
 

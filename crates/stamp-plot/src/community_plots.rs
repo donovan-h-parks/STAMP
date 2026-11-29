@@ -2,8 +2,11 @@
 //! placed by the distances between them, and those distances within and
 //! between groups.
 
-use stamp_core::stats::community::{
-    mantel, CommunityTest, MantelRun, PairwiseRun, PermutationRun, PermutationTest,
+use stamp_core::stats::adjusted::Covariates;
+use stamp_core::stats::community::{mantel, PermutationTest};
+use stamp_core::stats::community_analysis::{
+    diversity_test, CommunityDesign, CommunityResults, CommunitySettings, DiversityResult,
+    GroupsTest,
 };
 use stamp_core::stats::constrained::{
     self, ConstrainedMethod, ConstrainedModel, ConstrainedOrdination, ConstrainedTest,
@@ -11,13 +14,11 @@ use stamp_core::stats::constrained::{
 };
 use stamp_core::stats::correlation::CorrelationMethod;
 use stamp_core::stats::diversity::{
-    nmds, pcoa, pcoa_leading, AlphaMetric, CommunityTable, Distance, DistanceMatrix, DistanceRun,
+    nmds, pcoa_leading, AlphaMetric, CommunityTable, Distance, DistanceMatrix, DistanceRun,
     NmdsRun, Normalisation, Ordination,
 };
-use stamp_core::stats::multi_group::MultiGroupTest;
 use stamp_core::stats::results::format_p_value;
 use stamp_core::stats::results::{Control, Step};
-use stamp_core::stats::two_group::GroupTest;
 use stamp_core::stats::StampRng;
 use stamp_core::{ProfileTree, Unclassified};
 
@@ -241,27 +242,6 @@ impl Community {
             .collect()
     }
 
-    /// The groups that have samples, renumbered from zero, and the group of
-    /// each sample in that numbering: what the community tests need.
-    fn dense_groups(&self) -> Vec<usize> {
-        let mut used: Vec<usize> = self.sample_groups.clone();
-        used.sort_unstable();
-        used.dedup();
-        self.sample_groups
-            .iter()
-            .map(|g| used.iter().position(|u| u == g).unwrap_or(0))
-            .collect()
-    }
-
-    /// The names of the groups as [`dense_groups`](Self::dense_groups)
-    /// numbers them.
-    fn dense_group_names(&self) -> Vec<String> {
-        let mut used: Vec<usize> = self.sample_groups.clone();
-        used.sort_unstable();
-        used.dedup();
-        used.iter().map(|&g| self.groups[g].clone()).collect()
-    }
-
     /// A note on how the samples were made comparable, if they were rarefied.
     fn depth_note(&self) -> Option<String> {
         self.table
@@ -272,91 +252,45 @@ impl Community {
 
 /// The value of an alpha diversity measure for each sample, in order.
 pub fn alpha_values(community: &Community, metric: AlphaMetric) -> Vec<f64> {
-    (0..community.table.abundances.len())
-        .map(|sample| metric.value(&community.table.alpha_abundances(sample)))
-        .collect()
+    stamp_core::stats::community_analysis::alpha_values(&community.table, metric)
 }
 
-/// The test of the analysis, which the alpha diversity plot runs on the
-/// diversity of the samples.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AlphaTest {
-    TwoGroups(GroupTest),
-    MultipleGroups(MultiGroupTest),
-}
-
-impl AlphaTest {
-    /// The p-value of a difference in `values` between the groups, and the
-    /// test's name as the plot gives it: the analysis's test where it can
-    /// take a measure such as diversity, otherwise the rank test for as
-    /// many groups, saying which test it stands in for. The values of
-    /// paired (matched) groups are in pair order.
-    pub fn p_value(self, values: &[&[f64]]) -> (f64, String) {
-        let matched = values.windows(2).all(|w| w[0].len() == w[1].len());
-        let (used, instead) = match self {
-            AlphaTest::TwoGroups(test) if values.len() == 2 => {
-                let (used, instead) = match test {
-                    GroupTest::FisherPresence => {
-                        (GroupTest::MannWhitney, Some("Fisher's exact test"))
-                    }
-                    GroupTest::McNemar => (GroupTest::MannWhitney, Some("McNemar's test")),
-                    GroupTest::White => (GroupTest::MannWhitney, Some("White's test")),
-                    GroupTest::PairedT if !matched => (GroupTest::Welch, Some("the paired t-test")),
-                    GroupTest::WilcoxonSignedRank if !matched => (
-                        GroupTest::MannWhitney,
-                        Some("the Wilcoxon signed-rank test"),
-                    ),
-                    test => (test, None),
-                };
-                let p = used
-                    .p_values(values[0], values[1])
-                    .map_or(1.0, |(_, two_sided)| two_sided);
-                return (p, label(two_group_name(used), instead));
-            }
-            AlphaTest::TwoGroups(_) => (MultiGroupTest::KruskalWallis, None),
-            AlphaTest::MultipleGroups(MultiGroupTest::ChiSquarePresence) => {
-                (MultiGroupTest::KruskalWallis, Some("the chi-square test"))
-            }
-            AlphaTest::MultipleGroups(MultiGroupTest::Friedman) if !matched => {
-                (MultiGroupTest::KruskalWallis, Some("the Friedman test"))
-            }
-            AlphaTest::MultipleGroups(test) => (test, None),
-        };
-        let (p, _) = used.run(values);
-        (p, label(used.name(), instead))
-    }
-}
-
-/// The name of a two-group test as the alpha diversity plot gives it.
-fn two_group_name(test: GroupTest) -> &'static str {
-    match test {
-        GroupTest::TTest => "t-test",
-        GroupTest::PairedT => "paired t-test",
-        test => test.name(),
-    }
-}
-
-fn label(name: &str, instead: Option<&str>) -> String {
-    match instead {
-        Some(other) => format!("{name}, in place of {other}"),
-        None => name.to_string(),
-    }
+/// The test of the community analysis of `metric` between the community's
+/// groups (with samples), adjusted for `covariates` (in the order of the
+/// samples) if there are any.
+pub fn alpha_test(
+    community: &Community,
+    metric: AlphaMetric,
+    covariates: &Covariates,
+    settings: &CommunitySettings,
+) -> DiversityResult {
+    let design = CommunityDesign::Groups {
+        field: String::new(),
+        names: community.groups.clone(),
+        of_sample: community.sample_groups.clone(),
+    };
+    diversity_test(
+        metric,
+        &alpha_values(community, metric),
+        &design,
+        covariates,
+        settings,
+    )
 }
 
 /// Box plot of an alpha diversity measure in each group, with the p-value
-/// of the analysis's test of a difference between the groups (see
-/// [`AlphaTest::p_value`]).
+/// of the community analysis's test of a difference between the groups
+/// (see [`alpha_test`]).
 pub fn alpha_plot(
     community: &Community,
     metric: AlphaMetric,
-    test: AlphaTest,
+    covariates: &Covariates,
+    settings: &CommunitySettings,
     options: &BoxOptions,
 ) -> Figure {
     let values = alpha_values(community, metric);
     if values.iter().any(|v| v.is_nan()) {
-        return Figure::message(
-            "The Chao1 estimate needs counts of sequences, and this profile holds fractional values",
-        );
+        return Figure::message(stamp_core::stats::community_analysis::CHAO1_NEEDS_COUNTS);
     }
     let groups: Vec<Group> = community
         .members()
@@ -377,10 +311,13 @@ pub fn alpha_plot(
         return Figure::message("No samples to show");
     }
     let p_value = (groups.len() >= 2).then(|| {
-        let slices: Vec<&[f64]> = groups.iter().map(|g| g.values.as_slice()).collect();
-        let (p, name) = test.p_value(&slices);
+        let test = alpha_test(community, metric, covariates, settings);
         // Named, since nothing else on the plot says which test it is.
-        format!("{} ({name})", format_p_value(p, -15))
+        if test.p_value.is_nan() {
+            format!("{}: {}", test.test, test.note)
+        } else {
+            format!("{} ({})", format_p_value(test.p_value, -15), test.test)
+        }
     });
     // The value axis names the measure and the level it is of ("Simpson
     // index (Genus)"). A title would only repeat it, so there is one only
@@ -404,23 +341,22 @@ pub fn alpha_plot(
 }
 
 /// An alpha diversity measure of each sample against a number known for
-/// each (`values[i]` for sample `i`), with their correlation by `method`:
-/// what [`correlation_plot::plot`] draws. The samples are coloured by the
-/// community's groups if it has more than one. `Err` holds a message for
-/// the plot.
+/// each (`values[i]` for sample `i`), with their correlation as the
+/// community analysis tests it (adjusted for `covariates`, in the order of
+/// the samples, if there are any): what [`correlation_plot::plot`] draws.
+/// The samples are coloured by the community's groups if it has more than
+/// one. `Err` holds a message for the plot.
 pub fn alpha_correlation(
     community: &Community,
     metric: AlphaMetric,
     field: &str,
     values: &[f64],
-    method: CorrelationMethod,
+    covariates: &Covariates,
+    settings: &CommunitySettings,
 ) -> Result<correlation_plot::Data, String> {
     let diversity = alpha_values(community, metric);
     if diversity.iter().any(|v| v.is_nan()) {
-        return Err(
-            "The Chao1 estimate needs counts of sequences, and this profile holds fractional values"
-                .to_string(),
-        );
+        return Err(stamp_core::stats::community_analysis::CHAO1_NEEDS_COUNTS.to_string());
     }
     let pairs: (Vec<f64>, Vec<f64>) = values
         .iter()
@@ -428,21 +364,41 @@ pub fn alpha_correlation(
         .filter(|(v, _)| v.is_finite())
         .map(|(&v, &d)| (v, d))
         .unzip();
-    let statistics = match method.coefficient(&pairs.0, &pairs.1) {
-        Some(coefficient) => format!(
-            "{} = {:.3}, p = {} (n = {})",
-            match method {
-                CorrelationMethod::Pearson => "Pearson r",
-                CorrelationMethod::Spearman => "Spearman rho",
-            },
-            coefficient,
-            format_p_value(
-                stamp_core::stats::correlation::correlation_p_value(coefficient, pairs.0.len()),
-                -15
-            ),
-            pairs.0.len()
-        ),
-        None => "No correlation: too few samples, or values that do not vary".to_string(),
+    let design = CommunityDesign::Numeric {
+        field: field.to_string(),
+        values: pairs.0.clone(),
+    };
+    let test = if pairs.0.len() == values.len() {
+        diversity_test(metric, &pairs.1, &design, covariates, settings)
+    } else {
+        // Samples without a number take no part, nor any adjustment.
+        diversity_test(metric, &pairs.1, &design, &Covariates::none(), settings)
+    };
+    let statistics = match (test.statistic, test.p_value.is_nan()) {
+        (Some((name, coefficient)), false) => {
+            let name = match name {
+                "rho" => "Spearman rho".to_string(),
+                "r" => "Pearson r".to_string(),
+                other => {
+                    let mut name = other.to_string();
+                    if let Some(first) = name.get_mut(..1) {
+                        first.make_ascii_uppercase();
+                    }
+                    name
+                }
+            };
+            let adjusted = if covariates.is_empty() {
+                String::new()
+            } else {
+                format!(", adjusted for {}", covariates.names().join(", "))
+            };
+            format!(
+                "{name} = {coefficient:.3}, p = {} (n = {}){adjusted}",
+                format_p_value(test.p_value, -15),
+                pairs.0.len()
+            )
+        }
+        _ => "No correlation: too few samples, or values that do not vary".to_string(),
     };
     let grouped = community.groups.len() > 1;
     Ok(correlation_plot::Data {
@@ -483,75 +439,83 @@ pub fn alpha_correlation(
     })
 }
 
-/// The outcome of the community tests on a set of distances, as lines of
-/// text.
-pub fn test_notes(
-    community: &Community,
-    distance: Distance,
-    permutations: usize,
-    rng: &mut StampRng,
-) -> Vec<String> {
-    let matrix = community.table.distances(distance);
-    test_lines(community, &matrix, permutations, rng, None)
-}
+pub use stamp_core::stats::community::permanova_r2;
 
-/// The community tests on a distance matrix, given its principal
-/// coordinates on every axis if they are already known.
-fn test_lines(
-    community: &Community,
-    matrix: &DistanceMatrix,
-    permutations: usize,
-    rng: &mut StampRng,
-    ordination: Option<&Ordination>,
-) -> Vec<String> {
-    let groups = community.dense_groups();
-    CommunityTest::ALL
-        .iter()
-        .map(|test| {
-            let result = test.run_with(matrix, &groups, permutations, rng, ordination);
-            test_line(*test, &result, &groups)
-        })
-        .collect()
-}
-
-/// The share of the variation among the samples that the groups account
-/// for (R squared), from the pseudo-F ratio of a PERMANOVA of `samples`
-/// samples in `groups` groups: the sum of squares between the groups over
-/// the total, which is F (k - 1) / (F (k - 1) + (n - k)).
-pub fn permanova_r2(pseudo_f: f64, samples: usize, groups: usize) -> f64 {
-    let between = pseudo_f * (groups as f64 - 1.0);
-    between / (between + (samples as f64 - groups as f64))
-}
-
-/// The outcome of a community test as a line of text. `groups` is the
-/// group of each sample, numbered from zero. PERMANOVA also gives R
-/// squared, the size of the difference its p-value is about.
-fn test_line(test: CommunityTest, result: &PermutationTest, groups: &[usize]) -> String {
+/// The outcome of a test of all the groups as a line of text. PERMANOVA
+/// also gives R squared, the size of the difference its p-value is about.
+pub fn groups_test_line(test: &GroupsTest) -> String {
+    let (name, result) = (test.test.name(), &test.result);
     if result.statistic.is_nan() {
-        format!(
-            "{}: needs at least two groups, and more samples than groups",
-            test.name()
-        )
+        format!("{name}: needs at least two groups, and more samples than groups")
     } else {
-        let size = match test {
-            CommunityTest::Permanova => {
-                let count = groups.iter().copied().max().map_or(0, |g| g + 1);
-                format!(
-                    ", R\u{b2} = {:.3}",
-                    permanova_r2(result.statistic, groups.len(), count)
-                )
-            }
-            _ => String::new(),
-        };
+        let size = test
+            .r2
+            .map(|r2| format!(", R\u{b2} = {r2:.3}"))
+            .unwrap_or_default();
         format!(
-            "{}: {} = {:.3}{size}, p = {} ({} permutations)",
-            test.name(),
-            test.statistic_name(),
+            "{name}: {} = {:.3}{size}, p = {} ({} permutations)",
+            test.test.statistic_name(),
             result.statistic,
             format_p_value(result.p_value, -15),
             result.permutations
         )
     }
+}
+
+/// The pairwise PERMANOVA of community results, with the groups named.
+pub fn pairwise_permanova(results: &CommunityResults) -> Vec<Pairwise> {
+    results
+        .pairwise
+        .iter()
+        .filter(|p| p.test == stamp_core::stats::community::CommunityTest::Permanova)
+        .map(|p| Pairwise {
+            first: results.groups[p.first].clone(),
+            second: results.groups[p.second].clone(),
+            statistic: p.result.statistic,
+            p_value: p.result.p_value,
+            p_value_corrected: p.p_value_corrected,
+        })
+        .collect()
+}
+
+/// The lines an ordination plot shows for the community tests: PERMANOVA,
+/// ANOSIM and PERMDISP of all the groups, then the pairwise PERMANOVA, and
+/// the multi-factor PERMANOVA if there are covariates.
+pub fn community_test_lines(results: &CommunityResults) -> Vec<String> {
+    let mut lines: Vec<String> = results.tests.iter().map(groups_test_line).collect();
+    lines.extend(pairwise_notes(&pairwise_permanova(results)));
+    if let Some(model) = &results.model {
+        for term in &model.terms {
+            let label = stamp_core::stats::community_analysis::marginal_label(term);
+            lines.push(if term.statistic.is_nan() {
+                format!("PERMANOVA of {label}: adds nothing to the other variables")
+            } else {
+                format!(
+                    "PERMANOVA of {label}: pseudo-F = {:.3}, R\u{b2} = {:.3}, p = {}",
+                    term.statistic,
+                    term.r2,
+                    format_p_value(term.p_value, -15)
+                )
+            });
+        }
+    }
+    lines
+}
+
+/// The line of the distance box plot: PERMDISP, which tests whether the
+/// groups differ in how far their samples lie from their centre.
+pub fn permdisp_line(results: &CommunityResults) -> Option<String> {
+    results
+        .groups_test(stamp_core::stats::community::CommunityTest::Permdisp)
+        .map(groups_test_line)
+}
+
+/// The p-value the distance box plot shows, of PERMDISP, named: "0.003
+/// (PERMDISP)". Kept short, beside the plot's title.
+pub fn permdisp_p_value(results: &CommunityResults) -> Option<String> {
+    let test = results.groups_test(stamp_core::stats::community::CommunityTest::Permdisp)?;
+    (!test.result.statistic.is_nan())
+        .then(|| format!("{} (PERMDISP)", format_p_value(test.result.p_value, -15)))
 }
 
 /// Axes of an ordination kept for its plot.
@@ -573,12 +537,9 @@ pub struct Layout {
     /// Notes above the plot: the distance, rarefying, the NMDS stress, and
     /// what the variables of a constrained ordination explain.
     pub notes: Vec<String>,
-    /// The outcome of each test, if they were run: the community tests
-    /// (PCoA), or the permutation tests of a constrained ordination.
+    /// The outcome of the permutation tests of a constrained ordination,
+    /// if they were run.
     pub tests: Option<Vec<String>>,
-    /// PERMANOVA between every pair of groups, if the tests were run and
-    /// there are three or more groups.
-    pub pairwise: Vec<Pairwise>,
 }
 
 /// PERMANOVA between two of the groups.
@@ -644,66 +605,69 @@ fn distance_note(community: &Community, distance: Distance) -> String {
     }
 }
 
-/// The principal coordinates of a community by a distance, and the
-/// community tests if `tests` gives the number of permutations and the
-/// random numbers for them. `Err` holds a message for the plot.
-pub fn pcoa_layout(
-    community: &Community,
-    distance: Distance,
-    tests: Option<(usize, &mut StampRng)>,
-) -> Result<Layout, String> {
+/// The principal coordinates of a community by a distance. `Err` holds a
+/// message for the plot.
+pub fn pcoa_layout(community: &Community, distance: Distance) -> Result<Layout, String> {
     let matrix = community.table.distances(distance);
-    let (permutations, rng) = match tests {
-        Some((permutations, rng)) => (Some(permutations), Some(rng)),
-        None => (None, None),
-    };
-    let mut spare = stamp_core::stats::rng_from_seed(0);
-    let rng = rng.unwrap_or(&mut spare);
-    let mut stage = PcoaStage::Start {
-        matrix,
-        permutations,
-    };
-    match stage.advance(community, distance, rng, &mut |_, _, _| Control::Continue) {
-        Step::Done(CommunityOutput::Layout(layout)) => layout,
-        Step::Done(_) => unreachable!("a PCoA gives a layout"),
-        Step::Paused | Step::Cancelled => unreachable!("never paused or cancelled"),
-    }
+    pcoa_of(community, distance, &matrix)
 }
 
-/// Principal coordinates plot of the samples by a distance, with the
-/// community tests written above it if `tests` gives the number of
-/// permutations and the random numbers for them.
+/// The PCoA layout from the distances.
+fn pcoa_of(
+    community: &Community,
+    distance: Distance,
+    matrix: &DistanceMatrix,
+) -> Result<Layout, String> {
+    let Some(ordination) = pcoa_leading(matrix, PLOTTED_AXES) else {
+        return Err(
+            "Degenerate PCoA plot: the samples are all the same by this distance".to_string(),
+        );
+    };
+    Ok(pcoa_result(community, distance, ordination))
+}
+
+/// Principal coordinates plot of the samples by a distance, with `tests`
+/// (lines from [`community_test_lines`]) written above it.
 pub fn pcoa_plot(
     community: &Community,
     distance: Distance,
-    tests: Option<(usize, &mut StampRng)>,
+    tests: Option<&[String]>,
     options: &ordination_plot::Options,
 ) -> Figure {
-    match pcoa_layout(community, distance, tests) {
-        Ok(layout) => draw_pcoa(community, &layout, options),
+    match pcoa_layout(community, distance) {
+        Ok(layout) => draw_pcoa(community, &layout, tests, options),
         Err(message) => Figure::message(&message),
     }
 }
 
-/// The PCoA plot of a community from its [`pcoa_layout`].
-pub fn draw_pcoa(
-    community: &Community,
-    layout: &Layout,
-    options: &ordination_plot::Options,
-) -> Figure {
-    let data = ordination_data(community);
+/// The notes above an unconstrained ordination: the layout's, then the
+/// community tests, which compare the groups whatever colours the samples.
+fn with_tests(community: &Community, layout: &Layout, tests: Option<&[String]>) -> Vec<String> {
     let mut notes = layout.notes.clone();
-    if let Some(tests) = &layout.tests {
+    if let Some(tests) = tests {
         notes.extend(tests.iter().cloned());
-        notes.extend(pairwise_notes(&layout.pairwise));
-        // The tests compare the groups whatever colours the samples.
-        if community.styling.color != crate::ordination_style::SampleColors::Group {
+        if !tests.is_empty()
+            && community.styling.color != crate::ordination_style::SampleColors::Group
+        {
             notes.push(format!(
                 "The tests compare the groups of {}, not the colours",
                 community.styling.group_label()
             ));
         }
     }
+    notes
+}
+
+/// The PCoA plot of a community from its [`pcoa_layout`], with `tests`
+/// written above it.
+pub fn draw_pcoa(
+    community: &Community,
+    layout: &Layout,
+    tests: Option<&[String]>,
+    options: &ordination_plot::Options,
+) -> Figure {
+    let data = ordination_data(community);
+    let notes = with_tests(community, layout, tests);
     ordination_plot::plot_ordination(
         &data,
         &layout.positions,
@@ -749,7 +713,6 @@ fn nmds_result(
             format!("Stress = {:.3} ({quality})", layout.stress),
         ],
         tests: None,
-        pairwise: Vec::new(),
     })
 }
 
@@ -761,18 +724,21 @@ pub fn nmds_plot(
     options: &ordination_plot::Options,
 ) -> Figure {
     match nmds_layout(community, distance) {
-        Ok(layout) => draw_nmds(community, &layout, options),
+        Ok(layout) => draw_nmds(community, &layout, None, options),
         Err(message) => Figure::message(&message),
     }
 }
 
-/// The NMDS plot of a community from its [`nmds_layout`].
+/// The NMDS plot of a community from its [`nmds_layout`], with `tests`
+/// written above it.
 pub fn draw_nmds(
     community: &Community,
     layout: &Layout,
+    tests: Option<&[String]>,
     options: &ordination_plot::Options,
 ) -> Figure {
     let data = ordination_data(community);
+    let notes = with_tests(community, layout, tests);
     let options = ordination_plot::Options {
         show_pc3_vs_pc2: false,
         show_pc1_vs_pc3: false,
@@ -783,7 +749,7 @@ pub fn draw_nmds(
         &layout.positions,
         &layout.variance_fractions,
         &layout.axis_names,
-        &layout.notes,
+        &notes,
         &layout.biplot,
         &options,
     )
@@ -938,7 +904,6 @@ fn constrained_result(
         biplot,
         notes: lines,
         tests: test_lines,
-        pairwise: Vec::new(),
     }
 }
 
@@ -1010,21 +975,21 @@ pub fn mantel_plot(
         method,
         &matrix,
         &differences,
-        &test,
+        Some(&test),
         options,
     )
 }
 
 /// The differences between the values of every pair of samples, as a
 /// matrix of distances.
-fn differences_of(values: &[f64]) -> DistanceMatrix {
+pub fn differences_of(values: &[f64]) -> DistanceMatrix {
     DistanceMatrix::from_fn(values.len(), |i, j| (values[i] - values[j]).abs())
 }
 
 /// The Mantel plot of a community from its distances (`matrix`), the
-/// differences of the numeric field and the outcome of the test, as a
-/// [`CommunityRun`] finds them. Only the samples and the rarefying depth of
-/// the community's table are used.
+/// differences of the numeric field and the outcome of the test, as the
+/// community analysis finds it (`None` while it is computed). Only the
+/// samples and the rarefying depth of the community's table are used.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_mantel(
     community: &Community,
@@ -1033,7 +998,7 @@ pub fn draw_mantel(
     method: CorrelationMethod,
     matrix: &DistanceMatrix,
     differences: &DistanceMatrix,
-    test: &PermutationTest,
+    test: Option<&PermutationTest>,
     options: &correlation_plot::Options,
 ) -> Figure {
     let n = community.samples.len();
@@ -1041,16 +1006,20 @@ pub fn draw_mantel(
         return Figure::message("The Mantel test needs at least three samples");
     }
     let label = format!("{} distance", distance.name());
-    let mut statistics = if test.statistic.is_nan() {
-        "Mantel test: undefined, the distances do not vary".to_string()
-    } else {
-        format!(
-            "Mantel test: {} = {:.3}, p = {} ({} permutations)",
-            method.coefficient_name(),
-            test.statistic,
-            format_p_value(test.p_value, -15),
-            test.permutations
-        )
+    let mut statistics = match test {
+        None => "Mantel test: computing...".to_string(),
+        Some(test) if test.statistic.is_nan() => {
+            "Mantel test: undefined, the distances do not vary".to_string()
+        }
+        Some(test) => {
+            format!(
+                "Mantel test: {} = {:.3}, p = {} ({} permutations)",
+                method.coefficient_name(),
+                test.statistic,
+                format_p_value(test.p_value, -15),
+                test.permutations
+            )
+        }
     };
     if let Some(note) = community.depth_note() {
         statistics.push_str(&format!(". {note}"));
@@ -1086,16 +1055,18 @@ pub fn distance_box_plot(
     options: &BoxOptions,
 ) -> Figure {
     let matrix = community.table.distances(distance);
-    draw_distance_box(community, distance, &matrix, options)
+    draw_distance_box(community, distance, &matrix, None, options)
 }
 
 /// The distance box plot of a community from its distances, as a
-/// [`CommunityRun`] finds them. Only the samples, groups and rarefying depth
-/// of the community's table are used.
+/// [`CommunityRun`] finds them, with the PERMDISP p-value of the community
+/// analysis ([`permdisp_p_value`]) if it is given. Only the samples, groups
+/// and rarefying depth of the community's table are used.
 pub fn draw_distance_box(
     community: &Community,
     distance: Distance,
     matrix: &DistanceMatrix,
+    permdisp: Option<String>,
     options: &BoxOptions,
 ) -> Figure {
     if matrix.size() != community.samples.len() {
@@ -1147,7 +1118,7 @@ pub fn draw_distance_box(
         },
         field: Field::Proportion,
         groups,
-        p_value: None,
+        p_value: permdisp,
         p_value_kind: None,
         value_label: Some(label),
         paired: false,
@@ -1163,9 +1134,8 @@ pub type StagePace<'a> = &'a mut dyn FnMut(&str, usize, usize) -> Control;
 /// The slow part of a community plot, computed by a [`CommunityRun`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum CommunityJob {
-    /// The PCoA layout, with the community tests if this gives their
-    /// number of permutations.
-    Pcoa { tests: Option<usize> },
+    /// The PCoA layout.
+    Pcoa,
     /// The NMDS layout.
     Nmds,
     /// A constrained ordination on some explanatory variables (a value for
@@ -1178,15 +1148,8 @@ pub enum CommunityJob {
         tests: Option<usize>,
         notes: Vec<String>,
     },
-    /// The distances alone (the distance box plot).
+    /// The distances alone (the distance box and Mantel plots).
     Distances,
-    /// The Mantel test against the differences of a number known for each
-    /// sample.
-    Mantel {
-        values: Vec<f64>,
-        method: CorrelationMethod,
-        permutations: usize,
-    },
 }
 
 /// What a [`CommunityRun`] finds.
@@ -1194,20 +1157,14 @@ pub enum CommunityJob {
 pub enum CommunityOutput {
     Layout(Result<Layout, String>),
     Distances(DistanceMatrix),
-    Mantel {
-        matrix: DistanceMatrix,
-        differences: DistanceMatrix,
-        test: PermutationTest,
-    },
-    /// Nothing could be computed, for the reason given.
-    Unavailable(String),
 }
 
-/// The slow part of a community plot (distances, ordination, permutation
-/// tests), carried out a piece at a time, so that whatever runs it can show
-/// what it is doing, attend to other things in between, or give up. The
-/// outcome does not depend on where it pauses. The PCoA itself, and the
-/// PCoA that NMDS starts from, are one piece each.
+/// The slow part of a community plot (distances, ordination, the
+/// permutation tests of a constrained ordination), carried out a piece at a
+/// time, so that whatever runs it can show what it is doing, attend to other
+/// things in between, or give up. The outcome does not depend on where it
+/// pauses. The PCoA itself, and the PCoA that NMDS starts from, are one
+/// piece each.
 pub struct CommunityRun {
     community: Community,
     distance: Distance,
@@ -1218,7 +1175,8 @@ pub struct CommunityRun {
 }
 
 enum Stage {
-    Pcoa(PcoaStage),
+    /// The distances, waiting for the principal coordinates.
+    Pcoa(DistanceMatrix),
     /// The distances of a db-RDA, waiting to be fitted.
     DbRda(DistanceMatrix),
     Constrained {
@@ -1226,29 +1184,6 @@ enum Stage {
         run: Option<ConstrainedTestRun>,
     },
     Nmds(DistanceMatrix, NmdsRun),
-    Mantel {
-        matrix: DistanceMatrix,
-        differences: DistanceMatrix,
-        run: MantelRun,
-    },
-}
-
-/// The PCoA and the community tests that follow it.
-enum PcoaStage {
-    /// Waiting to find the principal coordinates.
-    Start {
-        matrix: DistanceMatrix,
-        permutations: Option<usize>,
-    },
-    Tests {
-        matrix: DistanceMatrix,
-        ordination: Ordination,
-        permutations: usize,
-        lines: Vec<String>,
-        run: Option<PermutationRun>,
-        /// The tests between pairs of groups, which follow the others.
-        pairwise: Option<Box<PairwiseRun>>,
-    },
 }
 
 impl CommunityRun {
@@ -1310,13 +1245,6 @@ impl CommunityRun {
             }
         }
         if self.stage.is_none() {
-            if let CommunityJob::Mantel { values, .. } = &self.job {
-                if values.len() != community.samples.len() || values.len() < 3 {
-                    return Step::Done(CommunityOutput::Unavailable(
-                        "The Mantel test needs at least three samples".to_string(),
-                    ));
-                }
-            }
             let label = format!("Computing {} distances", distance.name());
             let matrix = match self
                 .distances
@@ -1327,26 +1255,10 @@ impl CommunityRun {
                 Step::Cancelled => return Step::Cancelled,
             };
             self.stage = Some(match &self.job {
-                CommunityJob::Pcoa { tests } => Stage::Pcoa(PcoaStage::Start {
-                    matrix,
-                    permutations: *tests,
-                }),
+                CommunityJob::Pcoa => Stage::Pcoa(matrix),
                 CommunityJob::Nmds => Stage::Nmds(matrix, NmdsRun::new(2)),
                 CommunityJob::Constrained { .. } => Stage::DbRda(matrix),
                 CommunityJob::Distances => return Step::Done(CommunityOutput::Distances(matrix)),
-                CommunityJob::Mantel {
-                    values,
-                    method,
-                    permutations,
-                } => {
-                    let differences = differences_of(values);
-                    let run = MantelRun::new(&differences, &matrix, *method, *permutations);
-                    Stage::Mantel {
-                        matrix,
-                        differences,
-                        run,
-                    }
-                }
             });
         }
         if let Some(Stage::DbRda(matrix)) = &self.stage {
@@ -1375,7 +1287,16 @@ impl CommunityRun {
             unreachable!("the stage was set above");
         };
         match stage {
-            Stage::Pcoa(stage) => stage.advance(community, distance, &mut self.rng, pace),
+            Stage::Pcoa(matrix) => {
+                match pace("Finding the principal coordinates", 0, 0) {
+                    Control::Continue => {}
+                    Control::Pause => return Step::Paused,
+                    Control::Cancel => return Step::Cancelled,
+                }
+                Step::Done(CommunityOutput::Layout(pcoa_of(
+                    community, distance, matrix,
+                )))
+            }
             Stage::DbRda(_) => unreachable!("fitted above"),
             Stage::Constrained { model, run } => {
                 let tests = match run {
@@ -1412,155 +1333,12 @@ impl CommunityRun {
                     Step::Cancelled => Step::Cancelled,
                 }
             }
-            Stage::Mantel {
-                matrix,
-                differences,
-                run,
-            } => match run.advance(&mut self.rng, &mut |done, total| {
-                pace("Mantel test", done, total)
-            }) {
-                Step::Done(test) => Step::Done(CommunityOutput::Mantel {
-                    matrix: std::mem::replace(matrix, DistanceMatrix::from_fn(0, |_, _| 0.0)),
-                    differences: std::mem::replace(
-                        differences,
-                        DistanceMatrix::from_fn(0, |_, _| 0.0),
-                    ),
-                    test,
-                }),
-                Step::Paused => Step::Paused,
-                Step::Cancelled => Step::Cancelled,
-            },
         }
     }
 }
 
-impl PcoaStage {
-    fn advance(
-        &mut self,
-        community: &Community,
-        distance: Distance,
-        rng: &mut StampRng,
-        pace: StagePace<'_>,
-    ) -> Step<CommunityOutput> {
-        if let PcoaStage::Start {
-            matrix,
-            permutations,
-        } = self
-        {
-            match pace("Finding the principal coordinates", 0, 0) {
-                Control::Continue => {}
-                Control::Pause => return Step::Paused,
-                Control::Cancel => return Step::Cancelled,
-            }
-            // PERMDISP needs every axis; the plot alone, only the first few.
-            let ordination = if permutations.is_some() {
-                pcoa(matrix)
-            } else {
-                pcoa_leading(matrix, PLOTTED_AXES)
-            };
-            let Some(ordination) = ordination else {
-                return Step::Done(CommunityOutput::Layout(Err(
-                    "Degenerate PCoA plot: the samples are all the same by this distance"
-                        .to_string(),
-                )));
-            };
-            let Some(permutations) = *permutations else {
-                return Step::Done(CommunityOutput::Layout(Ok(pcoa_result(
-                    community,
-                    distance,
-                    ordination,
-                    None,
-                    Vec::new(),
-                ))));
-            };
-            let matrix = std::mem::replace(matrix, DistanceMatrix::from_fn(0, |_, _| 0.0));
-            *self = PcoaStage::Tests {
-                matrix,
-                ordination,
-                permutations,
-                lines: Vec::new(),
-                run: None,
-                pairwise: None,
-            };
-        }
-        let PcoaStage::Tests {
-            matrix,
-            ordination,
-            permutations,
-            lines,
-            run,
-            pairwise,
-        } = self
-        else {
-            unreachable!("the PCoA was found above");
-        };
-        let groups = community.dense_groups();
-        while lines.len() < CommunityTest::ALL.len() {
-            let test = CommunityTest::ALL[lines.len()];
-            let current = run.get_or_insert_with(|| {
-                test.start(matrix, &groups, *permutations, Some(&*ordination))
-            });
-            let result =
-                match current.advance(rng, &mut |done, total| pace(test.name(), done, total)) {
-                    Step::Done(result) => result,
-                    Step::Paused => return Step::Paused,
-                    Step::Cancelled => return Step::Cancelled,
-                };
-            lines.push(test_line(test, &result, &groups));
-            *run = None;
-        }
-        // Which groups differ, when there are more than two. These draw
-        // their random numbers after the tests above, which are therefore
-        // the same with and without them.
-        let group_names = community.dense_group_names();
-        let pairs = if group_names.len() >= 3 {
-            let current =
-                pairwise.get_or_insert_with(|| Box::new(PairwiseRun::new(&groups, *permutations)));
-            match current.advance(matrix, rng, &mut |done, total| {
-                pace("Pairwise PERMANOVA", done, total)
-            }) {
-                Step::Done(tests) => tests
-                    .into_iter()
-                    .map(|t| Pairwise {
-                        first: group_names[t.first].clone(),
-                        second: group_names[t.second].clone(),
-                        statistic: t.test.statistic,
-                        p_value: t.test.p_value,
-                        p_value_corrected: t.p_value_corrected,
-                    })
-                    .collect(),
-                Step::Paused => return Step::Paused,
-                Step::Cancelled => return Step::Cancelled,
-            }
-        } else {
-            Vec::new()
-        };
-        let ordination = std::mem::replace(
-            ordination,
-            Ordination {
-                positions: Vec::new(),
-                variance_fractions: Vec::new(),
-            },
-        );
-        Step::Done(CommunityOutput::Layout(Ok(pcoa_result(
-            community,
-            distance,
-            ordination,
-            Some(std::mem::take(lines)),
-            pairs,
-        ))))
-    }
-}
-
-/// The PCoA layout from the principal coordinates and the outcome of the
-/// tests.
-fn pcoa_result(
-    community: &Community,
-    distance: Distance,
-    ordination: Ordination,
-    tests: Option<Vec<String>>,
-    pairwise: Vec<Pairwise>,
-) -> Layout {
+/// The PCoA layout from the principal coordinates.
+fn pcoa_result(community: &Community, distance: Distance, ordination: Ordination) -> Layout {
     Layout {
         positions: ordination
             .positions
@@ -1577,8 +1355,7 @@ fn pcoa_result(
         variance_fractions: ordination.variance_fractions,
         biplot: Default::default(),
         notes: vec![distance_note(community, distance)],
-        tests,
-        pairwise,
+        tests: None,
     }
 }
 
@@ -1586,96 +1363,74 @@ fn pcoa_result(
 mod tests {
     use super::*;
     use crate::figure::Shape;
+    use stamp_core::stats::community_analysis::DiversityTest;
     use stamp_core::stats::rng_from_seed;
 
-    const KRUSKAL: AlphaTest = AlphaTest::MultipleGroups(MultiGroupTest::KruskalWallis);
+    fn settings(test: DiversityTest) -> CommunitySettings {
+        CommunitySettings {
+            diversity_test: test,
+            permutations: 99,
+            ..Default::default()
+        }
+    }
+
+    /// The community analysis of a community's groups, with the settings'
+    /// distance and permutations.
+    fn results(community: &Community, permutations: usize, seed: u64) -> CommunityResults {
+        stamp_core::stats::community_analysis::community_analysis(
+            &community.table,
+            CommunityDesign::Groups {
+                field: "Group".to_string(),
+                names: community.groups.clone(),
+                of_sample: community.sample_groups.clone(),
+            },
+            Covariates::none(),
+            CommunitySettings {
+                permutations,
+                ..Default::default()
+            },
+            rng_from_seed(seed),
+        )
+    }
 
     #[test]
-    fn the_alpha_diversity_plot_runs_the_analysis_test() {
-        let (a, b, c) = (
-            [1.0, 2.0, 3.0, 4.0],
-            [2.5, 3.5, 4.5, 6.0],
-            [5.0, 6.0, 7.0, 9.0],
-        );
-        let two: [&[f64]; 2] = [&a, &b];
-        let two_sided = |test: GroupTest| test.p_values(&a, &b).unwrap().1;
+    fn the_alpha_diversity_plot_runs_the_community_test() {
+        let community = community(Normalisation::Proportions);
+        let values = alpha_values(&community, AlphaMetric::Shannon);
         for (test, name) in [
-            (GroupTest::TTest, "t-test"),
-            (GroupTest::Welch, "Welch's t-test"),
-            (GroupTest::MannWhitney, "Mann-Whitney U test"),
-            // The samples of the two groups, in pair order.
-            (GroupTest::PairedT, "paired t-test"),
-            (GroupTest::WilcoxonSignedRank, "Wilcoxon signed-rank test"),
+            (DiversityTest::Rank, "Mann-Whitney U test"),
+            (DiversityTest::Means, "t-test (equal variance)"),
+            (DiversityTest::Welch, "Welch's t-test"),
         ] {
-            assert_eq!(
-                AlphaTest::TwoGroups(test).p_value(&two),
-                (two_sided(test), name.to_string())
+            let result = alpha_test(
+                &community,
+                AlphaMetric::Shannon,
+                &Covariates::none(),
+                &settings(test),
+            );
+            assert_eq!(result.test, name);
+            let expected = test
+                .two_groups()
+                .p_values(&values[..3], &values[3..])
+                .unwrap()
+                .1;
+            assert_eq!(result.p_value, expected);
+            // The plot names the test it ran.
+            let figure = alpha_plot(
+                &community,
+                AlphaMetric::Shannon,
+                &Covariates::none(),
+                &settings(test),
+                &BoxOptions::default(),
+            );
+            assert!(
+                texts(&figure)
+                    .iter()
+                    .any(|t| t.ends_with(&format!("({name})"))),
+                "{:?}",
+                texts(&figure)
             );
         }
-        // Tests of presence, and White's test (of counts), cannot take a
-        // diversity: the rank test stands in, and says so.
-        for (test, name) in [
-            (GroupTest::FisherPresence, "Fisher's exact test"),
-            (GroupTest::McNemar, "McNemar's test"),
-            (GroupTest::White, "White's test"),
-        ] {
-            assert_eq!(
-                AlphaTest::TwoGroups(test).p_value(&two),
-                (
-                    two_sided(GroupTest::MannWhitney),
-                    format!("Mann-Whitney U test, in place of {name}")
-                )
-            );
-        }
-        // Groups that are not in pairs cannot be compared pair by pair.
-        let short = [1.0, 2.0, 3.0];
-        let uneven: [&[f64]; 2] = [&a, &short];
-        assert_eq!(
-            AlphaTest::TwoGroups(GroupTest::PairedT).p_value(&uneven).1,
-            "Welch's t-test, in place of the paired t-test"
-        );
-
-        let three: [&[f64]; 3] = [&a, &b, &c];
-        for test in [
-            MultiGroupTest::Anova,
-            MultiGroupTest::WelchAnova,
-            MultiGroupTest::KruskalWallis,
-            MultiGroupTest::Friedman,
-        ] {
-            assert_eq!(
-                AlphaTest::MultipleGroups(test).p_value(&three),
-                (test.run(&three).0, test.name().to_string())
-            );
-        }
-        assert_eq!(
-            AlphaTest::MultipleGroups(MultiGroupTest::ChiSquarePresence).p_value(&three),
-            (
-                MultiGroupTest::KruskalWallis.run(&three).0,
-                "Kruskal-Wallis H-test, in place of the chi-square test".to_string()
-            )
-        );
-        let ragged: [&[f64]; 3] = [&a, &b, &short];
-        assert_eq!(
-            AlphaTest::MultipleGroups(MultiGroupTest::Friedman)
-                .p_value(&ragged)
-                .1,
-            "Kruskal-Wallis H-test, in place of the Friedman test"
-        );
-
-        // The plot names the test it ran.
-        let figure = alpha_plot(
-            &community(Normalisation::Proportions),
-            AlphaMetric::Shannon,
-            AlphaTest::TwoGroups(GroupTest::Welch),
-            &BoxOptions::default(),
-        );
-        assert!(
-            texts(&figure)
-                .iter()
-                .any(|t| t.ends_with("(Welch's t-test)")),
-            "{:?}",
-            texts(&figure)
-        );
     }
 
     /// Two groups of three samples that differ, at genus level, with the
@@ -1757,7 +1512,8 @@ mod tests {
         let figure = alpha_plot(
             &community,
             AlphaMetric::Shannon,
-            KRUSKAL,
+            &Covariates::none(),
+            &settings(DiversityTest::Rank),
             &BoxOptions::default(),
         );
         let texts = texts(&figure);
@@ -1778,7 +1534,8 @@ mod tests {
         let figure = alpha_plot(
             &unnamed,
             AlphaMetric::Shannon,
-            KRUSKAL,
+            &Covariates::none(),
+            &settings(DiversityTest::Rank),
             &BoxOptions::default(),
         );
         assert!(self::texts(&figure).iter().any(|t| t == "Shannon index"));
@@ -1795,7 +1552,8 @@ mod tests {
         let figure = alpha_plot(
             &rarefied,
             AlphaMetric::Chao1,
-            KRUSKAL,
+            &Covariates::none(),
+            &settings(DiversityTest::Rank),
             &BoxOptions::default(),
         );
         let texts = self::texts(&figure);
@@ -1889,34 +1647,26 @@ mod tests {
     }
 
     #[test]
-    fn pcoa_tests_every_pair_of_three_groups() {
+    fn the_ordination_shows_every_pair_of_three_groups() {
         let mut community = community(Normalisation::Proportions);
         community.sample_groups = vec![0, 0, 1, 1, 2, 2];
         community.groups = vec!["A".into(), "B".into(), "C".into()];
         community.group_colors.clear();
-        let layout = pcoa_layout(
-            &community,
-            Distance::BrayCurtis,
-            Some((99, &mut rng_from_seed(3))),
-        )
-        .unwrap();
-        let pairs: Vec<(&str, &str)> = layout
-            .pairwise
+        let three = results(&community, 99, 3);
+        let pairwise = pairwise_permanova(&three);
+        let pairs: Vec<(&str, &str)> = pairwise
             .iter()
             .map(|p| (p.first.as_str(), p.second.as_str()))
             .collect();
         assert_eq!(pairs, [("A", "B"), ("A", "C"), ("B", "C")]);
-        let notes = pairwise_notes(&layout.pairwise);
-        assert_eq!(notes[0], "Pairwise PERMANOVA (Holm-corrected p-values):");
-        assert!(notes[1].starts_with("A vs B: pseudo-F = "), "{}", notes[1]);
-        // The other tests are as they are without the pairs.
-        let two = pcoa_layout(
-            &self::community(Normalisation::Proportions),
-            Distance::BrayCurtis,
-            Some((99, &mut rng_from_seed(3))),
-        )
-        .unwrap();
-        assert!(two.pairwise.is_empty());
+        let lines = community_test_lines(&three);
+        assert!(lines[0].starts_with("PERMANOVA: pseudo-F = "), "{lines:?}");
+        assert_eq!(lines[3], "Pairwise PERMANOVA (Holm-corrected p-values):");
+        assert!(lines[4].starts_with("A vs B: pseudo-F = "), "{}", lines[4]);
+        // Two groups have no pairs to list.
+        let two = results(&self::community(Normalisation::Proportions), 99, 3);
+        assert!(pairwise_permanova(&two).is_empty());
+        assert_eq!(community_test_lines(&two).len(), 3);
         // Many pairs are counted, not listed.
         let many: Vec<Pairwise> = (0..10)
             .map(|i| Pairwise {
@@ -1934,13 +1684,13 @@ mod tests {
     }
 
     #[test]
-    fn pcoa_separates_the_groups_and_reports_the_tests() {
+    fn pcoa_separates_the_groups_and_shows_the_tests() {
         let community = community(Normalisation::Proportions);
-        let mut rng = rng_from_seed(3);
+        let lines = community_test_lines(&results(&community, 199, 3));
         let figure = pcoa_plot(
             &community,
             Distance::BrayCurtis,
-            Some((199, &mut rng)),
+            Some(&lines),
             &ordination_plot::Options {
                 show_pc3_vs_pc2: false,
                 show_pc1_vs_pc3: false,
@@ -1996,6 +1746,25 @@ mod tests {
         assert!(!self::texts(&plain)
             .iter()
             .any(|t| t.starts_with("PERMANOVA")));
+        // The distance box plot shows PERMDISP.
+        let tested = results(&community, 99, 3);
+        let permdisp = permdisp_line(&tested).unwrap();
+        assert!(permdisp.starts_with("PERMDISP: F = "), "{permdisp}");
+        let p_value = permdisp_p_value(&tested).unwrap();
+        let figure = draw_distance_box(
+            &community,
+            Distance::BrayCurtis,
+            &tested.distances,
+            Some(p_value),
+            &BoxOptions::default(),
+        );
+        assert!(
+            self::texts(&figure)
+                .iter()
+                .any(|t| t.starts_with("p = ") && t.ends_with("(PERMDISP)")),
+            "{:?}",
+            self::texts(&figure)
+        );
     }
 
     #[test]
@@ -2107,18 +1876,14 @@ mod tests {
                 }
             }
         };
-        let (output, stages) = run_paused(CommunityJob::Pcoa { tests: Some(99) });
-        let mut rng = rng_from_seed(9);
-        let whole = pcoa_layout(&community, Distance::BrayCurtis, Some((99, &mut rng)));
+        let (output, stages) = run_paused(CommunityJob::Pcoa);
+        let whole = pcoa_layout(&community, Distance::BrayCurtis);
         assert_eq!(output, CommunityOutput::Layout(whole));
         assert_eq!(
             stages,
             [
                 "Computing Bray-Curtis distances",
                 "Finding the principal coordinates",
-                "PERMANOVA",
-                "ANOSIM",
-                "PERMDISP"
             ]
         );
 
@@ -2134,29 +1899,5 @@ mod tests {
         let (output, _) = run_paused(CommunityJob::Distances);
         let matrix = community.table.distances(Distance::BrayCurtis);
         assert_eq!(output, CommunityOutput::Distances(matrix.clone()));
-
-        let values = vec![1.0, 2.0, 4.0, 8.0, 9.0, 3.0];
-        let (output, stages) = run_paused(CommunityJob::Mantel {
-            values: values.clone(),
-            method: CorrelationMethod::Spearman,
-            permutations: 99,
-        });
-        let differences = differences_of(&values);
-        let test = mantel(
-            &differences,
-            &matrix,
-            CorrelationMethod::Spearman,
-            99,
-            &mut rng_from_seed(9),
-        );
-        assert_eq!(
-            output,
-            CommunityOutput::Mantel {
-                matrix,
-                differences,
-                test
-            }
-        );
-        assert_eq!(stages.last().map(String::as_str), Some("Mantel test"));
     }
 }

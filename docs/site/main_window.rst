@@ -99,6 +99,10 @@ them:
 * **Filtering**: which features are *active*, by p-value, number of
   sequences and effect size, or chosen by hand with *Select specific
   features*.
+* **Community**: the tests of whole communities (PERMANOVA, ANOSIM,
+  PERMDISP, the Mantel test, alpha diversity), their distance, treatment of
+  the samples, permutations and diversity test, and their main results;
+  **Community table** lists them all (see :ref:`community-analysis`).
 
 Progress and cancelling
 -----------------------
@@ -111,16 +115,23 @@ bar at the bottom of the window, with a **Cancel** button:
   *Running test...* with a progress bar. **Cancel** stops it and clears
   the earlier results, which were made with other settings; change a
   setting to run the test again.
-* **Slow plots.** The ordination plot (PCoA with its community tests,
-  NMDS, db-RDA and CCA with their tests), the distance box, Mantel and
-  ANCOM plots compute distances, ordinations and
-  permutation tests that take several seconds for hundreds of samples (NMDS
-  of 1,300 samples takes about ten seconds on the desktop). If the plot is
-  still being computed after a moment, the plot shown before is greyed out
-  and a panel in the middle of the plot area says what is being done, with
-  a progress bar where the work can be counted (for example *PERMANOVA
-  412/999* or *NMDS iterations 120/500*; steps that cannot be counted, such
-  as finding the principal coordinates, show a moving bar). **Cancel**
+* **Community tests.** Once the analysis has results, its community tests
+  run (see :ref:`community-analysis`), whatever plot is shown. The status
+  bar shows *Community:* with what is being done and a progress bar (for
+  example *PERMANOVA 412/999*), and a **Cancel** button; once cancelled,
+  they run again when a setting changes, or with **Run again** in the
+  Community section. Meanwhile the ordination plot says *Community tests:
+  computing...* above the samples.
+* **Slow plots.** The ordination plot (PCoA, NMDS, and db-RDA and CCA with
+  their tests), the distance box, Mantel and ANCOM plots compute distances,
+  ordinations and permutation tests that take several seconds for hundreds
+  of samples (NMDS of 1,300 samples takes about ten seconds on the
+  desktop). If the plot is still being computed after a moment, the plot
+  shown before is greyed out and a panel in the middle of the plot area says
+  what is being done, with a progress bar where the work can be counted
+  (for example *NMDS iterations 120/500* or *Permutation test of the model
+  412/999*; steps that cannot be counted, such as finding the principal
+  coordinates, show a moving bar). **Cancel**
   stops the calculation; the plot area then offers **Compute again**.
   Everything else in the window can be used meanwhile, and once computed a
   plot is kept, so changing its colours, shapes or sizes redraws it at
@@ -135,9 +146,9 @@ bar at the bottom of the window, with a **Cancel** button:
 .. figure:: images/gui_plot_progress.png
    :width: 100%
 
-   A PCoA of the large example dataset (600 samples) being computed: the
-   plot before is greyed out, and the panel says which community test is
-   running and how far it has got (permutations done of 999).
+   An NMDS of the large example dataset (600 samples) being computed: the
+   plot before is greyed out, and the panel says what is being done and how
+   far it has got (iterations done of the most it may take).
 
 Tables
 ------
@@ -174,6 +185,10 @@ Tables
   * **Copy** puts the rows shown on the clipboard as tab-separated text,
     with every level of the hierarchy and the values in full, ready to
     paste into a spreadsheet.
+* **View > Community table** shows the community tests along the bottom of
+  the window: every test of the groups and of each pair of groups, the
+  Mantel test, the multi-factor PERMANOVA and the test of each diversity
+  measure, with **Download** to save it (see :ref:`community-analysis`).
 * **View > Assistant** (desktop application) shows or hides the assistant
   panel on the right of the window, with a tab for each assistant open
   (OpenCode, Claude Code, Google Antigravity); see :doc:`assistant`. **View
@@ -197,13 +212,14 @@ its table to the front.
 Arranging the window
 --------------------
 
-Eight parts of the window are frames you can move: *Profile and groups*,
+Nine parts of the window are frames you can move: *Profile and groups*,
 *Statistics*, the *Feature table*, the *Metadata table*, the *Results
-table*, the *Profile table*, *Configure plot* and the *Assistant*.
+table*, the *Profile table*, the *Community table*, *Configure plot* and
+the *Assistant*.
 Each has a tab with its name. STAMP starts with *Profile and groups*,
 *Statistics* and *Configure plot* as tabs on the left, the *Feature table* on the right, and the
-*Metadata table*, *Results table* and *Profile table* as tabs along the
-bottom (shown when you choose them in the View menu); the *Assistant* appears on the right
+*Metadata table*, *Results table*, *Profile table* and *Community table* as
+tabs along the bottom (shown when you choose them in the View menu); the *Assistant* appears on the right
 when you open an assistant.
 
 * **Move a frame** by dragging its tab. While you drag, STAMP shows where
@@ -257,9 +273,11 @@ Preferences
   (light), **Frappé**, **Macchiato** and **Mocha** (dark), or `Solarized
   <https://ethanschoonover.com/solarized/>`_ **Light** or **Dark**. Plots
   keep their own colours, on a white page, whatever the scheme;
-* the **random seed** and number of **replicates** of the resampling methods
-  (bootstrap, permutation, White's test, Storey's FDR, the community tests).
-  The same seed gives the same results every time;
+* the **random seed** of every resampling method, the community tests
+  included, and the number of **replicates** of the resampling methods of
+  the feature tests (bootstrap, permutation, White's test, Storey's FDR;
+  the community tests have their own number of permutations, in the
+  Community section). The same seed gives the same results every time;
 * the **pseudocount** added where a ratio would otherwise be undefined
   (a feature absent from a sample);
 * the **smallest p-value reported**: smaller ones are shown as a bound, such

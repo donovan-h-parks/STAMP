@@ -67,12 +67,13 @@ How long do the ordination plots take with many samples?
    profile of about 6,000 genera on a desktop computer: with 619 samples
    the PCoA with its three community tests (999 permutations) takes about
    1.5 seconds and the NMDS about 2 seconds; with 1,307 samples about 7
-   and 10 seconds. While a plot is computed, the window stays usable and shows
-   what is being done and how far it has got, with a button to cancel (see
-   :doc:`main_window`). Once computed, a plot is kept: changing only how it looks
-   (colours, shapes, marker size, opacity, legend, fonts) redraws it at
-   once, while a change of samples, level, distance, rarefying, seed or
-   number of permutations computes it again.
+   and 10 seconds. The community tests run in the background beside the
+   plot, with their progress in the status bar. While a plot is computed,
+   the window stays usable and shows what is being done and how far it has
+   got, with a button to cancel (see :doc:`main_window`). Once computed, a
+   plot is kept: changing only how it looks (colours, shapes, marker size,
+   opacity, legend, fonts) redraws it at once, while a change of samples,
+   level, distance, rarefying or seed computes it again.
 
 Can STAMP analyse profiles of coverage, such as SingleM's?
    Yes, for analyses that compare proportions: the group tests, the

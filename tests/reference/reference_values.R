@@ -191,13 +191,43 @@ for (f in list(cY ~ pH + Temp + Site, cY ~ pH)) {
   constrained_case(paste("cca", deparse(f[[3]])), m, m$tot.chi)
 }
 # The statistics of three given permutations (rows: the sample each position takes), which the
-# permutation scheme must reproduce exactly: the residuals of the model without the tested variable
-# are permuted, each sample taking its values of the other variables (and its weight) with it.
+# permutation scheme must reproduce exactly. The model: the samples of the response are permuted
+# (with their weights, in CCA) against the explanatory columns as they are. Each variable given the
+# others, as anova(..., by = "margin") computes it (anova.ccabymargin): what the permuted model
+# loses without the variable, per column, over what the whole permuted model leaves per residual
+# degree of freedom. (permutest of a model with Condition() is a different scheme, and gives p = 1
+# for a variable partly nested in a condition.)
 cperm <- rbind(c(2,3,4,5,6,7,8,9,10,1), 10:1, c(3,1,2,6,4,5,9,7,8,10))
-P("cca Site|pH+Temp perm F", permutest(cca(cY ~ Site + Condition(pH + Temp), cenv), permutations=cperm)$F.perm)
-P("cca pH|Temp+Site perm F", permutest(cca(cY ~ pH + Condition(Temp + Site), cenv), permutations=cperm)$F.perm)
 P("cca all perm F", permutest(cca(cY ~ pH + Temp + Site, cenv), permutations=cperm)$F.perm)
-P("capscale Site|pH+Temp perm F", permutest(capscale(prop ~ Site + Condition(pH + Temp), cenv, distance="bray"), permutations=cperm)$F.perm)
+margin_perm <- function(label, full, reduced) {
+  big <- permutest(full, permutations=cperm); red <- permutest(reduced, permutations=cperm)
+  Df <- red$df[2] - big$df[2]
+  P(label, "Df", Df, "F", ((red$chi[2] - big$chi[2]) / Df) / (big$chi[2] / big$df[2]),
+    "perm F", ((big$num - red$num) / Df) / (big$den / big$df[2]))
+}
+margin_perm("cca margin Site", cca(cY ~ pH + Temp + Site, cenv), cca(cY ~ pH + Temp, cenv))
+margin_perm("cca margin pH", cca(cY ~ pH + Temp + Site, cenv), cca(cY ~ Temp + Site, cenv))
+margin_perm("capscale margin Site", capscale(prop ~ pH + Temp + Site, cenv, distance="bray"), capscale(prop ~ pH + Temp, cenv, distance="bray"))
+# Batch is partly nested in Site: every sample of site A is of batch p, and no other is, so each
+# has one degree of freedom given the other.
+cenv$Batch <- factor(c("p","q","r","p","r","q","p","q","r","p"))
+suppressWarnings({
+margin_perm("capscale nested Site", capscale(prop ~ Site + Batch, cenv, distance="bray"), capscale(prop ~ Batch, cenv, distance="bray"))
+margin_perm("cca nested Site", cca(cY ~ Site + Batch, cenv), cca(cY ~ Batch, cenv))
+})
+# --- Multi-factor PERMANOVA (permanova.rs): adonis2 with each term given the others (by =
+# "margin"), which keeps the negative eigenvalues (as dbrda); the permuted statistics as above.
+dY <- vegdist(prop, "bray")
+a <- adonis2(dY ~ Site + pH + Temp, cenv, by="margin", permutations=9)
+P("adonis2 margin F", a$F[1:3]); P("adonis2 margin R2", a$R2[1:3]); P("adonis2 margin SS", a$SumOfSqs); P("adonis2 margin df", a$Df)
+a <- adonis2(dY ~ Site, cenv, permutations=9); P("adonis2 Site F", a$F[1], "R2", a$R2[1])
+margin_perm("dbrda margin Site", dbrda(dY ~ Site + pH + Temp, cenv), dbrda(dY ~ pH + Temp, cenv))
+margin_perm("dbrda margin pH", dbrda(dY ~ Site + pH + Temp, cenv), dbrda(dY ~ Site + Temp, cenv))
+suppressWarnings({
+a <- adonis2(dY ~ Site + Batch, cenv, by="margin", permutations=9); P("adonis2 nested margin F", a$F[1:2], "R2", a$R2[1:2], "Df", a$Df)
+margin_perm("dbrda nested Site", dbrda(dY ~ Site + Batch, cenv), dbrda(dY ~ Batch, cenv))
+margin_perm("dbrda nested Batch", dbrda(dY ~ Site + Batch, cenv), dbrda(dY ~ Site, cenv))
+})
 # --- Covariate adjustment (adjusted.rs): the linear model as R's lm; Firth's logistic regression
 # as logistf (penalised likelihood-ratio tests, profile penalised-likelihood intervals); the
 # stratified rank tests as coin's wilcox_test and kruskal_test with "| block" (asymptotic); and
@@ -254,3 +284,16 @@ ao <- factor(ay)
 clm_case("clm y~age+sex+grp", ao ~ aage + asex + agrp, ao ~ aage + asex)
 clm_case("clm y~age+grp", ao ~ aage + agrp, ao ~ aage)
 clm_case("clm y~age+sex+g3", ao ~ aage + asex + ag3, ao ~ aage + asex)
+# A feature absent from every sample of a group: the coefficient has no finite maximum (clm warns
+# that the Hessian is singular), and the statistic is that of the limit of the likelihood.
+ays <- ay; ays[10:20] <- 0; aos <- factor(ays)
+suppressWarnings({
+clm_case("clm separated y~age+grp", aos ~ aage + agrp, aos ~ aage)
+clm_case("clm separated y~age+sex+grp", aos ~ aage + asex + agrp, aos ~ aage + asex)
+ays3 <- ay; ays3[1:6] <- 0; aos3 <- factor(ays3)
+clm_case("clm separated y~age+g3", aos3 ~ aage + ag3, aos3 ~ aage)
+})
+# The units of a covariate change no test, and STAMP centres and scales numeric covariates so that
+# its fits do not depend on them: age + 1e6 must give what age gives. (logistf itself, with these
+# controls, stops short for age + 1e6: estimate 0.411, p = 0.24.)
+logistf_case("logistf pa~age+grp", apa ~ aage + agrp, 1)

@@ -3601,3 +3601,302 @@ fn adjusted_odds_ratios_are_plotted_as_ratios() {
     assert!(svg.contains("log2(Odds ratio)"));
     fs::remove_dir_all(&directory).ok();
 }
+
+/// The community command reports the tests of whole communities without a
+/// plot: of the groups together and in pairs and of diversity, or the
+/// Mantel test and diversity against a numeric field, with a multi-factor
+/// PERMANOVA when adjusted for other fields. The ordination plot shows the
+/// same tests.
+#[test]
+fn the_community_command_tests_whole_communities() {
+    let base = with("community", &COAL, &["--permutations", "99"]);
+    let table = Table::parse(&stdout(&base));
+    let (measure, test, comparison, value, p, holm) = (
+        table.column("Measure"),
+        table.column("Test"),
+        table.column("Comparison"),
+        table.column("Value"),
+        table.column("p-value"),
+        table.column("p-value (Holm)"),
+    );
+    let row = |t: &str, c: &str| {
+        table
+            .rows
+            .iter()
+            .find(|r| r[test] == t && r[comparison] == c)
+            .unwrap_or_else(|| panic!("no {t} of {c}"))
+    };
+    for name in ["PERMANOVA", "ANOSIM", "PERMDISP"] {
+        let all = row(name, "All groups");
+        assert_eq!(all[measure], "Bray-Curtis distance");
+        assert!(all[value].parse::<f64>().is_ok(), "{all:?}");
+        let p: f64 = all[p].parse().unwrap();
+        assert!(p > 0.0 && p <= 1.0);
+    }
+    // Every pair of groups, by each test, with Holm's correction.
+    let pairs: Vec<&Vec<String>> = table
+        .rows
+        .iter()
+        .filter(|r| r[comparison].contains(" vs "))
+        .collect();
+    assert!(!pairs.is_empty() && pairs.len().is_multiple_of(3));
+    assert!(pairs.iter().all(|r| r[holm].parse::<f64>().is_ok()));
+    // A test of every diversity measure (Chao1 too: the profile holds
+    // counts), with the rank test by default.
+    for metric in [
+        "Observed features",
+        "Shannon index",
+        "Simpson index",
+        "Chao1 estimate",
+    ] {
+        let found = table
+            .rows
+            .iter()
+            .find(|r| r[measure] == metric)
+            .unwrap_or_else(|| panic!("no {metric}"));
+        assert_eq!(found[test], "Kruskal-Wallis H-test");
+    }
+
+    // The ordination plot shows the tests of the table.
+    let directory =
+        std::env::temp_dir().join(format!("stamp-cli-community-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    let plot = directory.join("pcoa.svg");
+    let output = stamp(&with(
+        "multi-groups",
+        &COAL,
+        &[
+            "--permutations",
+            "99",
+            "--plot-type",
+            "ordination",
+            "--plot",
+            plot.to_str().unwrap(),
+        ],
+    ));
+    assert!(output.status.success());
+    let report = String::from_utf8(output.stderr).unwrap();
+    let permanova = row("PERMANOVA", "All groups");
+    let statistic: f64 = permanova[value].parse().unwrap();
+    assert!(
+        report.contains(&format!("PERMANOVA: pseudo-F = {statistic:.3}")),
+        "{report}"
+    );
+    let svg = fs::read_to_string(&plot).unwrap();
+    assert!(svg.contains("PERMANOVA: pseudo-F = "));
+    fs::remove_dir_all(&directory).ok();
+
+    // Another distance and diversity test.
+    let mut args = base.clone();
+    args.extend_from_slice(&["--distance", "jaccard", "--diversity-test", "welch"]);
+    let jaccard = Table::parse(&stdout(&args));
+    assert!(jaccard
+        .rows
+        .iter()
+        .any(|r| r[measure] == "Jaccard distance"));
+    assert!(jaccard.rows.iter().any(|r| r[test] == "Welch's ANOVA"));
+
+    // A numeric field: the Mantel test, and diversity correlated with it.
+    let numeric = ["--field", "pH", "--numeric", "--permutations", "99"];
+    let table = Table::parse(&stdout(&with("community", &GLACIER, &numeric)));
+    let mantel = table
+        .rows
+        .iter()
+        .find(|r| r[test] == "Mantel test")
+        .expect("a Mantel test");
+    assert_eq!(mantel[comparison], "Difference in pH");
+    assert!(table
+        .rows
+        .iter()
+        .all(|r| !r[comparison].contains(" vs ") && r[test] != "PERMANOVA"));
+    assert!(table
+        .rows
+        .iter()
+        .any(|r| r[measure] == "Shannon index" && r[test] == "Spearman rank correlation"));
+
+    // Adjusted for another field: a PERMANOVA of each field given the
+    // other, and the diversity correlation adjusted.
+    let mut adjusted = with("community", &GLACIER, &numeric);
+    adjusted.extend_from_slice(&["--adjust-for", "Hemisphere"]);
+    let table = Table::parse(&stdout(&adjusted));
+    for label in ["pH, given Hemisphere", "Hemisphere, given pH"] {
+        assert!(
+            table
+                .rows
+                .iter()
+                .any(|r| r[test] == "PERMANOVA (multi-factor)" && r[comparison] == label),
+            "no {label}"
+        );
+    }
+    assert!(table.rows.iter().any(|r| r[measure] == "Shannon index"
+        && r[test] == "Partial correlation (Pearson), adjusted for Hemisphere"));
+
+    // A numeric field cannot be divided into groups.
+    let mut wrong = with("community", &GLACIER, &numeric);
+    wrong.extend_from_slice(&["--group", "x"]);
+    assert!(failure(&wrong).contains("--group"));
+}
+
+/// Fixes to the adjusted tests and the community tests: a feature absent
+/// from one group is tested, not reported as a failed fit; a stray "NA" in
+/// a numeric field is a missing value; only the samples of the analysis
+/// are counted as left out; a field partly nested in another keeps a
+/// usable p-value; and options that make no sense are refused.
+#[test]
+fn adjusted_and_community_tests_handle_awkward_data() {
+    let directory = std::env::temp_dir().join(format!("stamp-cli-awkward-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    // Ordinal regression: many genera are absent from one hemisphere, and
+    // the coefficient of the groups then has no finite maximum.
+    let hemisphere = [
+        "--field",
+        "Hemisphere",
+        "--group1",
+        "Northern",
+        "--group2",
+        "Southern",
+        "--test",
+        "mann-whitney",
+        "--adjust-for",
+        "pH",
+    ];
+    let table = Table::parse(&stdout(&with("two-groups", &GLACIER, &hemisphere)));
+    let (note, p) = (table.column("Note"), table.column("p-values"));
+    assert!(
+        table
+            .rows
+            .iter()
+            .all(|r| !r[note].contains("did not converge")),
+        "a fit failed to converge"
+    );
+    let smallest = table
+        .rows
+        .iter()
+        .map(|r| r[p].parse::<f64>().unwrap())
+        .fold(1.0, f64::min);
+    assert!(smallest < 1e-10, "{smallest}");
+
+    // One "NA" among the water temperatures: the field is still numeric
+    // (ordinal regression, not a test stratified by temperature), and the
+    // sample is left out.
+    let text = fs::read_to_string(repo().join(GLACIER[3])).unwrap();
+    let mut lines: Vec<Vec<String>> = text
+        .lines()
+        .map(|l| l.split('\t').map(str::to_string).collect())
+        .collect();
+    let column = lines[0].iter().position(|h| h == "Water_temp_C").unwrap();
+    lines[5][column] = "NA".to_string();
+    let metadata = directory.join("na.metadata.tsv");
+    let joined: Vec<String> = lines.iter().map(|l| l.join("\t")).collect();
+    fs::write(&metadata, joined.join("\n") + "\n").unwrap();
+    let reach = [
+        "two-groups",
+        "--profile",
+        GLACIER[1],
+        "--profile-level",
+        "Phylum",
+        "--metadata",
+        metadata.to_str().unwrap(),
+        "--field",
+        "Reach",
+        "--group1",
+        "Upstream",
+        "--group2",
+        "Downstream",
+        "--test",
+        "mann-whitney",
+        "--adjust-for",
+        "Water_temp_C",
+    ];
+    let output = stamp(&reach);
+    assert!(output.status.success());
+    let err = String::from_utf8(output.stderr).unwrap();
+    assert!(err.contains("1 of the samples have no value"), "{err}");
+    assert!(
+        err.contains("Test: Ordinal regression, adjusted for Water_temp_C"),
+        "{err}"
+    );
+
+    // Samples without a conductivity that are in neither group compared
+    // are not "left out" of the comparison.
+    let ranges = [
+        "--field",
+        "Mountain_range",
+        "--group1",
+        "Himalaya",
+        "--group2",
+        "Tien Shan",
+        "--test",
+        "t-test",
+        "--adjust-for",
+        "Conductivity_uS_cm",
+    ];
+    let output = stamp(&with("two-groups", &GLACIER, &ranges));
+    assert!(output.status.success());
+    let err = String::from_utf8(output.stderr).unwrap();
+    assert!(!err.contains("are left out"), "{err}");
+
+    // Each company sampled one or two of the environments: the environment
+    // has one degree of freedom given the company, and its p-value is not
+    // pinned at one (vegan's adonis2 gives 0.065, anova of capscale 0.063).
+    let nested = with(
+        "community",
+        &COAL,
+        &["--adjust-for", "Company", "--permutations", "999"],
+    );
+    let table = Table::parse(&stdout(&nested));
+    let (test, comparison, p, r2) = (
+        table.column("Test"),
+        table.column("Comparison"),
+        table.column("p-value"),
+        table.column("R-squared"),
+    );
+    let row = table
+        .rows
+        .iter()
+        .find(|r| r[test] == "PERMANOVA (multi-factor)" && r[comparison].starts_with("Environment"))
+        .expect("the environment given the company");
+    let value: f64 = row[p].parse().unwrap();
+    assert!(value > 0.02 && value < 0.2, "{value}");
+    assert!(table.rows.iter().all(|r| !r[r2].starts_with('-')));
+    let plot = directory.join("db_rda.svg");
+    let output = stamp(&with(
+        "multi-groups",
+        &COAL,
+        &[
+            "--plot-type",
+            "ordination",
+            "--ordination",
+            "db-rda",
+            "--constrain",
+            "Environment,Company",
+            "--plot",
+            plot.to_str().unwrap(),
+        ],
+    ));
+    assert!(output.status.success());
+    let err = String::from_utf8(output.stderr).unwrap();
+    let line = err
+        .lines()
+        .find(|l| l.starts_with("Environment given the others"))
+        .unwrap_or_else(|| panic!("{err}"));
+    assert!(!line.contains("p = 1.000"), "{line}");
+
+    // Refused: no permutations, and a field given twice.
+    let none = with(
+        "multi-groups",
+        &COAL,
+        &[
+            "--permutations",
+            "0",
+            "--plot-type",
+            "ordination",
+            "--plot",
+            "x.svg",
+        ],
+    );
+    assert!(failure(&none).contains("at least 1"));
+    let twice = with("community", &COAL, &["--adjust-for", "Company,Company"]);
+    assert!(failure(&twice).contains("given twice"));
+    fs::remove_dir_all(&directory).ok();
+}

@@ -23,7 +23,8 @@ use egui_tiles::{Container, Tile, TileId, Tiles, Tree};
 /// 3: the left frame as wide as the analysis buttons need (was a share of
 ///    the window's width).
 /// 4: the Profile table added, as a tab along the bottom.
-pub const LAYOUT_VERSION: u32 = 4;
+/// 5: the Community table added, as a tab along the bottom.
+pub const LAYOUT_VERSION: u32 = 5;
 
 /// The gap between frames, in points.
 const GAP: f32 = 2.0;
@@ -44,6 +45,8 @@ pub enum Frame {
     /// The table of the profile's values, a row per feature and a column
     /// per sample.
     ProfileTable,
+    /// The table of the community analysis.
+    Community,
     ConfigurePlot,
     /// The assistant panel, with a tab for each assistant program running
     /// (Claude Code, OpenCode, Antigravity); named for the first, as saved
@@ -52,7 +55,7 @@ pub enum Frame {
 }
 
 impl Frame {
-    pub const ALL: [Frame; 9] = [
+    pub const ALL: [Frame; 10] = [
         Frame::Plot,
         Frame::Profile,
         Frame::Statistics,
@@ -60,6 +63,7 @@ impl Frame {
         Frame::Metadata,
         Frame::Results,
         Frame::ProfileTable,
+        Frame::Community,
         Frame::ConfigurePlot,
         Frame::ClaudeCode,
     ];
@@ -74,6 +78,7 @@ impl Frame {
             Frame::Metadata => "Metadata table",
             Frame::Results => "Results table",
             Frame::ProfileTable => "Profile table",
+            Frame::Community => "Community table",
             Frame::ConfigurePlot => "Configure plot",
             Frame::ClaudeCode => "Assistant",
         }
@@ -88,8 +93,8 @@ impl Frame {
 /// The layout STAMP starts with: Profile and groups, Statistics and
 /// Configure plot as tabs on the left; the
 /// plot, then the Feature table, then the assistant (hidden until an
-/// assistant is opened) to its right; the Metadata table, the Results table
-/// and the Profile table as tabs along the bottom.
+/// assistant is opened) to its right; the Metadata table, the Results table,
+/// the Profile table and the Community table as tabs along the bottom.
 pub fn default_tree() -> Tree<Frame> {
     let mut tiles = Tiles::default();
     let tabs = |tiles: &mut Tiles<Frame>, frames: &[Frame]| {
@@ -105,7 +110,12 @@ pub fn default_tree() -> Tree<Frame> {
     let assistant = tabs(&mut tiles, &[Frame::ClaudeCode]);
     let bottom = tabs(
         &mut tiles,
-        &[Frame::Metadata, Frame::Results, Frame::ProfileTable],
+        &[
+            Frame::Metadata,
+            Frame::Results,
+            Frame::ProfileTable,
+            Frame::Community,
+        ],
     );
     let top = tiles.insert_horizontal_tile(vec![left, plot, features, assistant]);
     // Widths and heights in points of a 1280 by 800 window with every frame

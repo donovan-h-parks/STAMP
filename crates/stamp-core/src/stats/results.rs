@@ -2204,6 +2204,7 @@ mod tests {
         let (meta, _) = Metadata::read(ADJ_META, &tree).unwrap();
         let fields: Vec<String> = fields.iter().map(|f| f.to_string()).collect();
         let (meta, left_out) = meta.leave_out_missing(&fields);
+        let left_out = left_out.len();
         let groups = meta.groups("Group").unwrap();
         let mut profile = tree
             .group_profile(
@@ -2340,7 +2341,7 @@ mod tests {
         let (meta, _) = Metadata::read(ADJ_META, &tree).unwrap();
         let fields = vec!["Site".to_string()];
         let (meta, left_out) = meta.leave_out_missing(&fields);
-        assert_eq!(left_out, 0);
+        assert!(left_out.is_empty());
         let groups = meta.groups("Trio").unwrap();
         let mut profile = tree
             .multi_group_profile(&groups, None, None, "Feature", Unclassified::Retain)

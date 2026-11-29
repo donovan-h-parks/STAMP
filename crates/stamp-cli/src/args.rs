@@ -16,6 +16,7 @@ fn parse_profiler_format(value: &str) -> Result<ProfilerFormat, String> {
     })
 }
 use stamp_core::stats::ci::SampleCi;
+use stamp_core::stats::community_analysis::{CommunitySettings, DiversityTest};
 use stamp_core::stats::correction::Correction;
 use stamp_core::stats::correlation::CorrelationMethod;
 use stamp_core::stats::effect_size::{GroupEffectSize, SampleEffectSize};
@@ -26,6 +27,15 @@ use stamp_core::stats::two_group::GroupTest;
 use stamp_core::stats::two_sample::SampleTest;
 use stamp_core::stats::TestType;
 use stamp_core::Unclassified;
+
+/// A `--permutations` value: a whole number of at least one, since a
+/// permutation test without permutations has no p-value.
+fn parse_permutations(value: &str) -> Result<usize, String> {
+    match value.parse::<usize>() {
+        Ok(n) if n >= 1 => Ok(n),
+        _ => Err("the number of permutations must be a whole number of at least 1".to_string()),
+    }
+}
 
 /// Statistical analysis of taxonomic and functional profiles.
 #[derive(Parser)]
@@ -57,8 +67,103 @@ pub enum Command {
     Ancom(AncomArgs),
     /// Correlate features with each other across samples (co-occurrence)
     CoOccurrence(CoOccurrenceArgs),
+    /// Test whole communities: PERMANOVA, ANOSIM, PERMDISP and diversity
+    /// between groups, or the Mantel test and diversity against a numeric
+    /// field
+    Community(CommunityCommandArgs),
     /// Convert another tool's output to a STAMP profile
     Convert(ConvertArgs),
+}
+
+/// Settings of the community tests, which the plots of whole communities
+/// (ordination, alpha diversity, distance box, Mantel) show.
+#[derive(Args)]
+pub struct CommunityArgs {
+    /// Distance between samples of the community tests and plots
+    #[arg(long, value_enum, default_value_t = DistanceArg::BrayCurtis)]
+    pub distance: DistanceArg,
+    /// Rarefy every sample to the depth of the smallest before measuring
+    /// diversity or distances (needs counts of sequences)
+    #[arg(long)]
+    pub rarefy: bool,
+    /// Permutations of each community test (and of the tests of db-RDA and
+    /// CCA); at least 1
+    #[arg(long, default_value_t = 999, value_name = "N", value_parser = parse_permutations)]
+    pub permutations: usize,
+    /// Test of alpha diversity between groups: rank (Mann-Whitney U or
+    /// Kruskal-Wallis), means (t-test or ANOVA) or welch (Welch's t-test or
+    /// Welch's ANOVA); with --adjust-for, the rank test becomes a stratified
+    /// test or ordinal regression and the others a linear model
+    #[arg(long, value_enum, default_value_t = DiversityTestArg::Rank)]
+    pub diversity_test: DiversityTestArg,
+}
+
+impl CommunityArgs {
+    /// The settings of the community analysis, with `correlation` for a
+    /// numeric field.
+    pub fn settings(&self, correlation: CorrelationMethod) -> CommunitySettings {
+        use stamp_core::stats::diversity::{Distance, Normalisation};
+        CommunitySettings {
+            distance: match self.distance {
+                DistanceArg::BrayCurtis => Distance::BrayCurtis,
+                DistanceArg::Jaccard => Distance::Jaccard,
+                DistanceArg::Aitchison => Distance::Aitchison,
+                DistanceArg::Euclidean => Distance::Euclidean,
+            },
+            normalisation: if self.rarefy {
+                Normalisation::Rarefy
+            } else {
+                Normalisation::Proportions
+            },
+            permutations: self.permutations,
+            diversity_test: match self.diversity_test {
+                DiversityTestArg::Rank => DiversityTest::Rank,
+                DiversityTestArg::Means => DiversityTest::Means,
+                DiversityTestArg::Welch => DiversityTest::Welch,
+            },
+            correlation,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
+pub enum DiversityTestArg {
+    /// Mann-Whitney U test (two groups) or Kruskal-Wallis test
+    Rank,
+    /// t-test (two groups) or ANOVA
+    Means,
+    /// Welch's t-test (two groups) or Welch's ANOVA
+    Welch,
+}
+
+#[derive(Args)]
+pub struct CommunityCommandArgs {
+    #[command(flatten)]
+    pub profile: ProfileArgs,
+    #[command(flatten)]
+    pub metadata: MetadataArgs,
+    /// Group to include (may be repeated) [default: every group]
+    #[arg(long = "group", value_name = "GROUP")]
+    pub groups: Vec<String>,
+    /// --field holds a number for each sample: test the distances against
+    /// the differences in it (Mantel test) and correlate diversity with it,
+    /// instead of comparing groups. Samples without a number are left out
+    #[arg(long)]
+    pub numeric: bool,
+    /// With --numeric: the correlation of the Mantel test and of diversity
+    #[arg(long, value_enum, default_value_t = CorrelationMethodArg::Spearman)]
+    pub method: CorrelationMethodArg,
+    /// Metadata fields to adjust for, separated by commas: adds a
+    /// multi-factor PERMANOVA testing --field and each of these given the
+    /// others, and adjusts the diversity tests. Samples with no value for one
+    /// of the fields are left out
+    #[arg(long, value_name = "FIELDS", value_delimiter = ',')]
+    pub adjust_for: Vec<String>,
+    #[command(flatten)]
+    pub community: CommunityArgs,
+    /// Seed of the random number generator (permutations and rarefying)
+    #[arg(long, default_value_t = 1)]
+    pub seed: u64,
 }
 
 #[derive(Args)]
@@ -209,13 +314,8 @@ pub struct PlotArgs {
     /// shown
     #[arg(long, value_enum, default_value_t = BoxStyleArg::Box)]
     pub box_style: BoxStyleArg,
-    /// Distance between samples for the PCoA and distance box plots
-    #[arg(long, value_enum, default_value_t = DistanceArg::BrayCurtis)]
-    pub distance: DistanceArg,
-    /// Rarefy every sample to the depth of the smallest before measuring
-    /// diversity or distances (needs counts of sequences)
-    #[arg(long)]
-    pub rarefy: bool,
+    #[command(flatten)]
+    pub community: CommunityArgs,
     /// What each curve of a rarefaction plot stands for
     #[arg(long, value_enum, default_value_t = RarefactionCurvesArg::Samples)]
     pub rarefaction_curves: RarefactionCurvesArg,
@@ -582,8 +682,8 @@ pub struct MultiGroupsArgs {
     #[arg(long, value_name = "MINIMUM")]
     pub min_effect_size: Option<f64>,
     /// Seed of the random number generator (used by the Storey correction
-    /// and by the community tests and rarefying of the PCoA, NMDS and
-    /// distance box plots)
+    /// and by the community tests and rarefying of the plots of whole
+    /// communities)
     #[arg(long, default_value_t = 1)]
     pub seed: u64,
     #[command(flatten)]

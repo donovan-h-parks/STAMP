@@ -2911,26 +2911,26 @@ fn community_plots_for_groups() {
     harness.screenshot("alpha_diversity");
     let mut settings = harness.app.plot_settings().clone();
     settings.alpha_metric = AlphaMetric::Chao1;
-    settings.community_normalisation = Normalisation::Rarefy;
+    harness.app.session.community.normalisation = Normalisation::Rarefy;
     harness.app.set_plot_settings(settings.clone());
     harness.settle();
     let shown = texts(&harness.app);
     assert!(shown.iter().any(|t| t.contains("rarefied to")), "{shown:?}");
 
-    // The diversity is tested with the analysis's test, named after the
-    // p-value; one that cannot take a diversity gives way to the rank test.
+    // The diversity is tested with the community analysis's test (Statistics
+    // > Community), named after the p-value, whatever the test of the
+    // features.
     let named = |app: &StampApp, name: &str| texts(app).iter().any(|t| t.ends_with(name));
+    use stamp_core::stats::community_analysis::DiversityTest;
     use stamp_core::stats::multi_group::MultiGroupTest;
+    harness.app.session.multi.analysis.test = MultiGroupTest::ChiSquarePresence;
+    harness.app.session.invalidate(Mode::MultipleGroups);
     for (test, name) in [
-        (MultiGroupTest::Anova, "(ANOVA)"),
-        (MultiGroupTest::KruskalWallis, "(Kruskal-Wallis H-test)"),
-        (
-            MultiGroupTest::ChiSquarePresence,
-            "(Kruskal-Wallis H-test, in place of the chi-square test)",
-        ),
+        (DiversityTest::Means, "(ANOVA)"),
+        (DiversityTest::Welch, "(Welch's ANOVA)"),
+        (DiversityTest::Rank, "(Kruskal-Wallis H-test)"),
     ] {
-        harness.app.session.multi.analysis.test = test;
-        harness.app.session.invalidate(Mode::MultipleGroups);
+        harness.app.session.community.diversity_test = test;
         harness.settle();
         assert!(
             named(&harness.app, name),
@@ -2940,8 +2940,8 @@ fn community_plots_for_groups() {
     }
 
     // PCoA: a point per sample and the three community tests.
-    settings.community_normalisation = Normalisation::Proportions;
-    settings.community_distance = Distance::BrayCurtis;
+    harness.app.session.community.normalisation = Normalisation::Proportions;
+    harness.app.session.community.distance = Distance::BrayCurtis;
     settings.ordination.show_pc3_vs_pc2 = false;
     settings.ordination.show_pc1_vs_pc3 = false;
     harness.app.set_plot_settings(settings.clone());
@@ -2970,7 +2970,7 @@ fn community_plots_for_groups() {
     harness.settle();
     assert_eq!(texts(&harness.app), first);
     // Another distance changes the picture; the tests can be left out.
-    settings.community_distance = Distance::Aitchison;
+    harness.app.session.community.distance = Distance::Aitchison;
     settings.ordination_show_tests = false;
     harness.app.set_plot_settings(settings.clone());
     harness.app.show_plot_config(true);
@@ -2981,7 +2981,7 @@ fn community_plots_for_groups() {
     harness.screenshot("pcoa_settings");
     harness.app.show_plot_config(false);
     // Euclidean distances between proportions: what a PCA would show.
-    settings.community_distance = Distance::Euclidean;
+    harness.app.session.community.distance = Distance::Euclidean;
     harness.app.set_plot_settings(settings.clone());
     harness.settle();
     let shown = texts(&harness.app);
@@ -3001,9 +3001,7 @@ fn community_plots_for_groups() {
     harness.app.set_plot_kind(PlotKind::Ordination);
     harness.settle();
     assert!(harness.app.figure().regions.len() >= 14);
-    let mut settings = harness.app.plot_settings().clone();
-    settings.community_normalisation = Normalisation::Rarefy;
-    harness.app.set_plot_settings(settings);
+    harness.app.session.community.normalisation = Normalisation::Rarefy;
     harness.settle();
     assert!(texts(&harness.app)[0].contains("Rarefying needs counts"));
 }
@@ -4157,17 +4155,22 @@ fn styling_an_ordination_does_not_compute_it_again() {
         );
 
         // A change of what it is computed from computes it again.
-        settings.community_distance = stamp_core::stats::diversity::Distance::Jaccard;
-        harness.app.set_plot_settings(settings.clone());
+        harness.app.session.community.distance = stamp_core::stats::diversity::Distance::Jaccard;
         harness.settle();
         assert_eq!(harness.app.ordinations_computed(), computed + 1, "{kind:?}");
-        settings.community_distance = stamp_core::stats::diversity::Distance::BrayCurtis;
-        if kind != OrdinationMethod::Nmds {
-            settings.community_permutations += 1;
-            harness.app.set_plot_settings(settings.clone());
-            harness.settle();
-            assert_eq!(harness.app.ordinations_computed(), computed + 2);
-        }
+        harness.app.session.community.distance = stamp_core::stats::diversity::Distance::BrayCurtis;
+        harness.settle();
+        // The permutations are those of the db-RDA's own tests; the
+        // community tests above PCoA and NMDS are the community analysis's.
+        let before = harness.app.ordinations_computed();
+        harness.app.session.community.permutations += 1;
+        harness.settle();
+        let again = usize::from(kind == OrdinationMethod::DbRda);
+        assert_eq!(
+            harness.app.ordinations_computed(),
+            before + again,
+            "{kind:?}"
+        );
         // Back to the first look: from the kept layout again.
         let mut plain = settings.clone();
         plain.ordination = Default::default();
@@ -4194,7 +4197,7 @@ fn constrained_ordinations_relate_samples_to_metadata() {
 
     let mut settings = harness.app.plot_settings().clone();
     settings.ordination_method = OrdinationMethod::DbRda;
-    settings.community_permutations = 199;
+    harness.app.session.community.permutations = 199;
     // Without a choice, the field that defines the groups.
     harness.app.set_plot_settings(settings.clone());
     harness.settle();
@@ -4241,8 +4244,7 @@ fn constrained_ordinations_relate_samples_to_metadata() {
     assert!(shown.iter().any(|t| t.starts_with("CCA of the abundances")));
     assert!(shown.iter().any(|t| t.starts_with("CCA1 (")));
     let computed = harness.app.ordinations_computed();
-    settings.community_distance = stamp_core::stats::diversity::Distance::Jaccard;
-    harness.app.set_plot_settings(settings.clone());
+    harness.app.session.community.distance = stamp_core::stats::diversity::Distance::Jaccard;
     harness.settle();
     assert_eq!(harness.app.ordinations_computed(), computed);
     // The sample of unknown depth is left out.
@@ -4452,9 +4454,12 @@ fn a_slow_plot_shows_its_progress_and_can_be_cancelled() {
     harness.settle();
     assert!(!harness.app.figure().regions.is_empty());
 
-    // So many permutations that the tests take far longer than the test.
+    // So many permutations that the tests of a db-RDA take far longer than
+    // the test. The community tests, as slow, run beside it and are
+    // stopped too.
     let mut settings = harness.app.plot_settings().clone();
-    settings.community_permutations = 50_000_000;
+    settings.ordination_method = OrdinationMethod::DbRda;
+    harness.app.session.community.permutations = 50_000_000;
     harness.app.set_plot_settings(settings.clone());
     harness.app.set_plot_kind(PlotKind::Ordination);
     let app = &mut harness.app;
@@ -4473,13 +4478,13 @@ fn a_slow_plot_shows_its_progress_and_can_be_cancelled() {
         [
             "Reading the samples",
             "Computing Bray-Curtis distances",
-            "Finding the principal coordinates",
-            "PERMANOVA"
+            "Fitting the db-RDA",
+            "Permutation test of the model"
         ]
         .contains(&stage.as_str()),
         "{stage}"
     );
-    if stage == "PERMANOVA" {
+    if stage == "Permutation test of the model" {
         assert!(fraction.is_some_and(|f| f < 1.0));
     }
     let shown = harness.screenshot("slow_plot_progress");
@@ -4496,6 +4501,12 @@ fn a_slow_plot_shows_its_progress_and_can_be_cancelled() {
 
     harness.app.cancel_plot();
     assert!(harness.app.plot_progress().is_none());
+    assert!(harness
+        .app
+        .session
+        .community_progress(Mode::MultipleGroups)
+        .is_some());
+    harness.app.session.cancel_community(Mode::MultipleGroups);
     assert!(!harness.app.is_busy());
     harness.settle();
     assert_eq!(
@@ -4505,13 +4516,12 @@ fn a_slow_plot_shows_its_progress_and_can_be_cancelled() {
     harness.screenshot("slow_plot_cancelled");
 
     // Fewer permutations: computed, and drawn.
-    settings.community_permutations = 99;
-    harness.app.set_plot_settings(settings);
+    harness.app.session.community.permutations = 99;
     harness.settle();
     assert!(!harness.app.figure().regions.is_empty());
     assert!(figure_texts(&harness.app)
         .iter()
-        .any(|t| t.starts_with("PERMANOVA: pseudo-F")));
+        .any(|t| t.starts_with("Model: pseudo-F")));
 }
 
 /// The map of sample locations: markers at the sites of the metadata's
@@ -4613,6 +4623,7 @@ fn map_settings_dialog() {
         post_hoc_coverage: Some(0.95),
         lat_field: Some("Latitude".into()),
         lon_field: Some("Longitude".into()),
+        community: String::new(),
     };
     let mut renderer = Renderer::new(420.0, 1010.0, 1.0);
     let mut settings = PlotSettings::default();
@@ -4650,12 +4661,12 @@ fn map_settings_dialog() {
     }
 }
 
-/// The picture of a plot being computed in the documentation: the PCoA of
-/// the large example dataset part-way through its community tests (999
-/// permutations each). Taken only if a frame falls in the middle of a test,
-/// which depends on the speed of the machine.
+/// The picture of a plot being computed in the documentation: the NMDS of
+/// the large example dataset part-way through its iterations. Taken only if
+/// a frame falls in the middle of them, which depends on the speed of the
+/// machine.
 #[test]
-fn a_plot_part_way_through_its_community_tests() {
+fn a_plot_part_way_through_its_calculation() {
     let mut harness = Harness::new();
     harness
         .app
@@ -4667,7 +4678,9 @@ fn a_plot_part_way_through_its_community_tests() {
     harness.app.set_mode(Mode::MultipleGroups);
     harness.app.set_plot_kind(PlotKind::Composition);
     harness.settle();
-    assert_eq!(harness.app.plot_settings().community_permutations, 999);
+    let mut settings = harness.app.plot_settings().clone();
+    settings.ordination_method = OrdinationMethod::Nmds;
+    harness.app.set_plot_settings(settings);
     harness.app.set_plot_kind(PlotKind::Ordination);
     let mut seen = Vec::new();
     for _ in 0..3000 {
@@ -4680,8 +4693,7 @@ fn a_plot_part_way_through_its_community_tests() {
             continue;
         };
         seen.push(stage.clone());
-        let tests = ["PERMANOVA", "ANOSIM", "PERMDISP"];
-        if tests.contains(&stage.as_str()) && fraction.is_some_and(|f| (0.4..0.6).contains(&f)) {
+        if stage == "NMDS iterations" && fraction.is_some_and(|f| (0.3..0.7).contains(&f)) {
             harness.screenshot("gui_plot_progress");
             break;
         }
@@ -5197,6 +5209,49 @@ fn the_wizard_leads_to_an_analysis() {
     // No recommendation yet: nothing to set up.
     harness.app.wizard.restart();
     assert!(!harness.app.apply_wizard(None));
+
+    // An adjusted test is not set up until a field to adjust for is
+    // chosen: it would be the plain t-test in place of Welch's.
+    let facts = harness.app.wizard_facts();
+    for choice in [
+        Choice::Comparison(Comparison::TwoGroups),
+        Choice::Question(Question::Differ),
+        Choice::Design(Design::Adjusted),
+        Choice::Data(Data::Typical),
+    ] {
+        harness.app.wizard.choose(choice, &facts);
+    }
+    assert!(harness.app.wizard.needs_covariates());
+    let before = harness.app.session.groups.analysis.test;
+    assert!(!harness.app.apply_wizard(None));
+    assert_eq!(harness.app.session.groups.analysis.test, before);
+    let field = harness.app.wizard_facts().covariate_fields[0].clone();
+    harness.app.wizard.covariates = vec![field.clone()];
+    assert!(harness.app.apply_wizard(None));
+    assert_eq!(
+        harness.app.session.groups.adjust_for,
+        std::slice::from_ref(&field)
+    );
+    harness.settle();
+
+    // Spearman's correlation cannot be adjusted: recommending it clears
+    // the fields the correlation was adjusted for, rather than leaving an
+    // analysis that is refused.
+    harness.app.session.correlation.adjust_for = vec![field];
+    harness.app.wizard.restart();
+    let facts = harness.app.wizard_facts();
+    harness
+        .app
+        .wizard
+        .choose(Choice::Comparison(Comparison::Variable), &facts);
+    harness
+        .app
+        .wizard
+        .choose(Choice::Question(Question::Follow), &facts);
+    assert!(harness.app.apply_wizard(None));
+    harness.settle();
+    assert!(harness.app.session.correlation.adjust_for.is_empty());
+    assert!(harness.app.session.error(Mode::Correlation).is_none());
 }
 
 /// The wizard's result page lets the data used be chosen (here the numeric
@@ -5468,4 +5523,197 @@ fn adjusted_tests_keep_every_plot_usable() {
     harness.settle();
     let (_, results) = harness.app.session.multi.output.as_ref().unwrap();
     assert!(results.adjustment.is_some());
+}
+
+/// The community tests have a section of their own in the Statistics frame
+/// and a table of their own: run for the samples and groups of the analysis
+/// whatever plot is shown, again when their settings change, shown by the
+/// ordination plot, and not run for two samples. The screenshot is
+/// `docs/site/images/gui_community.png`.
+#[test]
+fn community_tests_have_their_own_section_and_table() {
+    use stamp_core::stats::community::CommunityTest;
+    use stamp_core::stats::diversity::Distance;
+    use stamp_gui::layout::{bring_to_front, Frame};
+    let mut harness = coal_with_pairs_and_depths();
+    harness
+        .app
+        .set_color_scheme(&harness.renderer.ctx, ColorScheme::Light);
+    harness.app.session.set_group_field("Environment");
+    harness.app.session.invalidate_all();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Composition);
+    harness.settle();
+    // Run, though no plot shows them.
+    let results = harness
+        .app
+        .session
+        .community_results(Mode::MultipleGroups)
+        .expect("the community tests ran")
+        .clone();
+    assert_eq!(results.tests.len(), 3);
+    let groups = results.groups.len();
+    assert_eq!(results.pairwise.len(), 3 * groups * (groups - 1) / 2);
+    assert_eq!(results.diversity.len(), 4);
+    assert_eq!(results.settings.distance, Distance::BrayCurtis);
+
+    // The ordination shows them: the same PERMANOVA.
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    harness.settle();
+    let permanova = results.groups_test(CommunityTest::Permanova).unwrap();
+    let line = format!("PERMANOVA: pseudo-F = {:.3}", permanova.result.statistic);
+    assert!(
+        figure_texts(&harness.app)
+            .iter()
+            .any(|t| t.starts_with(&line)),
+        "missing {line} in {:?}",
+        figure_texts(&harness.app)
+    );
+    // And the distance box plot PERMDISP.
+    harness.app.set_plot_kind(PlotKind::DistanceBox);
+    harness.settle();
+    assert!(
+        figure_texts(&harness.app)
+            .iter()
+            .any(|t| t.starts_with("p = ") && t.ends_with("(PERMDISP)")),
+        "{:?}",
+        figure_texts(&harness.app)
+    );
+
+    // The section and the table.
+    bring_to_front(harness.app.layout_mut(), Frame::Statistics);
+    harness.app.show_frame(Frame::Community, true);
+    bring_to_front(harness.app.layout_mut(), Frame::Community);
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    harness.settle();
+    // The Statistics frame scrolled down to the Community section.
+    let statistics = frame_rect(&harness, Frame::Statistics).center();
+    harness.renderer.move_pointer(statistics);
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -1000.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let app = &mut harness.app;
+    harness.renderer.send_events(vec![wheel], |ui| app.draw(ui));
+    harness.settle();
+    let image = harness.screenshot("gui_community");
+    let table = frame_rect(&harness, Frame::Community);
+    assert!(
+        ink(
+            &image,
+            table.min.x as usize,
+            table.min.y as usize,
+            table.max.x as usize,
+            table.max.y as usize
+        ) > 0.02
+    );
+
+    // Another distance runs them again, and the plots follow.
+    harness.app.session.community.distance = Distance::Jaccard;
+    harness.settle();
+    let jaccard = harness
+        .app
+        .session
+        .community_results(Mode::MultipleGroups)
+        .unwrap()
+        .clone();
+    assert_eq!(jaccard.settings.distance, Distance::Jaccard);
+    assert!(figure_texts(&harness.app)
+        .iter()
+        .any(|t| t == "Jaccard distance"));
+
+    // Another diversity test needs no permutation made again: the results
+    // follow at the next frame, their permutation tests as they were.
+    use stamp_core::stats::community_analysis::DiversityTest;
+    use stamp_core::stats::diversity::AlphaMetric;
+    let before = jaccard.clone();
+    harness.app.session.community.diversity_test = DiversityTest::Welch;
+    let app = &mut harness.app;
+    harness.renderer.run(1, |ui| app.draw(ui));
+    assert!(harness
+        .app
+        .session
+        .community_progress(Mode::MultipleGroups)
+        .is_none());
+    let welch = harness
+        .app
+        .session
+        .community_results(Mode::MultipleGroups)
+        .expect("still there")
+        .clone();
+    assert_eq!(welch.tests, before.tests);
+    assert_eq!(welch.pairwise, before.pairwise);
+    assert_eq!(
+        welch.diversity_of(AlphaMetric::Shannon).unwrap().test,
+        "Welch's ANOVA"
+    );
+    harness.app.session.community.diversity_test = DiversityTest::Rank;
+    harness.settle();
+
+    // Results for another distance are not shown as those of this one, even
+    // before the tests run again.
+    harness.app.session.community.distance = Distance::BrayCurtis;
+    harness.app.session.invalidate(Mode::MultipleGroups);
+    harness.app.session.update_community(Mode::MultipleGroups);
+    assert!(harness
+        .app
+        .session
+        .community_outcome(Mode::MultipleGroups)
+        .is_none());
+    harness.settle();
+    harness.app.session.community.distance = Distance::Jaccard;
+    harness.settle();
+
+    // Cancelled, they stay cancelled until asked for again.
+    harness.app.session.community.permutations = 50_000_000;
+    let app = &mut harness.app;
+    harness.renderer.run(3, |ui| app.draw(ui));
+    assert!(harness
+        .app
+        .session
+        .community_progress(Mode::MultipleGroups)
+        .is_some());
+    harness.app.session.cancel_community(Mode::MultipleGroups);
+    harness.settle();
+    assert_eq!(
+        harness.app.session.community_outcome(Mode::MultipleGroups),
+        Some(&Err(stamp_gui::session::COMMUNITY_CANCELLED.to_string()))
+    );
+    assert!(figure_texts(&harness.app)
+        .iter()
+        .any(|t| t == "Community tests: The community tests were cancelled."));
+    harness.app.session.community.permutations = 99;
+    harness.settle();
+    assert!(harness
+        .app
+        .session
+        .community_results(Mode::MultipleGroups)
+        .is_some());
+
+    // A numeric field: the Mantel test.
+    harness.app.set_mode(Mode::Correlation);
+    harness.settle();
+    let numeric = harness
+        .app
+        .session
+        .community_results(Mode::Correlation)
+        .expect("the community tests of a numeric field");
+    assert!(numeric.mantel.is_some() && numeric.tests.is_empty());
+    harness.app.set_plot_kind(PlotKind::Mantel);
+    harness.settle();
+    assert!(figure_texts(&harness.app)
+        .iter()
+        .any(|t| t.starts_with("Mantel test: rho = ")));
+
+    // Two samples: nothing to test.
+    harness.app.set_mode(Mode::TwoSamples);
+    harness.settle();
+    assert!(harness
+        .app
+        .session
+        .community_outcome(Mode::TwoSamples)
+        .is_none());
 }

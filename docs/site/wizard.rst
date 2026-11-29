@@ -244,7 +244,8 @@ Where each path leads
    * -
      - Does diversity differ?
      - Alpha diversity plot with a Mann-Whitney (two groups) or Kruskal-Wallis
-       H-test (more)
+       H-test (more), the diversity test of the community tests, which it
+       sets; the test of the features is left as it is
    * -
      - What are the samples made of?
      - Composition bar plot, heatmaps, prevalence-abundance, shared

@@ -359,14 +359,14 @@ impl PermutationRun {
     }
 }
 
-/// PERMANOVA between two of the groups, one of the pairs of a
+/// A test between two of the groups, one of the pairs of a
 /// [`PairwiseRun`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PairwiseTest {
     /// The two groups, as numbered in the grouping given.
     pub first: usize,
     pub second: usize,
-    /// PERMANOVA on the samples of the two groups alone. Undefined (`NaN`)
+    /// The test on the samples of the two groups alone. Undefined (`NaN`)
     /// if they have only two samples between them.
     pub test: PermutationTest,
     /// The p-value corrected for the number of pairs by Holm's method.
@@ -380,6 +380,7 @@ pub struct PairwiseTest {
 /// permutation at a time, like [`PermutationRun`]; the outcome does not
 /// depend on where it pauses.
 pub struct PairwiseRun {
+    test: CommunityTest,
     /// The samples of each group.
     members: Vec<Vec<usize>>,
     /// The pairs of groups, in order.
@@ -390,8 +391,15 @@ pub struct PairwiseRun {
 }
 
 impl PairwiseRun {
-    /// `groups[i]` is the group of sample `i`, as a number from zero.
+    /// Pairwise PERMANOVA. `groups[i]` is the group of sample `i`, as a
+    /// number from zero.
     pub fn new(groups: &[usize], permutations: usize) -> PairwiseRun {
+        PairwiseRun::of(CommunityTest::Permanova, groups, permutations)
+    }
+
+    /// `test` between every pair of groups, each on the samples of its two
+    /// groups alone, the p-values corrected by Holm's method.
+    pub fn of(test: CommunityTest, groups: &[usize], permutations: usize) -> PairwiseRun {
         let count = groups.iter().copied().max().map_or(0, |g| g + 1);
         let mut members = vec![Vec::new(); count];
         for (sample, &group) in groups.iter().enumerate() {
@@ -401,6 +409,7 @@ impl PairwiseRun {
             .flat_map(|a| (a + 1..count).map(move |b| (a, b)))
             .collect();
         PairwiseRun {
+            test,
             members,
             pairs,
             permutations,
@@ -428,7 +437,7 @@ impl PairwiseRun {
             let (a, b) = self.pairs[self.finished.len()];
             let before = self.finished.len() * self.permutations;
             let members = &self.members;
-            let permutations = self.permutations;
+            let (test, permutations) = (self.test, self.permutations);
             let run = self.current.get_or_insert_with(|| {
                 let samples: Vec<usize> = members[a].iter().chain(&members[b]).copied().collect();
                 let subset = DistanceMatrix::from_fn(samples.len(), |i, j| {
@@ -437,7 +446,7 @@ impl PairwiseRun {
                 let groups: Vec<usize> = (0..samples.len())
                     .map(|i| usize::from(i >= members[a].len()))
                     .collect();
-                CommunityTest::Permanova.start(&subset, &groups, permutations, None)
+                test.start(&subset, &groups, permutations, None)
             });
             match run.advance(rng, &mut |done, _| pace(before + done, total)) {
                 Step::Done(result) => {
@@ -480,6 +489,15 @@ pub fn pairwise_permanova(
         Step::Done(tests) => tests,
         Step::Paused | Step::Cancelled => unreachable!("never paused or cancelled"),
     }
+}
+
+/// The share of the variation among the samples that the groups account
+/// for (R squared), from the pseudo-F ratio of a PERMANOVA of `samples`
+/// samples in `groups` groups: the sum of squares between the groups over
+/// the total, which is F (k - 1) / (F (k - 1) + (n - k)).
+pub fn permanova_r2(pseudo_f: f64, samples: usize, groups: usize) -> f64 {
+    let between = pseudo_f * (groups as f64 - 1.0);
+    between / (between + (samples as f64 - groups as f64))
 }
 
 /// Holm's correction of the p-values that are numbers; the others stay as

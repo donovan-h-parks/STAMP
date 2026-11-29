@@ -1,6 +1,6 @@
 //! Choosing a plot and building its figure from the session's results.
 
-use stamp_core::stats::diversity::{AlphaMetric, Distance, DistanceMatrix, Normalisation};
+use stamp_core::stats::diversity::{AlphaMetric, DistanceMatrix};
 use stamp_core::stats::multi_group::MultiGroupTest;
 use stamp_core::stats::results::format_p_value;
 use stamp_core::stats::rng_from_seed;
@@ -18,8 +18,8 @@ use stamp_plot::{
 use crate::session::{Mode, Session};
 
 /// The slow parts of plots already computed (the layouts of the ordination
-/// plots, PCoA with its community tests, NMDS, the distances and Mantel
-/// test, ANCOM), by what they were computed from, so that changing how a
+/// plots, PCoA, NMDS, db-RDA and CCA with their tests, the distances,
+/// ANCOM), by what they were computed from, so that changing how a
 /// plot looks (colours, shapes, sizes, fonts, the legend) draws it again
 /// without computing it again.
 ///
@@ -67,12 +67,6 @@ pub enum Cached {
     Community(Result<community_plots::Layout, String>),
     /// Distances between samples, and the depth they were rarefied to.
     Distances(std::sync::Arc<DistanceMatrix>, Option<u64>),
-    Mantel {
-        matrix: std::sync::Arc<DistanceMatrix>,
-        differences: std::sync::Arc<DistanceMatrix>,
-        test: stamp_core::stats::community::PermutationTest,
-        depth: Option<u64>,
-    },
     Ancom(Option<std::sync::Arc<stamp_core::stats::ancom::AncomResult>>),
     /// Nothing could be computed, for the reason given.
     Unavailable(String),
@@ -580,16 +574,13 @@ pub struct PlotSettings {
     pub volcano: volcano::Options,
     pub composition: composition::Options,
     pub correlation: correlation_plot::Options,
-    /// How samples are made comparable for the diversity plots, the
-    /// distance between samples they use, and the number of permutations
-    /// of the community tests.
-    pub community_normalisation: Normalisation,
-    pub community_distance: Distance,
-    pub community_permutations: usize,
+    /// The measure of the alpha diversity plots. How the samples are made
+    /// comparable, the distance between them and the permutations of the
+    /// tests are the community analysis's ([`Session::community`]).
     pub alpha_metric: AlphaMetric,
     pub alpha_box: feature_plots::BoxOptions,
     /// The ordination plot: its method, how it looks, whether its tests
-    /// are written above it (PERMANOVA, ANOSIM and PERMDISP for PCoA; the
+    /// are written above it (the community tests for PCoA and NMDS; the
     /// permutation tests of db-RDA and CCA), and the explanatory variables
     /// of db-RDA and CCA (metadata fields; none: the field that defines the
     /// groups).
@@ -735,9 +726,6 @@ impl Default for PlotSettings {
             volcano: volcano::Options::default(),
             correlation: correlation_plot::Options::default(),
             composition: composition::Options::default(),
-            community_normalisation: Normalisation::Proportions,
-            community_distance: Distance::BrayCurtis,
-            community_permutations: 999,
             alpha_metric: AlphaMetric::Shannon,
             alpha_box: feature_plots::BoxOptions {
                 height: 6.0,
@@ -839,7 +827,6 @@ impl PlotSettings {
             PlotKind::AlphaScatter => {
                 self.correlation = defaults.correlation;
                 self.alpha_metric = defaults.alpha_metric;
-                self.community_normalisation = defaults.community_normalisation;
             }
             PlotKind::Composition => self.composition = defaults.composition,
             PlotKind::SharedFeatures => self.shared = defaults.shared,
@@ -852,26 +839,20 @@ impl PlotSettings {
             PlotKind::AlphaDiversity
             | PlotKind::Ordination
             | PlotKind::DistanceBox
-            | PlotKind::Mantel => {
-                match kind {
-                    PlotKind::Mantel => self.mantel = defaults.mantel,
-                    PlotKind::AlphaDiversity => {
-                        self.alpha_metric = defaults.alpha_metric;
-                        self.alpha_box = defaults.alpha_box;
-                    }
-                    PlotKind::Ordination => {
-                        self.ordination_method = defaults.ordination_method;
-                        self.ordination = defaults.ordination;
-                        self.ordination_show_tests = defaults.ordination_show_tests;
-                        self.ordination_variables = defaults.ordination_variables;
-                    }
-                    _ => self.distance_box = defaults.distance_box,
+            | PlotKind::Mantel => match kind {
+                PlotKind::Mantel => self.mantel = defaults.mantel,
+                PlotKind::AlphaDiversity => {
+                    self.alpha_metric = defaults.alpha_metric;
+                    self.alpha_box = defaults.alpha_box;
                 }
-                // The plots of whole communities share these.
-                self.community_normalisation = defaults.community_normalisation;
-                self.community_distance = defaults.community_distance;
-                self.community_permutations = defaults.community_permutations;
-            }
+                PlotKind::Ordination => {
+                    self.ordination_method = defaults.ordination_method;
+                    self.ordination = defaults.ordination;
+                    self.ordination_show_tests = defaults.ordination_show_tests;
+                    self.ordination_variables = defaults.ordination_variables;
+                }
+                _ => self.distance_box = defaults.distance_box,
+            },
             PlotKind::Heatmap => {
                 self.heatmap = defaults.heatmap;
                 self.heatmap_only_active = defaults.heatmap_only_active;
@@ -1468,12 +1449,25 @@ pub fn ordination_fields(session: &Session, settings: &PlotSettings) -> Vec<Stri
     }
 }
 
-/// One of the plots of whole communities, for some samples and their groups.
+/// The lines of the community tests written above an unconstrained
+/// ordination of `mode`: the community analysis's tests, or what it is
+/// doing while it runs.
+fn community_test_lines(session: &Session, mode: Mode) -> Vec<String> {
+    match session.community_outcome(mode) {
+        Some(Ok(results)) => community_plots::community_test_lines(results),
+        Some(Err(message)) => vec![format!("Community tests: {message}")],
+        None => vec!["Community tests: computing...".to_string()],
+    }
+}
+
+/// One of the plots of whole communities, for some samples and their groups
+/// (`covariates`, in the order of the samples, adjust the diversity test).
 #[allow(clippy::too_many_arguments)]
 fn community_plot(
     session: &Session,
+    mode: Mode,
     kind: PlotKind,
-    alpha_test: community_plots::AlphaTest,
+    covariates: &stamp_core::stats::adjusted::Covariates,
     samples: &[String],
     sample_groups: Vec<usize>,
     groups: Vec<String>,
@@ -1494,15 +1488,17 @@ fn community_plot(
     } else {
         Default::default()
     };
-    let distance = settings.community_distance;
+    let distance = session.community.distance;
     let method = settings.ordination_method;
     // The slow plots (ordinations, distances) are kept by what they are
     // computed from, so that a change of colours, shapes or sizes does not
     // compute them again, and computed in a job.
     if matches!(kind, PlotKind::Ordination | PlotKind::DistanceBox) {
+        // The permutation tests of db-RDA and CCA; the community tests
+        // of PCoA and NMDS are the community analysis's.
         let tests = settings
             .ordination_show_tests
-            .then_some(settings.community_permutations);
+            .then_some(session.community.permutations);
         // A constrained ordination keeps the samples with a value for every
         // explanatory variable.
         let (mut samples, mut sample_groups) = (samples.to_vec(), sample_groups);
@@ -1532,7 +1528,7 @@ fn community_plot(
             }
             (PlotKind::Ordination, None) => match method {
                 community_plots::OrdinationMethod::Nmds => community_plots::CommunityJob::Nmds,
-                _ => community_plots::CommunityJob::Pcoa { tests },
+                _ => community_plots::CommunityJob::Pcoa,
             },
             _ => community_plots::CommunityJob::Distances,
         };
@@ -1548,7 +1544,7 @@ fn community_plot(
                 "{kind:?}|{}|{:?}|{:?}|{}|{distance_key:?}|{samples:?}|{sample_groups:?}|{job:?}",
                 session.profile_level,
                 session.unclassified,
-                settings.community_normalisation,
+                session.community.normalisation,
                 session.seed,
             ),
         };
@@ -1559,7 +1555,6 @@ fn community_plot(
                 &samples,
                 sample_groups.clone(),
                 groups.clone(),
-                settings,
                 job,
             )
         };
@@ -1579,22 +1574,29 @@ fn community_plot(
             table: stamp_core::stats::diversity::CommunityTable::of_features(Vec::new()),
         };
         let options = &settings.ordination;
+        let tests = settings
+            .ordination_show_tests
+            .then(|| community_test_lines(session, mode));
         return match (kind, cached) {
             (PlotKind::Ordination, Cached::Community(Ok(layout))) => match method {
                 community_plots::OrdinationMethod::Pcoa => {
-                    community_plots::draw_pcoa(&community, &layout, options)
+                    community_plots::draw_pcoa(&community, &layout, tests.as_deref(), options)
                 }
                 community_plots::OrdinationMethod::Nmds => {
-                    community_plots::draw_nmds(&community, &layout, options)
+                    community_plots::draw_nmds(&community, &layout, tests.as_deref(), options)
                 }
                 _ => community_plots::draw_constrained(&community, &layout, options),
             },
             (_, Cached::Distances(matrix, depth)) => {
                 community.table.depth = depth;
+                let permdisp = session
+                    .community_results(mode)
+                    .and_then(|results| community_plots::permdisp_p_value(results));
                 community_plots::draw_distance_box(
                     &community,
                     distance,
                     &matrix,
+                    permdisp,
                     &settings.distance_box,
                 )
             }
@@ -1612,7 +1614,7 @@ fn community_plot(
         session.unclassified,
         sample_groups,
         groups,
-        settings.community_normalisation,
+        session.community.normalisation,
         &mut rng,
     );
     let mut community = match community {
@@ -1623,7 +1625,8 @@ fn community_plot(
     community_plots::alpha_plot(
         &community,
         settings.alpha_metric,
-        alpha_test,
+        covariates,
+        &session.community,
         &settings.alpha_box,
     )
 }
@@ -1638,7 +1641,6 @@ fn community_work(
     samples: &[String],
     sample_groups: Vec<usize>,
     groups: Vec<String>,
-    settings: &PlotSettings,
     job: community_plots::CommunityJob,
 ) -> Work {
     use stamp_core::stats::results::Step;
@@ -1647,8 +1649,8 @@ fn community_work(
     let level = session.profile_level.clone();
     let unclassified = session.unclassified;
     let (normalisation, distance, seed) = (
-        settings.community_normalisation,
-        settings.community_distance,
+        session.community.normalisation,
+        session.community.distance,
         session.seed,
     );
     let mut job = Some(job);
@@ -1692,19 +1694,6 @@ fn community_work(
                 community_plots::CommunityOutput::Layout(layout) => Cached::Community(layout),
                 community_plots::CommunityOutput::Distances(matrix) => {
                     Cached::Distances(std::sync::Arc::new(matrix), depth)
-                }
-                community_plots::CommunityOutput::Mantel {
-                    matrix,
-                    differences,
-                    test,
-                } => Cached::Mantel {
-                    matrix: std::sync::Arc::new(matrix),
-                    differences: std::sync::Arc::new(differences),
-                    test,
-                    depth,
-                },
-                community_plots::CommunityOutput::Unavailable(message) => {
-                    Cached::Unavailable(message)
                 }
             })),
             Step::Paused => None,
@@ -1823,31 +1812,29 @@ fn ancom_figure(
     }
 }
 
-/// The Mantel plot of a correlation analysis: the test computed in a job.
+/// The Mantel plot of a correlation analysis: the distances computed in a
+/// job, the test the community analysis's.
 fn mantel_figure(
     session: &Session,
     profile: &stamp_core::CorrelationProfile,
-    results: &stamp_core::stats::results::CorrelationResults,
     settings: &PlotSettings,
 ) -> Figure {
     let Some(tree) = &session.tree else {
         return Figure::message(NO_RESULTS);
     };
     let samples = &profile.profile.sample_names;
-    let (distance, method, permutations) = (
-        settings.community_distance,
-        results.analysis.method,
-        settings.community_permutations,
-    );
+    if samples.len() < 3 {
+        return Figure::message("The Mantel test needs at least three samples");
+    }
+    let (distance, method) = (session.community.distance, session.community.correlation);
     let key = OrdinationKey {
         tree: Some(tree.clone()),
         inputs: format!(
-            "Mantel|{}|{:?}|{:?}|{}|{distance:?}|{method:?}|{permutations}|{samples:?}|{:x}",
+            "Mantel|{}|{:?}|{:?}|{}|{distance:?}|{samples:?}",
             session.profile_level,
             session.unclassified,
-            settings.community_normalisation,
+            session.community.normalisation,
             session.seed,
-            hash_of_values(std::iter::once(profile.values.as_slice())),
         ),
     };
     let work = || {
@@ -1857,21 +1844,11 @@ fn mantel_figure(
             samples,
             vec![0; samples.len()],
             vec![String::new()],
-            settings,
-            community_plots::CommunityJob::Mantel {
-                values: profile.values.clone(),
-                method,
-                permutations,
-            },
+            community_plots::CommunityJob::Distances,
         )
     };
     match session.ordinations.get_or_request(key, work) {
-        Some(Cached::Mantel {
-            matrix,
-            differences,
-            test,
-            depth,
-        }) => {
+        Some(Cached::Distances(matrix, depth)) => {
             let community = Community {
                 samples: samples.clone(),
                 sample_groups: vec![0; samples.len()],
@@ -1885,14 +1862,17 @@ fn mantel_figure(
                     depth,
                 },
             };
+            let test = session
+                .community_results(Mode::Correlation)
+                .and_then(|results| results.mantel);
             community_plots::draw_mantel(
                 &community,
                 &profile.field,
                 distance,
                 method,
                 &matrix,
-                &differences,
-                &test,
+                &community_plots::differences_of(&profile.values),
+                test.as_ref(),
                 &settings.mantel,
             )
         }
@@ -2322,8 +2302,9 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     let samples = &profile.profile.sample_names;
                     community_plot(
                         session,
+                        Mode::TwoGroups,
                         kind,
-                        community_plots::AlphaTest::TwoGroups(results.analysis.test),
+                        &profile.covariates,
                         samples,
                         (0..samples.len())
                             .map(|i| usize::from(i >= first))
@@ -2404,7 +2385,7 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     results.correction.method,
                     settings,
                 ),
-                PlotKind::Mantel => mantel_figure(session, profile, results, settings),
+                PlotKind::Mantel => mantel_figure(session, profile, settings),
                 PlotKind::AlphaScatter => {
                     let Some(tree) = &session.tree else {
                         return Figure::message(NO_RESULTS);
@@ -2419,7 +2400,7 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                         session.unclassified,
                         sample_groups,
                         groups,
-                        settings.community_normalisation,
+                        session.community.normalisation,
                         &mut rng_from_seed(session.seed),
                     );
                     let data = community.and_then(|mut community| {
@@ -2433,7 +2414,8 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                             settings.alpha_metric,
                             &profile.field,
                             &profile.values,
-                            results.analysis.method,
+                            &profile.covariates,
+                            &session.community,
                         )
                     });
                     match data {
@@ -2663,8 +2645,9 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                 PlotKind::AlphaDiversity | PlotKind::Ordination | PlotKind::DistanceBox => {
                     community_plot(
                         session,
+                        Mode::MultipleGroups,
                         kind,
-                        community_plots::AlphaTest::MultipleGroups(results.analysis.test),
+                        &profile.covariates,
                         &profile.profile.sample_names,
                         profile
                             .samples_in_groups()
