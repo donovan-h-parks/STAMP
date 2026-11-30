@@ -33,7 +33,7 @@ use stamp_core::{
 use crate::jobs::Job;
 
 /// The kinds of analysis.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Mode {
     MultipleGroups,
     TwoGroups,
@@ -61,7 +61,7 @@ impl Mode {
 }
 
 /// How a sample's metadata value compares with a chosen value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Relation {
     Less,
     Equal,
@@ -190,6 +190,9 @@ pub struct Session {
     pub shown_custom: usize,
     /// Colours the user has chosen for groups, by group name.
     group_colors: std::collections::HashMap<String, stamp_plot::Color>,
+    /// The order the user has put the groups of the group field in; empty
+    /// for alphabetical order. Groups it does not name follow the others.
+    group_order: Vec<String>,
     /// Colour of the "All other samples" group.
     pub other_samples_color: stamp_plot::Color,
 
@@ -399,6 +402,7 @@ impl Default for Session {
             custom_plots: Vec::new(),
             shown_custom: 0,
             group_colors: std::collections::HashMap::new(),
+            group_order: Vec::new(),
             other_samples_color: stamp_plot::Color::rgb(127, 127, 127),
             dirty: [false; 4],
             jobs: [None, None, None, None],
@@ -540,8 +544,9 @@ impl Session {
         format!("{}|{:?}|{filter}", self.generation, self.stats)
     }
 
-    /// The colour of the group at `position` among all groups of the field,
-    /// as [`Session::group_color`] gives it, without grouping the samples
+    /// The colour of the group at `position` among all groups of the field
+    /// in alphabetical order ([`Groups::alphabetical_position`]), as
+    /// [`Session::group_color`] gives it, without grouping the samples
     /// again.
     pub fn group_color_at(&self, group: &str, position: usize) -> stamp_plot::Color {
         if let Some(color) = self.group_colors.get(group) {
@@ -559,9 +564,11 @@ impl Session {
         if group == stamp_core::ALL_OTHER_SAMPLES {
             return self.other_samples_color;
         }
+        // By its place in alphabetical order, so that a group keeps its
+        // colour when the groups are put in another order.
         let position = self
             .grouping()
-            .and_then(|groups| groups.names().position(|name| name == group));
+            .and_then(|groups| groups.alphabetical_position(group));
         position.map_or(stamp_plot::Color::BLACK, stamp_plot::axes::group_color)
     }
 
@@ -591,8 +598,9 @@ impl Session {
     /// Group the samples by another metadata field.
     pub fn set_group_field(&mut self, field: &str) {
         self.group_field = Some(field.to_string());
-        // Colours belong to the groups of one field.
+        // Colours and the order of the groups belong to one field.
         self.group_colors.clear();
+        self.group_order.clear();
         // The two groups compared start as the first two that can be
         // tested, with two samples or more.
         let names: Vec<String> = match self.grouping() {
@@ -983,6 +991,49 @@ impl Session {
             .as_ref()?
             .groups(self.group_field.as_deref()?)
             .ok()
+            .map(|groups| groups.in_order(&self.group_order))
+    }
+
+    /// The groups of the group field in the order they are listed: the
+    /// order the user gave them, or alphabetical.
+    pub fn group_order(&self) -> Vec<String> {
+        self.grouping()
+            .map(|groups| groups.names().map(str::to_string).collect())
+            .unwrap_or_default()
+    }
+
+    /// The order the user has given the groups, empty if none, for undoing
+    /// a change.
+    pub fn chosen_group_order(&self) -> Vec<String> {
+        self.group_order.clone()
+    }
+
+    /// List the groups of the group field in this order, in the group
+    /// list, the analyses, the tables and the plots. Groups that `order`
+    /// does not name follow the others alphabetically; an empty order is
+    /// alphabetical. The groups keep their colours.
+    pub fn set_group_order(&mut self, order: Vec<String>) {
+        if order == self.group_order {
+            return;
+        }
+        self.group_order = order;
+        // The groups of the multiple-group analysis are in the new order;
+        // the two groups compared stay as chosen.
+        self.multi.active_groups = self.groups_with_samples();
+        self.invalidate(Mode::TwoGroups);
+        self.invalidate(Mode::MultipleGroups);
+        self.generation += 1;
+    }
+
+    /// Move a group to `position` (from zero) in the list of groups.
+    pub fn move_group(&mut self, group: &str, position: usize) {
+        let mut order = self.group_order();
+        let Some(from) = order.iter().position(|g| g == group) else {
+            return;
+        };
+        let name = order.remove(from);
+        order.insert(position.min(order.len()), name);
+        self.set_group_order(order);
     }
 
     /// Include or exclude samples from the group analyses, as the metadata
@@ -1654,7 +1705,10 @@ impl Session {
                 };
                 let adjusted = self.adjusted_metadata(&adjust_for, scope);
                 let groups = match (&adjusted, &self.group_field) {
-                    (Some((metadata, _)), Some(field)) => metadata.groups(field).ok(),
+                    (Some((metadata, _)), Some(field)) => metadata
+                        .groups(field)
+                        .ok()
+                        .map(|groups| groups.in_order(&self.group_order)),
                     _ => None,
                 };
                 let Some(groups) = groups else {
@@ -1807,7 +1861,10 @@ impl Session {
                 };
                 let adjusted = self.adjusted_metadata(&adjust_for, scope);
                 let groups = match (&adjusted, &self.group_field) {
-                    (Some((metadata, _)), Some(field)) => metadata.groups(field).ok(),
+                    (Some((metadata, _)), Some(field)) => metadata
+                        .groups(field)
+                        .ok()
+                        .map(|groups| groups.in_order(&self.group_order)),
                     _ => None,
                 };
                 let Some(groups) = groups else {

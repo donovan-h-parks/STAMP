@@ -13,7 +13,7 @@ pub struct CiOutcome {
 }
 
 /// Confidence-interval methods for two samples.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum SampleCi {
     DiffBetweenPropAsymptotic,
     DiffBetweenPropAsymptoticCc,

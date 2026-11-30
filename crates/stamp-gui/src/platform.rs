@@ -141,6 +141,8 @@ pub enum Request {
     /// Choose a directory of profiles written by a profiler.
     OpenProfileDirectory,
     OpenMetadata,
+    /// Choose a STAMP session file.
+    OpenSession,
     /// Ask for a further file of a profile that is being opened.
     OpenAuxiliary(Auxiliary),
     /// Convert another tool's files to a STAMP profile, save it and open it.
@@ -170,6 +172,8 @@ pub enum Event {
     /// The profiles in a directory chosen with Load profile directory.
     ProfileDirectory(ProfileDirectory),
     Metadata(OpenedFile),
+    /// A session file chosen with Load session.
+    Session(OpenedFile),
     Auxiliary(Auxiliary, OpenedFile),
     /// A converted profile, ready to be loaded.
     Converted {
@@ -275,6 +279,11 @@ fn perform(request: Request) -> Result<Option<Event>, String> {
         Request::OpenMetadata => Ok(open("Load metadata", &METADATA_EXTENSIONS, false)?
             .pop()
             .map(Event::Metadata)),
+        Request::OpenSession => Ok(
+            open("Load session", &[crate::session_file::EXTENSION], false)?
+                .pop()
+                .map(Event::Session),
+        ),
         Request::OpenAuxiliary(which) => {
             let (title, extensions): (&str, &[&str]) = match which {
                 Auxiliary::MothurGroups => ("mothur groups file", &["groups", "gz"]),

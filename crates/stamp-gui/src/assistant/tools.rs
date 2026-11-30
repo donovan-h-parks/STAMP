@@ -1539,6 +1539,7 @@ fn set_analysis(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome
             .as_ref()
             .zip(field)
             .and_then(|(m, f)| m.groups(&f).ok())
+            .map(|g| g.in_order(&app.session.chosen_group_order()))
             .map(|g| g.names().map(str::to_string).collect())
             .unwrap_or_default()
     };

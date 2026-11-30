@@ -169,7 +169,7 @@ which is why they are invisible without the pairing.
 
 The extended error bar plot shows means. To see the pairs themselves, the
 :ref:`box plot <plot-box-features>` can join the two samples of each stream
-with a line (**Join paired samples with lines** under *Configure plot*,
+with a line (**Join paired samples** under *Configure plot*,
 ``--box-pairs``), coloured by the reach in which the family is more
 abundant::
 

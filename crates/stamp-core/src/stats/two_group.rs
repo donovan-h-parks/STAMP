@@ -21,7 +21,7 @@ pub struct GroupOutcome {
 }
 
 /// Statistical tests for two groups.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum GroupTest {
     /// Presence or absence of the feature in the samples of each group.
     FisherPresence,

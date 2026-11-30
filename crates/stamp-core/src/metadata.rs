@@ -22,12 +22,15 @@ pub struct Metadata {
     selected: Vec<bool>,
 }
 
-/// Samples grouped by the value of one metadata field. Group names and the
-/// samples within each group are sorted.
+/// Samples grouped by the value of one metadata field. The groups are in
+/// alphabetical order unless another was asked for
+/// ([`Groups::in_order`]); the samples within each group are sorted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Groups {
     pub field: String,
     groups: BTreeMap<String, Vec<String>>,
+    /// The names of the groups in the order they are listed.
+    order: Vec<String>,
 }
 
 impl Metadata {
@@ -251,9 +254,11 @@ impl Metadata {
         for members in groups.values_mut() {
             members.sort_unstable();
         }
+        let order = groups.keys().cloned().collect();
         Ok(Groups {
             field: field.to_string(),
             groups,
+            order,
         })
     }
 
@@ -489,9 +494,37 @@ impl Pairing {
 }
 
 impl Groups {
-    /// Group names, sorted.
+    /// Group names, in the order of the groups: alphabetical unless
+    /// [`Groups::in_order`] gave another.
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.groups.keys().map(String::as_str)
+        self.order.iter().map(String::as_str)
+    }
+
+    /// The same groups listed in another order: the groups named in
+    /// `order` first, as they come there, then the others alphabetically.
+    /// Names that are not groups are ignored.
+    pub fn in_order(mut self, order: &[String]) -> Groups {
+        let mut names: Vec<String> = Vec::with_capacity(self.groups.len());
+        for name in order {
+            if self.groups.contains_key(name) && !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+        let rest: Vec<String> = self
+            .groups
+            .keys()
+            .filter(|name| !names.contains(name))
+            .cloned()
+            .collect();
+        names.extend(rest);
+        self.order = names;
+        self
+    }
+
+    /// The place of a group among the groups in alphabetical order,
+    /// whatever order they are listed in.
+    pub fn alphabetical_position(&self, group: &str) -> Option<usize> {
+        self.groups.keys().position(|name| name == group)
     }
 
     /// Samples of a group, sorted.
@@ -636,6 +669,24 @@ mod tests {
         assert!(groups.samples("B").unwrap().is_empty());
         assert_eq!(meta.active_samples(), ["S1", "S2"]);
         assert!(meta.groups("Nope").is_err());
+    }
+
+    #[test]
+    fn groups_can_be_listed_in_another_order() {
+        let (meta, _) =
+            Metadata::read("Sample\tGroup\nS1\tlow\nS2\tmid\nS3\thigh\n", &tree()).unwrap();
+        let groups = meta.groups("Group").unwrap();
+        assert_eq!(groups.names().collect::<Vec<_>>(), ["high", "low", "mid"]);
+        // Named groups first, in the order given; unknown names ignored;
+        // the rest alphabetically.
+        let order = ["mid".to_string(), "none".to_string(), "low".to_string()];
+        let ordered = groups.clone().in_order(&order);
+        assert_eq!(ordered.names().collect::<Vec<_>>(), ["mid", "low", "high"]);
+        assert_eq!(ordered.samples("mid").unwrap(), ["S2".to_string()]);
+        assert_eq!(ordered.alphabetical_position("mid"), Some(2));
+        assert_eq!(ordered.len(), 3);
+        let partly = groups.in_order(&["mid".to_string()]);
+        assert_eq!(partly.names().collect::<Vec<_>>(), ["mid", "high", "low"]);
     }
 
     #[test]

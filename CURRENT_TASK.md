@@ -6,7 +6,28 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-11-30).** Latest work, DONE, committed and pushed (user requests of
+**Idle (2026-11-30).** Latest work: (a) **Group order by drag and drop**: DONE,
+committed and pushed. `Groups` (core) has an order (`in_order`,
+`alphabetical_position`); `Session::group_order` applied in `grouping()`
+and the adjusted-metadata paths; handles (`DOTS_SIX_VERTICAL`), insertion
+line and drop in `groups_section` (app.rs); in the Undo snapshot; test
+`groups_are_put_in_order_by_dragging`; docs, NEW_FEATURES, CHANGES #87.
+(b) **Error bars on group means**: DONE, committed and pushed. Taken to mean the
+Bar plot, whose "Show average of each group" draws the group means:
+`feature_plots::AverageError` (std. dev., std. error, 95% CI; default
+none), "Error bar on average" in Configure plot, `--bar-error`; tests in
+`feature_plots.rs`; plots.rst, command_line.rst, NEW_FEATURES. (c)
+**Sessions (.stm)**: DONE, committed and pushed. `crates/stamp-gui/src/
+session_file.rs` (gzip JSON: profile as SPF text, metadata text, state);
+`SessionState`, `session_bytes`, `save_session`, `load_session`,
+`open_session_file` in app.rs; `Request::OpenSession`/`Event::Session`;
+File menu items; `stamp file.stm`; serde derives on the analysis settings
+types in stamp-core; `table_epoch` salts table ids. Tests
+`a_saved_session_is_loaded_as_it_was` (pixel-identical window),
+`a_session_keeps_the_design_and_the_sample_filter`. Not kept in a session:
+plot windows, assistant plots, window size.
+
+Before that: Latest work, DONE, committed and pushed (user requests of
 one session): (1) **Fisher's exact test is quick for large counts**: the CLI
 test `convert_and_output_file` ran for over two minutes because the
 two-sample run on the converted PICRUSt profile added up every table (26

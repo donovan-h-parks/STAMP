@@ -19,7 +19,7 @@ pub enum MultiGroupTest {
 }
 
 /// Effect-size measures for multiple groups.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum MultiGroupEffectSize {
     EtaSquared,
 }

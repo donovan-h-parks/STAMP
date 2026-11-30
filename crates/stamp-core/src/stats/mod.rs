@@ -41,7 +41,7 @@ pub fn rng_from_seed(seed: u64) -> StampRng {
 }
 
 /// Settings shared by the statistical methods.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StatsSettings {
     /// Value added to counts of zero where a ratio would be undefined.
     pub pseudocount: f64,
@@ -59,7 +59,7 @@ impl Default for StatsSettings {
 }
 
 /// Whether a hypothesis test reports its one-sided or two-sided p-value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum TestType {
     OneSided,
     TwoSided,

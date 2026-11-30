@@ -252,7 +252,7 @@ impl OrdinationCache {
 }
 
 /// The plots, each available in one or more modes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PlotKind {
     ExtendedErrorBar,
     Bar,
@@ -1143,7 +1143,8 @@ impl CustomPlot {
     pub fn build(&self, session: &Session) -> Result<stamp_plot::custom::Built, String> {
         let mut colors = std::collections::HashMap::new();
         if let Some(groups) = session.grouping() {
-            for (position, name) in groups.names().enumerate() {
+            for name in groups.names() {
+                let position = groups.alphabetical_position(name).unwrap_or(0);
                 colors.insert(name.to_string(), session.group_color_at(name, position));
             }
         }

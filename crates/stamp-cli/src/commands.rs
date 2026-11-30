@@ -996,6 +996,7 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
                     height: size(6.0),
                     log_scale: args.boxes.bar_log,
                     labels: args.boxes.bar_labels.into(),
+                    average_error: args.boxes.bar_error.into(),
                     bar_width_percent: args.boxes.bar_width,
                     ..Default::default()
                 },
@@ -1525,6 +1526,7 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
                     height: size(6.0),
                     log_scale: args.boxes.bar_log,
                     labels: args.boxes.bar_labels.into(),
+                    average_error: args.boxes.bar_error.into(),
                     bar_width_percent: args.boxes.bar_width,
                     ..Default::default()
                 },

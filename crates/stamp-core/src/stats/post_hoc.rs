@@ -6,7 +6,7 @@ use super::{mean, sample_variance};
 use crate::error::{Result, StampError};
 
 /// Post-hoc tests.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PostHocTest {
     Dunn,
     GamesHowell,

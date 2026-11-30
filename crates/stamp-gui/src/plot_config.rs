@@ -297,15 +297,6 @@ impl Rows<'_> {
         self.choice("Position:", value, &positions);
     }
 
-    /// How samples are made comparable before their diversity is measured.
-    /// Where the settings shared by the plots of whole communities are
-    /// chosen, and what they are now.
-    fn community(&mut self, context: &Context) {
-        self.text("Set in Statistics > Community:");
-        self.ui.label(&context.community);
-        self.ui.end_row();
-    }
-
     fn field(&mut self, value: &mut Field) {
         self.choice(
             "Field to plot:",
@@ -923,9 +914,6 @@ pub struct Context {
     /// The fields that look like a latitude and a longitude.
     pub lat_field: Option<String>,
     pub lon_field: Option<String>,
-    /// The distance and treatment of the samples of the community
-    /// analysis, as text ("Bray-Curtis distance, proportions").
-    pub community: String,
     /// The test and significance level of ANCOM, as text.
     pub ancom: String,
 }
@@ -1007,6 +995,16 @@ pub fn show(
                 rows.choice("Labels for:", &mut o.labels, &label_choices());
                 rows.check("Logarithmic axis (log10)", &mut o.log_scale);
                 rows.check("Show average of each group", &mut o.show_averages);
+                let errors: Vec<_> = stamp_plot::feature_plots::AverageError::ALL
+                    .iter()
+                    .map(|e| (*e, e.name()))
+                    .collect();
+                rows.choice_if(
+                    o.show_averages,
+                    "Error bar on average:",
+                    &mut o.average_error,
+                    &errors,
+                );
                 rows.check("Show p-value", &mut o.show_p_value);
                 rows.truncate(&mut o.truncate_labels);
             });
@@ -1101,7 +1099,7 @@ pub fn show(
                 );
                 rows.check_if(
                     mode == Mode::TwoGroups,
-                    "Join paired samples with lines (paired tests)",
+                    "Join paired samples",
                     &mut o.show_pairs,
                 );
                 rows.number_if(
@@ -1433,7 +1431,6 @@ pub fn show(
                 let metrics: Vec<(AlphaMetric, &str)> =
                     AlphaMetric::ALL.iter().map(|&m| (m, m.name())).collect();
                 rows.choice("Measure:", metric, &metrics);
-                rows.community(context);
             });
             dialog.group("Correlation", |rows| {
                 rows.check("Show fitted line (least squares)", &mut o.show_line);
@@ -1565,7 +1562,6 @@ pub fn show(
             let show_tests = &mut settings.ordination_show_tests;
             dialog.ordination(&mut settings.ordination, method, context, |dialog| {
                 dialog.group("Distances between samples", |rows| {
-                    rows.community(context);
                     let tests = match method {
                         OrdinationMethod::Pcoa | OrdinationMethod::Nmds => "Show community tests",
                         _ => "Show permutation tests",
@@ -1577,7 +1573,6 @@ pub fn show(
         PlotKind::Mantel => {
             let o = &mut settings.mantel;
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
-            dialog.group("Distances between samples", |rows| rows.community(context));
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Title:", &mut o.title_font_size);
                 rows.font("Mantel test:", &mut o.note_font_size);
@@ -1684,7 +1679,6 @@ pub fn show(
                 let metrics: Vec<(AlphaMetric, &str)> =
                     AlphaMetric::ALL.iter().map(|&m| (m, m.name())).collect();
                 rows.choice("Measure:", metric, &metrics);
-                rows.community(context);
             });
             dialog.group("Samples", |rows| {
                 rows.choice("Plot style:", &mut o.style, &BOX_STYLES);
@@ -1696,7 +1690,7 @@ pub fn show(
                 // Two paired groups ("Samples paired by", under Design).
                 rows.check_if(
                     mode == Mode::TwoGroups,
-                    "Join paired samples with lines (paired samples)",
+                    "Join paired samples",
                     &mut o.show_pairs,
                 );
                 rows.number_if(
@@ -1718,7 +1712,6 @@ pub fn show(
         PlotKind::DistanceBox => {
             let o = &mut settings.distance_box;
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
-            dialog.group("Distances between samples", |rows| rows.community(context));
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Title:", &mut o.title_font_size);
             });

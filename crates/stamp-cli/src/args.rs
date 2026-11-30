@@ -1187,10 +1187,38 @@ pub struct BoxArgs {
     /// Bar plot: what the names beneath the bars name
     #[arg(long, value_enum, default_value_t = LabelsArg::Samples)]
     pub bar_labels: LabelsArg,
+    /// Bar plot: error bar drawn on the average of each group
+    #[arg(long, value_enum, default_value_t = BarErrorArg::None)]
+    pub bar_error: BarErrorArg,
     /// Bar plot: width of each bar, as a percentage of the column given to
     /// its sample (100: no space between bars)
     #[arg(long, default_value_t = 45.0, value_name = "PERCENT")]
     pub bar_width: f64,
+}
+
+/// The error bar on the average of each group of the bar plot.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
+pub enum BarErrorArg {
+    /// No error bar
+    None,
+    /// Standard deviation of the group's samples
+    StdDev,
+    /// Standard error of the mean
+    StdError,
+    /// 95% confidence interval of the mean
+    Ci95,
+}
+
+impl From<BarErrorArg> for stamp_plot::feature_plots::AverageError {
+    fn from(error: BarErrorArg) -> Self {
+        use stamp_plot::feature_plots::AverageError;
+        match error {
+            BarErrorArg::None => AverageError::None,
+            BarErrorArg::StdDev => AverageError::StdDev,
+            BarErrorArg::StdError => AverageError::StdError,
+            BarErrorArg::Ci95 => AverageError::Ci95,
+        }
+    }
 }
 
 /// What the names beneath the bars or columns of a plot name.

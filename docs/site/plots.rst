@@ -231,6 +231,15 @@ Enterotype 1. This is why the difference is not significant (p = 0.17).
 log10 axis, as for the box plot below: a sample without the feature has no
 bar, and the axis is labelled 0 below a break.
 
+*Error bar on average* (``--bar-error``) draws a bar through the middle of
+each group's average: the **Standard deviation** of the group's samples
+(how much the samples vary), the **Standard error of the mean** or the
+**95% confidence interval** of the mean (how well the average is known;
+the interval is the standard error times Student's t for the group's
+number of samples). None is drawn by default, nor for a group of one
+sample. Say which one a figure shows in its caption: the three differ
+several-fold.
+
 *Labels for* (``--bar-labels``) chooses the names beneath the bars:
 **Each sample** (the default), **Each group**, written once beneath the
 middle of its bars (across where every name fits beneath its bars, at 30°
@@ -299,7 +308,7 @@ highest median (of the first feature) first, or by a coarser metadata field
 host groups, say), with dashed lines between its categories.
 
 After a **paired test** (the paired t-test or the Wilcoxon signed-rank test
-of two groups), *Join paired samples with lines* draws a line between the
+of two groups), *Join paired samples* draws a line between the
 two boxes for every pair, from the pair's sample in the first group to its
 sample in the second, with a point at each end. A line has the colour of
 the group in which the value is higher (grey if the two are equal), so the
@@ -440,8 +449,8 @@ chooses how the samples of each group are shown; the
 
 *Show every sample as a point* adds the samples to a box or a violin (a
 swarm is nothing but the samples); *Show average of each group* marks the
-mean with a star in any style. For two paired groups, *Join paired samples
-with lines* (``--box-pairs``) draws a line for every pair from its sample
+mean with a star in any style. For two paired groups, *Join paired
+samples* (``--box-pairs``) draws a line for every pair from its sample
 in the first group to its sample in the second, coloured by the group in
 which the diversity is higher, as in the :ref:`box plot of features
 <plot-box-features>`.

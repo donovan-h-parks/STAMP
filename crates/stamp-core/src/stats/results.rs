@@ -93,7 +93,7 @@ fn join_notes(first: &str, second: &str) -> String {
 }
 
 /// How two effect-size filters combine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FilterOperator {
     /// Remove a feature only if it falls below both thresholds.
     And,
@@ -121,7 +121,7 @@ fn passes_effect_size(
 // ------------------------------------------------------------- two samples
 
 /// Settings of a two-sample analysis.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SampleAnalysis {
     pub test: SampleTest,
     pub test_type: TestType,
@@ -376,7 +376,9 @@ impl SampleResults {
 
 /// What the values of a feature are turned into before a test between
 /// groups is applied to them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 pub enum Transform {
     /// The proportions as they are.
     #[default]
@@ -423,7 +425,7 @@ pub fn clr_values(profile: &Profile) -> Vec<Vec<f64>> {
 }
 
 /// Settings of a two-group analysis.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GroupAnalysis {
     pub test: GroupTest,
     pub test_type: TestType,
@@ -879,7 +881,7 @@ impl GroupResults {
 const MULTI_GROUP_ALPHA: f64 = 0.05;
 
 /// Settings of a multiple-group analysis.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MultiGroupAnalysis {
     pub test: MultiGroupTest,
     pub effect_size: MultiGroupEffectSize,
@@ -1265,7 +1267,7 @@ const CONSTANT_FEATURE: &str =
 const CONSTANT_FIELD: &str = "degenerate case: the field has the same value in every sample";
 
 /// Settings of a correlation analysis.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CorrelationAnalysis {
     pub method: CorrelationMethod,
     pub correction: Correction,

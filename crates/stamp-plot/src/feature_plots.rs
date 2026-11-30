@@ -157,6 +157,58 @@ impl FeatureData {
     }
 }
 
+/// What the error bar on the average of a group spans, either side of the
+/// average.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum AverageError {
+    /// No error bar.
+    #[default]
+    None,
+    /// The standard deviation of the group's samples: how much they vary.
+    StdDev,
+    /// The standard error of the mean: how well the average is known.
+    StdError,
+    /// The 95% confidence interval of the mean (Student's t).
+    Ci95,
+}
+
+impl AverageError {
+    pub const ALL: [AverageError; 4] = [
+        AverageError::None,
+        AverageError::StdDev,
+        AverageError::StdError,
+        AverageError::Ci95,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            AverageError::None => "None",
+            AverageError::StdDev => "Standard deviation",
+            AverageError::StdError => "Standard error of the mean",
+            AverageError::Ci95 => "95% confidence interval",
+        }
+    }
+
+    /// How far the bar reaches either side of the mean of `values`; none
+    /// for fewer than two values, which have no spread.
+    pub fn half_width(self, values: &[f64]) -> Option<f64> {
+        let n = values.len() as f64;
+        if self == AverageError::None || values.len() < 2 {
+            return None;
+        }
+        let mean = values.iter().sum::<f64>() / n;
+        let variance = values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0);
+        let std_dev = variance.sqrt();
+        let std_error = std_dev / n.sqrt();
+        Some(match self {
+            AverageError::None => return None,
+            AverageError::StdDev => std_dev,
+            AverageError::StdError => std_error,
+            AverageError::Ci95 => stamp_core::stats::dist::t_isf(0.025, n - 1.0) * std_error,
+        })
+    }
+}
+
 /// Appearance of the bar plot. Lengths are in inches.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -166,6 +218,9 @@ pub struct BarOptions {
     pub height: f64,
     /// Draw a line at the mean of each group.
     pub show_averages: bool,
+    /// The error bar drawn on each group's average, when averages are
+    /// shown.
+    pub average_error: AverageError,
     pub show_p_value: bool,
     pub legend: LegendPosition,
     pub truncate_labels: Option<usize>,
@@ -188,6 +243,7 @@ impl Default for BarOptions {
             column_width: 0.2,
             height: 6.0,
             show_averages: true,
+            average_error: AverageError::None,
             show_p_value: true,
             legend: LegendPosition::None,
             truncate_labels: Some(50),
@@ -224,16 +280,37 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
         .collect();
     let num_samples = sample_labels.len() as f64;
 
+    // The mean of each group and how far its error bar reaches either
+    // side, where one is drawn.
+    let errors: Vec<Option<(f64, f64)>> = data
+        .groups
+        .iter()
+        .map(|g| {
+            let shown = options.show_averages && !g.values.is_empty();
+            let half = options
+                .average_error
+                .half_width(&g.values)
+                .filter(|_| shown)?;
+            let mean = g.values.iter().sum::<f64>() / g.values.len() as f64;
+            Some((mean, half))
+        })
+        .collect();
+    // The axis reaches the top of the highest error bar.
+    let error_tops = errors.iter().flatten().map(|(mean, half)| mean + half);
     let axis = if options.log_scale {
         crate::multi_box::ValueAxis::new(
-            data.groups.iter().flat_map(|g| g.values.iter().copied()),
+            data.groups
+                .iter()
+                .flat_map(|g| g.values.iter().copied())
+                .chain(error_tops.clone()),
             true,
         )
     } else {
         None
     };
     let axis = axis.unwrap_or_else(|| {
-        let ticks = Ticks::covering(0.0, data.max_value().max(f64::MIN_POSITIVE));
+        let highest = error_tops.clone().fold(data.max_value(), f64::max);
+        let ticks = Ticks::covering(0.0, highest.max(f64::MIN_POSITIVE));
         crate::multi_box::ValueAxis {
             min: ticks.min,
             max: ticks.max,
@@ -323,8 +400,21 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
     let outline = Stroke::solid(Color::BLACK, 1.0);
     let mut x_ticks = Vec::new();
     let mut column_index = 0usize;
-    for group in &data.groups {
+    // The error bars are drawn over the bars, once those are down.
+    let mut error_bars: Vec<(f64, f64, f64)> = Vec::new();
+    for (group, error) in data.groups.iter().zip(&errors) {
         let group_left = frame.left + column * column_index as f64;
+        if let Some((mean, half)) = error {
+            let middle = group_left + column * group.values.len() as f64 / 2.0;
+            // A bar cannot go below zero, nor below a logarithmic axis.
+            let low = mean - half;
+            let bottom = if low <= 0.0 || (axis.log && low < axis.min) {
+                frame.bottom
+            } else {
+                y.map(axis.coord(low))
+            };
+            error_bars.push((middle, y.map(axis.coord(mean + half)), bottom));
+        }
         if options.show_averages {
             let mean = group.values.iter().sum::<f64>() / group.values.len() as f64;
             let right = group_left + column * group.values.len() as f64;
@@ -365,6 +455,15 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
                 ),
             );
             column_index += 1;
+        }
+    }
+    let cap = (bar_width / 2.0).clamp(2.0, 5.0);
+    for (x, top, bottom) in error_bars {
+        let stroke = Stroke::solid(Color::BLACK, 1.0);
+        figure.line(&[(x, top), (x, bottom)], stroke);
+        figure.line(&[(x - cap, top), (x + cap, top)], stroke);
+        if bottom < frame.bottom {
+            figure.line(&[(x - cap, bottom), (x + cap, bottom)], stroke);
         }
     }
 
@@ -641,6 +740,69 @@ mod tests {
             value_label: None,
             paired: false,
         }
+    }
+
+    /// The error bar on a group's average, against R: for 1, 2, 4, 7, 11,
+    /// `sd(x)` is 4.062019, `sd(x)/sqrt(5)` 1.816590 and
+    /// `qt(0.975, 4) * sd(x)/sqrt(5)` 5.043663.
+    #[test]
+    fn average_error_bars_have_the_standard_lengths() {
+        let values = [1.0, 2.0, 4.0, 7.0, 11.0];
+        let close = |error: AverageError, want: f64| {
+            let got = error.half_width(&values).unwrap();
+            assert!((got - want).abs() < 1e-6, "{error:?}: {got} for {want}");
+        };
+        close(AverageError::StdDev, 4.062019);
+        close(AverageError::StdError, 1.816590);
+        close(AverageError::Ci95, 5.043663);
+        assert_eq!(AverageError::None.half_width(&values), None);
+        // One sample has no spread.
+        assert_eq!(AverageError::StdDev.half_width(&[3.0]), None);
+    }
+
+    #[test]
+    fn bar_plot_draws_an_error_bar_on_each_average() {
+        let lines = |figure: &Figure| {
+            figure
+                .shapes
+                .iter()
+                .filter(|s| matches!(s, Shape::Line { stroke, .. } if stroke.color == Color::BLACK && stroke.width == 1.0))
+                .count()
+        };
+        let plain = bar_plot(&data(), &BarOptions::default());
+        let options = BarOptions {
+            average_error: AverageError::Ci95,
+            ..BarOptions::default()
+        };
+        let with_bars = bar_plot(&data(), &options);
+        // A stem and two caps for each of the two groups.
+        assert_eq!(lines(&with_bars), lines(&plain) + 6);
+        // No average, no error bar.
+        let hidden = BarOptions {
+            show_averages: false,
+            ..options.clone()
+        };
+        assert_eq!(lines(&bar_plot(&data(), &hidden)), lines(&plain));
+        // The axis grows to hold the highest bar: the Obese samples are 30
+        // and 34, and the 95% interval of their mean reaches 57.4.
+        assert!(
+            texts(&with_bars).iter().any(|t| t == "60"),
+            "{:?}",
+            texts(&with_bars)
+        );
+        assert!(!texts(&plain).iter().any(|t| t == "60"));
+        // A logarithmic axis takes them too; a bar that would pass below
+        // the axis stops there, without its lower cap.
+        let plain_log = BarOptions {
+            log_scale: true,
+            ..BarOptions::default()
+        };
+        let log = BarOptions {
+            log_scale: true,
+            ..options
+        };
+        let added = lines(&bar_plot(&data(), &log)) - lines(&bar_plot(&data(), &plain_log));
+        assert!((4..=6).contains(&added), "{added}");
     }
 
     fn texts(figure: &Figure) -> Vec<String> {

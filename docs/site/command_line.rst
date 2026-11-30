@@ -685,6 +685,10 @@ axis, with every sample as a point, the groups ordered by their median::
 ``--bar-labels {samples,groups,none}``
    The names beneath the bars of the bar plot: each sample (default), each
    group (once, beneath its bars) or none.
+``--bar-error {none,std-dev,std-error,ci95}``
+   The error bar drawn on each group's average in the bar plot: the standard
+   deviation of the group's samples, the standard error of the mean or the
+   95% confidence interval of the mean (default none).
 ``--bar-width PERCENT``
    The width of each bar of the bar plot, as a percentage of its sample's
    column (default 45; 100 leaves no space between bars).

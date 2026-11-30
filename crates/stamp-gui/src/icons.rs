@@ -44,9 +44,10 @@ pub const COPY: &str = "\u{E1CA}";
 pub const MAGNIFYING_GLASS: &str = "\u{E30C}";
 pub const BOOK_OPEN: &str = "\u{E0E6}";
 pub const CHATS: &str = "\u{E17C}";
+pub const DOTS_SIX_VERTICAL: &str = "\u{EAE2}";
 
 /// Every icon, for checking that the font has them all.
-pub const ALL: [&str; 32] = [
+pub const ALL: [&str; 33] = [
     FOLDER_OPEN,
     FILE,
     TAG,
@@ -79,6 +80,7 @@ pub const ALL: [&str; 32] = [
     MAGNIFYING_GLASS,
     BOOK_OPEN,
     CHATS,
+    DOTS_SIX_VERTICAL,
 ];
 
 /// The text of a menu item: an icon, then its label.

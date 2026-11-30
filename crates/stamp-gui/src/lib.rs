@@ -15,6 +15,7 @@ pub mod plots;
 pub mod profile_table;
 pub mod select_features;
 pub mod session;
+pub mod session_file;
 pub mod theme;
 pub mod wizard;
 pub mod wizard_ui;

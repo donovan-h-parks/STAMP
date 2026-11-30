@@ -30,7 +30,12 @@ click a tab to bring it to the front.
   of its samples is switched on. A group with a single sample is ticked, but
   the multiple-group tests cannot use it: they leave it out and say so in
   the Statistics panel. Click a group's colour to change it; the colour is
-  used in every plot.
+  used in every plot. The groups are listed alphabetically; to put them in
+  another order (*low*, *medium*, *high*, say), drag a group by the handle
+  of six dots at the left of its row and let it go where the line shows.
+  Tables, legends and plots then list the groups in that order, each with
+  the colour it had. **Edit > Undo** puts the order back, and choosing
+  another group field starts alphabetically again.
 * **Sample filter** chooses the samples of every analysis by a metadata
   field: pick a field, then untick the values whose samples should be left
   out (each value is listed with its number of samples; *All* and *None*
@@ -271,6 +276,40 @@ STAMP remembers the arrangement from one run to the next.
 
    Configure plot in front on the left, and the results table along
    the bottom.
+
+Saving and loading a session
+----------------------------
+
+**File > Save session** writes everything about what you are doing to one
+file, a *STAMP session* (``.stm``): the profile and the metadata themselves,
+and the state of the window. **File > Load session** opens such a file and
+puts STAMP back as it was when the session was saved:
+
+* the data, with the samples switched off, the sample filter and the
+  treatment of unclassified features;
+* the kind of analysis, its groups or samples, the design (pairing,
+  *Adjust for*), the tests and their settings, the filters, and the
+  community and ANCOM settings;
+* the plot shown for each kind of analysis and every option of *Configure
+  plot*; the selected feature; group colours and the order of the groups;
+* the arrangement of the frames, which are shown and which tab is in front;
+  the colour scheme, the zoom and the other preferences; how each table is
+  sorted and searched.
+
+A session file does not depend on the files the data came from, so it can
+be moved to another computer or sent to a colleague. The results are not
+stored: STAMP runs the analyses again when the session is loaded, and they
+give the same values, because the seed of the random numbers is part of
+the session. Loading a session replaces whatever is loaded, and starts
+with nothing to undo.
+
+Not kept: plots sent to windows of their own, plots drawn by the assistant
+and the assistant's conversation, and the size and place of STAMP's window
+on the screen.
+
+A session file can also be opened from the command line: ``stamp
+my_analysis.stm``. It is gzip-compressed JSON. A session saved by a later
+version of STAMP than the one reading it is refused with a message.
 
 Saving plots
 ------------

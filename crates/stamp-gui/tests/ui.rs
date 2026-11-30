@@ -4734,7 +4734,6 @@ fn map_settings_dialog() {
         post_hoc_coverage: Some(0.95),
         lat_field: Some("Latitude".into()),
         lon_field: Some("Longitude".into()),
-        community: String::new(),
         ancom: String::new(),
     };
     let mut renderer = Renderer::new(420.0, 1010.0, 1.0);
@@ -6247,4 +6246,220 @@ fn the_help_menu_links_to_the_documentation_and_the_forum() {
     // Asking for a page is a request to the system, made without error.
     harness.app.open_documentation(&harness.renderer.ctx);
     harness.app.open_forum(&harness.renderer.ctx);
+}
+
+/// The groups can be put in another order, by dragging a group's handle
+/// in the group list: the analyses and plots list them in that order, and
+/// each group keeps its colour.
+#[test]
+fn groups_are_put_in_order_by_dragging() {
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.settle();
+    let alphabetical = harness.app.session.group_order();
+    assert_eq!(alphabetical[0], "Enterotype 1");
+    assert_eq!(alphabetical[4], "Infant");
+    let infant = harness.app.session.group_color("Infant");
+    let before = harness.screenshot("group_order_before");
+
+    harness.app.move_group("Infant", 0);
+    harness.settle();
+    let order = harness.app.session.group_order();
+    assert_eq!(order[0], "Infant");
+    assert_eq!(order[1], "Enterotype 1");
+    assert_eq!(harness.app.session.multi.active_groups[0], "Infant");
+    assert_eq!(harness.app.session.group_color("Infant"), infant);
+    let moved = harness.screenshot("group_order_moved");
+    assert!(
+        (0..before.pixels.len()).any(|i| before.pixels[i] != moved.pixels[i]),
+        "the window did not change"
+    );
+
+    // Edit > Undo puts the groups back.
+    assert!(harness.app.undo());
+    harness.settle();
+    assert_eq!(harness.app.session.group_order(), alphabetical);
+
+    // Drag the handle of the first group to below the third.
+    let handle = egui::pos2(29.0, 322.0);
+    let below_third = egui::pos2(29.0, 380.0);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    harness.renderer.move_pointer(handle);
+    let app = &mut harness.app;
+    harness.renderer.run(2, |ui| app.draw(ui));
+    let app = &mut harness.app;
+    harness
+        .renderer
+        .send_events(vec![button(handle, true)], |ui| app.draw(ui));
+    for step in 1..=6 {
+        let y = handle.y + (below_third.y - handle.y) * step as f32 / 6.0;
+        harness.renderer.move_pointer(egui::pos2(handle.x, y));
+        let app = &mut harness.app;
+        harness.renderer.run(1, |ui| app.draw(ui));
+    }
+    harness.screenshot("group_order_dragging");
+    let app = &mut harness.app;
+    harness
+        .renderer
+        .send_events(vec![button(below_third, false)], |ui| app.draw(ui));
+    harness.settle();
+    let dragged = harness.app.session.group_order();
+    assert_eq!(
+        dragged[..3],
+        ["Enterotype 2", "Enterotype 3", "Enterotype 1"],
+        "{dragged:?}"
+    );
+    harness.screenshot("group_order_dragged");
+
+    // Another group field starts in alphabetical order again.
+    harness.app.session.set_group_field("Nationality");
+    assert!(harness.app.session.chosen_group_order().is_empty());
+}
+
+/// File > Save session and Load session: a session file brings back the
+/// data, the analysis, the plot, the selected feature and the window as
+/// they were, in a window that had something else in it.
+#[test]
+fn a_saved_session_is_loaded_as_it_was() {
+    use stamp_gui::layout::{is_in_front, Frame};
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.settle();
+    // A state unlike the one data open with.
+    harness.app.session.set_group_field("Nationality");
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.settle();
+    let groups = harness.app.session.group_order();
+    let last = groups.last().unwrap().clone();
+    harness.app.move_group(&last, 0);
+    let pink = stamp_plot::Color::rgb(255, 0, 200);
+    harness.app.session.set_group_color(&last, pink);
+    harness.app.set_plot_kind(PlotKind::Box);
+    let mut settings = harness.app.plot_settings().clone();
+    settings.bar.average_error = stamp_plot::feature_plots::AverageError::Ci95;
+    settings.bar.height = 4.5;
+    harness.app.set_plot_settings(settings.clone());
+    harness.app.set_feature_search("bact");
+    harness.app.set_results_sample_columns(true);
+    harness.app.open_frame(Frame::ProfileTable);
+    harness.settle();
+    harness.app.select_feature("Bacteroidetes");
+    harness.settle();
+    let sample = harness.app.session.group_members(&groups[0])[0].clone();
+    harness
+        .app
+        .session
+        .set_samples_active(std::slice::from_ref(&sample), false);
+    harness.settle();
+
+    let bytes = harness.app.session_bytes().unwrap();
+    assert_eq!(harness.app.session_file_name(), "Enterotypes.profile.stm");
+    let before = harness.screenshot("session_saved");
+    let table = harness.app.results_table_headings();
+    let features = harness.app.feature_table();
+    let figure = harness.app.figure().clone();
+
+    // Another window, showing other data, set up differently.
+    let mut other = Harness::new();
+    other
+        .app
+        .load_example_data(stamp_gui::app::Example::GlacierFedStreams);
+    other.settle();
+    other.app.load_session(&other.renderer.ctx, &bytes).unwrap();
+    other.settle();
+    let app = &mut other.app;
+    assert_eq!(app.mode, Mode::MultipleGroups);
+    assert_eq!(app.plot_kind(), PlotKind::Box);
+    assert_eq!(app.session.profile_name, "Enterotypes.profile.spf");
+    assert_eq!(app.session.group_field.as_deref(), Some("Nationality"));
+    assert_eq!(app.session.group_order()[0], last);
+    assert_eq!(app.session.group_color(&last), pink);
+    assert_eq!(
+        app.session.selected_feature.as_deref(),
+        Some("Bacteroidetes")
+    );
+    assert_eq!(app.session.switched_off_samples(), [sample]);
+    assert_eq!(app.plot_settings(), &settings);
+    assert!(app.frame_shown(Frame::ProfileTable));
+    assert!(is_in_front(app.layout(), Frame::ProfileTable));
+    assert_eq!(app.results_table_headings(), table);
+    assert_eq!(app.feature_table(), features);
+    assert_eq!(app.figure(), &figure, "the plot is the same");
+    assert!(!app.can_undo(), "a session starts with nothing to undo");
+    let after = other.screenshot("session_loaded");
+    let differing = (0..before.pixels.len())
+        .filter(|&i| before.pixels[i] != after.pixels[i])
+        .count();
+    assert_eq!(differing, 0, "the window is not as it was saved");
+
+    // Saved again, it is the same session.
+    let again = other.app.session_bytes().unwrap();
+    let json = |bytes: &[u8]| -> serde_json::Value {
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&stamp_core::text::decompress(bytes).unwrap()).unwrap();
+        // The hidden frames are a set, written in no particular order.
+        let hidden = &mut value["state"]["saved"]["layout"]["tiles"]["invisible"];
+        hidden
+            .as_array_mut()
+            .unwrap()
+            .sort_by_key(|tile| tile.as_u64());
+        value
+    };
+    let (first, second) = (json(&bytes), json(&again));
+    for (key, value) in first["state"].as_object().unwrap() {
+        assert_eq!(value, &second["state"][key], "{key} differs");
+    }
+    assert_eq!(first, second);
+
+    // A file that is not a session changes nothing and says so.
+    let file = stamp_gui::platform::OpenedFile {
+        name: "notes.stm".to_string(),
+        bytes: b"not a session".to_vec(),
+    };
+    other.app.open_session_file(&other.renderer.ctx, &file);
+    assert_eq!(other.app.session.profile_name, "Enterotypes.profile.spf");
+    assert!(other
+        .app
+        .notice()
+        .unwrap()
+        .contains("not a STAMP session file"));
+}
+
+/// A session keeps the design too: the pairing, the sample filter and the
+/// treatment of unclassified features.
+#[test]
+fn a_session_keeps_the_design_and_the_sample_filter() {
+    let mut harness = Harness::new();
+    harness
+        .app
+        .load_example_data(stamp_gui::app::Example::GlacierFedStreams);
+    harness.settle();
+    harness.app.set_pair_field(Mode::TwoGroups, Some("Glacier"));
+    harness.app.session.unclassified = stamp_core::Unclassified::Remove;
+    harness.app.session.invalidate_all();
+    let field = harness.app.session.group_field.clone().unwrap();
+    let values = harness.app.session.group_order();
+    harness
+        .app
+        .set_sample_filter(Some((field.as_str(), &values[..1])));
+    harness.settle();
+    let filter = harness.app.session.sample_filter();
+    assert!(filter.is_some());
+    let bytes = harness.app.session_bytes().unwrap();
+    let figure = harness.app.figure().clone();
+
+    let mut other = Harness::enterotypes();
+    other.settle();
+    other.app.load_session(&other.renderer.ctx, &bytes).unwrap();
+    other.settle();
+    let session = &other.app.session;
+    assert_eq!(session.groups.pair_field.as_deref(), Some("Glacier"));
+    assert_eq!(session.unclassified, stamp_core::Unclassified::Remove);
+    assert_eq!(session.sample_filter(), filter);
+    assert_eq!(other.app.figure(), &figure);
 }

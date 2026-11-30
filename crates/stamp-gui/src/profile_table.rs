@@ -9,7 +9,9 @@ use stamp_core::profile::Unclassified;
 use stamp_core::profile_tree::ProfileTree;
 
 /// What the cells of the table show.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
 pub enum CellValues {
     /// The feature as a percentage of its parent category in the sample:
     /// the relative frequency the tests of groups compare.

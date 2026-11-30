@@ -549,7 +549,7 @@ impl CellKey {
 
 /// The column a table is sorted by, chosen by clicking its heading.
 /// Clicking the same heading again reverses the order.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SortState {
     column: Option<usize>,
     descending: bool,
@@ -652,7 +652,7 @@ fn section(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
 
 /// A sequence-count filter as the user set it: whether it is on, its kind
 /// (an index into the kinds offered) and its one or two thresholds.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct CountFilterUi {
     enabled: bool,
     kind: usize,
@@ -768,7 +768,7 @@ fn starting_filters() -> [FilterUi; 4] {
 }
 
 /// The user's filter settings, kept even while a filter is switched off.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct FilterUi {
     p_enabled: bool,
     p_value: f64,
@@ -1142,7 +1142,7 @@ const STORAGE_KEY: &str = "stamp";
 
 /// The features chosen by hand for one kind of analysis ("Select specific
 /// features"). The choice is kept while it is switched off.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct SelectionUi {
     enabled: bool,
     /// `None` until features have been chosen: every feature is selected.
@@ -1151,7 +1151,7 @@ struct SelectionUi {
 
 /// The rule in the metadata table for switching samples on or off: add or
 /// remove all samples whose `field` stands in `relation` to `value`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct MetadataFilterUi {
     add: bool,
     field: String,
@@ -1340,6 +1340,10 @@ pub struct StampApp {
     feature_search: String,
     /// Whether the Results table shows the columns of each sample.
     results_sample_columns: bool,
+    /// Counts the profiles loaded. The tables are named with it, so that
+    /// the widths of their columns start afresh with each profile rather
+    /// than staying as wide as the last one needed.
+    table_epoch: u64,
     /// A frame to bring to the front of its tabs when the frames are next
     /// drawn (the layout is out of reach while they are being drawn).
     front_wanted: Option<Frame>,
@@ -1364,6 +1368,7 @@ struct AssistantSnapshot {
     filters: [FilterUi; 4],
     analysis: AnalysisSettings,
     group_colors: std::collections::HashMap<String, stamp_plot::Color>,
+    group_order: Vec<String>,
     other_samples_color: stamp_plot::Color,
     switched_off: Vec<String>,
     custom_plots: Vec<std::sync::Arc<crate::plots::CustomPlot>>,
@@ -1380,6 +1385,7 @@ impl AssistantSnapshot {
             && self.filters == other.filters
             && self.analysis == other.analysis
             && self.group_colors == other.group_colors
+            && self.group_order == other.group_order
             && self.other_samples_color == other.other_samples_color
             && self.switched_off == other.switched_off
             && self.shown_custom == other.shown_custom
@@ -1424,7 +1430,7 @@ pub const ABOUT_AUTHORS: &str = "Donovan Parks and Pierre-Alain Chaumeil";
 const UNDO_MERGE_SECONDS: f64 = 0.75;
 
 /// The settings of the analyses that the assistant can change.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct AnalysisSettings {
     profile_level: String,
     parent_level: Option<String>,
@@ -1521,6 +1527,47 @@ impl AnalysisSettings {
         ] = self.adjust_for;
         session.community = self.community;
     }
+}
+
+/// The state of the window kept in a session file
+/// ([`crate::session_file`]), beside the data: everything needed to show
+/// the window as it was.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SessionState {
+    /// The arrangement of the window, the preferences and the settings of
+    /// the plots.
+    saved: Saved,
+    mode: Mode,
+    plot_kinds: [PlotKind; 4],
+    selected_feature: Option<String>,
+    filters: [FilterUi; 4],
+    selections: [SelectionUi; 4],
+    analysis: AnalysisSettings,
+    unclassified: stamp_core::Unclassified,
+    group_colors: std::collections::HashMap<String, stamp_plot::Color>,
+    group_order: Vec<String>,
+    switched_off: Vec<String>,
+    sample_filter: Option<(String, Vec<String>)>,
+    show_community_table: bool,
+    show_ancom_table: bool,
+    ancom_requested: [bool; 4],
+    show_only_active_features: bool,
+    results_only_active: bool,
+    results_sample_columns: bool,
+    feature_sort: SortState,
+    table_sort: SortState,
+    metadata_sort: SortState,
+    community_sort: SortState,
+    ancom_sort: SortState,
+    feature_search: String,
+    profile_table_values: CellValues,
+    profile_table_only_active: bool,
+    profile_table_levels: bool,
+    profile_table_sort: SortState,
+    profile_table_search: String,
+    metadata_filter: MetadataFilterUi,
+    highlight_level: Option<String>,
+    highlight_value: String,
 }
 
 /// Most changes by the assistant that can be undone.
@@ -1634,6 +1681,7 @@ impl StampApp {
             history: History::default(),
             feature_search: String::new(),
             results_sample_columns: false,
+            table_epoch: 0,
             front_wanted: None,
             wizard_before: None,
             scroll_to_selected: std::cell::Cell::new(false),
@@ -2527,6 +2575,164 @@ impl StampApp {
         ctx.open_url(egui::OpenUrl::new_tab(FORUM_URL));
     }
 
+    /// The session as the bytes of a STAMP session file: the profile, the
+    /// metadata and the state of the window.
+    pub fn session_bytes(&self) -> Result<Vec<u8>, String> {
+        let tree = self
+            .session
+            .tree
+            .as_ref()
+            .ok_or("Load a profile before saving a session.")?;
+        let metadata = self
+            .session
+            .metadata
+            .as_ref()
+            .map(|m| (self.session.metadata_name.as_str(), m));
+        let state = SessionState {
+            saved: self.saved(),
+            mode: self.mode,
+            plot_kinds: self.plot_kinds,
+            selected_feature: self.session.selected_feature.clone(),
+            filters: self.filters.clone(),
+            selections: self.selections.clone(),
+            analysis: AnalysisSettings::of(&self.session),
+            unclassified: self.session.unclassified,
+            group_colors: self.session.chosen_group_colors(),
+            group_order: self.session.chosen_group_order(),
+            switched_off: self.session.switched_off_samples(),
+            sample_filter: self.session.sample_filter(),
+            show_community_table: self.show_community_table,
+            show_ancom_table: self.show_ancom_table,
+            ancom_requested: self.ancom_requested,
+            show_only_active_features: self.show_only_active_features,
+            results_only_active: self.results_only_active,
+            results_sample_columns: self.results_sample_columns,
+            feature_sort: self.feature_sort,
+            table_sort: self.table_sort,
+            metadata_sort: self.metadata_sort,
+            community_sort: self.community_sort,
+            ancom_sort: self.ancom_sort,
+            feature_search: self.feature_search.clone(),
+            profile_table_values: self.profile_table_values,
+            profile_table_only_active: self.profile_table_only_active,
+            profile_table_levels: self.profile_table_levels,
+            profile_table_sort: self.profile_table_sort,
+            profile_table_search: self.profile_table_search.clone(),
+            metadata_filter: self.metadata_filter.clone(),
+            highlight_level: self.highlight_level.clone(),
+            highlight_value: self.highlight_value.clone(),
+        };
+        let file = crate::session_file::SessionFile::new(
+            (self.session.profile_name.as_str(), tree),
+            metadata,
+            state,
+        );
+        crate::session_file::encode(&file)
+    }
+
+    /// The name a session file is given to begin with: that of the profile,
+    /// with the extension of a session.
+    pub fn session_file_name(&self) -> String {
+        let name = self.session.profile_name.as_str();
+        let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+        let stem = if stem.is_empty() { "session" } else { stem };
+        format!("{stem}.{}", crate::session_file::EXTENSION)
+    }
+
+    /// Save the session through the save dialog, as File > Save session
+    /// does.
+    pub fn save_session(&mut self, ctx: &egui::Context) {
+        match self.session_bytes() {
+            Ok(bytes) => self.platform.request(
+                Request::Save {
+                    name: self.session_file_name(),
+                    bytes,
+                },
+                ctx,
+            ),
+            Err(message) => self.notice = Some(message),
+        }
+    }
+
+    /// Open a session file that has been chosen, or say why it cannot be.
+    pub fn open_session_file(&mut self, ctx: &egui::Context, file: &OpenedFile) {
+        if let Err(message) = self.load_session(ctx, &file.bytes) {
+            self.notice = Some(format!("Could not load {}:\n{message}", file.name));
+        }
+    }
+
+    /// Replace what is loaded by the session in `bytes` (a STAMP session
+    /// file): its data, then the analysis, the plot and the window as they
+    /// were when it was saved. Nothing changes if the file cannot be read.
+    pub fn load_session(&mut self, ctx: &egui::Context, bytes: &[u8]) -> Result<(), String> {
+        let file: crate::session_file::SessionFile<SessionState> =
+            crate::session_file::decode(bytes)?;
+        let tree = stamp_core::ProfileTree::read(&file.profile)
+            .map_err(|e| format!("The profile of the session could not be read: {e}"))?;
+        if let Some(text) = &file.metadata {
+            // Checked before anything is replaced.
+            stamp_core::Metadata::read(text, &tree)
+                .map_err(|e| format!("The metadata of the session could not be read: {e}"))?;
+        }
+        self.loading = None;
+        self.pending_metadata = None;
+        self.use_profile(&file.profile_name, Ok(tree));
+        if let Some(text) = &file.metadata {
+            self.use_metadata(&file.metadata_name, text)?;
+        }
+        // What the metadata file had to say was said when it was loaded.
+        self.notice = None;
+
+        let state = file.state;
+        self.restore(ctx, state.saved);
+        self.session.unclassified = state.unclassified;
+        if let Some((field, values)) = &state.sample_filter {
+            self.set_sample_filter(Some((field.as_str(), values.as_slice())));
+        }
+        self.restore_snapshot(AssistantSnapshot {
+            mode: state.mode,
+            plot_kinds: state.plot_kinds,
+            plot_settings: self.plot_settings.clone(),
+            selected_feature: state.selected_feature,
+            filters: state.filters,
+            analysis: state.analysis,
+            group_colors: state.group_colors,
+            group_order: state.group_order,
+            other_samples_color: self.session.other_samples_color,
+            switched_off: state.switched_off,
+            custom_plots: Vec::new(),
+            shown_custom: 0,
+        });
+        self.selections = state.selections;
+        self.show_community_table = state.show_community_table;
+        self.show_ancom_table = state.show_ancom_table;
+        self.ancom_requested = state.ancom_requested;
+        self.show_only_active_features = state.show_only_active_features;
+        self.results_only_active = state.results_only_active;
+        self.results_sample_columns = state.results_sample_columns;
+        self.feature_sort = state.feature_sort;
+        self.table_sort = state.table_sort;
+        self.metadata_sort = state.metadata_sort;
+        self.community_sort = state.community_sort;
+        self.ancom_sort = state.ancom_sort;
+        self.feature_search = state.feature_search;
+        self.profile_table_values = state.profile_table_values;
+        self.profile_table_only_active = state.profile_table_only_active;
+        self.profile_table_levels = state.profile_table_levels;
+        self.profile_table_sort = state.profile_table_sort;
+        self.profile_table_search = state.profile_table_search;
+        self.metadata_filter = state.metadata_filter;
+        self.highlight_level = state.highlight_level;
+        self.highlight_value = state.highlight_value;
+        // A session starts with nothing to undo.
+        self.assistant_undo.clear();
+        self.history = History::default();
+        self.session.invalidate_all();
+        self.apply_filters();
+        self.view_dirty = true;
+        Ok(())
+    }
+
     /// Show the About window, as Help > About STAMP does.
     pub fn show_about_window(&mut self) {
         self.show_about = true;
@@ -2853,6 +3059,7 @@ impl StampApp {
             filters: self.filters.clone(),
             analysis: AnalysisSettings::of(&self.session),
             group_colors: self.session.chosen_group_colors(),
+            group_order: self.session.chosen_group_order(),
             other_samples_color: self.session.other_samples_color,
             switched_off: self.session.switched_off_samples(),
             custom_plots: self.session.custom_plots.clone(),
@@ -2970,6 +3177,7 @@ impl StampApp {
         }
         self.filters = snapshot.filters;
         self.session.set_chosen_group_colors(snapshot.group_colors);
+        self.session.set_group_order(snapshot.group_order);
         self.session
             .set_switched_off_samples(&snapshot.switched_off);
         self.session.other_samples_color = snapshot.other_samples_color;
@@ -3392,6 +3600,7 @@ impl StampApp {
                 self.assistant_undo.clear();
                 self.history = History::default();
                 self.wizard_before = None;
+                self.table_epoch += 1;
                 self.filters = starting_filters();
                 self.selections = Default::default();
                 self.select_dialog = None;
@@ -3621,6 +3830,7 @@ impl StampApp {
                     }
                 }
                 Event::Metadata(file) => self.load_metadata(&file.name, &file.text()),
+                Event::Session(file) => self.open_session_file(ctx, &file),
                 Event::Converted { name, spf } => self.start_loading_text(name, spf),
                 Event::PlotImage(image) => ctx.copy_image(image),
                 Event::Failed(message) => self.notice = Some(message),
@@ -3713,7 +3923,6 @@ impl StampApp {
             post_hoc_coverage: Some(self.session.multi.post_hoc_coverage),
             lat_field: metadata.and_then(|m| stamp_plot::map_plot::coordinate_fields(m).0),
             lon_field: metadata.and_then(|m| stamp_plot::map_plot::coordinate_fields(m).1),
-            community: community_summary(&self.session.community),
             ancom: ancom_summary(&self.session.ancom),
         }
     }
@@ -4292,6 +4501,23 @@ impl StampApp {
                     }
                 });
                 ui.separator();
+                let load_session = item(icons::FOLDER_OPEN, "Load session...", None);
+                let load_session = ui.add(load_session).on_hover_text(
+                    "Open a STAMP session file (.stm): its data, with the analysis, the \
+                     plot and the window as they were when it was saved",
+                );
+                if load_session.clicked() {
+                    self.platform.request(Request::OpenSession, &ctx);
+                }
+                let save_session = item(icons::FLOPPY_DISK, "Save session...", None);
+                let save_session = ui.add_enabled(loaded, save_session).on_hover_text(
+                    "Save the data, the analysis, the plot and the arrangement of the \
+                         window in one STAMP session file (.stm)",
+                );
+                if save_session.clicked() {
+                    self.save_session(&ctx);
+                }
+                ui.separator();
                 ui.add_enabled_ui(loaded, |ui| {
                     ui.menu_button(icons::label(icons::FLOPPY_DISK, "Save plot as"), |ui| {
                         let png = item(icons::FILE_PNG, "PNG image", Some(&shortcut::SAVE_PLOT));
@@ -4647,6 +4873,11 @@ impl StampApp {
             return;
         };
         let names: Vec<String> = groups.names().map(str::to_string).collect();
+        // The rows of the list, and the row whose handle is being dragged
+        // (and whether it was let go this frame).
+        let mut rows: Vec<egui::Rect> = Vec::with_capacity(names.len());
+        let mut dragged: Option<usize> = None;
+        let mut dropped = false;
         for (index, name) in names.iter().enumerate() {
             let size = groups.samples(name).map_or(0, <[String]>::len);
             let position = self
@@ -4655,9 +4886,28 @@ impl StampApp {
                 .active_groups
                 .iter()
                 .position(|g| g == name);
-            ui.horizontal(|ui| {
-                // The swatch opens a colour picker for the group.
-                let color = self.session.group_color_at(name, index);
+            let row = ui.horizontal(|ui| {
+                // A handle to drag the group to another place in the list.
+                if names.len() > 1 {
+                    let grip = RichText::new(icons::DOTS_SIX_VERTICAL).weak();
+                    let handle = ui
+                        .add(
+                            egui::Label::new(grip)
+                                .selectable(false)
+                                .sense(egui::Sense::drag()),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::Grab)
+                        .on_hover_text("Drag to change the order of the groups");
+                    if handle.dragged() || handle.drag_stopped() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                        dragged = Some(index);
+                        dropped = handle.drag_stopped();
+                    }
+                }
+                // The swatch opens a colour picker for the group. A group
+                // keeps its colour wherever it is in the list.
+                let alphabetical = groups.alphabetical_position(name).unwrap_or(index);
+                let color = self.session.group_color_at(name, alphabetical);
                 let mut rgb = [color.r, color.g, color.b];
                 let picker = ui
                     .color_edit_button_srgb(&mut rgb)
@@ -4681,7 +4931,45 @@ impl StampApp {
                     self.session.set_group_ticked(name, active);
                 }
             });
+            rows.push(row.response.rect);
         }
+        // While a group is dragged, a line shows where it would go: before
+        // the first row whose middle is below the pointer.
+        let pointer = ui.ctx().pointer_interact_pos();
+        if let (Some(from), Some(pointer)) = (dragged, pointer) {
+            let slot = rows.iter().filter(|r| r.center().y < pointer.y).count();
+            let y = match slot {
+                0 => rows[0].top(),
+                s if s == rows.len() => rows[s - 1].bottom(),
+                s => (rows[s - 1].bottom() + rows[s].top()) / 2.0,
+            };
+            let left = rows[from].left();
+            let right = rows.iter().map(|r| r.right()).fold(left + 120.0, f32::max);
+            let visuals = ui.visuals();
+            ui.painter().rect_filled(
+                rows[from],
+                2.0,
+                visuals.selection.bg_fill.gamma_multiply(0.35),
+            );
+            ui.painter().hline(
+                left..=right,
+                y,
+                egui::Stroke::new(2.0, visuals.selection.stroke.color),
+            );
+            if dropped {
+                // The place it takes once it has left its own.
+                let to = if slot > from { slot - 1 } else { slot };
+                if to != from {
+                    self.session.move_group(&names[from], to);
+                }
+            }
+        }
+    }
+
+    /// Move a group to `position` (from zero) in the list of groups, as
+    /// dragging its handle there does.
+    pub fn move_group(&mut self, group: &str, position: usize) {
+        self.session.move_group(group, position);
     }
 
     /// The Sample filter: a metadata field and the values whose samples
@@ -5000,7 +5288,7 @@ impl StampApp {
         let mut select = None;
         egui::ScrollArea::horizontal().show(ui, |ui| {
             TableBuilder::new(ui)
-                .id_salt("ancom-table")
+                .id_salt(("ancom-table", self.table_epoch))
                 .striped(true)
                 .sense(egui::Sense::click())
                 .columns(
@@ -5322,7 +5610,7 @@ impl StampApp {
         });
         egui::ScrollArea::horizontal().show(ui, |ui| {
             TableBuilder::new(ui)
-                .id_salt("community-table")
+                .id_salt(("community-table", self.table_epoch))
                 .striped(true)
                 .columns(
                     Column::auto().at_least(70.0).clip(true).resizable(true),
@@ -6304,7 +6592,7 @@ impl StampApp {
         });
         egui::ScrollArea::horizontal().show(ui, |ui| {
             TableBuilder::new(ui)
-                .id_salt("metadata-table")
+                .id_salt(("metadata-table", self.table_epoch))
                 .striped(true)
                 .column(Column::auto().at_least(150.0).resizable(true))
                 .columns(
@@ -6427,7 +6715,7 @@ impl StampApp {
         let mut select = None;
         egui::ScrollArea::horizontal().show(ui, |ui| {
             TableBuilder::new(ui)
-                .id_salt(("profile-table", levels))
+                .id_salt(("profile-table", levels, self.table_epoch))
                 .striped(true)
                 .sense(egui::Sense::click())
                 .columns(
@@ -6549,7 +6837,9 @@ impl StampApp {
         };
         let mut clicked = false;
         let table = egui::ScrollArea::horizontal().show(ui, |ui| {
-            let mut builder = TableBuilder::new(ui).id_salt("feature-table").striped(true);
+            let mut builder = TableBuilder::new(ui)
+                .id_salt(("feature-table", self.table_epoch))
+                .striped(true);
             if let Some((row, align)) = shown {
                 builder = builder.scroll_to_row(row, align);
             }
@@ -6780,7 +7070,9 @@ impl StampApp {
             }
             let mut clicked = false;
             let table = egui::ScrollArea::horizontal().show(ui, |ui| {
-                let mut builder = TableBuilder::new(ui).id_salt("results-table").striped(true);
+                let mut builder = TableBuilder::new(ui)
+                    .id_salt(("results-table", self.table_epoch))
+                    .striped(true);
                 if let Some(row) = moved {
                     builder = builder.scroll_to_row(row, None);
                 }

@@ -378,7 +378,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   signed-rank test or the paired t-test for two groups, the Friedman test
   for more. The section, the table ("Permuted within subjects") and the
   ordination plot say so, and the alpha diversity plot can join the two
-  samples of each pair (*Join paired samples with lines*, `--box-pairs`).
+  samples of each pair (*Join paired samples*, `--box-pairs`).
   In the glacier-fed stream example the two reaches of a stream differ in
   composition within streams (PERMANOVA p = 0.002) though not when
   permuted freely (p = 0.23). Command line: `stamp-cli community
@@ -467,6 +467,25 @@ Add an entry here whenever a feature is added that v2 did not have.
   to the front when it is already shown behind another tab (they did so
   only when it was hidden; `StampApp::open_frame`). The Profile section
   has a Profile table button in the same way.
+- **Sessions**: *File > Save session* writes the profile, the metadata and
+  the whole state of the window (analysis, design, filters, plots and
+  their options, selected feature, group colours and order, frames,
+  preferences, table sorting) to one `.stm` file; *File > Load session*,
+  or `stamp file.stm`, brings STAMP back exactly as it was. Results are
+  recomputed, identically, from the saved seed. `session_file.rs`;
+  `StampApp::session_bytes`, `load_session`. Column widths of the tables
+  now start afresh with each profile loaded.
+- **Error bars on the group averages of the bar plot**: *Error bar on
+  average* in Configure plot (`--bar-error`) draws the standard deviation,
+  the standard error of the mean or the 95% confidence interval of the mean
+  on each group's average line (`feature_plots::AverageError`).
+- **The groups can be put in any order.** Each row of the group list has
+  a handle to drag it by; a line shows where it will go. The
+  multiple-group analysis, its tables and every plot list the groups in
+  that order (v2 and earlier builds: always alphabetical), and a group
+  keeps its colour. Undo covers it; another group field starts
+  alphabetically (`Session::set_group_order`, `move_group`,
+  `Groups::in_order`). Not on the command line.
 - **Help > Documentation and Help > Forum** open the user guide
   (donovan-h-parks.github.io/STAMP) and the users' group
   (groups.google.com/g/stamp_help) in the web browser.
@@ -671,7 +690,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   end, coloured by the group in which the value is higher (grey for a tie);
   the tooltip between the boxes counts the pairs each way. It shows what
   the paired test tests, which two boxes cannot. Several features get a
-  panel each. *Configure plot > Samples > Join paired samples with lines*;
+  panel each. *Configure plot > Samples > Join paired samples*;
   command line: `--box-pairs`.
 - **Prevalence-abundance plot** (occupancy-abundance), for two groups and
   multiple groups: every feature placed by its mean relative abundance (log

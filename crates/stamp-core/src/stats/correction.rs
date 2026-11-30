@@ -3,7 +3,7 @@
 use super::StampRng;
 
 /// Multiple-comparison correction methods.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Correction {
     BenjaminiHochberg,
     Bonferroni,

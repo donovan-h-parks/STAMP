@@ -12,7 +12,7 @@ use crate::stats::adjusted::Covariates;
 /// those with "unclassified" in their name, whatever the case of the
 /// letters (see [`is_unclassified_feature`]). Every analysis and plot is
 /// given the profile this makes, so all of them treat such features alike.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Unclassified {
     /// Treat them like any other feature.
     Retain,
