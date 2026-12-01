@@ -6,7 +6,14 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-02).** Committed and pushed: the body text of the wizard's result
+**Idle (2026-12-02).** Committed and pushed: wizard result page: headings bold
+(drawn twice, the interface font has no bold), 2 points larger, with a line
+to the right edge (`section` in wizard_ui.rs); **the "Data used" rows no
+longer overlap** when the group tick boxes wrap: they were in an egui Grid,
+whose rows are one line high; now `data_row` lays each out with its own
+height. Test `the_wizard_result_page_holds_many_groups`.
+
+Before that, committed and pushed: the body text of the wizard's result
 page rewritten (76 of its texts, in the recommendation functions of
 wizard.rs): no second person ("Report ...", "the selected feature"),
 "the measurement" for the metadata value, permuting, proportion, variance

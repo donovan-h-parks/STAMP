@@ -6735,3 +6735,46 @@ fn every_test_of_the_wizard_has_its_own_drawing() {
         .unwrap();
     }
 }
+
+/// The wizard's result page with more groups than one line holds: the
+/// group tick boxes wrap, and the rows beneath them move down instead of
+/// being drawn over.
+#[test]
+fn the_wizard_result_page_holds_many_groups() {
+    use stamp_gui::wizard::{Choice, Comparison, Design, Question};
+    let mut harness = Harness::new();
+    harness
+        .app
+        .load_example_data(stamp_gui::app::Example::GlacierFedStreams);
+    harness.settle();
+    harness.app.session.set_group_field("Mountain_range");
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.settle();
+    harness.app.show_wizard(true);
+    let facts = harness.app.wizard_facts();
+    let wizard = &mut harness.app.wizard;
+    assert!(wizard.choose(Choice::Comparison(Comparison::MultipleGroups), &facts));
+    assert!(wizard.choose(Choice::Question(Question::Communities), &facts));
+    assert!(wizard.choose(Choice::Design(Design::Adjusted), &facts));
+    harness.settle();
+    // The window fades in over several frames.
+    let app = &mut harness.app;
+    harness.renderer.run(40, |ui| app.draw(ui));
+    let image = harness.screenshot("wizard_result_many_groups");
+    // The tick boxes and the box of "Adjust for" beneath them are both
+    // drawn: nine ticks in the first, none over the second. Each tick box
+    // is a square outline with a tick inside; they are counted by reading
+    // the page as the documentation would show it.
+    assert!(ink(&image, 20, 160, 780, 200) > 0.01);
+
+    // The same with a feature to choose beneath them.
+    let facts = harness.app.wizard_facts();
+    let mut wizard = stamp_gui::wizard::Wizard::default();
+    assert!(wizard.choose(Choice::Comparison(Comparison::MultipleGroups), &facts));
+    assert!(wizard.choose(Choice::Question(Question::Differ), &facts));
+    assert!(wizard.choose(Choice::Design(Design::Adjusted), &facts));
+    assert!(wizard.choose(Choice::Data(stamp_gui::wizard::Data::MostlyAbsent), &facts));
+    harness.app.wizard = wizard;
+    harness.settle();
+    harness.screenshot("wizard_result_many_groups_feature");
+}

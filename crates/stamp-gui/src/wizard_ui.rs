@@ -792,107 +792,139 @@ const DATA_ROWS: [&str; 5] = [
 fn data_used(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts, mode: Mode, one_feature: bool) {
     let comparison = app.wizard.comparison;
     let matched = app.wizard.design == Some(Design::Matched);
+    let adjusted = app.wizard.design == Some(Design::Adjusted);
+    let feature = one_feature && !facts.features.is_empty();
     section(ui, "Data used");
-    egui::Grid::new("wizard-data")
-        .num_columns(2)
-        .spacing([12.0, 3.0])
-        .show(ui, |ui| {
-            match mode {
-                Mode::TwoSamples => {
-                    let names = active_samples(app);
-                    let (first, second) = (
-                        app.session.samples.sample1.clone(),
-                        app.session.samples.sample2.clone(),
-                    );
-                    ui.weak("Sample 1:");
-                    let others: Vec<String> =
-                        names.iter().filter(|n| **n != second).cloned().collect();
-                    if let Some(chosen) = pick(ui, "wizard-sample1", &first, &others) {
-                        app.wizard_will_change();
-                        app.session.samples.sample1 = chosen;
-                        app.session.invalidate(Mode::TwoSamples);
-                    }
-                    ui.end_row();
-                    ui.weak("Sample 2:");
-                    let others: Vec<String> =
-                        names.iter().filter(|n| **n != first).cloned().collect();
-                    if let Some(chosen) = pick(ui, "wizard-sample2", &second, &others) {
-                        app.wizard_will_change();
-                        app.session.samples.sample2 = chosen;
-                        app.session.invalidate(Mode::TwoSamples);
-                    }
-                    ui.end_row();
+    // A row for each choice: its name, then its control. The names take
+    // the width of the longest of those shown, so that the controls line
+    // up; a control that wraps onto further lines (the group tick boxes)
+    // makes its own row taller without reaching into the next.
+    const PAIRED: &str = "Samples paired by:";
+    let mut labels: Vec<&str> = match mode {
+        Mode::TwoSamples => vec!["Sample 1:", "Sample 2:"],
+        Mode::TwoGroups => vec!["Group 1:", "Group 2:"],
+        Mode::MultipleGroups => vec!["Groups:"],
+        Mode::Correlation => vec!["Numeric field:"],
+    };
+    if matches!(mode, Mode::TwoGroups | Mode::MultipleGroups) {
+        if matched {
+            labels.push(PAIRED);
+        }
+        if adjusted {
+            labels.push("Adjust for:");
+        }
+    }
+    if feature {
+        labels.push("Feature:");
+    }
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let width = labels
+        .iter()
+        .map(|label| {
+            ui.painter()
+                .layout_no_wrap(label.to_string(), font.clone(), Color32::PLACEHOLDER)
+                .size()
+                .x
+        })
+        .fold(0.0, f32::max);
+    match mode {
+        Mode::TwoSamples => {
+            let names = active_samples(app);
+            let (first, second) = (
+                app.session.samples.sample1.clone(),
+                app.session.samples.sample2.clone(),
+            );
+            data_row(ui, width, "Sample 1:", |ui| {
+                let others: Vec<String> = names.iter().filter(|n| **n != second).cloned().collect();
+                if let Some(chosen) = pick(ui, "wizard-sample1", &first, &others) {
+                    app.wizard_will_change();
+                    app.session.samples.sample1 = chosen;
+                    app.session.invalidate(Mode::TwoSamples);
                 }
-                Mode::TwoGroups => {
-                    let Some((first, second)) = facts.two_groups.clone() else {
-                        return;
-                    };
-                    let names: Vec<String> = facts.groups.iter().map(|(n, _)| n.clone()).collect();
-                    ui.weak("Group 1:");
-                    let others: Vec<String> =
-                        names.iter().filter(|n| **n != second).cloned().collect();
-                    if let Some(chosen) = pick(ui, "wizard-group1", &first, &others) {
-                        app.wizard_will_change();
-                        app.session.groups.group1 = chosen;
-                        app.session.groups.group2 = Some(second.clone());
-                        app.session.invalidate(Mode::TwoGroups);
-                    }
-                    ui.end_row();
-                    ui.weak("Group 2:");
-                    let others: Vec<String> =
-                        names.iter().filter(|n| **n != first).cloned().collect();
-                    if let Some(chosen) = pick(ui, "wizard-group2", &second, &others) {
-                        app.wizard_will_change();
-                        app.session.groups.group2 = Some(chosen);
-                        app.session.invalidate(Mode::TwoGroups);
-                    }
-                    ui.end_row();
-                    if matched {
-                        subject_row(app, ui, facts, Comparison::TwoGroups, "Samples paired by:");
-                    }
-                    covariate_row(app, ui, facts);
+            });
+            data_row(ui, width, "Sample 2:", |ui| {
+                let others: Vec<String> = names.iter().filter(|n| **n != first).cloned().collect();
+                if let Some(chosen) = pick(ui, "wizard-sample2", &second, &others) {
+                    app.wizard_will_change();
+                    app.session.samples.sample2 = chosen;
+                    app.session.invalidate(Mode::TwoSamples);
                 }
-                Mode::MultipleGroups => {
-                    ui.weak("Groups:");
-                    group_ticks(app, ui, comparison);
-                    ui.end_row();
-                    if matched {
-                        subject_row(
-                            app,
-                            ui,
-                            facts,
-                            Comparison::MultipleGroups,
-                            "Samples paired by:",
-                        );
-                    }
-                    covariate_row(app, ui, facts);
+            });
+        }
+        Mode::TwoGroups => {
+            let Some((first, second)) = facts.two_groups.clone() else {
+                return;
+            };
+            let names: Vec<String> = facts.groups.iter().map(|(n, _)| n.clone()).collect();
+            data_row(ui, width, "Group 1:", |ui| {
+                let others: Vec<String> = names.iter().filter(|n| **n != second).cloned().collect();
+                if let Some(chosen) = pick(ui, "wizard-group1", &first, &others) {
+                    app.wizard_will_change();
+                    app.session.groups.group1 = chosen;
+                    app.session.groups.group2 = Some(second.clone());
+                    app.session.invalidate(Mode::TwoGroups);
                 }
-                Mode::Correlation => {
-                    ui.weak("Numeric field:");
-                    let field = app.session.correlation.field.clone().unwrap_or_default();
-                    if let Some(chosen) =
-                        pick(ui, "wizard-numeric-field", &field, &facts.numeric_fields)
-                    {
-                        app.wizard_will_change();
-                        app.session.correlation.field = Some(chosen);
-                        app.session.invalidate(Mode::Correlation);
-                    }
-                    ui.end_row();
+            });
+            data_row(ui, width, "Group 2:", |ui| {
+                let others: Vec<String> = names.iter().filter(|n| **n != first).cloned().collect();
+                if let Some(chosen) = pick(ui, "wizard-group2", &second, &others) {
+                    app.wizard_will_change();
+                    app.session.groups.group2 = Some(chosen);
+                    app.session.invalidate(Mode::TwoGroups);
                 }
+            });
+            if matched {
+                subject_row(app, ui, facts, Comparison::TwoGroups, width, PAIRED);
             }
-            if one_feature && !facts.features.is_empty() {
-                ui.weak("Feature:")
-                    .on_hover_text("The feature shown by the single-feature plots");
-                let feature = app.session.selected_feature.clone().unwrap_or_default();
+            covariate_row(app, ui, facts, width);
+        }
+        Mode::MultipleGroups => {
+            data_row(ui, width, "Groups:", |ui| group_ticks(app, ui, comparison));
+            if matched {
+                subject_row(app, ui, facts, Comparison::MultipleGroups, width, PAIRED);
+            }
+            covariate_row(app, ui, facts, width);
+        }
+        Mode::Correlation => {
+            data_row(ui, width, "Numeric field:", |ui| {
+                let field = app.session.correlation.field.clone().unwrap_or_default();
                 if let Some(chosen) =
-                    pick_searching(ui, "wizard-feature", &feature, &facts.features)
+                    pick(ui, "wizard-numeric-field", &field, &facts.numeric_fields)
                 {
                     app.wizard_will_change();
-                    app.select_feature(&chosen);
+                    app.session.correlation.field = Some(chosen);
+                    app.session.invalidate(Mode::Correlation);
                 }
-                ui.end_row();
+            });
+        }
+    }
+    if feature {
+        data_row(ui, width, "Feature:", |ui| {
+            let feature = app.session.selected_feature.clone().unwrap_or_default();
+            if let Some(chosen) = pick_searching(ui, "wizard-feature", &feature, &facts.features) {
+                app.wizard_will_change();
+                app.select_feature(&chosen);
             }
         });
+    }
+}
+
+/// A row of the data used: `label` in a column `width` wide, then its
+/// control in the rest of the line, on as many lines as it needs.
+fn data_row(ui: &mut egui::Ui, width: f32, label: &str, control: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        let height = ui.spacing().interact_size.y;
+        ui.allocate_ui_with_layout(
+            vec2(width, height),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_min_size(vec2(width, height));
+                ui.weak(label);
+            },
+        );
+        ui.vertical(control);
+    });
 }
 
 /// The samples the two-sample analysis can compare: those not switched off
@@ -958,18 +990,18 @@ fn group_ticks(app: &mut StampApp, ui: &mut egui::Ui, comparison: Option<Compari
 
 /// The fields an adjusted design is adjusted for, in the grid of the data
 /// used.
-fn covariate_row(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
+fn covariate_row(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts, width: f32) {
     if app.wizard.design != Some(Design::Adjusted) {
         return;
     }
-    ui.weak("Adjust for:");
-    crate::app::adjust_for_control(
-        ui,
-        "wizard-adjust-for-row",
-        &facts.covariate_fields,
-        &mut app.wizard.covariates,
-    );
-    ui.end_row();
+    data_row(ui, width, "Adjust for:", |ui| {
+        crate::app::adjust_for_control(
+            ui,
+            "wizard-adjust-for-row",
+            &facts.covariate_fields,
+            &mut app.wizard.covariates,
+        );
+    });
 }
 
 /// The field that pairs or matches the samples, among those that do.
@@ -978,6 +1010,7 @@ fn subject_row(
     ui: &mut egui::Ui,
     facts: &Facts,
     comparison: Comparison,
+    width: f32,
     label: &str,
 ) {
     let fields: Vec<String> = facts
@@ -985,12 +1018,12 @@ fn subject_row(
         .iter()
         .map(|(name, _)| name.clone())
         .collect();
-    ui.weak(label);
-    let field = app.wizard.subject_field.clone().unwrap_or_default();
-    if let Some(chosen) = pick(ui, "wizard-subject-row", &field, &fields) {
-        app.wizard.subject_field = Some(chosen);
-    }
-    ui.end_row();
+    data_row(ui, width, label, |ui| {
+        let field = app.wizard.subject_field.clone().unwrap_or_default();
+        if let Some(chosen) = pick(ui, "wizard-subject-row", &field, &fields) {
+            app.wizard.subject_field = Some(chosen);
+        }
+    });
 }
 
 /// A drop-down box of `options` showing `current`: the option chosen, if
@@ -1071,9 +1104,29 @@ fn pick_searching(
     chosen.filter(|option| option != current)
 }
 
+/// The heading of a part of the result page: bold, two points larger than
+/// the text beneath, with a line from it to the right edge of the window,
+/// level with the middle of the heading.
 fn section(ui: &mut egui::Ui, title: &str) {
-    ui.add_space(8.0);
-    ui.label(RichText::new(title).strong());
+    ui.add_space(10.0);
+    let size = egui::TextStyle::Body.resolve(ui.style()).size + 2.0;
+    let color = ui.visuals().strong_text_color();
+    let galley =
+        ui.painter()
+            .layout_no_wrap(title.to_string(), egui::FontId::proportional(size), color);
+    let (rect, _) =
+        ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y), Sense::hover());
+    let painter = ui.painter();
+    // The interface font has no bold: the heading is drawn twice, a
+    // fraction of a point apart, which thickens its strokes.
+    painter.galley(rect.min, galley.clone(), color);
+    painter.galley(rect.min + vec2(0.6, 0.0), galley.clone(), color);
+    painter.hline(
+        (rect.left() + galley.size().x + 8.0)..=rect.right(),
+        rect.center().y,
+        ui.visuals().widgets.noninteractive.bg_stroke,
+    );
+    ui.add_space(2.0);
 }
 
 /// How a drawing is made: the colour of its lines, and how much it is
