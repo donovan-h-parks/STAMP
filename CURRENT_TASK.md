@@ -6,7 +6,22 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-02).** Committed and pushed: the Statistics frame's sections are
+**Idle (2026-12-02).** Committed and pushed: the parts of the wizard's result
+page are collapsible panels (`section` in wizard_ui.rs is now a
+CollapsingHeader, open by default; the bold heading with a line is gone);
+a Metadata table button ends the Groups section of Profile and groups. Shorter
+labels: "Groups: N groups" in Design (multiple groups); the Community
+statistics correlation line without "(set in Feature statistics)"; the
+diversity result lines without the test's name in brackets. The Diversity
+test list names each choice by the test that runs for the design
+(`diversity_choices`, `diversity_test_name` in app.rs): adjusted, the
+stratified rank test or ordinal regression and the linear model; a measure
+that cannot be computed is named for the adjusted test too (core,
+community_analysis.rs). Test `diversity_tests_are_named_as_they_run`.
+The results of the community tests are in a collapsible "Results"
+sub-panel of Community statistics (open by default).
+
+Before that, committed and pushed: the Statistics frame's sections are
 Design (now also holding what is compared: `compared_rows`; shown for two
 samples too), Feature statistics, Feature filters and Community statistics
 (renamed; CHANGES #89). The app's and the guide's references to the old

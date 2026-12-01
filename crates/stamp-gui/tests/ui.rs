@@ -5142,6 +5142,13 @@ fn a_table_button_brings_its_table_to_the_front() {
     assert!(harness.app.frame_shown(Frame::ProfileTable));
     assert!(is_in_front(harness.app.layout(), Frame::ProfileTable));
     harness.screenshot("profile_table_button");
+    // The Metadata table, as its button at the foot of the Groups section
+    // opens it.
+    harness.app.open_frame(Frame::Metadata);
+    harness.settle();
+    assert!(harness.app.frame_shown(Frame::Metadata));
+    assert!(is_in_front(harness.app.layout(), Frame::Metadata));
+    harness.screenshot("metadata_table_button");
 }
 
 /// The search box of the Feature table shows the features whose name
@@ -6910,4 +6917,79 @@ fn ancom_runs_only_while_its_table_or_plot_is_shown() {
     harness.settle();
     assert_eq!(table(&harness), Some(first));
     harness.screenshot("ancom_plot_settings");
+}
+
+/// The diversity tests are listed under the names of the tests that run
+/// for the design, as the tests of the features are.
+#[test]
+fn diversity_tests_are_named_as_they_run() {
+    use stamp_gui::app::diversity_choices;
+    let names = |groups, paired, adjusting, stratified| -> Vec<String> {
+        diversity_choices(groups, paired, adjusting, stratified)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect()
+    };
+    // Different subjects, nothing adjusted for.
+    assert_eq!(
+        names(2, false, false, false),
+        [
+            "Mann-Whitney U test",
+            "t-test (equal variance)",
+            "Welch's t-test"
+        ]
+    );
+    assert_eq!(
+        names(4, false, false, false),
+        ["Kruskal-Wallis H-test", "ANOVA", "Welch's ANOVA"]
+    );
+    // Adjusted for other fields: no ANOVA, and the two tests of means are
+    // one linear model.
+    assert_eq!(
+        names(4, false, true, true),
+        ["Stratified Kruskal-Wallis test", "Linear model"]
+    );
+    assert_eq!(
+        names(4, false, true, false),
+        ["Ordinal regression", "Linear model"]
+    );
+    assert_eq!(
+        names(2, false, true, true),
+        ["Stratified Wilcoxon test", "Linear model"]
+    );
+    // Paired: the paired forms; matched groups have the one test.
+    assert_eq!(
+        names(2, true, false, false),
+        ["Wilcoxon signed-rank test", "Paired t-test"]
+    );
+    assert_eq!(names(4, true, false, false), ["Friedman test"]);
+
+    // In the window: adjusting the glacier ranges for pH.
+    let mut harness = Harness::new();
+    harness
+        .app
+        .load_example_data(stamp_gui::app::Example::GlacierFedStreams);
+    harness.settle();
+    harness.app.session.set_group_field("Mountain_range");
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_adjust_for(Mode::MultipleGroups, &["pH"]);
+    harness.app.session.community.permutations = 99;
+    harness.settle();
+    harness.screenshot("diversity_test_adjusted");
+    let results = harness
+        .app
+        .session
+        .community_results(Mode::MultipleGroups)
+        .expect("the community tests");
+    // What ran is one of the names offered.
+    let offered = names(9, false, true, false);
+    for test in &results.diversity {
+        assert!(
+            offered
+                .iter()
+                .any(|name| test.test.starts_with(name.as_str())),
+            "{} is not among {offered:?}",
+            test.test
+        );
+    }
 }

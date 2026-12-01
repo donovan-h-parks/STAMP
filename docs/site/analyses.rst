@@ -312,15 +312,20 @@ Diversity test (two groups, multiple groups)
    t-test or ANOVA, or Welch's t-test or Welch's ANOVA. For paired samples
    the choice is between the Wilcoxon signed-rank test and the paired
    t-test (two groups); matched groups (three or more) have one test, the
-   Friedman test.
+   Friedman test. With *Adjust for* set, the choice is between the rank
+   test in its adjusted form (the stratified Wilcoxon or Kruskal-Wallis
+   test for one categorical field, ordinal regression otherwise) and the
+   linear model, which both tests of means become. The list always names
+   the tests that will run, as the test list of the features does.
 
 Correlation (correlation)
    Shows the correlation of the Mantel test and of each diversity measure
    with the numeric field. It is the one chosen for the features, under
-   Statistics, so that the features and the communities are tested the
+   Feature statistics, so that the features and the communities are tested the
    same way; change it there.
 
-Beneath the settings are the main results, a line each: for groups,
+Beneath the settings, under **Results** (which folds away), are the main
+results, a line each: for groups,
 PERMANOVA (with R²), ANOSIM and PERMDISP of all the groups, how many pairs
 of groups differ by pairwise PERMANOVA, and the test of each diversity
 measure; for a numeric field, the Mantel test and the correlation of each

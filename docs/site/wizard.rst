@@ -150,6 +150,8 @@ test, the plot), and gives:
   groups and, for a paired test, the field that pairs them; the groups
   compared (at least three) and, for matched groups, the field that names
   the subjects; or the numeric field the features are correlated with.
+  Each part of the page has a heading that folds it away, as the sections
+  of the Statistics frame do.
   With an adjusted design, **Adjust for** chooses the fields the test is
   adjusted for. Changing it here sets the analysis up again at once, as
   **Set up this analysis** does.

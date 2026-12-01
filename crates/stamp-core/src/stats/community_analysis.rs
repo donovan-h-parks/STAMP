@@ -348,13 +348,27 @@ pub fn diversity_test(
     if values.iter().any(|v| v.is_nan()) {
         result.test = match design {
             CommunityDesign::Groups { .. } => {
-                // The test that would have run, paired if the groups are.
+                // The test that would have run: paired if the groups are,
+                // and the adjusted method if there are covariates.
                 let groups = design.dense_groups().0.len();
                 match design.subjects() {
-                    Some(_) => settings.diversity_test.paired_name(groups),
-                    None => settings.diversity_test.name(groups),
+                    Some(_) => settings.diversity_test.paired_name(groups).to_string(),
+                    None if covariates.is_empty() => {
+                        settings.diversity_test.name(groups).to_string()
+                    }
+                    None => {
+                        let method = match settings.diversity_test {
+                            DiversityTest::Rank => AdjustedMethod::rank_based(
+                                covariates.strata().is_some(),
+                                groups == 2,
+                            ),
+                            DiversityTest::Means | DiversityTest::Welch => {
+                                AdjustedMethod::LinearModel
+                            }
+                        };
+                        covariates.adjustment(method).test_name()
+                    }
                 }
-                .to_string()
             }
             CommunityDesign::Numeric { .. } => settings.correlation.name().to_string(),
         };

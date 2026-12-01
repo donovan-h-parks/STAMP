@@ -1495,6 +1495,49 @@ pub const DOCUMENTATION_URL: &str = "https://donovan-h-parks.github.io/STAMP";
 /// The STAMP users' group, opened by Help > Forum.
 pub const FORUM_URL: &str = "https://groups.google.com/g/stamp_help";
 
+/// The name of the test a choice of diversity test runs for a design, as
+/// the test list of the features names its tests. Paired samples are
+/// compared within subjects (the paired forms, of which the two t-tests
+/// share one and matched groups have one); adjusted for other fields, the
+/// rank test becomes its stratified form or ordinal regression, and both
+/// tests of means the linear model.
+pub fn diversity_test_name(
+    test: DiversityTest,
+    groups: usize,
+    paired: bool,
+    adjusting: bool,
+    stratified: bool,
+) -> &'static str {
+    if paired {
+        test.paired_name(groups)
+    } else if adjusting {
+        match test {
+            DiversityTest::Rank => AdjustedMethod::rank_based(stratified, groups == 2).name(),
+            DiversityTest::Means | DiversityTest::Welch => AdjustedMethod::LinearModel.name(),
+        }
+    } else {
+        test.name(groups)
+    }
+}
+
+/// The diversity tests offered for a design, each under the name of the
+/// test it runs; choices that run the same test are listed once.
+pub fn diversity_choices(
+    groups: usize,
+    paired: bool,
+    adjusting: bool,
+    stratified: bool,
+) -> Vec<(DiversityTest, String)> {
+    let mut tests: Vec<(DiversityTest, String)> = Vec::new();
+    for test in DiversityTest::ALL {
+        let name = diversity_test_name(test, groups, paired, adjusting, stratified);
+        if tests.iter().all(|(_, listed)| listed != name) {
+            tests.push((test, name.to_string()));
+        }
+    }
+    tests
+}
+
 /// The tables of features, which go to the row of the selected feature
 /// together: places in `StampApp::scroll_to_selected`.
 pub const FEATURE_TABLE: usize = 0;
@@ -5010,7 +5053,19 @@ impl StampApp {
                 }
             }
         });
-        section(ui, "Groups", |ui| self.groups_section(ui));
+        section(ui, "Groups", |ui| {
+            self.groups_section(ui);
+            if self.session.metadata.is_some() {
+                ui.add_space(2.0);
+                if ui
+                    .button(icons::label(icons::ROWS, "Metadata table"))
+                    .on_hover_text("Every sample with its metadata; switch samples on or off there")
+                    .clicked()
+                {
+                    self.open_frame(Frame::Metadata);
+                }
+            }
+        });
     }
 
     fn profile_section(&mut self, ui: &mut egui::Ui) {
@@ -5717,8 +5772,10 @@ impl StampApp {
                 // The groups are those ticked in the group list.
                 let ticked = self.session.multi.active_groups.len();
                 ui.label("Groups:");
-                ui.weak(format!("the {ticked} ticked in Profile and groups"))
-                    .on_hover_text(self.session.multi.active_groups.join("\n"));
+                ui.weak(format!("{ticked} groups")).on_hover_text(format!(
+                    "The groups ticked in Profile and groups:\n{}",
+                    self.session.multi.active_groups.join("\n")
+                ));
                 ui.end_row();
             }
             Mode::Correlation => {
@@ -5747,6 +5804,8 @@ impl StampApp {
         let mode = self.mode;
         let mut settings = self.session.community;
         let paired = self.session.pair_field(mode).is_some();
+        let adjusting = !self.session.adjust_for(mode).is_empty();
+        let stratified = self.session.stratifies(mode);
         let groups = match mode {
             Mode::TwoGroups => 2,
             _ => self
@@ -5782,48 +5841,32 @@ impl StampApp {
                     // One choice of correlation, for the features and the
                     // communities alike.
                     row(ui, "Correlation:", |ui| {
-                        ui.label(format!(
-                            "{} (set in Feature statistics)",
-                            self.session.correlation.analysis.method.name()
-                        ))
-                        .on_hover_text(
-                            "The Mantel test and the correlations of diversity use the \
-                             correlation chosen for the features",
-                        );
+                        ui.label(self.session.correlation.analysis.method.name())
+                            .on_hover_text(
+                                "The Mantel test and the correlations of diversity use the \
+                             correlation chosen in Feature statistics",
+                            );
                         false
                     });
                 } else {
                     row(ui, "Diversity test:", |ui| {
-                        if !paired {
-                            let tests: Vec<(DiversityTest, String)> = DiversityTest::ALL
-                                .iter()
-                                .map(|&t| (t, t.name(groups).to_string()))
-                                .collect();
-                            return choose(
-                                ui,
-                                "community-diversity",
-                                &mut settings.diversity_test,
-                                &tests,
-                            );
-                        }
-                        // Paired samples are compared within subjects: the
-                        // paired forms of the tests, of which the two
-                        // t-tests share one and matched groups have one.
-                        let mut tests: Vec<(DiversityTest, String)> = Vec::new();
-                        for test in DiversityTest::ALL {
-                            let name = test.paired_name(groups);
-                            if tests.iter().all(|(_, listed)| listed != name) {
-                                tests.push((test, name.to_string()));
-                            }
-                        }
+                        let tests = diversity_choices(groups, paired, adjusting, stratified);
                         if let [(_, only)] = tests.as_slice() {
                             ui.label(only.as_str())
-                                .on_hover_text("The test of matched groups");
+                                .on_hover_text("The one test of this design");
                             return false;
                         }
+                        // The choice that runs the same test as the one set.
+                        let set = diversity_test_name(
+                            settings.diversity_test,
+                            groups,
+                            paired,
+                            adjusting,
+                            stratified,
+                        );
                         let mut shown = tests
                             .iter()
-                            .find(|(_, name)| name == settings.diversity_test.paired_name(groups))
+                            .find(|(_, listed)| listed == set)
                             .map_or(DiversityTest::Rank, |(test, _)| *test);
                         let changed = choose(ui, "community-diversity", &mut shown, &tests);
                         if changed {
@@ -5837,32 +5880,38 @@ impl StampApp {
             self.session.community = settings;
         }
         ui.add_space(4.0);
-        match self.session.community_outcome(mode) {
-            None if self.session.community_progress(mode).is_some() => {
-                ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new());
-                    ui.label("Running the community tests...");
-                });
-            }
-            None => {
-                ui.label("The community tests run once the analysis has results.");
-            }
-            Some(Err(message)) => {
-                let message = message.clone();
-                ui.label(&message);
-                if message == crate::session::COMMUNITY_CANCELLED
-                    && ui.button("Run again").clicked()
-                {
-                    self.session.rerun_community(mode);
+        // The main results, in a part of their own that folds away: with
+        // several fields adjusted for they run to many lines. The
+        // Community table lists every test in full.
+        egui::CollapsingHeader::new(RichText::new("Results").strong())
+            .id_salt("community-results")
+            .default_open(true)
+            .show(ui, |ui| match self.session.community_outcome(mode) {
+                None if self.session.community_progress(mode).is_some() => {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Spinner::new());
+                        ui.label("Running the community tests...");
+                    });
                 }
-            }
-            Some(Ok(results)) => {
-                let results = Arc::clone(results);
-                for line in community_summary_lines(&results) {
-                    ui.label(line);
+                None => {
+                    ui.label("The community tests run once the analysis has results.");
                 }
-            }
-        }
+                Some(Err(message)) => {
+                    let message = message.clone();
+                    ui.label(&message);
+                    if message == crate::session::COMMUNITY_CANCELLED
+                        && ui.button("Run again").clicked()
+                    {
+                        self.session.rerun_community(mode);
+                    }
+                }
+                Some(Ok(results)) => {
+                    let results = Arc::clone(results);
+                    for line in community_summary_lines(&results) {
+                        ui.label(line);
+                    }
+                }
+            });
         ui.add_space(2.0);
         if ui
             .button(icons::label(icons::TABLE, "Community table"))
@@ -7870,11 +7919,11 @@ pub(crate) fn community_summary_lines(results: &CommunityResults) -> Vec<String>
     }
     for test in &results.diversity {
         if !test.p_value.is_nan() {
+            // The test is named by the control above these lines.
             lines.push(format!(
-                "{}: p = {} ({})",
+                "{}: p = {}",
                 test.metric.name(),
-                format_p_value(test.p_value, -15),
-                test.test
+                format_p_value(test.p_value, -15)
             ));
         }
     }

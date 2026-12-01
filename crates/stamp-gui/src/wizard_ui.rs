@@ -712,7 +712,9 @@ fn result(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
         .plots
         .iter()
         .any(|(plot, _)| plot.uses_selected_feature(recommendation.mode));
-    data_used(app, ui, facts, recommendation.mode, one_feature);
+    section(ui, "Data used", |ui| {
+        data_used(app, ui, facts, recommendation.mode, one_feature);
+    });
     // The data compared are chosen above; the rest is shown as it will be
     // set.
     let settings: Vec<&(&str, String)> = recommendation
@@ -721,50 +723,55 @@ fn result(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
         .filter(|(label, _)| !DATA_ROWS.contains(label))
         .collect();
     if !settings.is_empty() {
-        section(ui, "What will be set");
-        egui::Grid::new("wizard-settings")
-            .num_columns(2)
+        section(ui, "What will be set", |ui| {
+            egui::Grid::new("wizard-settings")
+                .num_columns(2)
+                .spacing([12.0, 3.0])
+                .show(ui, |ui| {
+                    for (label, value) in settings {
+                        ui.weak(format!("{label}:"));
+                        ui.label(value);
+                        ui.end_row();
+                    }
+                });
+        });
+    }
+
+    section(ui, "Why", |ui| {
+        ui.label(&recommendation.why);
+        if let Some(caution) = recommendation.caution {
+            ui.add_space(4.0);
+            ui.label(RichText::new(caution).color(ui.visuals().warn_fg_color));
+        }
+    });
+
+    section(ui, "Plots to look at", |ui| {
+        egui::Grid::new("wizard-plots")
+            .num_columns(3)
             .spacing([12.0, 3.0])
             .show(ui, |ui| {
-                for (label, value) in settings {
-                    ui.weak(format!("{label}:"));
-                    ui.label(value);
+                for (plot, purpose) in &recommendation.plots {
+                    if ui.add(egui::Button::new("Show").small()).clicked() {
+                        show_plot = Some(Some(*plot));
+                    }
+                    ui.label(RichText::new(plot.name()).strong());
+                    ui.label(*purpose);
                     ui.end_row();
                 }
             });
-    }
-
-    section(ui, "Why");
-    ui.label(&recommendation.why);
-    if let Some(caution) = recommendation.caution {
-        ui.add_space(4.0);
-        ui.label(RichText::new(caution).color(ui.visuals().warn_fg_color));
-    }
-
-    section(ui, "Plots to look at");
-    egui::Grid::new("wizard-plots")
-        .num_columns(3)
-        .spacing([12.0, 3.0])
-        .show(ui, |ui| {
-            for (plot, purpose) in &recommendation.plots {
-                if ui.add(egui::Button::new("Show").small()).clicked() {
-                    show_plot = Some(Some(*plot));
-                }
-                ui.label(RichText::new(plot.name()).strong());
-                ui.label(*purpose);
-                ui.end_row();
-            }
-        });
+    });
 
     if !recommendation.alternatives.is_empty() {
-        section(ui, "Alternatives");
-        for alternative in &recommendation.alternatives {
-            ui.label(format!("\u{2022} {alternative}"));
-        }
+        section(ui, "Alternatives", |ui| {
+            for alternative in &recommendation.alternatives {
+                ui.label(format!("\u{2022} {alternative}"));
+            }
+        });
     }
     if let Some(report) = recommendation.report {
-        section(ui, "What to report");
-        ui.label(report);
+        section(ui, "What to report", |ui| {
+            ui.label(report);
+        });
     }
     if let Some(plot) = show_plot {
         app.apply_wizard(plot);
@@ -793,7 +800,6 @@ fn data_used(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts, mode: Mode, o
     let matched = app.wizard.design == Some(Design::Matched);
     let adjusted = app.wizard.design == Some(Design::Adjusted);
     let feature = one_feature && !facts.features.is_empty();
-    section(ui, "Data used");
     // A row for each choice: its name, then its control. The names take
     // the width of the longest of those shown, so that the controls line
     // up; a control that wraps onto further lines (the group tick boxes)
@@ -1107,29 +1113,13 @@ fn pick_searching(
     chosen.filter(|option| option != current)
 }
 
-/// The heading of a part of the result page: bold, two points larger than
-/// the text beneath, with a line from it to the right edge of the window,
-/// level with the middle of the heading.
-fn section(ui: &mut egui::Ui, title: &str) {
-    ui.add_space(10.0);
-    let size = egui::TextStyle::Body.resolve(ui.style()).size + 2.0;
-    let color = ui.visuals().strong_text_color();
-    let galley =
-        ui.painter()
-            .layout_no_wrap(title.to_string(), egui::FontId::proportional(size), color);
-    let (rect, _) =
-        ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y), Sense::hover());
-    let painter = ui.painter();
-    // The interface font has no bold: the heading is drawn twice, a
-    // fraction of a point apart, which thickens its strokes.
-    painter.galley(rect.min, galley.clone(), color);
-    painter.galley(rect.min + vec2(0.6, 0.0), galley.clone(), color);
-    painter.hline(
-        (rect.left() + galley.size().x + 8.0)..=rect.right(),
-        rect.center().y,
-        ui.visuals().widgets.noninteractive.bg_stroke,
-    );
-    ui.add_space(2.0);
+/// A part of the result page: a heading that folds its contents away, as
+/// the sections of the Statistics frame do. Open to begin with.
+fn section(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    ui.add_space(4.0);
+    egui::CollapsingHeader::new(RichText::new(title).heading())
+        .default_open(true)
+        .show(ui, add);
 }
 
 /// How a drawing is made: the colour of its lines, and how much it is

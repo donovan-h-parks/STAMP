@@ -35,7 +35,9 @@ click a tab to bring it to the front.
   of six dots at the left of its row and let it go where the line shows.
   Tables, legends and plots then list the groups in that order, each with
   the colour it had. **Edit > Undo** puts the order back, and choosing
-  another group field starts alphabetically again.
+  another group field starts alphabetically again. **Metadata table**,
+  beneath the groups, opens the table of every sample with its metadata
+  and brings it to the front.
 * **Sample filter** chooses the samples of every analysis by a metadata
   field: pick a field, then untick the values whose samples should be left
   out (each value is listed with its number of samples; *All* and *None*
@@ -198,7 +200,8 @@ Tables
   those of its parent and its proportion), which are left out to begin
   with. **Download** saves the table as **File > Save results table**
   does, with the columns of each sample whether or not they are shown.
-* **View > Metadata table** shows the metadata along the bottom of the
+* **View > Metadata table** (also the **Metadata table** button of
+  *Profile and groups*) shows the metadata along the bottom of the
   window. Untick a sample to leave it out of every analysis, or use the
   filter to tick or untick all samples matching a condition (for example,
   *Remove all samples where Nationality = american*). Samples left out by
