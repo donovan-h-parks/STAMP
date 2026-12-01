@@ -485,8 +485,8 @@ Add an entry here whenever a feature is added that v2 did not have.
   table*, *mothur taxonomy* and one for each profiler, then *All files*
   (`platform::profile_filters`).
 - **More keyboard shortcuts**, rearranged: Ctrl with a letter for files
-  and settings (Ctrl+M Load metadata, Ctrl+L Load session, Ctrl+S Save
-  session, Ctrl+P Preferences, Ctrl+W Analysis wizard, Ctrl+D
+  and settings (Ctrl+T Load metadata, Ctrl+L Load session, Ctrl+S Save
+  session, Ctrl+P Preferences, Ctrl+G Analysis wizard, Ctrl+D
   Documentation, Ctrl+F Forum) and Ctrl+Shift with a letter for each frame
   of the View menu (G, S, E, F, M, P, R, C, A) and Send plot to window
   (W). See *Keyboard shortcuts* in the user guide.

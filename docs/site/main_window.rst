@@ -409,7 +409,7 @@ menu item.
 
 ================  ==========================================
 Ctrl+O            Load profile file
-Ctrl+M            Load metadata
+Ctrl+T            Load metadata
 Ctrl+L            Load session
 Ctrl+S            Save session
 Ctrl+Q            Exit
@@ -426,9 +426,11 @@ Ctrl+Shift+C      Show or hide the Community table
 Ctrl+Shift+A      Show or hide the ANCOM table
 Ctrl+Shift+W      Send the plot to a window of its own
 Ctrl+P            Preferences
-Ctrl+W            Analysis wizard
+Ctrl+G            Analysis wizard
 Ctrl+D            Documentation
 Ctrl+F            Forum
 ================  ==========================================
 
 The keys go to the assistant instead while its panel is being typed in.
+Ctrl+M and Ctrl+W are not used: with Cmd on a Mac they minimise and close
+the window.

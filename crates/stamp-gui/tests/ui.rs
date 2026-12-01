@@ -1999,7 +1999,7 @@ fn shortcuts_plot_windows_and_remembered_settings() {
     harness
         .renderer
         .press_shift_shortcut(egui::Key::W, |ui| app.draw(ui));
-    assert!(!harness.app.wizard_shown(), "Ctrl+Shift+W is not Ctrl+W");
+    assert!(!harness.app.wizard_shown());
     harness.app.send_plot_to_window();
     harness.settle();
     assert_eq!(harness.app.plot_window_count(), 2);
@@ -6517,7 +6517,7 @@ fn keyboard_shortcuts_are_distinct_and_do_what_their_menu_items_do() {
         assert!(!harness.app.preferences_shown(), "{frame:?}");
         assert!(!harness.app.wizard_shown(), "{frame:?}");
     }
-    // Ctrl+P is Preferences and Ctrl+W the wizard; no frame changes.
+    // Ctrl+P is Preferences and Ctrl+G the wizard; no frame changes.
     let frames = |app: &StampApp| {
         [Frame::ProfileTable, Frame::Statistics, Frame::Features].map(|f| app.frame_shown(f))
     };
@@ -6530,7 +6530,7 @@ fn keyboard_shortcuts_are_distinct_and_do_what_their_menu_items_do() {
     let app = &mut harness.app;
     harness
         .renderer
-        .press_shortcut(egui::Key::W, |ui| app.draw(ui));
+        .press_shortcut(egui::Key::G, |ui| app.draw(ui));
     assert!(harness.app.wizard_shown());
     assert_eq!(harness.app.plot_window_count(), 0);
     assert_eq!(frames(&harness.app), before);
@@ -6545,7 +6545,10 @@ fn keyboard_shortcuts_are_distinct_and_do_what_their_menu_items_do() {
     let plain = |key| egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, key);
     assert_eq!(named(&plain(egui::Key::S)), Some("Save session"));
     assert_eq!(named(&plain(egui::Key::L)), Some("Load session"));
-    assert_eq!(named(&plain(egui::Key::M)), Some("Load metadata"));
+    assert_eq!(named(&plain(egui::Key::T)), Some("Load metadata"));
+    // Left to the system on a Mac (minimise, close).
+    assert_eq!(named(&plain(egui::Key::M)), None);
+    assert_eq!(named(&plain(egui::Key::W)), None);
     assert_eq!(named(&plain(egui::Key::D)), Some("Documentation"));
     assert_eq!(named(&plain(egui::Key::F)), Some("Forum"));
 }

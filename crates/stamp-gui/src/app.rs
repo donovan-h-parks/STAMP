@@ -971,7 +971,9 @@ pub mod shortcut {
     }
     // File
     pub const LOAD_PROFILE: KeyboardShortcut = command(Key::O);
-    pub const LOAD_METADATA: KeyboardShortcut = command(Key::M);
+    // Not M or W: on a Mac, Command with those minimises and closes the
+    // window.
+    pub const LOAD_METADATA: KeyboardShortcut = command(Key::T);
     pub const LOAD_SESSION: KeyboardShortcut = command(Key::L);
     pub const SAVE_SESSION: KeyboardShortcut = command(Key::S);
     pub const EXIT: KeyboardShortcut = command(Key::Q);
@@ -992,7 +994,7 @@ pub mod shortcut {
     pub const PLOT_WINDOW: KeyboardShortcut = command_shift(Key::W);
     // Settings, Assistant, Help
     pub const PREFERENCES: KeyboardShortcut = command(Key::P);
-    pub const WIZARD: KeyboardShortcut = command(Key::W);
+    pub const WIZARD: KeyboardShortcut = command(Key::G);
     pub const DOCUMENTATION: KeyboardShortcut = command(Key::D);
     pub const FORUM: KeyboardShortcut = command(Key::F);
 

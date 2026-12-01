@@ -18,10 +18,10 @@ file (*.stm)"; **transparent PNG** (`Figure::without_background`, the
 box in the PNG window, `Saved::png_transparent`, `--plot-transparent`);
 **linked tables** (`scroll_to_selected` is now a flag per table;
 `select_feature_from`; test
-`a_feature_clicked_in_one_table_is_shown_in_the_others`). OPEN: the user
-asked for alternatives to Ctrl+W (Analysis wizard) and Ctrl+M (Load
-metadata), which are the Mac's close and minimise keys; suggested Ctrl+G
-and Ctrl+T, awaiting the choice. Also DONE, committed: bottom tabs
+`a_feature_clicked_in_one_table_is_shown_in_the_others`). Then, on the
+user's choice (committed): the Analysis wizard is Ctrl+G and Load
+metadata Ctrl+T, since Ctrl+W and Ctrl+M are the Mac's close and minimise
+keys; both are now unused. Also DONE, committed: bottom tabs
 default to Metadata, Profile, Results, Community, ANCOM (`LAYOUT_VERSION`
 7); View > Assistant removed; View > Assistant activity is now Assistant
 > Chat activity (window title too), in a section with Stop sharing.
