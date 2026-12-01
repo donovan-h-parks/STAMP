@@ -1115,9 +1115,8 @@ ANCOM gives no p-value for a feature, only "different" or "not different".
 It is conservative: features it calls different are reliable, but it may
 miss some real differences, especially with few samples.
 
-In the window, ANCOM has a section of its own at the foot of the
-Statistics frame, with its test and significance level, and a table of its
-own (see :ref:`ancom-analysis`); on the command line it is ``stamp-cli
+In the window, ANCOM has a table and a plot of its own, each with its test
+and significance level (see :ref:`ancom-analysis`); on the command line it is ``stamp-cli
 ancom``. It does not use the test, correction, filters, pairing or *Adjust
 for* of the analysis.
 

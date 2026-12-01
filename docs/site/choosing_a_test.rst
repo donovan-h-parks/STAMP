@@ -213,8 +213,7 @@ within subjects, and with fields in *Adjust for* they allow for them.
        **Mantel test plot**, and the **ordination plot** coloured by the
        number
    * - Which features differ, robustly to compositional effects?
-     - ANCOM (its section of the Statistics frame); **ANCOM plot** and
-       ANCOM table
+     - ANCOM; **ANCOM plot** and ANCOM table, which hold its settings
 
 Checks before reporting a result
 --------------------------------

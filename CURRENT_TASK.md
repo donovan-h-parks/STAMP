@@ -6,7 +6,18 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-02).** Committed and pushed: the wizard's "Adjust for" and the
+**Idle (2026-12-02).** Committed and pushed: **ANCOM's two settings moved** from a
+section of the Statistics frame (removed, with Run ANCOM and
+`ancom_requested`) to the top of the ANCOM table and of Configure plot for
+the ANCOM plot (`StampApp::ancom_settings`; both edit `session.ancom`).
+ANCOM runs only while its plot is shown or its table is the tab in front
+(`ancom_wanted`); `request_ancom` (the assistant) opens the table. The
+level is taken when its box is let go. Test
+`ancom_runs_only_while_its_table_or_plot_is_shown`. NOT done: recounting
+W from kept p-values when only the level changes; not rerunning when only
+the order of the groups changes.
+
+Before that, committed and pushed: the wizard's "Adjust for" and the
 Statistics panel's are one choice (`sync_wizard_adjust_for` before the
 wizard is drawn; `wizard_adjust_for_changed` on both of the wizard's
 controls). None is valid: `apply_wizard` sets up the community tests

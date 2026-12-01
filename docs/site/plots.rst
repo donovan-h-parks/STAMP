@@ -1203,8 +1203,8 @@ cut-off. See :ref:`the statistics page <ancom>` for how to read
 it, with an example.
 
 ANCOM is an analysis of its own: its test of the log ratios and its
-significance level are set in the **ANCOM** section of the Statistics
-frame, not in *Configure plot*, and the test, correction and filters of the
+significance level are at the top of *Configure plot* (and of the ANCOM
+table, which always shows the same), and the test, correction and filters of the
 Statistics section do not apply to it. Choosing the plot runs it (the
 status bar shows its progress, with **Cancel**); the **ANCOM table** lists
 its result for every feature (see :ref:`ancom-analysis`).

@@ -365,8 +365,10 @@ features differ between the groups, by the ratios between features rather
 than their proportions (see :ref:`ancom`). It is an analysis of its own:
 it has its own test, gives each feature a count (W) and a verdict rather
 than a p-value, and so the test, correction and filters of the Statistics
-section do not apply to it, nor do pairing and *Adjust for*. Its section
-is at the foot of the Statistics frame, folded away until you open it.
+section do not apply to it, nor do pairing and *Adjust for*. Its two
+settings are beside its results: at the top of the **ANCOM table**, and in
+*Configure plot* for the ANCOM plot. They are one pair of settings, so the
+two places always show the same.
 
 Test of log ratios
    The test applied to the log ratio of every pair of features: ANOVA (the
@@ -377,14 +379,18 @@ Significance level
    of each feature's tests (0.05 by default).
 
 ANCOM tests every pair of features, which is quick for hundreds of
-features and slow for thousands, so it runs only when asked for: with
-**Run ANCOM**, or by showing the ANCOM plot or the ANCOM table. From then
-on it is kept up to date with the analysis and its settings. The status
-bar shows *ANCOM:* with its progress and a **Cancel** button; once
-cancelled, **Run again** in the section starts it again. The section then
-says how many features are called different.
+features and slow for thousands, so it runs only while its results are
+looked at: while the ANCOM plot is the plot shown, or the ANCOM table is
+the tab in front. It then runs again whenever something that changes its
+result does: the profile level, the samples or groups compared, or one of
+its two settings (the significance level is taken when its box is let go,
+not at every step of a drag). While neither is shown nothing is computed;
+a change made meanwhile is taken up when the plot or table is next shown.
+The status bar shows *ANCOM:* with its progress and a **Cancel** button;
+once cancelled, **Run again** beside the settings starts it again. The
+table says how many features are called different.
 
-**ANCOM table** (the button in the section, or **View > ANCOM table**)
+**ANCOM table** (**View > ANCOM table**, Ctrl+Shift+A)
 lists every feature along the bottom of the window, most different first,
 with its *W*, whether the null hypothesis is rejected (the feature is
 called different) and its effect size on the CLR scale, as ``stamp-cli

@@ -385,7 +385,15 @@ Add an entry here whenever a feature is added that v2 did not have.
   --pair-field FIELD`, and the community plots of `two-groups` and
   `multi-groups` run with `--pair-field`. `CommunityTest::start_within`,
   `PairwiseRun::within`, `CommunityDesign::Groups::subjects`.
-- **ANCOM as an analysis of its own in the window**: an **ANCOM** section
+- **ANCOM's settings are beside its results** (2026-12-02): its test of
+  the log ratios and significance level are at the top of the ANCOM table
+  and in Configure plot for the ANCOM plot (one pair of settings, shown in
+  both); the ANCOM section of the Statistics frame and its Run ANCOM
+  button are gone. ANCOM runs only while its plot is shown or its table is
+  the tab in front, when something that changes its result has changed
+  (`StampApp::ancom_wanted`, `ancom_settings`).
+- **ANCOM as an analysis of its own in the window** (as first added; see
+  the entry above for where its settings are now): an **ANCOM** section
   at the foot of the Statistics frame (two groups, multiple groups) holds
   its test of the log ratios (ANOVA, Welch's ANOVA or Kruskal-Wallis) and
   significance level, runs it when asked (**Run ANCOM**, or by showing its
@@ -783,8 +791,8 @@ Add an entry here whenever a feature is added that v2 did not have.
   against how much it differs on the centred log-ratio scale (the
   difference in means for two groups, eta-squared for more), with the
   features called different in red and the cut-off as a dashed line. The
-  test and significance level are those of the ANCOM section of the
-  Statistics frame. On the command line:
+  test and significance level are those at the top of Configure plot and
+  of the ANCOM table. On the command line:
   `stamp-cli ancom --plot FILE`, or `--plot-type ancom` with
   `two-groups` and `multi-groups`.
 - **NMDS**, for two groups and multiple groups, as a method of the

@@ -128,9 +128,10 @@ them, from top to bottom:
   distance, treatment of the samples, permutations and diversity test, and
   their main results;
   **Community table** lists them all (see :ref:`community-analysis`).
-* **ANCOM** (two groups, multiple groups; folded away until opened): the
-  test and significance level of ANCOM, **Run ANCOM**, and the **ANCOM
-  table** (see :ref:`ancom-analysis`).
+
+ANCOM has no section here: its test and significance level are in the
+ANCOM table and in *Configure plot* for the ANCOM plot (see
+:ref:`ancom-analysis`).
 
 Progress and cancelling
 -----------------------
@@ -150,10 +151,10 @@ bar at the bottom of the window, with a **Cancel** button:
   they run again when a setting changes, or with **Run again** in the
   Community section. Meanwhile the ordination plot says *Community tests:
   computing...* above the samples.
-* **ANCOM.** Once asked for (**Run ANCOM**, or showing its plot or table),
+* **ANCOM.** While its plot is shown or its table is the tab in front,
   ANCOM runs after the analysis has results. The status bar shows *ANCOM:*
   with a progress bar and a **Cancel** button; once cancelled, **Run
-  again** in the ANCOM section starts it again.
+  again** beside its settings starts it again.
 * **Slow plots.** The ordination plot (PCoA, NMDS, and db-RDA and CCA with
   their tests) and the distance box plot compute distances,
   ordinations and permutation tests that take several seconds for hundreds

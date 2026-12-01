@@ -492,8 +492,9 @@ ANCOM
 
 ``--test`` is ``anova`` (default), ``welch-anova`` or ``kruskal-wallis``,
 the test applied to the log ratio of every pair of features; ``--alpha`` its significance level
-(default 0.05). In the window these are the settings of the ANCOM section
-of the Statistics frame, and the table is the ANCOM table (see
+(default 0.05). In the window these are the settings at the top of the
+ANCOM table and in the options of the ANCOM plot, and the table is the
+ANCOM table (see
 :ref:`ancom-analysis`).
 
 Plots

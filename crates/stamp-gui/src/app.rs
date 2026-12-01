@@ -1330,12 +1330,9 @@ pub struct StampApp {
     /// Whether the Community table is shown, and its sorting.
     show_community_table: bool,
     community_sort: SortState,
-    /// Whether the ANCOM table is shown, its sorting, and for each kind of
-    /// analysis whether ANCOM was asked for with "Run ANCOM" (it also runs
-    /// while its plot or table is shown).
+    /// Whether the ANCOM table is shown, and its sorting.
     show_ancom_table: bool,
     ancom_sort: SortState,
-    ancom_requested: [bool; 4],
     /// Which parts of the window are shown (the View menu).
     show_profile_panel: bool,
     show_properties_panel: bool,
@@ -1630,7 +1627,6 @@ struct SessionState {
     sample_filter: Option<(String, Vec<String>)>,
     show_community_table: bool,
     show_ancom_table: bool,
-    ancom_requested: [bool; 4],
     show_only_active_features: bool,
     results_only_active: bool,
     results_sample_columns: bool,
@@ -1717,7 +1713,6 @@ impl StampApp {
             community_sort: SortState::default(),
             show_ancom_table: false,
             ancom_sort: SortState::default(),
-            ancom_requested: [false; 4],
             show_profile_panel: true,
             show_properties_panel: true,
             show_feature_table: true,
@@ -2744,7 +2739,6 @@ impl StampApp {
             sample_filter: self.session.sample_filter(),
             show_community_table: self.show_community_table,
             show_ancom_table: self.show_ancom_table,
-            ancom_requested: self.ancom_requested,
             show_only_active_features: self.show_only_active_features,
             results_only_active: self.results_only_active,
             results_sample_columns: self.results_sample_columns,
@@ -2847,7 +2841,6 @@ impl StampApp {
         self.selections = state.selections;
         self.show_community_table = state.show_community_table;
         self.show_ancom_table = state.show_ancom_table;
-        self.ancom_requested = state.ancom_requested;
         self.show_only_active_features = state.show_only_active_features;
         self.results_only_active = state.results_only_active;
         self.results_sample_columns = state.results_sample_columns;
@@ -4134,7 +4127,6 @@ impl StampApp {
             post_hoc_coverage: Some(self.session.multi.post_hoc_coverage),
             lat_field: metadata.and_then(|m| stamp_plot::map_plot::coordinate_fields(m).0),
             lon_field: metadata.and_then(|m| stamp_plot::map_plot::coordinate_fields(m).1),
-            ancom: ancom_summary(&self.session.ancom),
         }
     }
 
@@ -5341,115 +5333,86 @@ impl StampApp {
         if self.mode != Mode::TwoSamples {
             section(ui, "Community", |ui| self.community_section(ui));
         }
-        if matches!(self.mode, Mode::TwoGroups | Mode::MultipleGroups) {
-            // Folded away to begin with: an analysis of its own, run when
-            // asked for.
-            egui::CollapsingHeader::new(RichText::new("ANCOM").heading())
-                .default_open(false)
-                .show(ui, |ui| self.ancom_section(ui));
-            ui.add_space(4.0);
-        }
     }
 
     /// Whether ANCOM is to be kept up to date for the current analysis: its
-    /// plot or table is shown, or it was asked for in its section.
+    /// plot is the plot shown, or its table is the tab in front. It tests
+    /// the log ratio of every pair of features, which takes a while for
+    /// thousands of features, so it is not run for results nobody is
+    /// looking at.
     fn ancom_wanted(&self) -> bool {
         matches!(self.mode, Mode::TwoGroups | Mode::MultipleGroups)
             && (self.plot_kind() == PlotKind::Ancom
-                || self.show_ancom_table
-                || self.ancom_requested[mode_slot(self.mode)])
+                || (self.show_ancom_table && layout::is_in_front(&self.layout, Frame::Ancom)))
     }
 
-    /// Run ANCOM for the current analysis whatever plot is shown, as "Run
-    /// ANCOM" does.
+    /// Have ANCOM run for the current analysis, by showing its table in
+    /// front: it runs while its table or its plot is shown.
     pub fn request_ancom(&mut self) {
-        self.ancom_requested[mode_slot(self.mode)] = true;
+        self.open_frame(Frame::Ancom);
     }
 
-    /// ANCOM: a test of every feature that is independent of the test of
-    /// the Statistics section, with its own settings, results and table.
-    fn ancom_section(&mut self, ui: &mut egui::Ui) {
+    /// The two settings of ANCOM, which is a test of every feature of its
+    /// own (the test, correction, filters, pairing and "Adjust for" of the
+    /// Statistics frame do not apply to it): the test of the log ratios
+    /// and its significance level. They are beside its results, in the
+    /// ANCOM table and in the options of the ANCOM plot; `place` tells the
+    /// two apart. A change runs ANCOM again; the level is taken when its
+    /// box is let go, not at every step of a drag.
+    fn ancom_settings(&mut self, ui: &mut egui::Ui, place: &str, grid: bool) {
         let mode = self.mode;
-        ui.add(
-            egui::Label::new(
-                RichText::new(
-                    "ANCOM asks of each feature whether its ratio to most other features \
-                     differs between the groups. It has its own test and gives no p-value, \
-                     so the test, correction and filters above do not apply to it, nor do \
-                     pairing and Adjust for.",
-                )
-                .weak(),
-            )
-            .wrap(),
-        );
         let mut settings = self.session.ancom;
         // Only the tests that suit a log ratio are offered; a test kept
         // from an earlier version that is not among them gives way.
         if !stamp_core::stats::ancom::TESTS.contains(&settings.test) {
             settings.test = MultiGroupTest::Anova;
         }
-        egui::Grid::new("ancom-settings")
-            .num_columns(2)
-            .show(ui, |ui| {
-                row(ui, "Test of log ratios:", |ui| {
-                    let tests = named(&stamp_core::stats::ancom::TESTS, MultiGroupTest::name);
-                    choose(ui, "ancom-test", &mut settings.test, &tests)
-                });
-                row(ui, "Significance level:", |ui| {
-                    ui.add(
-                        egui::DragValue::new(&mut settings.alpha)
-                            .speed(0.001)
-                            .range(0.0001..=0.5),
-                    )
-                    .changed()
-                });
-            });
+        ui.label("Test of log ratios:").on_hover_text(
+            "The test applied to the log ratio of every pair of features. ANCOM gives no \
+             p-value of its own: W counts the ratios of a feature that differ",
+        );
+        let tests = named(&stamp_core::stats::ancom::TESTS, MultiGroupTest::name);
+        choose(
+            ui,
+            &format!("ancom-test-{place}"),
+            &mut settings.test,
+            &tests,
+        );
+        if grid {
+            ui.end_row();
+        }
+        ui.label("Significance level:").on_hover_text(
+            "The level of each of those tests, after the Holm-Bonferroni correction of each \
+             feature's tests",
+        );
+        let pending = egui::Id::unique("ancom-level");
+        let mut level = ui
+            .data(|d| d.get_temp::<f64>(pending))
+            .unwrap_or(settings.alpha);
+        let response = ui.add(
+            egui::DragValue::new(&mut level)
+                .speed(0.001)
+                .range(0.0001..=0.5),
+        );
+        if response.dragged() || response.has_focus() {
+            ui.data_mut(|d| d.insert_temp(pending, level));
+        } else {
+            ui.data_mut(|d| d.remove::<f64>(pending));
+            settings.alpha = level;
+        }
+        if grid {
+            ui.end_row();
+        }
         if settings != self.session.ancom {
             self.session.ancom = settings;
+            self.view_dirty = true;
         }
-        ui.add_space(4.0);
-        let wanted = self.ancom_wanted();
-        match self.session.ancom_outcome(mode) {
-            _ if self.session.ancom_progress(mode).is_some() => {
-                ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new());
-                    ui.label("Running ANCOM...");
-                });
-            }
-            Some(Ok(result)) => {
-                ui.label(ancom_summary_line(result));
-            }
-            Some(Err(message)) => {
-                let message = message.clone();
-                ui.label(&message);
-                if message == crate::session::ANCOM_CANCELLED && ui.button("Run again").clicked() {
-                    self.session.rerun_ancom(mode);
-                    self.request_ancom();
-                }
-            }
-            None if wanted => {
-                ui.label("ANCOM runs once the analysis has results.");
-            }
-            None => {
-                if ui
-                    .button("Run ANCOM")
-                    .on_hover_text(
-                        "Tests the log ratio of every pair of features: quick for hundreds \
-                         of features, slow for thousands",
-                    )
-                    .clicked()
-                {
-                    self.request_ancom();
-                }
-            }
-        }
-        ui.add_space(2.0);
-        if ui
-            .button(icons::label(icons::TABLE, "ANCOM table"))
-            .on_hover_text("Every feature with its W, whether it differs, and its effect")
-            .clicked()
+        if self.session.ancom_outcome(mode).is_some_and(|o| {
+            o.as_ref()
+                .is_err_and(|m| m == crate::session::ANCOM_CANCELLED)
+        }) && ui.button("Run again").clicked()
         {
-            self.open_frame(Frame::Ancom);
+            self.session.rerun_ancom(mode);
         }
     }
 
@@ -5479,9 +5442,18 @@ impl StampApp {
             return;
         }
         let Some(table) = self.ancom_table() else {
-            ui.label(match self.session.ancom_outcome(mode) {
+            // The settings are offered while it runs, and after it was
+            // cancelled, when "Run again" is beside them.
+            let status = match self.session.ancom_outcome(mode) {
                 Some(Err(message)) => message.clone(),
                 _ => "Running ANCOM...".to_string(),
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.strong("ANCOM");
+                ui.separator();
+                self.ancom_settings(ui, "table", false);
+                ui.separator();
+                ui.label(status);
             });
             return;
         };
@@ -5494,7 +5466,9 @@ impl StampApp {
         ui.horizontal_wrapped(|ui| {
             ui.strong("ANCOM");
             ui.separator();
-            ui.label(format!("{summary}; {}", ancom_summary(&self.session.ancom)));
+            self.ancom_settings(ui, "table", false);
+            ui.separator();
+            ui.label(summary);
             ui.separator();
             if ui
                 .button(icons::label(icons::DOWNLOAD, "Download"))
@@ -7388,6 +7362,17 @@ impl StampApp {
             .max_height(room)
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                if kind == PlotKind::Ancom {
+                    // ANCOM's own settings, which its table has too.
+                    ui.group(|ui| {
+                        // As wide as the groups of options beneath it.
+                        ui.set_width(ui.available_width());
+                        ui.label("Log-ratio tests");
+                        egui::Grid::new("ancom-plot-settings")
+                            .num_columns(2)
+                            .show(ui, |ui| self.ancom_settings(ui, "plot", true));
+                    });
+                }
                 changed = plot_config::show(ui, mode, kind, &mut self.plot_settings, &context);
             });
         ui.separator();
@@ -7732,16 +7717,6 @@ impl StampApp {
             self.notice = None;
         }
     }
-}
-
-/// The test and significance level of ANCOM: "ANOVA on each log ratio, at
-/// 0.05".
-fn ancom_summary(settings: &crate::session::AncomSettings) -> String {
-    format!(
-        "{} on each log ratio, at {}",
-        settings.test.name(),
-        settings.alpha
-    )
 }
 
 /// How many features ANCOM calls different.

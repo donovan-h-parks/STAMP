@@ -4736,7 +4736,6 @@ fn map_settings_dialog() {
         post_hoc_coverage: Some(0.95),
         lat_field: Some("Latitude".into()),
         lon_field: Some("Longitude".into()),
-        ancom: String::new(),
     };
     let mut renderer = Renderer::new(420.0, 1010.0, 1.0);
     let mut settings = PlotSettings::default();
@@ -6860,4 +6859,55 @@ fn adjust_for_in_the_wizard_is_applied_at_once() {
     harness.app.show_wizard(true);
     harness.settle();
     assert_eq!(harness.app.wizard.covariates, ["pH"]);
+}
+
+/// ANCOM runs only while its table is the tab in front or its plot is the
+/// plot shown, and then follows its two settings, which are in the table
+/// and in the options of the plot.
+#[test]
+fn ancom_runs_only_while_its_table_or_plot_is_shown() {
+    use stamp_gui::layout::Frame;
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.settle();
+    let mode = Mode::MultipleGroups;
+    assert!(
+        harness.app.session.ancom_outcome(mode).is_none(),
+        "not run unasked"
+    );
+    let table = |harness: &Harness| harness.app.ancom_table().map(|t| t.rows);
+
+    // Its table in front: it runs.
+    harness.app.open_frame(Frame::Ancom);
+    harness.settle();
+    let first = table(&harness).expect("ANCOM ran");
+    harness.screenshot("ancom_table_settings");
+
+    // Behind another tab, a change of its settings does not run it.
+    harness.app.open_frame(Frame::Results);
+    harness.settle();
+    harness.app.session.ancom.alpha = 0.4;
+    harness.settle();
+    // The results for the old level are not passed off as current, and
+    // nothing is running.
+    assert_eq!(table(&harness), None, "not run while hidden");
+    assert!(harness.app.session.ancom_progress(mode).is_none());
+
+    // In front again, it runs with the new level: more ratios differ.
+    harness.app.open_frame(Frame::Ancom);
+    harness.settle();
+    let second = table(&harness).expect("ANCOM ran again");
+    assert_ne!(second, first);
+
+    // The same with its plot, the table closed.
+    harness.app.show_frame(Frame::Ancom, false);
+    harness.app.session.ancom.alpha = 0.05;
+    harness.settle();
+    assert_eq!(table(&harness), None, "not run while hidden");
+    assert!(harness.app.session.ancom_progress(mode).is_none());
+    harness.app.set_plot_kind(PlotKind::Ancom);
+    harness.app.open_frame(Frame::ConfigurePlot);
+    harness.settle();
+    assert_eq!(table(&harness), Some(first));
+    harness.screenshot("ancom_plot_settings");
 }

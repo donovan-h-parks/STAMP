@@ -16,7 +16,7 @@ Analyses
    Brown-Forsythe test of equal spread reported for every feature; Dunn's
    post-hoc test; correlation with
    a numeric metadata field (Pearson or Spearman); the centred log-ratio
-   transform; ANCOM, with a section and table of its own; tests adjusted
+   transform; ANCOM, with a table and plot of its own; tests adjusted
    for other variables (*Adjust for*: a
    linear model, Firth's logistic regression, stratified rank tests and
    ordinal regression; see :ref:`adjusting`); a Design section that says

@@ -914,8 +914,6 @@ pub struct Context {
     /// The fields that look like a latitude and a longitude.
     pub lat_field: Option<String>,
     pub lon_field: Option<String>,
-    /// The test and significance level of ANCOM, as text.
-    pub ancom: String,
 }
 
 /// The settings of colours and shapes shared by the ordination plots and
@@ -1586,11 +1584,6 @@ pub fn show(
         PlotKind::Ancom => {
             let o = &mut settings.ancom;
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
-            dialog.group("Log-ratio tests", |rows| {
-                rows.text("Set in Statistics > ANCOM:");
-                rows.ui.label(&context.ancom);
-                rows.ui.end_row();
-            });
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Summary:", &mut o.note_font_size);
