@@ -1194,9 +1194,9 @@ impl Wizard {
                          the subjects do.",
                     );
                     r.report = Some(
-                        "You report: the distance, the PERMANOVA pseudo-F and p-value with the \
-                         number of permutations, that they were made within subjects, and the \
-                         PERMDISP p-value.",
+                        "Report the distance, the PERMANOVA pseudo-F and p-value with the number \
+                         of permutations, that the permutations were restricted within subjects, and the PERMDISP \
+                         p-value.",
                     );
                 } else {
                     let test = DiversityTest::Rank.paired_name(if two { 2 } else { 3 });
@@ -1204,16 +1204,16 @@ impl Wizard {
                     r.settings.retain(|(name, _)| *name != "Diversity test");
                     r.settings.push(("Diversity test", test.to_string()));
                     r.why = format!(
-                        "Each sample gets one number for its diversity, and the {test} compares \
-                         it within subjects: whether a subject's diversity differs between the \
-                         groups. It is the diversity test of the Community section of the \
-                         Statistics panel for paired samples, which this sets. Choose the \
-                         measure in Configure plot."
+                        "Each sample is summarised by one diversity value, and the {test} \
+                         compares it within subjects: whether a subject's diversity differs \
+                         between the groups. It is the diversity test of the Community section \
+                         of the Statistics panel for paired samples, which this sets. The \
+                         measure is chosen in Configure plot."
                     );
                     r.report = Some(
-                        "You report: the diversity measure, whether the samples were rarefied \
-                         and to what depth, the number of subjects, the median of each group, \
-                         and the p-value of the paired test.",
+                        "Report the diversity measure, whether the samples were rarefied and to \
+                         what depth, the number of subjects, the median of each group, and the \
+                         p-value of the paired test.",
                     );
                 }
                 r.why.push_str(
@@ -1248,9 +1248,9 @@ impl Wizard {
                              PERMDISP of the groups alone are still shown, unadjusted.",
                         );
                         r.report = Some(
-                            "You report: the distance, and for the groups given the other \
-                             fields the pseudo-F, R\u{b2} and p-value of the multi-factor \
-                             PERMANOVA, with the number of permutations.",
+                            "Report the distance, and for the groups given the other fields the \
+                             pseudo-F, R\u{b2} and p-value of the multi-factor PERMANOVA, with \
+                             the number of permutations.",
                         );
                     }
                     Question::Diversity => {
@@ -1268,10 +1268,10 @@ impl Wizard {
                         r.settings.retain(|(name, _)| *name != "Diversity test");
                         r.settings.push(("Diversity test", test.clone()));
                         r.why = format!(
-                            "Each sample gets one number for its diversity, and the rank test \
+                            "Each sample is summarised by one diversity value, and the rank test \
                              of the Community section, adjusted for the other variable ({test}), \
                              asks whether the groups differ in it among samples alike in that \
-                             variable. Choose the measure in Configure plot."
+                             variable. The measure is chosen in Configure plot."
                         );
                     }
                     _ => {
@@ -1287,14 +1287,15 @@ impl Wizard {
                             ),
                         );
                         r.why = "The partial correlation asks whether a feature follows the \
-                            number among samples alike in the other variables: the feature and \
-                            the number are each freed of what those variables account for (a \
-                            linear model), and what is left of them is correlated (Pearson's \
-                            r). Spearman's rank correlation has no adjusted form."
+                                 measurement among samples alike in the other variables: the \
+                                 feature and the measurement are each regressed on those \
+                                 variables (a linear model), and the residuals are correlated \
+                                 (Pearson's r). Spearman's rank correlation has no adjusted \
+                                 form."
                             .to_string();
                         r.alternatives = Vec::new();
                         r.report = Some(
-                            "For each feature you report: the partial correlation, the fields \
+                            "For each feature, report the partial correlation, the fields \
                              adjusted for, the number of samples, and the corrected p-value \
                              (q-value).",
                         );
@@ -1308,9 +1309,9 @@ impl Wizard {
 
     fn differing_features(&self, comparison: Comparison, facts: &Facts) -> Option<Recommendation> {
         const FDR: &str = "Benjamini-Hochberg FDR";
-        const REPORT: &str = "For each feature you report: the difference in mean proportion \
-            with its confidence interval, and the corrected p-value (q-value). Name the test \
-            and the correction.";
+        const REPORT: &str = "For each feature, report the difference in mean proportion with \
+                              its confidence interval, and the corrected p-value (q-value). Name \
+                              the test and the correction.";
         let correction = Some(Correction::BenjaminiHochberg);
         if comparison == Comparison::TwoSamples {
             let (first, second) = facts.two_samples.clone()?;
@@ -1325,18 +1326,18 @@ impl Wizard {
                     ),
                     ("Multiple test correction", FDR.to_string()),
                 ],
-                why: "With one sample of each condition, the evidence is the number of \
-                    sequences assigned to each feature. This test compares each feature's \
-                    share of the two samples, allowing for how many sequences were read, and \
-                    switches to Fisher's exact test for features with few sequences, where \
-                    the faster approximation is unreliable. Testing hundreds of features \
-                    finds some differences by chance, so the p-values are corrected to keep \
-                    false discoveries to about 5% of the features reported."
+                why: "With one sample of each condition, the evidence is the number of sequences \
+                      assigned to each feature. This test compares each feature's proportion in \
+                      the two samples, allowing for how many sequences were read, and switches \
+                      to Fisher's exact test for features with few sequences, where the faster \
+                      approximation is unreliable. Testing hundreds of features finds some \
+                      differences by chance, so the p-values are corrected to keep false \
+                      discoveries to about 5% of the features reported."
                     .to_string(),
                 plots: vec![
                     (
                         PlotKind::ExtendedErrorBar,
-                        "the features that differ, how much, and how sure",
+                        "features that differ, with effect sizes and confidence intervals",
                     ),
                     (
                         PlotKind::Scatter,
@@ -1344,20 +1345,20 @@ impl Wizard {
                     ),
                     (
                         PlotKind::Volcano,
-                        "size of difference against significance, all features",
+                        "effect size against significance, for all features",
                     ),
                     (
                         PlotKind::PValueHistogram,
-                        "a check that some features truly differ",
+                        "whether there are more small p-values than expected by chance",
                     ),
                 ],
                 alternatives: vec![
                     "Fisher's exact test for every feature: exact throughout, and slower.",
                 ],
                 report: Some(
-                    "For each feature you report: the difference in proportions with its \
-                     confidence interval, and the corrected p-value (q-value). Name the test \
-                     and the correction.",
+                    "For each feature, report the difference in proportions with its confidence \
+                     interval, and the corrected p-value (q-value). Name the test and the \
+                     correction.",
                 ),
                 caution: Some(
                     "Without replicates, a significant feature shows that these two samples \
@@ -1412,47 +1413,45 @@ impl Wizard {
                      confidence interval is that of the adjusted difference."
                 }
                 GroupTest::MannWhitney if adjusted => {
-                    "A rank-based test adjusted for the other variable asks whether the \
-                     samples of one group tend to rank higher, so that one or two extreme \
-                     samples cannot carry the result. For one categorical field (site, sex) \
-                     it is the stratified Wilcoxon test, which compares the groups within \
-                     each category; for a numeric field, or several, it is ordinal \
-                     regression. The difference shown is the adjusted difference in mean \
-                     proportions from a linear model."
+                    "A rank-based test adjusted for the other variable asks whether the samples \
+                     of one group tend to rank higher, so that an extreme sample has no more \
+                     influence than any other. For one categorical field (site, sex) it is the \
+                     stratified Wilcoxon test, which compares the groups within each category; \
+                     for a numeric field, or several, it is ordinal regression. The difference \
+                     shown is the adjusted difference in mean proportions from a linear model."
                 }
                 GroupTest::FisherPresence if adjusted => {
-                    "Logistic regression asks, for each feature, whether the chance of \
-                     finding it in a sample differs between the groups once the other \
-                     variable is taken into account, and ignores how abundant the feature \
-                     is where it is found. It reports the adjusted odds ratio: how many \
-                     times greater the odds of finding the feature are in the first group. \
-                     Firth's correction keeps the odds ratio finite for a feature found in \
-                     every sample of a group."
+                    "Logistic regression asks, for each feature, whether the probability of \
+                     detecting it in a sample differs between the groups once the other variable \
+                     is taken into account, and ignores how abundant the feature is where it is \
+                     found. It reports the adjusted odds ratio: how many times greater the odds \
+                     of detecting the feature are in the first group. Firth's correction keeps \
+                     the odds ratio finite for a feature found in every sample of a group."
                 }
                 GroupTest::Welch => {
                     "Welch's t-test compares the mean abundance of each feature in the two \
-                     groups, allowing each group its own spread. It is reliable when the \
-                     groups differ in size or variability, and with about ten or more \
-                     samples in each group it does not need bell-shaped data."
+                     groups, allowing each group its own variance. It is reliable when the \
+                     groups differ in size or variability, and with about ten or more samples in \
+                     each group it does not require normally distributed data."
                 }
                 GroupTest::MannWhitney => {
-                    "The Mann-Whitney U test ranks all the samples and asks whether those of \
-                     one group tend to rank higher. Because it uses the order of the values \
-                     and not the values themselves, one or two extreme samples cannot carry \
-                     the result. With very small groups it cannot reach small p-values: with \
-                     three samples in each group the smallest is 0.1."
+                    "The Mann-Whitney U test ranks all the samples and asks whether those of one \
+                     group tend to rank higher. Because it uses the order of the values and not \
+                     the values themselves, an extreme sample has no more influence than any \
+                     other. With very small groups it cannot reach small p-values: with three \
+                     samples in each group the smallest is 0.1."
                 }
                 GroupTest::White => {
-                    "White's non-parametric t-test finds its p-values by shuffling the \
-                     samples between the groups, so it assumes nothing about the shape of \
-                     the data, and it handles features that are absent from most samples by \
-                     pooling the counts of each group. It takes longer than the other tests."
+                    "White's non-parametric t-test obtains its p-values by permuting the samples \
+                     between the groups, so it assumes nothing about the shape of the data, and \
+                     tests sparse features with Fisher's exact test on the pooled counts of each \
+                     group. It is slower than the other tests."
                 }
                 GroupTest::FisherPresence => {
-                    "Fisher's exact test of presence counts, in each group, the samples \
-                     that have the feature at all, and asks whether the two shares differ. \
-                     It is exact for any number of samples and ignores how abundant the \
-                     feature is where it is found."
+                    "Fisher's exact test of presence counts, in each group, the samples that \
+                     have the feature at all, and asks whether the two proportions differ. It is \
+                     exact for any number of samples and ignores how abundant the feature is \
+                     where it is found."
                 }
                 GroupTest::PairedT => {
                     "The paired t-test looks at the change within each subject and asks \
@@ -1461,10 +1460,10 @@ impl Wizard {
                      consistent change can be found."
                 }
                 GroupTest::WilcoxonSignedRank => {
-                    "The Wilcoxon signed-rank test looks at the change within each subject \
-                     and asks whether the changes tend to go one way, using their order and \
-                     not their size, so that one subject with a very large change cannot \
-                     carry the result."
+                    "The Wilcoxon signed-rank test looks at the change within each subject and \
+                     asks whether the changes tend to go one way, using their order and not \
+                     their size, so that a subject with a very large change has no more \
+                     influence than any other."
                 }
                 _ => {
                     "McNemar's test looks at the subjects in which the feature is present in \
@@ -1497,11 +1496,11 @@ impl Wizard {
             let mut plots = vec![
                 (
                     PlotKind::ExtendedErrorBar,
-                    "the features that differ, how much, and how sure",
+                    "features that differ, with effect sizes and confidence intervals",
                 ),
                 (
                     PlotKind::Volcano,
-                    "size of difference against significance, all features",
+                    "effect size against significance, for all features",
                 ),
                 (
                     PlotKind::Box,
@@ -1513,7 +1512,7 @@ impl Wizard {
                 ),
                 (
                     PlotKind::PValueHistogram,
-                    "a check that some features truly differ",
+                    "whether there are more small p-values than expected by chance",
                 ),
             ];
             if test.is_presence() {
@@ -1521,14 +1520,14 @@ impl Wizard {
                     0,
                     (
                         PlotKind::PrevalenceAbundance,
-                        "the share of each group's samples that have each feature",
+                        "the proportion of each group's samples that have each feature",
                     ),
                 );
             }
             if clr && design == Design::Independent {
                 plots.push((
                     PlotKind::Ancom,
-                    "a second method made for this problem, as confirmation",
+                    "a second method designed for sparse data, as confirmation",
                 ));
             }
             let alternatives = match test {
@@ -1579,20 +1578,19 @@ impl Wizard {
                 alternatives,
                 report: Some(match (test.is_presence(), adjusted) {
                     (true, true) => {
-                        "For each feature you report: the adjusted odds ratio with its \
-                         confidence interval, and the corrected p-value (q-value). Name the \
-                         test, the fields it was adjusted for and the correction."
+                        "For each feature, report the adjusted odds ratio with its confidence \
+                         interval, and the corrected p-value (q-value). Name the test, the \
+                         fields it was adjusted for and the correction."
                     }
                     (true, false) => {
-                        "For each feature you report: the number of samples of each group \
-                         that have it, and the corrected p-value (q-value). Name the test and \
-                         the correction."
+                        "For each feature, report the number of samples of each group that have \
+                         it, and the corrected p-value (q-value). Name the test and the \
+                         correction."
                     }
                     (false, true) => {
-                        "For each feature you report: the adjusted difference in mean \
-                         proportion with its confidence interval, and the corrected p-value \
-                         (q-value). Name the test, the fields it was adjusted for and the \
-                         correction."
+                        "For each feature, report the adjusted difference in mean proportion \
+                         with its confidence interval, and the corrected p-value (q-value). Name \
+                         the test, the fields it was adjusted for and the correction."
                     }
                     (false, false) => REPORT,
                 }),
@@ -1649,58 +1647,57 @@ impl Wizard {
         };
         let mut why = match test {
             MultiGroupTest::Anova if adjusted => {
-                "A linear model asks, for each feature, whether the group means differ once \
-                 the other variable is taken into account; without other variables it is \
-                 analysis of variance (ANOVA). Its effect size is partial eta-squared: the \
-                 share of the variation left by the other variable that the groups explain."
+                "A linear model asks, for each feature, whether the group means differ once the \
+                 other variable is taken into account; without other variables it is analysis of \
+                 variance (ANOVA). Its effect size is partial eta-squared: the proportion of the \
+                 variation left by the other variable that the groups explain."
             }
             MultiGroupTest::KruskalWallis if adjusted => {
-                "A rank-based test adjusted for the other variable asks whether some groups \
-                 tend to rank higher, so that one or two extreme samples cannot carry the \
-                 result. For one categorical field (site, sex) it is the stratified \
-                 Kruskal-Wallis test, which compares the groups within each category; for a \
-                 numeric field, or several, it is ordinal regression."
+                "A rank-based test adjusted for the other variable asks whether some groups tend \
+                 to rank higher, so that an extreme sample has no more influence than any other. \
+                 For one categorical field (site, sex) it is the stratified Kruskal-Wallis test, \
+                 which compares the groups within each category; for a numeric field, or \
+                 several, it is ordinal regression."
             }
             MultiGroupTest::ChiSquarePresence if adjusted => {
-                "Logistic regression asks, for each feature, whether the chance of finding \
-                 it in a sample differs between the groups once the other variable is taken \
-                 into account, and ignores how abundant the feature is where it is found."
+                "Logistic regression asks, for each feature, whether the probability of \
+                 detecting it in a sample differs between the groups once the other variable is \
+                 taken into account, and ignores how abundant the feature is where it is found."
             }
             MultiGroupTest::Anova => {
-                "Analysis of variance (ANOVA) asks, for each feature, whether the group \
-                 means differ by more than the variation within the groups would explain. A \
-                 significant result says that some groups differ, not which: the post-hoc \
-                 test then compares every pair of groups for the feature you select."
+                "Analysis of variance (ANOVA) asks, for each feature, whether the group means \
+                 differ by more than the variation within the groups would explain. A \
+                 significant result says that some groups differ, not which: the post-hoc test \
+                 then compares every pair of groups for the selected feature."
             }
             MultiGroupTest::WelchAnova => {
-                "Welch's analysis of variance asks, for each feature, whether the group \
-                 means differ, weighing each group by how closely its samples agree, so that \
-                 the groups need not be equally spread out. A significant result says that \
-                 some groups differ, not which: the Games-Howell post-hoc test, which also \
-                 allows each group its own spread, then compares every pair of groups for \
-                 the feature you select."
+                "Welch's analysis of variance asks, for each feature, whether the group means \
+                 differ, weighing each group by how closely its samples agree, so that the \
+                 groups need not have equal variance. A significant result says that some groups \
+                 differ, not which: the Games-Howell post-hoc test, which also allows each group \
+                 its own variance, then compares every pair of groups for the selected feature."
             }
             MultiGroupTest::KruskalWallis => {
-                "The Kruskal-Wallis test ranks all the samples and asks whether some groups \
-                 tend to rank higher, so that one or two extreme samples cannot carry the \
-                 result. A significant result says that some groups differ, not which: \
-                 Dunn's test then compares every pair of groups for the feature you select."
+                "The Kruskal-Wallis test ranks all the samples and asks whether some groups tend \
+                 to rank higher, so that an extreme sample has no more influence than any other. \
+                 A significant result says that some groups differ, not which: Dunn's test then \
+                 compares every pair of groups for the selected feature."
             }
             MultiGroupTest::Friedman => {
                 "The Friedman test ranks each subject's samples across the groups and asks \
                  whether some groups tend to rank higher. Comparing each subject only with \
-                 itself removes the differences between subjects. A significant result says \
-                 that some groups differ, not which: the Wilcoxon signed-rank test, with \
-                 Holm's correction, then compares every pair of groups for the feature you \
-                 select. STAMP has no matched test on means for three or more groups, so \
-                 this is recommended for any number of subjects."
+                 itself removes the differences between subjects. A significant result says that \
+                 some groups differ, not which: the Wilcoxon signed-rank test, with Holm's \
+                 correction, then compares every pair of groups for the selected feature. STAMP \
+                 has no matched test on means for three or more groups, so this is recommended \
+                 for any number of subjects."
             }
             MultiGroupTest::ChiSquarePresence => {
-                "The chi-square test of presence counts, in each group, the samples that \
-                 have the feature at all, and asks whether the shares are the same in every \
-                 group. It ignores how abundant the feature is where it is found. STAMP has \
-                 no post-hoc test of presence: the post-hoc plot compares abundance, by \
-                 Dunn's test."
+                "The chi-square test of presence counts, in each group, the samples that have \
+                 the feature at all, and asks whether the proportions are the same in every \
+                 group. It ignores how abundant the feature is where it is found. STAMP has no \
+                 post-hoc test of presence: the post-hoc plot compares abundance, by Dunn's \
+                 test."
             }
         }
         .to_string();
@@ -1713,19 +1710,20 @@ impl Wizard {
                 why.push(' ');
                 why.push_str(&match (uneven, unequal_spread) {
                     (true, true) => format!(
-                        "Your groups differ at least twofold in size, and the spread of many \
+                        "The groups differ at least twofold in size, and the variance of many \
                          features differs between them. {spread_text} So Welch's ANOVA and \
-                         Games-Howell are chosen over ANOVA and Tukey-Kramer, which assume \
-                         equal spread."
+                         Games-Howell are chosen over ANOVA and Tukey-Kramer, which assume equal \
+                         variance."
                     ),
-                    (true, false) => "Your groups differ at least twofold in size, so Welch's \
-                         ANOVA and Games-Howell are chosen over ANOVA and Tukey-Kramer: with \
-                         groups of different sizes, unequal spread misleads those most."
+                    (true, false) => "The groups differ at least twofold in size, so Welch's \
+                                      ANOVA and Games-Howell are chosen over ANOVA and \
+                                      Tukey-Kramer: with groups of different sizes, unequal \
+                                      variance affects those tests most."
                         .to_string(),
                     _ => format!(
                         "{spread_text} That is clearly more than chance, so Welch's ANOVA and \
-                         Games-Howell are chosen over ANOVA and Tukey-Kramer, which assume \
-                         equal spread."
+                         Games-Howell are chosen over ANOVA and Tukey-Kramer, which assume equal \
+                         variance."
                     ),
                 });
             }
@@ -1733,7 +1731,7 @@ impl Wizard {
                 why.push(' ');
                 why.push_str(&spread_text);
                 why.push_str(
-                    " That is close to chance, so ANOVA's assumption of equal spread holds \
+                    " That is close to chance, so ANOVA's assumption of equal variance holds \
                      well enough.",
                 );
             }
@@ -1785,7 +1783,7 @@ impl Wizard {
             ),
             (
                 PlotKind::PValueHistogram,
-                "a check that some features truly differ",
+                "whether there are more small p-values than expected by chance",
             ),
         ];
         if test.is_presence() {
@@ -1793,14 +1791,14 @@ impl Wizard {
                 0,
                 (
                     PlotKind::PrevalenceAbundance,
-                    "the share of each group's samples that have each feature",
+                    "the proportion of each group's samples that have each feature",
                 ),
             );
         }
         if clr && design == Design::Independent {
             plots.push((
                 PlotKind::Ancom,
-                "a second method made for this problem, as confirmation",
+                "a second method designed for sparse data, as confirmation",
             ));
         }
         Some(Recommendation {
@@ -1830,13 +1828,13 @@ impl Wizard {
                 MultiGroupTest::Anova => vec![
                     "Kruskal-Wallis H-test with Dunn's test, if a result seems to rest on one \
                      or two samples.",
-                    "Welch's ANOVA with Games-Howell, if the groups differ in size or spread.",
+                    "Welch's ANOVA with Games-Howell, if the groups differ in size or variance.",
                 ],
                 MultiGroupTest::WelchAnova => vec![
                     "Kruskal-Wallis H-test with Dunn's test, if a result seems to rest on one \
                      or two samples.",
-                    "ANOVA with Tukey-Kramer, if the groups are of similar size and spread: \
-                     it is then slightly more powerful.",
+                    "ANOVA with Tukey-Kramer, if the groups are of similar size and variance: it \
+                     is then slightly more powerful.",
                 ],
                 MultiGroupTest::KruskalWallis => {
                     vec!["ANOVA with Tukey-Kramer, with about ten or more samples in each group."]
@@ -1849,12 +1847,12 @@ impl Wizard {
                 }
             },
             report: Some(if test.is_presence() {
-                "For each feature you report: the number of samples of each group that have \
-                 it, and the corrected p-value (q-value). Name the test and the correction."
+                "For each feature, report the number of samples of each group that have it, and \
+                 the corrected p-value (q-value). Name the test and the correction."
             } else {
-                "For each feature you report: the mean proportion in each group, the \
-                 corrected p-value (q-value) of the main test, and the post-hoc p-values of \
-                 the pairs you discuss. Name both tests and the correction."
+                "For each feature, report the mean proportion in each group, the corrected \
+                 p-value (q-value) of the main test, and the post-hoc p-values of the pairs \
+                 discussed. Name both tests and the correction."
             }),
             caution: adjusted.then_some(
                 "The adjustment applies to the main test. The post-hoc test compares each \
@@ -2486,36 +2484,36 @@ fn follow(facts: &Facts) -> Recommendation {
                 "Benjamini-Hochberg FDR".to_string(),
             ),
         ],
-        why: "Spearman's rank correlation asks whether a feature tends to rise (or fall) as \
-            the number rises, whatever the shape of the trend, and is not thrown by a few \
-            extreme samples. Each feature gets a coefficient from -1 to +1 and a p-value, \
-            corrected for the number of features tested."
+        why: "Spearman's rank correlation asks whether a feature increases or decreases \
+              monotonically with the measurement, and is robust to extreme samples. Each feature \
+              is given a coefficient from -1 to +1 and a p-value, corrected for the number of \
+              features tested."
             .to_string(),
         plots: vec![
             (
                 PlotKind::CorrelationScatter,
-                "one feature against the number, a point per sample",
+                "one feature against the measurement, a point per sample",
             ),
             (
                 PlotKind::Volcano,
-                "strength of correlation against significance, all features",
+                "correlation against significance, for all features",
             ),
             (
                 PlotKind::PValueHistogram,
-                "a check that some features truly follow the number",
+                "whether there are more small p-values than expected by chance",
             ),
         ],
         alternatives: vec![
-            "Pearson correlation, if you expect a straight-line relationship and there are no \
+            "Pearson correlation, where a linear relationship is expected and there are no \
              extreme samples.",
         ],
         report: Some(
-            "For each feature you report: the correlation coefficient (rho), the number of \
-             samples, and the corrected p-value (q-value).",
+            "For each feature, report the correlation coefficient (rho), the number of samples, \
+             and the corrected p-value (q-value).",
         ),
         caution: Some(
-            "A correlation across samples from different groups can come from the groups \
-             alone: look at the scatter plot, where the points are coloured by group.",
+            "A correlation across samples from different groups can come from the groups alone: \
+             examine the scatter plot, in which the points are coloured by group.",
         ),
         change: Change {
             method: Some(CorrelationMethod::Spearman),
@@ -2551,11 +2549,10 @@ fn communities(comparison: Comparison) -> Recommendation {
         Comparison::TwoSamples => plots_only(
             "Scatter plot of the two samples",
             Mode::TwoSamples,
-            "Two samples can be compared feature by feature, but no test can say whether \
-             they differ as communities: that needs to know how much samples of the same \
-             condition differ, which takes replicates. The scatter plot shows every feature \
-             in one sample against the other; features far from the diagonal are those that \
-             differ most.",
+            "Two samples can be compared feature by feature, but no test can assess whether they \
+             differ as communities: that requires the variation among samples of the same \
+             condition, and therefore replicates. The scatter plot shows every feature in one \
+             sample against the other; features far from the diagonal differ most.",
             vec![
                 (
                     PlotKind::Scatter,
@@ -2571,22 +2568,20 @@ fn communities(comparison: Comparison) -> Recommendation {
         Comparison::Variable => plots_only(
             "Mantel test",
             Mode::Correlation,
-            "The Mantel test asks whether samples that are close in the measured number are \
-             also alike in composition: it correlates the difference in the number between \
-             every two samples with the distance between their communities, and finds its \
-             p-value by shuffling the samples. It is one of the community tests, which run \
-             whatever plot is shown: its distance and permutations are set in the Community \
-             section of the Statistics panel, its correlation is the one chosen for the \
-             features, and the Community table lists it with the correlation of each \
-             diversity measure.",
+            "The Mantel test asks whether samples that are close in the measurement are also \
+             alike in composition: it correlates the difference in the measurement between every \
+             two samples with the distance between their communities, and obtains its p-value by \
+             permuting the samples. Its distance and permutations are set in the Community \
+             section of the Statistics panel, and its correlation is the one chosen for the \
+             features.",
             vec![
                 (
                     PlotKind::Mantel,
-                    "community distance against difference in the number",
+                    "community distance against difference in the measurement",
                 ),
                 (
                     PlotKind::Ordination,
-                    "a map of the samples (PCoA), coloured by the number",
+                    "an ordination of the samples (PCoA), coloured by the measurement",
                 ),
             ],
             None,
@@ -2595,7 +2590,7 @@ fn communities(comparison: Comparison) -> Recommendation {
             let plots = vec![
                 (
                     PlotKind::Ordination,
-                    "a map of the samples (PCoA), with the tests above it",
+                    "an ordination of the samples (PCoA), with the tests above it",
                 ),
                 (
                     PlotKind::DistanceBox,
@@ -2603,21 +2598,18 @@ fn communities(comparison: Comparison) -> Recommendation {
                 ),
             ];
             let why = if comparison == Comparison::MultipleGroups {
-                "The ordination plot (PCoA) places the samples so that those with similar \
-                 composition lie close together. Above it are the community tests, which run \
-                 whatever plot is shown (the Community section of the Statistics panel): \
-                 PERMANOVA tests whether the groups sit in different places, PERMDISP \
-                 whether they differ in how spread out they are (which alone can make \
-                 PERMANOVA significant), and ANOSIM is an older alternative. Pairwise tests \
-                 then say which groups differ from which; the Community table lists every \
+                "The ordination plot (PCoA) places samples of similar composition close \
+                 together. The community tests are shown above it: PERMANOVA tests whether the \
+                 groups differ in location, PERMDISP whether they differ in dispersion (which \
+                 alone can make PERMANOVA significant), and ANOSIM is a rank-based alternative. \
+                 Pairwise tests identify the groups that differ; the Community table lists every \
                  pair."
             } else {
-                "The ordination plot (PCoA) places the samples so that those with similar \
-                 composition lie close together. Above it are the community tests, which run \
-                 whatever plot is shown (the Community section of the Statistics panel): \
-                 PERMANOVA tests whether the two groups sit in different places, PERMDISP \
-                 whether they differ in how spread out they are (which alone can make \
-                 PERMANOVA significant), and ANOSIM is an older alternative."
+                "The ordination plot (PCoA) places samples of similar composition close \
+                 together. The community tests are shown above it: PERMANOVA tests whether the \
+                 two groups differ in location, PERMDISP whether they differ in dispersion \
+                 (which alone can make PERMANOVA significant), and ANOSIM is a rank-based \
+                 alternative."
             };
             let mut recommendation = plots_only(
                 "PCoA plot with PERMANOVA",
@@ -2629,8 +2621,8 @@ fn communities(comparison: Comparison) -> Recommendation {
             recommendation.alternatives = vec![
                 "Another distance (Statistics > Community): Jaccard looks only at which \
                  features are present, Aitchison allows for a few features dominating.",
-                "NMDS (Method, in Configure plot): another map of the same distances, as a \
-                 check that does not assume they are Euclidean.",
+                "NMDS (Method, in Configure plot): another ordination of the same distances, as \
+                 a check that does not assume they are Euclidean.",
                 "db-RDA or CCA (Method, in Configure plot): how much several metadata fields \
                  together account for, with a test of each.",
                 "If the groups differ in another variable (age, site): tick it under Adjust \
@@ -2638,8 +2630,8 @@ fn communities(comparison: Comparison) -> Recommendation {
                  given that variable.",
             ];
             recommendation.report = Some(
-                "You report: the distance, the PERMANOVA pseudo-F and p-value with the \
-                 number of permutations, and the PERMDISP p-value.",
+                "Report the distance, the PERMANOVA pseudo-F and p-value with the number of \
+                 permutations, and the PERMDISP p-value.",
             );
             recommendation
         }
@@ -2665,11 +2657,11 @@ fn diversity(comparison: Comparison, facts: &Facts) -> Recommendation {
             plots_only(
                 "Rarefaction and rank-abundance curves",
                 Mode::TwoSamples,
-                "The diversity of two samples can be compared by eye, but not tested: a test \
-                 needs several samples of each condition. Rarefaction curves compare the \
+                "The diversity of two samples can be compared visually, but not tested: a test \
+                 requires several samples of each condition. Rarefaction curves compare the \
                  number of features at the same number of sequences, which is the fair \
-                 comparison when the samples were sequenced to different depths; \
-                 rank-abundance curves show how evenly the sequences are shared.",
+                 comparison when the samples were sequenced to different depths; rank-abundance \
+                 curves show how evenly the sequences are shared.",
                 plots,
                 Some("There is no test of diversity for two samples."),
             )
@@ -2677,13 +2669,13 @@ fn diversity(comparison: Comparison, facts: &Facts) -> Recommendation {
         Comparison::Variable => plots_only(
             "Alpha diversity scatter plot",
             Mode::Correlation,
-            "The diversity of each sample is plotted against the measured number, with their \
-             correlation and its p-value (the correlation of Statistics > Community). Choose \
-             the measure in Configure plot: observed features counts them, Shannon and \
-             Simpson also weigh how evenly the sequences are shared.",
+            "The diversity of each sample is plotted against the measurement, with their \
+             correlation and its p-value (the correlation of Statistics > Community). The \
+             measure is chosen in Configure plot: observed features counts them; Shannon and \
+             Simpson also weigh evenness.",
             vec![(
                 PlotKind::AlphaScatter,
-                "diversity of each sample against the number",
+                "diversity of each sample against the measurement",
             )],
             Some(
                 "The number of features found rises with the number of sequences read: \
@@ -2710,14 +2702,14 @@ fn diversity(comparison: Comparison, facts: &Facts) -> Recommendation {
                 (
                     GroupTest::MannWhitney.name(),
                     "Alpha diversity plot with a Mann-Whitney U test",
-                    "Each sample gets one number for its diversity, and the Mann-Whitney test \
+                    "Each sample is summarised by one diversity value, and the Mann-Whitney test \
                      asks whether the two groups differ in it.",
                 )
             } else {
                 (
                     MultiGroupTest::KruskalWallis.name(),
                     "Alpha diversity plot with a Kruskal-Wallis H-test",
-                    "Each sample gets one number for its diversity, and the Kruskal-Wallis \
+                    "Each sample is summarised by one diversity value, and the Kruskal-Wallis \
                      test asks whether the groups differ in it.",
                 )
             };
@@ -2725,11 +2717,11 @@ fn diversity(comparison: Comparison, facts: &Facts) -> Recommendation {
                 heading,
                 comparison.mode(),
                 &format!(
-                    "{why} The test is the diversity test of the Community section of the \
-                     Statistics panel, which this sets; it tests every measure, and the plot \
-                     shows one. Choose the measure in Configure plot: observed features \
-                     counts them, Shannon and Simpson also weigh how evenly the sequences \
-                     are shared, and Chao1 estimates the features not yet seen."
+                    "{why} It is the diversity test of the Community section of the Statistics \
+                     panel, which this sets; every measure is tested, and the plot shows one. \
+                     The measure is chosen in Configure plot: observed features counts them, \
+                     Shannon and Simpson also weigh evenness, and Chao1 estimates the features \
+                     not yet observed."
                 ),
                 plots,
                 Some(
@@ -2744,11 +2736,11 @@ fn diversity(comparison: Comparison, facts: &Facts) -> Recommendation {
                 ..Change::default()
             };
             recommendation.report = Some(if two {
-                "You report: the diversity measure, whether the samples were rarefied and to \
-                 what depth, the median of each group, and the Mann-Whitney p-value."
+                "Report the diversity measure, whether the samples were rarefied and to what \
+                 depth, the median of each group, and the Mann-Whitney p-value."
             } else {
-                "You report: the diversity measure, whether the samples were rarefied and to \
-                 what depth, the median of each group, and the Kruskal-Wallis p-value."
+                "Report the diversity measure, whether the samples were rarefied and to what \
+                 depth, the median of each group, and the Kruskal-Wallis p-value."
             });
             recommendation
         }
@@ -2756,15 +2748,15 @@ fn diversity(comparison: Comparison, facts: &Facts) -> Recommendation {
 }
 
 fn made_of(comparison: Comparison, facts: &Facts) -> Recommendation {
-    const WHY: &str = "These plots describe the samples without testing anything. Start with \
-        the composition bar plot for the most abundant features of each sample or group; the \
-        heatmaps show many features at once, and the shared features plot shows which \
-        features the groups have in common.";
+    const WHY: &str = "These plots describe the samples without a statistical test. The \
+                       composition bar plot shows the most abundant features of each sample or \
+                       group, the heatmaps show many features at once, and the shared features \
+                       plot shows the features the groups have in common.";
     match comparison {
         Comparison::TwoSamples => plots_only(
             "Profile bar plot",
             Mode::TwoSamples,
-            "These plots describe the two samples without testing anything: their most \
+            "These plots describe the two samples without a statistical test: their most \
              abundant features side by side, their composition as stacked bars, and which \
              features they share.",
             vec![
@@ -2802,10 +2794,10 @@ fn made_of(comparison: Comparison, facts: &Facts) -> Recommendation {
             plots_only(
                 "Composition bar plot",
                 Mode::Correlation,
-                "These plots describe the samples without testing anything. The composition \
-                 bar plot puts the samples in the order of the measured number, so that a \
-                 change of the most abundant features along it shows; the heatmap shows many \
-                 features at once.",
+                "These plots describe the samples without a statistical test. The composition \
+                 bar plot puts the samples in the order of the measurement, so that a change of \
+                 the most abundant features along it shows; the heatmap shows many features at \
+                 once.",
                 plots,
                 None,
             )
@@ -2864,15 +2856,14 @@ fn depth(comparison: Comparison, facts: &Facts) -> Recommendation {
         },
         comparison.mode(),
         if facts.whole_counts {
-            "A rarefaction curve shows how many features would have been found in a sample \
-             had fewer sequences been read. A curve that has levelled off means that more \
-             sequencing would have added few features; one that is still climbing means that \
-             rare features were missed, and that samples of different depth should be \
-             compared with care."
+            "A rarefaction curve shows how many features would have been found in a sample had \
+             fewer sequences been read. A curve that has levelled off means that more sequencing \
+             would have added few features; one that is still climbing means that rare features \
+             were missed, and that samples of different depth should be compared with caution."
         } else {
-            "Rarefaction curves need counts of sequences, and this profile holds proportions \
-             or other fractional values. The sequence histogram shows how the values are \
-             spread over the features instead."
+            "Rarefaction curves need counts of sequences, and this profile holds proportions or \
+             other fractional values. The sequence histogram shows how the values are \
+             distributed over the features instead."
         },
         plots,
         None,

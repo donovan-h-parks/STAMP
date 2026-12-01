@@ -6,7 +6,15 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-02).** Committed and pushed: wizard Step by step: no hint under
+**Idle (2026-12-02).** Committed and pushed: the body text of the wizard's result
+page rewritten (76 of its texts, in the recommendation functions of
+wizard.rs): no second person ("Report ...", "the selected feature"),
+"the measurement" for the metadata value, permuting, proportion, variance
+and dispersion for shuffling, share and spread, the idioms replaced, the
+four longest "Why" texts shortened, and White's test said to use Fisher's
+exact test on pooled counts for sparse features.
+
+Before that, committed and pushed: wizard Step by step: no hint under
 the first two headings; "Each sample has an associated measurement, e.g.
 pH, age, depth, dose."; the seven question descriptions rewritten; a
 question that never applies to the comparison is left out, not greyed
