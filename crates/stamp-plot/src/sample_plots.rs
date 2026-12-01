@@ -14,7 +14,7 @@ use crate::figure::{Color, Figure, HAlign, Stroke, VAlign};
 use crate::p_values::PValueKind;
 use crate::text;
 
-const NOTHING: &str = "No active features or degenerate plot";
+const NOTHING: &str = "Nothing to plot: no feature passes the filters, or the values do not vary.";
 
 fn shorten(name: &str, limit: Option<usize>) -> String {
     match limit {
@@ -354,7 +354,7 @@ pub fn stat_bar<'a>(
     };
     let x_label = match options.field {
         BarField::Sequences => "Raw values".to_string(),
-        BarField::ParentSequences => "Number of parental sequences".to_string(),
+        BarField::ParentSequences => "Number of parent sequences".to_string(),
         BarField::Proportions => "Proportions (%)".to_string(),
         BarField::PValues => PValueKind::Uncorrected.plural().to_string(),
         BarField::CorrectedPValues => PValueKind::of(results.correction.method)
@@ -870,7 +870,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!(has_text(&effect, "Difference between proportions (%)"));
+        assert!(has_text(&effect, "Difference in proportions (%)"));
         let (profile, ratio) = setup(SampleCi::RatioProportions);
         let effect = stat_bar(
             &profile,

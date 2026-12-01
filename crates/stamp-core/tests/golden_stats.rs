@@ -188,7 +188,7 @@ fn p_tolerance(test: SampleTest) -> (f64, f64) {
 /// about nine significant digits.
 const CI_REL: f64 = 5e-8;
 const CI_ABS: f64 = 1e-9;
-/// The note STAMP v2 gave instead of a Kruskal-Wallis test when a group had
+/// The note STAMP v2 gave instead of a Kruskal-Wallis H test when a group had
 /// fewer than five samples.
 const V2_SMALL_KRUSKAL: &str = "degenerate case: at least one group contains less than 5 samples";
 
@@ -824,7 +824,9 @@ fn multi_group_statistics_match_python() {
                     P_REL,
                     P_ABS,
                 );
-                assert_eq!(row.note, expected[c_note], "{context}");
+                // v2 named the test "Kruskal-Wallis H-test".
+                let v2_note = expected[c_note].replace("H-test", "H test");
+                assert_eq!(row.note, v2_note, "{context}");
             }
             check(
                 &context,

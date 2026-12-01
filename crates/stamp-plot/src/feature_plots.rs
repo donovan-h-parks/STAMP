@@ -262,7 +262,8 @@ pub(crate) fn shorten(text_: &str, limit: Option<usize>) -> String {
     }
 }
 
-pub(crate) const NOTHING: &str = "No active features or degenerate plot";
+pub(crate) const NOTHING: &str =
+    "Nothing to plot: no feature passes the filters, or the values do not vary.";
 
 /// Bar plot: one bar per sample, grouped and coloured by group.
 pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {

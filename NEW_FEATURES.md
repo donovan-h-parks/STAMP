@@ -268,7 +268,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   SciPy. The confidence interval for the difference in mean proportions is
   a bootstrap interval, as for White's test.
 - **Dunn's test** as a post-hoc test, the rank-based companion of the
-  Kruskal-Wallis test: every pair of groups compared by their mean ranks,
+  Kruskal-Wallis H test: every pair of groups compared by their mean ranks,
   with the Bonferroni adjustment. Its confidence intervals are Welch
   intervals at the adjusted level, since the test itself gives none.
 
@@ -436,7 +436,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   chi-square presence tests as **Firth's penalised logistic regression**
   (penalised likelihood-ratio test; adjusted odds ratio with its profile
   interval, drawn as the two-sample ratios are); and the Mann-Whitney and
-  Kruskal-Wallis tests as the **stratified Wilcoxon or Kruskal-Wallis
+  Kruskal-Wallis H tests as the **stratified Wilcoxon or Kruskal-Wallis
   test** for one categorical covariate (as R's `coin` with `| block`) or
   **proportional-odds (ordinal) regression** otherwise (likelihood-ratio
   test), with the linear model's adjusted difference as effect size. While
@@ -635,7 +635,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   they show: "Feature tests: all features" (with the p-value histogram and
   multiple comparison plots, which check the tests, after a divider),
   "Feature tests: one feature", "Community tests" (alpha diversity,
-  ordination, distance box, Mantel), "Describing the samples" (plots with
+  ordination, distance box, Mantel), "Exploratory plots" (first called "Describing the samples"; plots with
   no test behind them: composition, heatmaps, rarefaction, map, ...) and
   "Other analyses" (ANCOM, co-occurrence). Each analysis still opens on
   the same plot.
@@ -654,7 +654,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   `stamp-cli correlation --plot-type ordination|composition|heatmap|
   rarefaction|rank-abundance`.
 - **Map of sample locations** (two groups, multiple groups, correlation;
-  plot group "Describing the samples"). Samples placed by latitude and
+  plot group "Exploratory plots"). Samples placed by latitude and
   longitude metadata fields (found by name or chosen) on a map of the
   world, a continent, the area around the samples (the default) or a box of
   longitudes and latitudes, in the Equal Earth (default), Robinson,

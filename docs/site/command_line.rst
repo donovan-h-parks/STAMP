@@ -3,8 +3,8 @@ Command line
 
 ``stamp-cli`` runs STAMP's analyses without a window: for scripts, servers
 and pipelines. Each command reads a profile (and metadata), writes a
-tab-separated results table with the same column headings as STAMP 2, and
-can also draw a plot.
+tab-separated results table with STAMP 2's column headings (except that
+STAMP 2's *rel. freq. (%)* is *proportion (%)*), and can also draw a plot.
 
 .. code-block:: text
 
@@ -388,7 +388,7 @@ run. For the glacier-fed streams::
    Bray-Curtis distance  PERMDISP   All groups                    F          1.1736             0.643
    Bray-Curtis distance  PERMANOVA  Caucasus vs Ecuadorian Andes  pseudo-F   8.1069  0.1797     0.001    0.036
    ...
-   Shannon index         Kruskal-Wallis H-test  All groups                                      0.010
+   Shannon index         Kruskal-Wallis H test  All groups                                      0.010
 
 (numbers shortened here; the file holds them in full). The mountain ranges
 differ in composition (PERMANOVA R² = 0.27) without differing in spread
@@ -453,7 +453,7 @@ of the profile, or with ``--metadata`` those that ``--where``,
 ``--method``
    ``spearman`` (default) or ``pearson``.
 ``--clr``
-   Correlate centred log ratios instead of proportions (recommended; see
+   Correlate centred log-ratios instead of proportions (recommended; see
    :ref:`co-occurrence`).
 ``--top N``, ``--rank-by``
    The N features (default 30) of highest ``mean-abundance`` (default) or
@@ -491,7 +491,7 @@ ANCOM
        --field Environment --profile-level Genus --plot ancom.png
 
 ``--test`` is ``anova`` (default), ``welch-anova`` or ``kruskal-wallis``,
-the test applied to the log ratio of every pair of features; ``--alpha`` its significance level
+the test applied to the log-ratio of every pair of features; ``--alpha`` its significance level
 (default 0.05). In the window these are the settings at the top of the
 ANCOM table and in the options of the ANCOM plot, and the table is the
 ANCOM table (see
@@ -542,7 +542,7 @@ features left after the filters.
 ``--distance``, ``--rarefy``, ``--permutations N``, ``--diversity-test TEST``
    The settings of the community tests, which the plots of whole
    communities use and show (the Community statistics section of the Statistics
-   frame): the distance, ``bray-curtis`` (default), ``jaccard``,
+   panel): the distance, ``bray-curtis`` (default), ``jaccard``,
    ``aitchison`` or ``euclidean`` (a PCoA of Euclidean distances is a PCA
    of the proportions); rarefying every sample to the smallest before
    distances and diversity are measured; the permutations of each test
@@ -732,7 +732,7 @@ mountain range but the Rwenzori, three of them named::
 ``--prevalence-table FILE``
    Also write, for every feature and group (and all samples together), the
    number of samples, the number where the feature is present, the
-   prevalence, and the mean abundance over all samples and where present.
+   prevalence, and the mean proportion over all samples and where present.
 
 .. _cli-map:
 
@@ -819,7 +819,7 @@ mountain range::
 ``--heatmap-min-abundance PERCENT``
    For prevalence: present means above zero and at least this proportion.
 ``--heatmap-top N``
-   The N features of highest mean abundance (default 50; 0 for all).
+   The N features of highest mean proportion (default 50; 0 for all).
 ``--heatmap-scale``, ``--heatmap-log-floor``
    ``linear`` (default) or ``log10``; on the log scale, values below the
    floor (default 0.001) take its colour.

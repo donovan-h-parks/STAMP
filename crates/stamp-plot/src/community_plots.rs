@@ -1049,7 +1049,7 @@ pub fn draw_mantel(
     }
     let label = format!("{} distance", distance.name());
     let mut statistics = match test {
-        None => "Mantel test: computing...".to_string(),
+        None => "Mantel test: running...".to_string(),
         Some(test) if test.statistic.is_nan() => {
             "Mantel test: undefined, the distances do not vary".to_string()
         }

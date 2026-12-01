@@ -73,7 +73,7 @@ Four crates, each depending only on those above it:
 
 - **`stamp-core`** — profiles, metadata, file import and all statistics. No file system access, threads or UI, which keeps it easy to test and shared by the GUI and the CLI; callers hand it text or bytes. Long analyses take a progress callback and exist in a resumable form (`SampleRun`, `GroupRun`, `MultiGroupRun` in `stats/results.rs`) that can pause between features and gives identical results wherever it pauses.
 - **`stamp-plot`** — every plot builds a backend-neutral `Figure` (sizes in points; shapes plus `regions` that carry tooltips and the item each area stands for). `svg.rs` writes SVG and `pdf.rs` writes PDF directly (embedding the used glyphs of the figure's font); PNG is drawn from the SVG with resvg (`export.rs`). Text is drawn and measured with bundled fonts (`text.rs`: Liberation Sans, Serif and Mono, which have the letter widths of Arial, Times New Roman and Courier New, and DejaVu Sans; Arial by default), so layout is the same everywhere; each `Figure` records the font it was built with.
-- **`stamp-cli`** — analyses, plots and file conversion from the command line; output tables keep STAMP v2's column headings.
+- **`stamp-cli`** — analyses, plots and file conversion from the command line; output tables keep STAMP v2's column headings, except *rel. freq. (%)*, which is *proportion (%)*.
 - **`stamp-gui`** — egui/eframe application, built as the `stamp` binary.
 
 Inside `stamp-gui`:

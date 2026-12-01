@@ -151,7 +151,7 @@ belong together::
 
 STAMP reports ``Paired by Glacier: 73 pairs; 12 samples without a partner
 left out``. In the window, choose *Glacier* in **Samples paired by** (the
-Design section of the Statistics frame): the Mann-Whitney U test the
+Design section of the Statistics panel): the Mann-Whitney U test the
 example opens with becomes the Wilcoxon signed-rank test, and the test
 list then offers the paired tests.
 
@@ -199,7 +199,7 @@ difference of means would be.
 
 .. note::
 
-   The same analysis with ``--transform clr`` (centred log ratios) or
+   The same analysis with ``--transform clr`` (centred log-ratios) or
    ``--test paired-t`` is a useful check that a result does not depend on
    the test or on the proportions summing to one. JACQAP01 and RBC074 pass
    all of them; some of the 37 do not.

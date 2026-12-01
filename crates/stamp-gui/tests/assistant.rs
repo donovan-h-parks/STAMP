@@ -147,7 +147,7 @@ fn read_tools_describe_what_the_window_shows() {
 
     let plot = text(&h.call("get_current_plot", json!({})));
     assert!(
-        plot.contains("Extended error bar (id `ExtendedErrorBar`)"),
+        plot.contains("Extended error bar plot (id `ExtendedErrorBar`)"),
         "{plot}"
     );
     assert!(plot.contains("## Items in the plot"), "{plot}");

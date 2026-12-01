@@ -52,7 +52,7 @@ impl SampleCi {
         match self {
             SampleCi::OddsRatio => "Odds ratio",
             SampleCi::RatioProportions => "Ratio of proportions",
-            _ => "Difference between proportions (%)",
+            _ => "Difference in proportions (%)",
         }
     }
 

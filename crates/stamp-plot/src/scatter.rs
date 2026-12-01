@@ -35,7 +35,7 @@ fn comparison(x: f64, y: f64, what: &str) -> String {
         "undefined".to_string()
     };
     format!(
-        "Difference between {what} (%): {:.3}\nRatio of {what}: {ratio}",
+        "Difference in {what} (%): {:.3}\nRatio of {what}: {ratio}",
         x - y
     )
 }
@@ -289,7 +289,9 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         .filter(|v| v.is_finite())
         .fold(0.0, f64::max);
     if data.points.is_empty() || largest <= 0.0 {
-        return Figure::message("No active features or degenerate plot");
+        return Figure::message(
+            "Nothing to plot: no feature passes the filters, or the values do not vary.",
+        );
     }
     let limit = largest * 1.05;
     let ticks = Ticks::inside(0.0, limit);

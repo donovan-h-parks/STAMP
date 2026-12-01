@@ -207,8 +207,8 @@ fn short_number(value: f64) -> String {
 /// The abundance axis is always logarithmic.
 fn x_label(over: MeanOver) -> &'static str {
     match over {
-        MeanOver::AllSamples => "Mean relative abundance (%) (log scale)",
-        MeanOver::PresentSamples => "Mean relative abundance where present (%) (log scale)",
+        MeanOver::AllSamples => "Mean proportion (%) (log scale)",
+        MeanOver::PresentSamples => "Mean proportion where present (%) (log scale)",
     }
 }
 
@@ -756,7 +756,7 @@ mod tests {
         let figure = plot(&data(), &options);
         assert!(texts(&figure)
             .iter()
-            .any(|t| t == "Mean relative abundance where present (%) (log scale)"));
+            .any(|t| t == "Mean proportion where present (%) (log scale)"));
         let mut empty = data();
         empty.features.clear();
         assert_eq!(texts(&plot(&empty, &Options::default())), [NOTHING]);

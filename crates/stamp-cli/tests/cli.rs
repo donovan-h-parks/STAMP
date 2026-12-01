@@ -130,7 +130,7 @@ fn option_value(name: &str) -> &'static str {
         "t-test (equal variance)" => "t-test",
         "Welch's t-test" => "welch",
         "ANOVA" => "anova",
-        "Kruskal-Wallis H-test" => "kruskal-wallis",
+        "Kruskal-Wallis H test" | "Kruskal-Wallis H-test" => "kruskal-wallis",
         "One-sided" => "one-sided",
         "Two-sided" => "two-sided",
         "Retain unclassified reads" => "retain",
@@ -252,12 +252,12 @@ fn analyses_reproduce_the_python_reference_tables() {
         // The command line writes STAMP's own columns; the reference tables
         // have extra correction and effect-size columns after them.
         let own_columns = actual.headings.len();
-        assert_eq!(
-            actual.headings[..],
-            expected.headings[..own_columns],
-            "{}",
-            case.id
-        );
+        // STAMP v2's "rel. freq. (%)" is "proportion (%)".
+        let v2_headings: Vec<String> = expected.headings[..own_columns]
+            .iter()
+            .map(|h| h.replace("rel. freq. (%)", "proportion (%)"))
+            .collect();
+        assert_eq!(actual.headings[..], v2_headings[..], "{}", case.id);
         assert_eq!(actual.rows.len(), expected.rows.len(), "{}", case.id);
 
         let effect_size = if case.mode == "two_groups" {
@@ -301,7 +301,7 @@ fn analyses_reproduce_the_python_reference_tables() {
             if reference[note] == "float division by zero" {
                 continue; // a documented fix; see docs/CHANGES_FROM_PYTHON.md
             }
-            // v2 refused Kruskal-Wallis tests with groups of fewer than
+            // v2 refused Kruskal-Wallis H tests with groups of fewer than
             // five samples (p = 1); the port computes them as R does. The
             // core's golden_stats.rs checks those p-values.
             let small_kruskal = reference[note]
@@ -310,14 +310,16 @@ fn analyses_reproduce_the_python_reference_tables() {
                 // Computed now; a feature with the same value everywhere
                 // still has no test (R gives NaN).
                 assert!(
-                    ["", "Invalid input data for Kruskal-Wallis H-test."]
+                    ["", "Invalid input data for Kruskal-Wallis H test."]
                         .contains(&row[note].as_str()),
                     "{}: {}",
                     case.id,
                     row[note]
                 );
             } else if !fixed_chi_square {
-                assert_eq!(row[note], reference[note], "{}", case.id);
+                // v2 named the test "Kruskal-Wallis H-test".
+                let expected = reference[note].replace("H-test", "H test");
+                assert_eq!(row[note], expected, "{}", case.id);
             }
             let white_fisher =
                 reference[note] == "heuristic: statistics calculated with Fisher's test";
@@ -591,7 +593,7 @@ fn every_analysis_follows_the_treatment_of_unclassified_features() {
     assert_eq!(remove.rows.len(), proportions.rows.len());
     // Removing them changes the proportions of the others; setting them
     // aside does not.
-    let mean = retain.column_ending("Enterotype 1: mean rel. freq. (%)");
+    let mean = retain.column_ending("Enterotype 1: mean proportion (%)");
     let bacteroides = |t: &Table| -> f64 {
         let row = t.rows.iter().find(|r| r[genus] == "Bacteroides").unwrap();
         row[mean].parse().unwrap()
@@ -689,7 +691,7 @@ fn excluding_samples_and_default_second_group() {
     )));
     assert!(out
         .headings
-        .contains(&"<All other samples>: mean rel. freq. (%)".to_string()));
+        .contains(&"<All other samples>: mean proportion (%)".to_string()));
     assert!(!out.headings.contains(&"AM-AD-1".to_string()));
     assert!(out.headings.contains(&"AM-AD-2".to_string()));
 }
@@ -1101,7 +1103,7 @@ fn plots_are_written_in_each_format() {
     assert!(svg.contains(">95% confidence intervals</text>"));
     // Bonferroni: corrected p-values.
     assert!(svg.contains(">Corrected p-value</text>"));
-    assert!(svg.contains(">Difference between proportions (%)</text>"));
+    assert!(svg.contains(">Difference in proportions (%)</text>"));
     // 7 inches wide; 8 rows of 0.2 inches plus margins.
     assert!(svg.contains("width=\"504pt\" height=\"162pt\""));
 
@@ -2260,7 +2262,7 @@ fn group_heatmap_summarises_each_group() {
         ">Core (n=8)</text>",
         ">Produced water (n=15)</text>",
         ">Prevalence (% of samples)</text>",
-        ">The 12 features of highest mean abundance, of 631</text>",
+        ">The 12 features of highest mean proportion, of 631</text>",
     ] {
         assert!(svg.contains(text), "{text} is not in the plot");
     }
@@ -2386,7 +2388,7 @@ fn co_occurrence_correlates_features() {
         &directory,
         "matrix",
     );
-    assert!(svg.contains(">Spearman rho (centred log ratios)</text>"));
+    assert!(svg.contains(">Spearman rho (centred log-ratios)</text>"));
     assert!(svg.contains(">g__Methanobacterium</text>"));
     let table = Table::parse(&fs::read_to_string(directory.join("matrix.tsv")).unwrap());
     assert_eq!(
@@ -2632,7 +2634,7 @@ fn prevalence_against_mean_abundance() {
         ">Core (n=8)</text>",
         ">Produced water (n=15)</text>",
         ">Prevalence (% of samples)</text>",
-        ">Mean relative abundance (%) (log scale)</text>",
+        ">Mean proportion (%) (log scale)</text>",
         ">g__Methanobacterium</text>",
     ] {
         assert!(svg.contains(text), "{text} is not in the plot");
@@ -2693,7 +2695,7 @@ fn prevalence_against_mean_abundance() {
         svg.contains(">Shared (specificity &lt; 50)</text>")
             || svg.contains(">Shared (specificity < 50)</text>")
     );
-    assert!(svg.contains(">Mean relative abundance where present (%) (log scale)</text>"));
+    assert!(svg.contains(">Mean proportion where present (%) (log scale)</text>"));
     assert!(svg.contains("0.1%)</text>"));
     let svg = svg_plot(
         "two-groups",
@@ -2807,7 +2809,7 @@ fn ordinations_are_coloured_and_shaped_by_other_fields() {
         &directory,
         "pcoa-feature",
     );
-    assert!(has(&pcoa, "p__Proteobacteria (%)") && has(&pcoa, "Logarithmic scale"));
+    assert!(has(&pcoa, "p__Proteobacteria (%)") && has(&pcoa, "log10 scale"));
     assert!(has(
         &pcoa,
         "The tests compare the groups of Environment, not the colours"
@@ -3690,7 +3692,7 @@ fn the_community_command_tests_whole_communities() {
             .iter()
             .find(|r| r[measure] == metric)
             .unwrap_or_else(|| panic!("no {metric}"));
-        assert_eq!(found[test], "Kruskal-Wallis H-test");
+        assert_eq!(found[test], "Kruskal-Wallis H test");
     }
 
     // The ordination plot shows the tests of the table.

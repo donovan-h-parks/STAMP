@@ -246,7 +246,9 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         .filter(|p| p.effect_size.is_finite() && p_of(p).is_finite())
         .collect();
     if points.is_empty() {
-        return Figure::message("No active features or degenerate plot");
+        return Figure::message(
+            "Nothing to plot: no feature passes the filters, or the values do not vary.",
+        );
     }
 
     // The effect axis is symmetric about "no effect" when there are two

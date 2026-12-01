@@ -2,8 +2,9 @@ Changes from STAMP 2
 ====================
 
 STAMP 3 is a rewrite of STAMP 2 (Python 2 and PyQt4) in Rust. It keeps
-STAMP 2's analyses, plots, file formats and the column headings of its
-result tables, and gives the same results for almost every test. It runs as
+STAMP 2's analyses, plots, file formats and, but for *rel. freq. (%)*
+(now *proportion (%)*), the column headings of its result tables, and
+gives the same results for almost every test. It runs as
 a desktop program on Linux, Windows and macOS, and as a command line
 program.
 

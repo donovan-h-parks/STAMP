@@ -13,7 +13,7 @@
 //!   group still has a finite odds ratio, tested by the penalised
 //!   likelihood-ratio test (as R's `logistf`);
 //! - a **rank-based test**: for a single categorical covariate, the
-//!   stratified Wilcoxon or Kruskal-Wallis test, which compares the ranks
+//!   stratified Wilcoxon or Kruskal-Wallis H test, which compares the ranks
 //!   of the groups within each stratum (as R's `coin` with `| block`);
 //!   otherwise the
 //!   proportional-odds (ordinal) regression model, tested by the
@@ -40,7 +40,7 @@ pub enum AdjustedMethod {
     /// Wilcoxon rank-sum test within the strata of one categorical
     /// covariate (two groups).
     StratifiedWilcoxon,
-    /// Kruskal-Wallis test within the strata of one categorical covariate
+    /// Kruskal-Wallis H test within the strata of one categorical covariate
     /// (more than two groups).
     StratifiedKruskalWallis,
     /// Proportional-odds regression on the values as ordered categories.
@@ -116,7 +116,7 @@ pub fn stratifies(metadata: &Metadata, fields: &[String]) -> bool {
 impl GroupTest {
     /// The form of the test adjusted for these covariates: the t-test
     /// becomes the linear model, Fisher's test logistic regression and the
-    /// Mann-Whitney test a rank-based adjusted test. `None` for a test
+    /// Mann-Whitney U test a rank-based adjusted test. `None` for a test
     /// with no adjusted form.
     pub fn adjusted_method(self, covariates: &Covariates) -> Option<AdjustedMethod> {
         self.adjusted_method_for(covariates.strata().is_some())
@@ -154,7 +154,7 @@ impl GroupTest {
 impl MultiGroupTest {
     /// The form of the test adjusted for these covariates: ANOVA becomes
     /// the linear model, the chi-square test logistic regression and the
-    /// Kruskal-Wallis test a rank-based adjusted test. `None` for a test
+    /// Kruskal-Wallis H test a rank-based adjusted test. `None` for a test
     /// with no adjusted form.
     pub fn adjusted_method(self, covariates: &Covariates) -> Option<AdjustedMethod> {
         self.adjusted_method_for(covariates.strata().is_some())
@@ -973,7 +973,7 @@ impl Design {
         }
     }
 
-    /// The stratified Wilcoxon (two groups) or Kruskal-Wallis test, as
+    /// The stratified Wilcoxon (two groups) or Kruskal-Wallis H test, as
     /// R's `coin` computes it: the values are ranked over all samples, and
     /// the rank sum of each group is compared with its expectation given
     /// the samples of each stratum (a permutation of the ranks within each

@@ -2,13 +2,13 @@ Analyses
 ========
 
 STAMP offers four kinds of analysis, chosen by the tabs at the top of the
-Statistics frame. Each tests every feature of the profile on its own, then
+Statistics panel. Each tests every feature of the profile on its own, then
 lets you filter the results and explore them in plots. Beside the tests of
 the features, the **community tests** ask whether the groups differ as
 whole communities (see `Community tests`_), and **ANCOM** is a second way
 of finding the features that differ (see `ANCOM`_).
 
-The Statistics frame follows that order, from top to bottom: **Design**
+The Statistics panel follows that order, from top to bottom: **Design**
 (what is compared and how the samples belong together, see `Design`_),
 **Feature statistics** (the test of each feature and, in its **Filters**
 part, which features are kept) and **Community statistics** (the tests of
@@ -92,7 +92,7 @@ Multiple groups
 
 Tick the groups to compare in the groups list. Each feature is tested for
 any difference between the groups (ANOVA, Welch's ANOVA or the
-Kruskal-Wallis test). A significant result says that *some* groups differ,
+Kruskal-Wallis H test). A significant result says that *some* groups differ,
 not which ones; the **post-hoc test** chosen in the statistics panel then
 compares every pair of groups for the selected feature, shown in the
 post-hoc plot. The window starts with ANOVA and the Tukey-Kramer post-hoc
@@ -133,7 +133,7 @@ test and the correlation of each diversity measure).
 Design
 ------
 
-The **Design** section, at the top of the Statistics frame, says what is
+The **Design** section, at the top of the Statistics panel, says what is
 compared and how the samples belong together. It applies to everything
 beneath it: the test of the features and the community tests.
 
@@ -152,7 +152,7 @@ Samples paired by (two groups, multiple groups)
    Choosing a field makes the design paired:
 
    * the test of the features takes its paired form: Welch's and the other
-     t-tests become the paired t-test, the Mann-Whitney test and White's
+     t-tests become the paired t-test, the Mann-Whitney U test and White's
      test the Wilcoxon signed-rank test, Fisher's exact test McNemar's
      test, and every multiple-group test the Friedman test. The tests of
      unpaired samples are greyed out in the test list while a field is
@@ -197,7 +197,7 @@ Coverage
 
 Transform
    For two groups and multiple groups, *Centred log-ratio* applies the
-   test to log ratios rather than proportions; effect sizes, confidence
+   test to log-ratios rather than proportions; effect sizes, confidence
    intervals and plots stay in proportions. See :ref:`clr`.
 
 Adjust for
@@ -210,7 +210,7 @@ Adjust for
    model* for the t-test and ANOVA (*Partial correlation (Pearson)* for
    Pearson correlation), *Logistic regression (Firth)* for the
    presence/absence tests, and *Stratified Wilcoxon test* or *Stratified
-   Kruskal-Wallis test* (one categorical field) or *Ordinal regression* (a
+   Kruskal-Wallis H test* (one categorical field) or *Ordinal regression* (a
    numeric field, or several) for the rank tests. Tests with no adjusted
    form leave the list; if one was chosen, the nearest adjusted method
    takes its place (Welch's and White's t-tests and Welch's ANOVA become
@@ -282,7 +282,7 @@ Community tests
 ---------------
 
 The tests above are of each feature. The **Community statistics** section of the
-Statistics frame, beneath Feature statistics, tests whole communities: whether the groups differ
+Statistics panel, beneath Feature statistics, tests whole communities: whether the groups differ
 in composition and in diversity, or whether composition and diversity
 follow the numeric field. (Two samples are not groups of communities, and
 the section is not shown for them.) They run, in the background, for the samples and
@@ -308,7 +308,7 @@ Permutations
 
 Diversity test (two groups, multiple groups)
    The test of each alpha diversity measure between the groups: the
-   Mann-Whitney U test or the Kruskal-Wallis H-test (the default), the
+   Mann-Whitney U test or the Kruskal-Wallis H test (the default), the
    t-test or ANOVA, or Welch's t-test or Welch's ANOVA. For paired samples
    the choice is between the Wilcoxon signed-rank test and the paired
    t-test (two groups); matched groups (three or more) have one test, the
@@ -365,7 +365,7 @@ plots the diversity test of their measure.
 .. figure:: images/gui_community.png
    :width: 100%
 
-   The Community statistics section of the Statistics frame and the Community table,
+   The Community statistics section of the Statistics panel and the Community table,
    for the four sample types of the coal seam gas example.
 
 .. _ancom-analysis:
@@ -383,9 +383,9 @@ settings are beside its results: at the top of the **ANCOM table**, and in
 *Configure plot* for the ANCOM plot. They are one pair of settings, so the
 two places always show the same.
 
-Test of log ratios
-   The test applied to the log ratio of every pair of features: ANOVA (the
-   default), Welch's ANOVA or the Kruskal-Wallis test.
+Test of log-ratios
+   The test applied to the log-ratio of every pair of features: ANOVA (the
+   default), Welch's ANOVA or the Kruskal-Wallis H test.
 
 Significance level
    The level of each of those tests, after the Holm-Bonferroni correction

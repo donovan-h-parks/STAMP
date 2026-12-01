@@ -1678,7 +1678,7 @@ impl Wizard {
                  its own variance, then compares every pair of groups for the selected feature."
             }
             MultiGroupTest::KruskalWallis => {
-                "The Kruskal-Wallis test ranks all the samples and asks whether some groups tend \
+                "The Kruskal-Wallis H test ranks all the samples and asks whether some groups tend \
                  to rank higher, so that an extreme sample has no more influence than any other. \
                  A significant result says that some groups differ, not which: Dunn's test then \
                  compares every pair of groups for the selected feature."
@@ -1826,12 +1826,12 @@ impl Wizard {
                      instead of presence.",
                 ],
                 MultiGroupTest::Anova => vec![
-                    "Kruskal-Wallis H-test with Dunn's test, if a result seems to rest on one \
+                    "Kruskal-Wallis H test with Dunn's test, if a result seems to rest on one \
                      or two samples.",
                     "Welch's ANOVA with Games-Howell, if the groups differ in size or variance.",
                 ],
                 MultiGroupTest::WelchAnova => vec![
-                    "Kruskal-Wallis H-test with Dunn's test, if a result seems to rest on one \
+                    "Kruskal-Wallis H test with Dunn's test, if a result seems to rest on one \
                      or two samples.",
                     "ANOVA with Tukey-Kramer, if the groups are of similar size and variance: it \
                      is then slightly more powerful.",
@@ -1840,10 +1840,10 @@ impl Wizard {
                     vec!["ANOVA with Tukey-Kramer, with about ten or more samples in each group."]
                 }
                 MultiGroupTest::Friedman => {
-                    vec!["Kruskal-Wallis H-test, if the subjects cannot be matched after all."]
+                    vec!["Kruskal-Wallis H test, if the subjects cannot be matched after all."]
                 }
                 MultiGroupTest::ChiSquarePresence => {
-                    vec!["Kruskal-Wallis H-test, to compare abundance instead of presence."]
+                    vec!["Kruskal-Wallis H test, to compare abundance instead of presence."]
                 }
             },
             report: Some(if test.is_presence() {
@@ -2232,7 +2232,7 @@ pub const GLANCE: [Row; 24] = {
         ),
         differ(
             Goal::MultipleGroups,
-            "Kruskal-Wallis H-test",
+            "Kruskal-Wallis H test",
             &[MultipleGroups],
             Design::Independent,
             Data::SmallOrExtreme,
@@ -2530,7 +2530,7 @@ fn together(comparison: Comparison) -> Recommendation {
         "The co-occurrence heatmap correlates every pair of the most abundant features \
          across the samples and clusters them, so that features that rise and fall together \
          form blocks. From there, select a feature and switch the plot to show it against \
-         all others, or against one other as a scatter plot. Correlating centred log ratios \
+         all others, or against one other as a scatter plot. Correlating centred log-ratios \
          (in Configure plot) avoids the false negative correlations that proportions create.",
         vec![(
             PlotKind::CoOccurrence,
@@ -2702,13 +2702,13 @@ fn diversity(comparison: Comparison, facts: &Facts) -> Recommendation {
                 (
                     GroupTest::MannWhitney.name(),
                     "Alpha diversity plot with a Mann-Whitney U test",
-                    "Each sample is summarised by one diversity value, and the Mann-Whitney test \
+                    "Each sample is summarised by one diversity value, and the Mann-Whitney U test \
                      asks whether the two groups differ in it.",
                 )
             } else {
                 (
                     MultiGroupTest::KruskalWallis.name(),
-                    "Alpha diversity plot with a Kruskal-Wallis H-test",
+                    "Alpha diversity plot with a Kruskal-Wallis H test",
                     "Each sample is summarised by one diversity value, and the Kruskal-Wallis \
                      test asks whether the groups differ in it.",
                 )

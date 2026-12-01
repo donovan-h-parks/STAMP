@@ -325,7 +325,7 @@ impl Rows<'_> {
                 (Order::Cluster(Linkage::Centroid), "Cluster: centroid"),
                 (Order::Cluster(Linkage::Ward), "Cluster: Ward"),
                 (Order::Alphabetical, "Alphabetical"),
-                (Order::MeanAbundance, "Mean abundance"),
+                (Order::MeanAbundance, "Mean proportion"),
                 (Order::Original, "As in the profile"),
             ],
         );
@@ -834,7 +834,10 @@ impl Dialog<'_> {
                 );
             }
             if groups {
-                rows.check("Show std. dev. on bar subplot", &mut options.show_std_dev);
+                rows.check(
+                    "Show standard deviations on the bar subplot",
+                    &mut options.show_std_dev,
+                );
                 rows.number_if(
                     options.show_std_dev,
                     "End cap size:",
@@ -1139,14 +1142,14 @@ pub fn show(
                     0.0..=100.0,
                 );
                 rows.choice(
-                    "Mean abundance over:",
+                    "Mean proportion over:",
                     &mut o.mean_over,
                     &[
                         (MeanOver::AllSamples, "All samples of the group"),
                         (MeanOver::PresentSamples, "Samples where present"),
                     ],
                 );
-                rows.check("Plot only active features", only_active);
+                rows.check("Show only active features", only_active);
             });
             dialog.group("View", |rows| {
                 let views: Vec<(PrevalenceView, &str)> =
@@ -1200,7 +1203,7 @@ pub fn show(
                 );
             });
             dialog.group("Confidence intervals", |rows| {
-                rows.check("Show CIs", &mut o.show_cis);
+                rows.check("Show confidence intervals", &mut o.show_cis);
                 rows.number_if(
                     o.show_cis,
                     "End cap size:",
@@ -1231,7 +1234,7 @@ pub fn show(
                     &mut o.features_to_show,
                     1..=1000,
                 );
-                rows.check("Only show active features", only_active);
+                rows.check("Show only active features", only_active);
                 rows.truncate(&mut o.truncate_labels);
             });
         }
@@ -1254,7 +1257,7 @@ pub fn show(
             });
             dialog.group(OTHER_OPTIONS, |rows| {
                 if mode == Mode::TwoSamples {
-                    rows.check("Show CIs", &mut o.show_spread);
+                    rows.check("Show confidence intervals", &mut o.show_spread);
                 } else {
                     rows.check("Show spread of each group", &mut o.show_spread);
                     rows.choice_if(
@@ -1280,7 +1283,7 @@ pub fn show(
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
             dialog.group("Histogram properties", |rows| {
                 rows.optional("Custom bin width:", &mut o.bin_width, 10.0, 1.0, 1.0..=1e9);
-                rows.check("Show y-axis as log scale", &mut o.log_scale);
+                rows.check("Logarithmic y-axis (log10)", &mut o.log_scale);
             });
             dialog.group("X-axis properties", |rows| {
                 rows.limits("Custom x-axis extents:", &mut o.x_limits, (0.0, 1000.0));
@@ -1295,7 +1298,7 @@ pub fn show(
             });
             dialog.group("Main histogram properties", |rows| {
                 rows.number("Bin width:", &mut o.bin_width, 0.001, 0.001..=0.5);
-                rows.check("Show y-axis as log scale", &mut o.log_scale);
+                rows.check("Logarithmic y-axis (log10)", &mut o.log_scale);
             });
             // The inset keeps its settings while it is switched off.
             let mut shown = o.inset.is_some();
@@ -1344,7 +1347,7 @@ pub fn show(
                     0.005,
                     0.001..=1.0,
                 );
-                rows.check_if(shown, "Show y-axis as log scale", &mut inset.log_scale);
+                rows.check_if(shown, "Logarithmic y-axis (log10)", &mut inset.log_scale);
             });
             o.inset = shown.then_some(inset);
             dialog.group(OTHER_OPTIONS, |rows| {
@@ -1360,10 +1363,10 @@ pub fn show(
             dialog.group("Main figure size", |rows| {
                 rows.size(&mut o.width, &mut o.height)
             });
-            dialog.group("Histogram plot", |rows| {
+            dialog.group("Histogram", |rows| {
                 rows.number("Bin width:", &mut o.bin_width, 0.001, 0.001..=0.5);
                 rows.number("x-axis limit:", &mut o.histogram_limit, 0.01, 0.01..=1.0);
-                rows.check("Show y-axis as log scale", &mut o.log_scale);
+                rows.check("Logarithmic y-axis (log10)", &mut o.log_scale);
             });
             dialog.group("Correction plot", |rows| {
                 rows.number("x-axis limit:", &mut o.correction_limit, 0.01, 0.01..=1.0);
@@ -1657,7 +1660,7 @@ pub fn show(
                         ],
                     );
                 }
-                rows.check("Logarithmic proportions", &mut o.log_scale);
+                rows.check("Logarithmic axis (log10)", &mut o.log_scale);
             });
             dialog.legend(&mut o.legend);
             dialog.group(OTHER_OPTIONS, |rows| {
@@ -1744,7 +1747,7 @@ pub fn show(
                     0.01,
                     0.0..=100.0,
                 );
-                rows.check("Plot only active features", only_active);
+                rows.check("Show only active features", only_active);
                 let mut capped = summary.max_features.is_some();
                 if rows
                     .ui
@@ -1882,7 +1885,7 @@ pub fn show(
                 rows.choice(
                     "Values:",
                     &mut co.clr,
-                    &[(true, "Centred log ratios"), (false, "Proportions (%)")],
+                    &[(true, "Centred log-ratios"), (false, "Proportions (%)")],
                 );
                 if mode != Mode::Correlation {
                     let mut groups: Vec<(Option<String>, &str)> =
@@ -1898,7 +1901,7 @@ pub fn show(
                     "Rank features by:",
                     &mut co.ranking,
                     &[
-                        (FeatureRanking::MeanAbundance, "Mean abundance"),
+                        (FeatureRanking::MeanAbundance, "Mean proportion"),
                         (FeatureRanking::Prevalence, "Prevalence"),
                     ],
                 );
@@ -2035,7 +2038,7 @@ pub fn show(
                     counts,
                     &[(false, "Proportions (%)"), (true, "Raw values")],
                 );
-                rows.check("Plot only active features", only_active);
+                rows.check("Show only active features", only_active);
                 let maps: Vec<(ColorMap, &str)> =
                     ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
                 rows.choice("Colour map:", &mut o.color_map, &maps);

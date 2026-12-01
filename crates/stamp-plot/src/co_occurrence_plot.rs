@@ -181,7 +181,7 @@ impl Data {
             "{} features of highest {}",
             chosen.len() - added,
             match settings.ranking {
-                FeatureRanking::MeanAbundance => "mean abundance",
+                FeatureRanking::MeanAbundance => "mean proportion",
                 FeatureRanking::Prevalence => "prevalence",
             }
         );
@@ -324,7 +324,7 @@ fn coefficient_label(method: CorrelationMethod, clr: bool) -> String {
         CorrelationMethod::Spearman => "Spearman rho",
     };
     if clr {
-        format!("{base} (centred log ratios)")
+        format!("{base} (centred log-ratios)")
     } else {
         format!("{base} (proportions)")
     }
@@ -827,7 +827,7 @@ mod tests {
         assert_eq!(data.result.samples, 6);
         let at = |name: &str| data.result.features.iter().position(|f| f == name).unwrap();
         assert!(data.result.coefficients[at("a")][at("c")] < -0.9);
-        assert_eq!(data.selection, "3 features of highest mean abundance");
+        assert_eq!(data.selection, "3 features of highest mean proportion");
         // A chosen feature is added; an unknown one is an error.
         let forced = Settings {
             top: 2,
@@ -839,7 +839,7 @@ mod tests {
         assert_eq!(data.result.features[2], "e");
         assert_eq!(
             data.selection,
-            "2 features of highest mean abundance and 1 chosen"
+            "2 features of highest mean proportion and 1 chosen"
         );
         let unknown = Settings {
             forced: vec!["zz".into()],

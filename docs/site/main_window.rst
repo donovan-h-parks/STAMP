@@ -7,7 +7,7 @@ The main window
    The STAMP window: profile and groups, with statistics as the tab beside
    it (left), the plot (centre) and the feature table (right).
 
-The plot is always in the middle. The other parts of the window are frames
+The plot is always in the middle. The other parts of the window are panels
 that can be moved around it (see `Arranging the window`_); the sections
 below describe them where STAMP first puts them.
 
@@ -22,7 +22,8 @@ click a tab to bring it to the front.
   table of the profile itself (see the *Profile table* below) and brings it
   to the front.
 * **Group field** chooses the metadata field whose values form the groups.
-  Each group is listed with its number of samples switched on. Untick a
+  Each group is listed beneath it, in the **group list**, with its number
+  of samples switched on. Untick a
   group to switch all its samples off: they leave every analysis and plot
   (the two-sample and correlation analyses too) and are unticked in the
   metadata table, where they stay off, whatever the group field, until the
@@ -66,12 +67,12 @@ Beneath the plot are:
   choose a level and a name, and every feature under that name is
   highlighted.
 
-The options of the current plot are in the **Configure plot** frame, a
+The options of the current plot are in the **Configure plot** panel, a
 third tab on the left beside *Profile and groups* and *Statistics* (**View >
 Configure plot** brings it to the front, or back after it has been closed): the
 plot's size, what it shows, its legend and the font sizes of its own text.
 Changes apply at once; **Restore defaults** returns this plot's options to
-STAMP's, and **Close** (or the × of its tab) closes the frame.
+STAMP's, and **Close** (or the × of its tab) closes the panel.
 
 Point at any part of a plot to see what it stands for: a sample, a feature,
 a group. Clicking a feature selects it.
@@ -155,7 +156,7 @@ bar at the bottom of the window, with a **Cancel** button:
   example *PERMANOVA 412/999*), and a **Cancel** button; once cancelled,
   they run again when a setting changes, or with **Run again** in the
   Community statistics section. Meanwhile the ordination plot says *Community tests:
-  computing...* above the samples.
+  running...* above the samples.
 * **ANCOM.** While its plot is shown or its table is the tab in front,
   ANCOM runs after the analysis has results. The status bar shows *ANCOM:*
   with a progress bar and a **Cancel** button; once cancelled, **Run
@@ -165,7 +166,7 @@ bar at the bottom of the window, with a **Cancel** button:
   ordinations and permutation tests that take several seconds for hundreds
   of samples (NMDS of 1,300 samples takes about ten seconds on the
   desktop). If the plot is still being computed after a moment, the plot
-  shown before is greyed out and a panel in the middle of the plot area says
+  shown before is greyed out and a box in the middle of the plot area says
   what is being done, with a progress bar where the work can be counted
   (for example *NMDS iterations 120/500* or *Permutation test of the model
   412/999*; steps that cannot be counted, such as finding the principal
@@ -185,7 +186,7 @@ bar at the bottom of the window, with a **Cancel** button:
    :width: 100%
 
    An NMDS of the large example dataset (600 samples) being computed: the
-   plot before is greyed out, and the panel says what is being done and how
+   plot before is greyed out, and the box says what is being done and how
    far it has got (iterations done of the most it may take).
 
 Tables
@@ -258,7 +259,7 @@ its table to the front.
 Arranging the window
 --------------------
 
-Ten parts of the window are frames you can move: *Profile and groups*,
+Ten parts of the window are panels you can move: *Profile and groups*,
 *Statistics*, the *Feature table*, the *Metadata table*, the *Results
 table*, the *Profile table*, the *Community table*, the *ANCOM table*,
 *Configure plot* and the *Assistant*.
@@ -268,17 +269,17 @@ Each has a tab with its name. STAMP starts with *Profile and groups*,
 *ANCOM table* as tabs along the bottom (shown when you choose them in the View menu); the *Assistant* appears on the right
 when you open an assistant.
 
-* **Move a frame** by dragging its tab. While you drag, STAMP shows where
-  the frame would go: drop it at the left, right, top or bottom edge of the
-  plot or of another frame to put it beside that one, or on another frame's
+* **Move a panel** by dragging its tab. While you drag, STAMP shows where
+  the panel would go: drop it at the left, right, top or bottom edge of the
+  plot or of another panel to put it beside that one, or on another panel's
   tabs to share its place as a tab.
-* **Resize** frames by dragging the gap between them.
-* **Close a frame** with the × on its tab; the View menu brings it back in the
-  same place. The room of a closed frame
-  goes to the plot. Choosing a frame in the View menu while it is behind
+* **Resize** panels by dragging the gap between them.
+* **Close a panel** with the × on its tab; the View menu brings it back in the
+  same place. The room of a closed panel
+  goes to the plot. Choosing a panel in the View menu while it is behind
   another tab brings it to the front.
 * **Settings > Preferences > Restore window position defaults** puts every
-  frame back where STAMP first put it, and floating windows (such as
+  panel back where STAMP first put it, and floating windows (such as
   Preferences and Chat activity) back where they first open.
 
 STAMP remembers the arrangement from one run to the next.
@@ -304,7 +305,7 @@ puts STAMP back as it was when the session was saved:
   community and ANCOM settings;
 * the plot shown for each kind of analysis and every option of *Configure
   plot*; the selected feature; group colours and the order of the groups;
-* the arrangement of the frames, which are shown and which tab is in front;
+* the arrangement of the panels, which are shown and which tab is in front;
   the colour scheme, the zoom and the other preferences; how each table is
   sorted and searched.
 
@@ -350,7 +351,7 @@ The Edit menu
   its options, group colours, and samples switched off. **Redo**
   (Ctrl+Shift+Z or Ctrl+Y) makes the change again. Up to 50 changes are
   kept; changes made within a moment of each other (a number being typed
-  or dragged) are undone together. Selecting a feature and moving frames
+  or dragged) are undone together. Selecting a feature and moving panels
   are not changes, and loading a profile or metadata file starts afresh.
   While a text box is being typed in, the keys undo the typing instead.
 * **Copy image** copies the plot, as above.
@@ -403,7 +404,7 @@ Preferences
   the font sizes of axis labels, tick labels and legends.
 
 **Restore defaults** returns these settings to STAMP's. **Restore window
-position defaults** puts the frames and floating windows back where STAMP
+position defaults** puts the panels and floating windows back where STAMP
 first opens them (see `Arranging the window`_).
 
 Settings are remembered between sessions.

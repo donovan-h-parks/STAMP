@@ -64,7 +64,7 @@ impl ColorMap {
             ColorMap::BlueToRedToGreen => "Blue to red to green",
             ColorMap::BlueToWhiteToRed => "Blue to white to red",
             ColorMap::CoolToWarm => "Cool to warm",
-            ColorMap::Grayscale => "Grayscale",
+            ColorMap::Grayscale => "Greyscale",
             ColorMap::Jet => "Jet",
             ColorMap::OrangeToRed => "Orange to red",
             ColorMap::Paired => "Paired",

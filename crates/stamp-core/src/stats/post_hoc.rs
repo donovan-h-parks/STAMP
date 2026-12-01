@@ -296,7 +296,7 @@ fn scheffe(groups: &[&[f64]], coverage: f64) -> (PairStats, &'static str) {
 }
 
 /// Dunn's test: the rank-based post-hoc test that goes with the
-/// Kruskal-Wallis test. All values are ranked together, and each pair of
+/// Kruskal-Wallis H test. All values are ranked together, and each pair of
 /// groups is compared by the difference between their mean ranks, with a
 /// correction for ties. p-values are multiplied by the number of pairs
 /// (the Bonferroni adjustment), which is how the test is usually reported.

@@ -207,7 +207,7 @@ pub fn list() -> Vec<ToolInfo> {
                           analysis has run again. Choices: mode: 'Multiple groups', 'Two \
                           groups', 'Two samples', 'Correlation'. test: depends on mode (for \
                           example \"Welch's t-test\", 'Mann-Whitney U test', 'ANOVA', \
-                          'Kruskal-Wallis H-test', \"Fisher's exact test\"). correction: for \
+                          'Kruskal-Wallis H test', \"Fisher's exact test\"). correction: for \
                           example 'No correction', 'Benjamini-Hochberg FDR', 'Bonferroni'. \
                           coverage: confidence interval coverage, 0.95 or 95. The design \
                           (pair_field, adjust_for) and the community settings (distance, \
@@ -259,7 +259,7 @@ pub fn list() -> Vec<ToolInfo> {
                     "diversity_test": {"type": "string",
                                        "description": "Test of alpha diversity between \
                                                        groups: 'Mann-Whitney U test' or \
-                                                       'Kruskal-Wallis H-test' (ranks), \
+                                                       'Kruskal-Wallis H test' (ranks), \
                                                        't-test (equal variance)' or 'ANOVA', \
                                                        \"Welch's t-test\" or \"Welch's \
                                                        ANOVA\"."},

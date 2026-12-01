@@ -49,7 +49,7 @@ defined, and the PERMANOVA above the plot confirms that they differ.
    Untick the groups with very few samples (*Enterotype 3 - twin*,
    *Unclassified*, *Infant*) to compare only the three enterotypes.
 
-Choose **Heatmap plot** from the plot selector beneath the plot. The heatmap
+Choose **Heatmap** from the plot selector beneath the plot. The heatmap
 shows the proportion of every genus in every sample, with similar samples
 and similar genera placed next to each other. Look for blocks of colour: a
 genus that is abundant in one group of samples and rare in the others.

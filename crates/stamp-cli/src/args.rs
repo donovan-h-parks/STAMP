@@ -128,7 +128,7 @@ impl CommunityArgs {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
 pub enum DiversityTestArg {
-    /// Mann-Whitney U test (two groups) or Kruskal-Wallis test
+    /// Mann-Whitney U test (two groups) or Kruskal-Wallis H test
     Rank,
     /// t-test (two groups) or ANOVA
     Means,
@@ -230,7 +230,7 @@ pub struct ProfileArgs {
     /// Hierarchical level to analyse [default: the most specific level]
     #[arg(long, value_name = "HEADING")]
     pub profile_level: Option<String>,
-    /// Level that relative frequencies are taken against [default: the entire sample]
+    /// Level that proportions are taken against [default: the entire sample]
     #[arg(long, value_name = "HEADING")]
     pub parent_level: Option<String>,
     /// Treatment of unclassified features (those with "unclassified" in their name), in every analysis and plot
@@ -488,14 +488,14 @@ pub enum PlotTypeArg {
     SharedFeatures,
     /// Each sample's features from most to least abundant
     RankAbundance,
-    /// ANCOM: W against the difference in centred log ratios, per feature
+    /// ANCOM: W against the difference in centred log-ratios, per feature
     Ancom,
     /// Community distance against difference in the numeric field (correlation)
     Mantel,
     /// Features against groups: each cell a summary of the feature in the
     /// group (mean, median, maximum or prevalence); see the --heatmap-* options
     GroupHeatmap,
-    /// Prevalence against mean abundance of every feature, per group; see the
+    /// Prevalence against mean proportion of every feature, per group; see the
     /// --prevalence-* options
     PrevalenceAbundance,
     /// Where the samples were taken, from latitude and longitude fields of
@@ -611,7 +611,7 @@ pub struct TwoGroupsArgs {
     pub pair_field: Option<String>,
     /// Metadata fields to adjust the test for, separated by commas (age,
     /// sex, say): the t-test becomes a linear model, Fisher's test logistic
-    /// regression and the Mann-Whitney test a stratified Wilcoxon test (one
+    /// regression and the Mann-Whitney U test a stratified Wilcoxon test (one
     /// categorical field) or ordinal regression. Samples with no value for
     /// one of the fields are left out
     #[arg(long, value_name = "FIELDS", value_delimiter = ',')]
@@ -681,7 +681,7 @@ pub struct MultiGroupsArgs {
     pub pair_field: Option<String>,
     /// Metadata fields to adjust the test for, separated by commas (age,
     /// sex, say): ANOVA becomes a linear model, the chi-square test logistic
-    /// regression and the Kruskal-Wallis test a stratified Kruskal-Wallis
+    /// regression and the Kruskal-Wallis H test a stratified Kruskal-Wallis
     /// test (one categorical field) or ordinal regression. Samples with no
     /// value for one of the fields are left out
     #[arg(long, value_name = "FIELDS", value_delimiter = ',')]
@@ -776,7 +776,7 @@ pub struct AncomArgs {
     /// Group to include (may be repeated) [default: every group]
     #[arg(long = "group", value_name = "GROUP")]
     pub groups: Vec<String>,
-    /// Test applied to the log ratio of every pair of features
+    /// Test applied to the log-ratio of every pair of features
     #[arg(long, value_enum, default_value_t = MultiGroupTestArg::Anova)]
     pub test: MultiGroupTestArg,
     /// Significance level of each log-ratio test, after the Holm-Bonferroni
@@ -910,7 +910,7 @@ pub struct HeatmapArgs {
     #[arg(long, value_enum, default_value_t = GroupStatisticArg::Mean, value_name = "STATISTIC")]
     pub heatmap_statistic: GroupStatisticArg,
     /// Group heatmap, prevalence: a feature counts as present in a sample when
-    /// its relative abundance is above zero and at least this percentage
+    /// its proportion is above zero and at least this percentage
     #[arg(long, default_value_t = 0.0, value_name = "PERCENT")]
     pub heatmap_min_abundance: f64,
     /// Group heatmap: show only this many features, those of highest mean
@@ -1000,7 +1000,7 @@ pub struct OrdinationArgs {
     /// Ordination plot: what colours the samples: group (the groups
     /// of the analysis), field:NAME (a metadata field; a colour scale if its
     /// values are numbers, else a colour per value), category:NAME (a colour
-    /// per value even for numbers) or feature:NAME (the relative abundance,
+    /// per value even for numbers) or feature:NAME (the proportion,
     /// %, of a feature at the profile level)
     #[arg(long, default_value = "group", value_name = "SOURCE")]
     pub color_by: String,
@@ -1278,10 +1278,10 @@ pub struct PrevalenceArgs {
     #[arg(long, value_name = "GROUP")]
     pub prevalence_group: Option<String>,
     /// Prevalence-abundance plot: a feature counts as present in a sample when
-    /// its relative abundance is above zero and at least this percentage
+    /// its proportion is above zero and at least this percentage
     #[arg(long, default_value_t = 0.0, value_name = "PERCENT")]
     pub prevalence_min_abundance: f64,
-    /// Prevalence-abundance plot: take the mean abundance over all samples of
+    /// Prevalence-abundance plot: take the mean proportion over all samples of
     /// the group or only over those where the feature is present
     #[arg(long, value_enum, default_value_t = MeanOverArg::All)]
     pub prevalence_mean: MeanOverArg,
@@ -1345,7 +1345,7 @@ pub struct CoOccurrenceArgs {
     /// Measure of correlation
     #[arg(long, value_enum, default_value_t = CorrelationMethodArg::Spearman)]
     pub method: CorrelationMethodArg,
-    /// Correlate centred log ratios instead of proportions, which removes the
+    /// Correlate centred log-ratios instead of proportions, which removes the
     /// bias of proportions that must sum to 100%
     #[arg(long)]
     pub clr: bool,
@@ -1410,11 +1410,11 @@ pub struct CoOccurrenceArgs {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
 pub enum GroupStatisticArg {
-    /// Mean relative abundance (%)
+    /// Mean proportion (%)
     Mean,
-    /// Median relative abundance (%)
+    /// Median proportion (%)
     Median,
-    /// Largest relative abundance (%) in any sample of the group
+    /// Largest proportion (%) in any sample of the group
     Max,
     /// Percentage of the group's samples in which the feature is present
     Prevalence,

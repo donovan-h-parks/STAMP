@@ -6,7 +6,16 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-02).** Committed and pushed: "Difference in proportions" in the
+**Idle (2026-12-02).** Committed and pushed: terminology review. Group A
+(panels, group list, parent, undo label, Running/Drawing, log-ratio,
+effect-size labels; CHANGES #91) and the v2 wordings 13-19 plus the saved
+tables' "rel. freq. (%)" -> "proportion (%)" (CHANGES #92). Item 8 done: "Mann-Whitney U test" and
+"Kruskal-Wallis H test" (no hyphen) everywhere (CHANGES #93).
+
+Also NOT committed: the plot group "Describing the
+samples" is "Exploratory plots" (`PlotGroup::Samples` in plots.rs).
+
+Before that, committed and pushed: "Difference in proportions" in the
 test and effect size lists (`label()` beside `name()`, which keeps v2's
 wording for saved tables; CHANGES #90); the Filters and Results headings
 are bold (`sub_panel` in app.rs, drawn twice). The diversity results are

@@ -111,7 +111,7 @@ Correlation
 * **Pearson** when the relationship is linear and the data have no extreme
   values.
 * To ask whether the community as a whole changes with the number, look at
-  the Mantel test in the **Community statistics** section of the Statistics frame (and
+  the Mantel test in the **Community statistics** section of the Statistics panel (and
   the **Mantel test plot**).
 * To ask which features rise and fall with *each other*, use the
   **Co-occurrence heatmap**, and its scatter view to look at any one pair.
@@ -136,7 +136,7 @@ another method, which the test list names in its place:
      - **t-test (equal variance)** or **ANOVA**: listed as *Linear model*,
        which reports the adjusted difference between the groups
    * - Small groups or extreme samples
-     - **Mann-Whitney U test** or **Kruskal-Wallis H-test**: listed as
+     - **Mann-Whitney U test** or **Kruskal-Wallis H test**: listed as
        *Stratified Wilcoxon test* or *Stratified Kruskal-Wallis test* for
        one categorical field, and as *Ordinal regression* for a numeric
        field or several
@@ -175,7 +175,7 @@ Community-level questions
 
 The community tests are run for every analysis of groups or of a numeric
 field, whatever plot is shown; their main results are in the **Community
-statistics** section of the Statistics frame, and every test in the **Community table**
+statistics** section of the Statistics panel, and every test in the **Community table**
 (see :ref:`community-analysis`). The plots show them. They follow the
 design of the analysis: with a field in *Samples paired by* they compare
 within subjects, and with fields in *Adjust for* they allow for them.
@@ -229,4 +229,4 @@ Checks before reporting a result
 4. **Does it survive correction for testing many features?** Use an FDR
    correction.
 5. **Is it robust to the choice of test?** A finding that holds with Welch's
-   t-test, the Mann-Whitney test and on the CLR scale is one to trust.
+   t-test, the Mann-Whitney U test and on the CLR scale is one to trust.

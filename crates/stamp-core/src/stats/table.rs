@@ -178,7 +178,7 @@ fn sample_headings(profile: &Profile) -> Vec<String> {
             [
                 s.clone(),
                 format!("{s}: parent seq. count"),
-                format!("{s}: rel. freq. (%)"),
+                format!("{s}: proportion (%)"),
             ]
         })
         .collect()
@@ -240,8 +240,8 @@ pub fn sample_table<'a>(
         s2.clone(),
         format!("{s1}: parent seq. count"),
         format!("{s2}: parent seq. count"),
-        format!("{s1}: rel. freq. (%)"),
-        format!("{s2}: rel. freq. (%)"),
+        format!("{s1}: proportion (%)"),
+        format!("{s2}: proportion (%)"),
         "p-values".to_string(),
         "p-values (corrected)".to_string(),
         "Effect size".to_string(),
@@ -309,9 +309,9 @@ fn group_headings(profile: &GroupProfile, results: &GroupResults) -> Vec<String>
     let (g1, g2) = (&profile.group_name1, &profile.group_name2);
     let mut headings = profile.profile.hierarchy_headings.clone();
     headings.extend([
-        format!("{g1}: mean rel. freq. (%)"),
+        format!("{g1}: mean proportion (%)"),
         format!("{g1}: std. dev. (%)"),
-        format!("{g2}: mean rel. freq. (%)"),
+        format!("{g2}: mean proportion (%)"),
         format!("{g2}: std. dev. (%)"),
         "p-values".to_string(),
         "p-values (corrected)".to_string(),
@@ -396,7 +396,7 @@ fn multi_group_headings(profile: &MultiGroupProfile, results: &MultiGroupResults
     };
     headings.extend(["p-values", "p-values (corrected)", effect, "Note"].map(String::from));
     for group in &profile.group_names {
-        headings.push(format!("{group}: mean rel. freq. (%)"));
+        headings.push(format!("{group}: mean proportion (%)"));
         headings.push(format!("{group}: std. dev. (%)"));
     }
     headings.extend(sample_headings(&profile.profile));
@@ -465,7 +465,7 @@ fn correlation_headings(profile: &CorrelationProfile, results: &CorrelationResul
         },
         "p-values".to_string(),
         "p-values (corrected)".to_string(),
-        "Mean rel. freq. (%)".to_string(),
+        "Mean proportion (%)".to_string(),
         "Std. dev. (%)".to_string(),
         "Note".to_string(),
     ]);

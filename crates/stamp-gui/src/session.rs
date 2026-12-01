@@ -1573,7 +1573,7 @@ impl Session {
                     }
                     let current = run.as_mut()?;
                     match current.advance(&mut |done, total| {
-                        if !progress.report_stage("Log ratios of feature", done, total) {
+                        if !progress.report_stage("Log-ratios of feature", done, total) {
                             Control::Cancel
                         } else if out_of_time() {
                             Control::Pause

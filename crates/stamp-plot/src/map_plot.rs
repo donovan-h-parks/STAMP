@@ -1283,7 +1283,7 @@ fn marks(
             });
         }
         if log {
-            size_items.push(LegendItem::Note("Logarithmic sizes".to_string()));
+            size_items.push(LegendItem::Note("log10 sizes".to_string()));
         }
     }
 

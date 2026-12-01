@@ -13,7 +13,7 @@ show:
 * `Community tests`_: the results of the community tests (the Community
   section). Do the groups differ in diversity or composition, or do these
   follow the numeric field?
-* `Describing the samples`_: the samples as they are, with no test. What
+* `Exploratory plots`_: the samples as they are, with no test. What
   are they made of, how deeply were they sequenced, where are they from?
 * `Other analyses`_: analyses with a test of their own, ANCOM and the
   correlations between features.
@@ -66,8 +66,8 @@ filters.
 
 .. _plot-extended-error-bar:
 
-Extended error bar
-^^^^^^^^^^^^^^^^^^
+Extended error bar plot
+^^^^^^^^^^^^^^^^^^^^^^^
 
 *Two samples, two groups.* The main result plot of STAMP, and the first
 shown for these analyses.
@@ -389,7 +389,7 @@ These plots show the results of the :ref:`community tests
 <community-analysis>`, which compare whole communities rather than single
 features: the diversity of each sample, and how alike the samples are in
 composition. They use the distance, treatment of the samples and number of
-permutations of the Community statistics section of the Statistics frame, and are
+permutations of the Community statistics section of the Statistics panel, and are
 drawn again when those change.
 
 The plots of composition place samples so that similar samples are close
@@ -403,8 +403,8 @@ Alpha diversity plot
 *Two groups, multiple groups.* The diversity of each sample, by group, with
 a test of whether the groups differ, named after the p-value: the
 **diversity test** of the community tests, chosen in the Community statistics section
-of the Statistics frame (``--diversity-test`` on the command line). It is
-the Mann-Whitney U test (two groups) or the Kruskal-Wallis H-test by
+of the Statistics panel (``--diversity-test`` on the command line). It is
+the Mann-Whitney U test (two groups) or the Kruskal-Wallis H test by
 default, since diversity is often skewed, Chao1 and observed features
 especially; the t-test or ANOVA, or Welch's tests, can be chosen instead.
 The test of the features plays no part. With fields chosen in *Adjust for*,
@@ -507,7 +507,7 @@ PCoA and NMDS draw the differences between the samples, whatever causes
 them, with the community tests above the plot; db-RDA and CCA draw the part
 of them that the chosen fields account for, and test how much each field
 explains. The distance and the treatment of the samples are those of the
-community tests, chosen in the Community statistics section of the Statistics frame
+community tests, chosen in the Community statistics section of the Statistics panel
 (``--distance`` and ``--rarefy`` on the command line). Colours, shapes, the
 legend and the figure size are set in Configure plot the same way for every
 method (see :ref:`ordination-colours`).
@@ -529,14 +529,14 @@ samples differ most, PCo2 the next, at right angles to it, and so on; each
 axis gives the share of all variation it captures. Three panels show PCo1
 against PCo2, PCo3 against PCo2 and PCo1 against PCo3.
 
-The distance, chosen in the Community statistics section of the Statistics frame
+The distance, chosen in the Community statistics section of the Statistics panel
 (``--distance`` on the command line), decides what "similar" means:
 
 * **Bray-Curtis** (the default): the share of the abundance two samples do
   not have in common; driven by the abundant features.
 * **Jaccard**: the share of features found in only one of the two; who is
   there, not how many.
-* **Aitchison**: Euclidean distance between centred log ratios; respects the
+* **Aitchison**: Euclidean distance between centred log-ratios; respects the
   compositional nature of the data, so that rare features count too.
 * **Euclidean**: Euclidean distance between proportions. A PCoA of it is
   exactly a principal component analysis (PCA) of the proportions, so this
@@ -627,7 +627,7 @@ with none ticked, the field that defines the groups is used.
   community tests, as PCoA does: with Bray-Curtis it answers "how much of the
   Bray-Curtis variation do these fields explain?". With the Euclidean
   distance it is an ordinary redundancy analysis (RDA) of the proportions,
-  and with the Aitchison distance an RDA of the centred log ratios. Axes
+  and with the Aitchison distance an RDA of the centred log-ratios. Axes
   are named dbRDA1, dbRDA2 and so on, and the unconstrained ones MDS1, MDS2.
 * **CCA** (ter Braak 1986) works on the abundances themselves, compared by
   their chi-square distances, and weighs each sample by its total; the
@@ -778,8 +778,8 @@ flat cloud, as is common, means composition does not follow the number.
 There are many points (one per pair), so the plot can look like a strong
 pattern even when the correlation is weak; trust the test, not the eye.
 
-Describing the samples
-----------------------
+Exploratory plots
+-----------------
 
 These plots show the samples as they are. No test lies behind them, so the
 choice of test, the correction and the community settings do not change
@@ -857,8 +857,8 @@ features that differ significantly.
 
    The most abundant subsystems of the two iron mine samples.
 
-Heatmap plot
-^^^^^^^^^^^^
+Heatmap
+^^^^^^^
 
 *Two groups, multiple groups, correlation.* Proportions of features (rows)
 in samples (columns), as colours. Samples and features are clustered so that similar
@@ -908,8 +908,8 @@ genus, say); a sample without the parent counts as 0 for its children, so
 the mean and median are over all the group's samples and prevalence is the
 share of all its samples, not only of those that have the parent. Cells that are exactly zero are grey, apart from the colour
 scale; on a logarithmic scale, values below the smallest value shown take
-its colour. The rows are the features of highest mean abundance (50 by
-default; *Plot only active features* restricts them to those that pass the
+its colour. The rows are the features of highest mean proportion (50 by
+default; *Show only active features* restricts them to those that pass the
 filters). Rows and columns can be clustered, or the groups ordered and
 labelled by a coarser metadata field (*Label groups by field*), and the
 values can be written in the cells.
@@ -938,15 +938,15 @@ Prevalence-abundance plot
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
 *Two groups, multiple groups.* One point per feature: across, its **mean
-relative abundance** on a logarithmic axis; up, its **prevalence**, the
+proportion** on a logarithmic axis; up, its **prevalence**, the
 percentage of samples in which it is present (above zero, or at least the
 minimum proportion set in *Configure plot*). This is an occupancy-abundance
 plot. The mean is over all of a group's samples, counting a sample without
-the feature as zero, or (*Mean abundance over*) only over the samples where
+the feature as zero, or (*Mean proportion over*) only over the samples where
 it is present. Features absent from a group are not drawn for it. Only the
 samples of the analysis count, as for the group heatmap, and the features
 are those of the profile level, with unclassified sequences treated as
-chosen; *Plot only active features* restricts them to those that pass the
+chosen; *Show only active features* restricts them to those that pass the
 filters.
 
 Three views:
@@ -1117,7 +1117,7 @@ shown. The map does not depend on the test, and follows the sample filter.
    :width: 95%
 
    The enterotype samples, one marker per site, sized by the number of
-   samples and coloured by the mean abundance of *Bacteroides* there. Made
+   samples and coloured by the mean proportion of *Bacteroides* there. Made
    with ``--plot-type map --color-by feature:Bacteroides``. The example data
    has no coordinates; ``Enterotypes.metadata.locations.tsv`` places each
    study's cohort at a city of its country, for illustration only.
@@ -1137,7 +1137,7 @@ around it instead of piling them up.
 
 **Colours and shapes** are chosen as for the ordination plots (see
 :ref:`ordination-colours`): the groups, a metadata field, a number on a
-colour scale (linear or logarithmic), or a feature's relative abundance;
+colour scale (linear or logarithmic), or a feature's proportion;
 **Shape by** a categorical field. A site coloured by a number takes the
 mean (or maximum, *Value of a site*) of its samples' values.
 
@@ -1196,13 +1196,13 @@ Feature statistics section and of the community tests.
 ANCOM plot
 ^^^^^^^^^^
 
-*Two groups, multiple groups.* Each feature's W (how many of its log ratios
+*Two groups, multiple groups.* Each feature's W (how many of its log-ratios
 with other features differ between groups) against its effect size on the
 CLR scale. Features called different are coloured and sit above the dashed
 cut-off. See :ref:`the statistics page <ancom>` for how to read
 it, with an example.
 
-ANCOM is an analysis of its own: its test of the log ratios and its
+ANCOM is an analysis of its own: its test of the log-ratios and its
 significance level are at the top of *Configure plot* (and of the ANCOM
 table, which always shows the same), and the test, correction and filters of the
 Feature statistics section do not apply to it. Choosing the plot runs it (the
@@ -1222,15 +1222,15 @@ co-vary sit together, in the same order along both axes. An asterisk marks
 correlations whose Benjamini-Hochberg q-value (over all the pairs shown) is
 below 0.05, optionally only those at least a chosen distance from zero.
 
-The features are the 30 of highest mean abundance (or prevalence), plus any
+The features are the 30 of highest mean proportion (or prevalence), plus any
 you name; features present in too few samples can be left out first.
 Correlations are Spearman's (default) or Pearson's, of proportions or of
-**centred log ratios** (CLR, recommended; see the caveat below).
+**centred log-ratios** (CLR, recommended; see the caveat below).
 
 .. figure:: images/co_occurrence.png
    :width: 100%
 
-   Spearman correlations of the centred log ratios of the 25 most abundant
+   Spearman correlations of the centred log-ratios of the 25 most abundant
    genera in the 44 coal seam gas samples.
 
 **What to look for.** Red blocks along the diagonal are groups of features
@@ -1262,7 +1262,7 @@ by group, with the least-squares line, the correlation, its p-value and the
 number of samples. The other feature is the one named under *Against* in
 *Configure plot*, or the feature most strongly correlated with the selected
 one if none is named. The axes always show proportions, also when centred
-log ratios are correlated.
+log-ratios are correlated.
 
 **What to look for.** A coefficient is one number for a whole cloud of
 points; the scatter plot shows what it stands for. A strong correlation
@@ -1276,7 +1276,7 @@ within none of them.
    **Correlations of proportions are biased.** Proportions add up to 100%,
    so when one feature rises the others must fall: two features that do not
    interact at all can appear negatively correlated, and with few dominant
-   features the bias is strong. Correlate **centred log ratios** to remove
+   features the bias is strong. Correlate **centred log-ratios** to remove
    the constraint, prefer features present in most samples (many zeros
    make any correlation unreliable), and treat a correlation as a
    hypothesis, not as an interaction: two features can co-vary because they

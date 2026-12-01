@@ -559,7 +559,7 @@ impl ValueScale {
         let span = high - low;
         let mut items = vec![LegendItem::Title(label.to_string())];
         if log {
-            items.push(LegendItem::Note("Logarithmic scale".to_string()));
+            items.push(LegendItem::Note("log10 scale".to_string()));
         }
         if self.empty {
             items.push(LegendItem::Note("No sample has a value".to_string()));

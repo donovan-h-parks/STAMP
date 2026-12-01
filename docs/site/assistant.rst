@@ -77,7 +77,7 @@ Claude Code
 **Assistant > Open Claude Code** connects `Claude Code
 <https://claude.com/claude-code>`_, Anthropic's assistant for the terminal, in
 the same way. It runs in the **assistant panel** on the right of STAMP's
-window (a frame you can move elsewhere; see :ref:`arranging-the-window`),
+window (a panel you can move elsewhere; see :ref:`arranging-the-window`),
 and you type your questions there. Claude
 Code needs a Claude **Pro, Max, Team or Enterprise** plan; you sign in with
 your own Claude account the first time it starts, and STAMP never sees your
@@ -355,7 +355,7 @@ the change brings back the plot shown before.
 Undoing a change
 ~~~~~~~~~~~~~~~~
 
-Every change Claude makes can be undone: click **Undo assistant's change** in
+Every change Claude makes can be undone: click **Undo assistant's last change** in
 the status bar, choose **Assistant > Undo assistant's last change**, or ask
 Claude to undo it. Each click undoes one change, most recent first. Undoing
 puts back the analysis and plot settings as they were before that change,

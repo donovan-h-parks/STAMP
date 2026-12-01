@@ -119,7 +119,7 @@ pub(crate) fn status(app: &mut StampApp, ui: &mut egui::Ui) {
     }
     if app.can_undo_assistant_change() {
         if ui
-            .small_button("Undo assistant's change")
+            .small_button("Undo assistant's last change")
             .on_hover_text(
                 "Put back the analysis and plot as they were before the assistant's last \
                  change",

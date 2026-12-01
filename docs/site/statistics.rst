@@ -274,7 +274,7 @@ Bootstrap, Permutation
 Confidence intervals
 ^^^^^^^^^^^^^^^^^^^^
 
-The *CI method* sets both the effect size and how its interval is
+The *Confidence interval* method sets both the effect size and how its interval is
 calculated. The name says which effect size: **DP** (difference between
 proportions), **RP** (ratio of proportions) or **OR** (odds ratio).
 
@@ -448,9 +448,9 @@ Welch's ANOVA
    value, as Welch's t-test does. Constant groups with different values
    give p = 0, as for ANOVA.
 
-Kruskal-Wallis H-test
+Kruskal-Wallis H test
    The rank-based equivalent of ANOVA, and the multiple-group equivalent of
-   the Mann-Whitney test. Robust to skewed data and extreme samples.
+   the Mann-Whitney U test. Robust to skewed data and extreme samples.
 
 Friedman test
    For **matched groups**: the same subjects (patients, sites) sampled once
@@ -548,7 +548,7 @@ Welch's (uncorrected)
    exploratory.
 
 Dunn's test (Bonferroni)
-   The rank-based post-hoc test that goes with the Kruskal-Wallis test. Its
+   The rank-based post-hoc test that goes with the Kruskal-Wallis H test. Its
    p-values are multiplied by the number of pairs. It tests ranks, so its
    interval for the difference in means is Welch's interval at the
    correspondingly stricter confidence level.
@@ -622,7 +622,7 @@ groups. If the patients are older than the controls, take a drug the
 controls do not, or were sampled at another site, a feature can differ
 between the groups because of age, drug or site. Such a variable is called a
 **confounder** (or **covariate**). Choosing it in *Adjust for* (in the
-Design section of the Statistics frame) asks a narrower question: do the groups
+Design section of the Statistics panel) asks a narrower question: do the groups
 differ once the other variable is taken into account? For a correlation, the
 question is whether the feature follows the number among samples with the
 same values of the other variables.
@@ -669,7 +669,7 @@ ran, for example *Ordinal regression, adjusted for Age, Sex*.
    * - Fisher's exact test, chi-square test (presence/absence)
      - Logistic regression (Firth)
      - Adjusted odds ratio (two groups); partial eta-squared
-   * - Mann-Whitney U test, Kruskal-Wallis H-test
+   * - Mann-Whitney U test, Kruskal-Wallis H test
      - Stratified Wilcoxon test or Stratified Kruskal-Wallis test (one
        categorical field); Ordinal regression (a numeric field, or several)
      - Adjusted difference in mean proportions (from the linear model);
@@ -779,7 +779,7 @@ shown (or over the correlations of one feature with all others).
    the others down, so that unrelated features appear negatively correlated
    and the correlations of a dominant feature say little about it. The bias
    is worst with few features or a few dominant ones. Correlating **centred
-   log ratios** (see :ref:`clr`) removes the constraint; the CLR is taken
+   log-ratios** (see :ref:`clr`) removes the constraint; the CLR is taken
    over all the features of the profile level in each sample, zeros
    replaced by a small value as described there, before the chosen features
    are correlated (a parent level does not change it). Even so:
@@ -841,7 +841,7 @@ Simpson index
 
 The community analysis tests every measure (see `Community tests`_): between
 groups with the **diversity test** of the Community statistics section, the
-Mann-Whitney U test (two groups) or the Kruskal-Wallis test by default, or
+Mann-Whitney U test (two groups) or the Kruskal-Wallis H test by default, or
 the t-test, ANOVA or Welch's tests; within subjects when the samples are
 paired (see :ref:`paired-community-tests`); against a numeric field with
 the correlation chosen for the analysis, Spearman's or Pearson's. The
@@ -959,7 +959,7 @@ Multi-factor PERMANOVA
 
 Paired and matched samples
    When the samples are paired (*Samples paired by*, in the Design section
-   of the Statistics frame; ``--pair-field`` on the command line), every
+   of the Statistics panel; ``--pair-field`` on the command line), every
    subject has one sample in each group, and the samples of a subject are
    more alike than those of different subjects. The community tests then
    compare within subjects, as the paired tests of features do:
@@ -1106,7 +1106,7 @@ ANCOM (analysis of composition of microbiomes; Mandal et al. 2015, *Microb
 Ecol Health Dis* 26:27663) finds features that differ between groups while
 avoiding the compositional problem described under :ref:`clr`. For every
 pair of features, it tests whether the logarithm of their **ratio** differs
-between the groups (with ANOVA or the Kruskal-Wallis test, at the chosen
+between the groups (with ANOVA or the Kruskal-Wallis H test, at the chosen
 significance level). A feature that truly changes differs from most other
 features, so it is counted in many significant ratios. That count is the
 feature's **W**. Features whose W is above a cut-off chosen from the data

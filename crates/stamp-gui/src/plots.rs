@@ -152,7 +152,7 @@ const ORDINATION_CACHE_SIZE: usize = 6;
 
 /// The text of the placeholder drawn while the slow part of a plot is
 /// computed.
-pub const COMPUTING: &str = "Computing the plot...";
+pub const COMPUTING: &str = "Drawing the plot...";
 
 /// How a run inside a [`Work`] paces itself: it reports what it is doing,
 /// stops once cancelled, pauses when its time is up, and pauses too
@@ -289,7 +289,7 @@ pub enum PlotKind {
 impl PlotKind {
     pub fn name(self) -> &'static str {
         match self {
-            PlotKind::ExtendedErrorBar => "Extended error bar",
+            PlotKind::ExtendedErrorBar => "Extended error bar plot",
             PlotKind::Bar => "Bar plot",
             PlotKind::Box => "Box plot",
             PlotKind::ProfileBar => "Profile bar plot",
@@ -297,7 +297,7 @@ impl PlotKind {
             PlotKind::SequenceHistogram => "Sequence histogram",
             PlotKind::PValueHistogram => "p-value histogram",
             PlotKind::MultipleComparison => "Multiple comparison plots",
-            PlotKind::Heatmap => "Heatmap plot",
+            PlotKind::Heatmap => "Heatmap",
             PlotKind::PostHoc => "Post-hoc plot",
             PlotKind::Rarefaction => "Rarefaction curves",
             PlotKind::Volcano => "Volcano plot",
@@ -508,7 +508,7 @@ impl PlotGroup {
             PlotGroup::AllFeatures => "Feature tests: all features",
             PlotGroup::OneFeature => "Feature tests: one feature",
             PlotGroup::Community => "Community tests",
-            PlotGroup::Samples => "Describing the samples",
+            PlotGroup::Samples => "Exploratory plots",
             PlotGroup::Other => "Other analyses",
             PlotGroup::Custom => "Drawn by the assistant",
         }
@@ -1450,7 +1450,7 @@ fn community_test_lines(session: &Session, mode: Mode) -> Vec<String> {
     match session.community_outcome(mode) {
         Some(Ok(results)) => community_plots::community_test_lines(results),
         Some(Err(message)) => vec![format!("Community tests: {message}")],
-        None => vec!["Community tests: computing...".to_string()],
+        None => vec!["Community tests: running...".to_string()],
     }
 }
 

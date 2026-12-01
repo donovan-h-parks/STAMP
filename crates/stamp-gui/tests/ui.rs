@@ -815,7 +815,7 @@ fn results_table_holds_what_would_be_downloaded() {
     let table = harness.app.results_table();
     assert_eq!(table.rows.len(), 17);
     let tsv = table.to_tsv();
-    assert!(tsv.starts_with("Phyla\tEnterotype 1: mean rel. freq. (%)"));
+    assert!(tsv.starts_with("Phyla\tEnterotype 1: mean proportion (%)"));
     assert_eq!(tsv.lines().count(), 18);
     harness.screenshot("table_download");
 }
@@ -2236,7 +2236,7 @@ fn scatter_plot_tooltips_say_what_stamp_v2_did() {
     for expected in [
         "Firmicutes\n\nEnterotype 1 mean proportion: ",
         "Enterotype 2 mean proportion: ",
-        "Difference between mean proportions (%): 6.511",
+        "Difference in mean proportions (%): 6.511",
         "Ratio of mean proportions: ",
         // No correction: the one value, named as uncorrected.
         "Uncorrected p-value: 0.165",
@@ -2271,7 +2271,7 @@ fn scatter_plot_tooltips_say_what_stamp_v2_did() {
         format!("Sequences in {s1}: "),
         format!("Sequences in {s2}: "),
         format!("{s1} percentage: "),
-        "Difference between proportions (%): ".to_string(),
+        "Difference in proportions (%): ".to_string(),
         "Ratio of proportions: ".to_string(),
         "Uncorrected p-value: ".to_string(),
     ] {
@@ -2940,7 +2940,7 @@ fn community_plots_for_groups() {
     for (test, name) in [
         (DiversityTest::Means, "(ANOVA)"),
         (DiversityTest::Welch, "(Welch's ANOVA)"),
-        (DiversityTest::Rank, "(Kruskal-Wallis H-test)"),
+        (DiversityTest::Rank, "(Kruskal-Wallis H test)"),
     ] {
         harness.app.session.community.diversity_test = test;
         harness.settle();
@@ -3386,7 +3386,7 @@ fn tier_four_plots() {
     assert!(
         figure_texts(&harness.app)
             .iter()
-            .any(|t| t.starts_with("ANCOM (Kruskal-Wallis H-test, alpha = 0.01): ")),
+            .any(|t| t.starts_with("ANCOM (Kruskal-Wallis H test, alpha = 0.01): ")),
         "{:?}",
         figure_texts(&harness.app)
     );
@@ -3719,7 +3719,7 @@ fn group_heatmap_summarises_groups() {
     assert!(shown.contains(&"Mean proportion (%)".to_string()));
     assert!(shown
         .iter()
-        .any(|t| t.starts_with("The 50 features of highest mean abundance, of")));
+        .any(|t| t.starts_with("The 50 features of highest mean proportion, of")));
 
     // Prevalence on a log scale, groups ordered by a coarser field.
     let mut settings = harness.app.plot_settings().clone();
@@ -3795,7 +3795,7 @@ fn co_occurrence_heatmap_and_one_feature() {
     assert!(shown.contains(&"Spearman rho (proportions)".to_string()));
     assert!(shown
         .iter()
-        .any(|t| t.starts_with("44 samples; 30 features of highest mean abundance")));
+        .any(|t| t.starts_with("44 samples; 30 features of highest mean proportion")));
     // 30 x 30 cells less the diagonal, each with a tooltip.
     assert_eq!(harness.app.figure().regions.len(), 30 * 29);
 
@@ -3808,7 +3808,7 @@ fn co_occurrence_heatmap_and_one_feature() {
     harness.app.show_plot_config(true);
     harness.settle();
     let shown = figure_texts(&harness.app);
-    assert!(shown.contains(&"Spearman rho (centred log ratios)".to_string()));
+    assert!(shown.contains(&"Spearman rho (centred log-ratios)".to_string()));
     assert!(
         shown
             .iter()
@@ -3853,7 +3853,7 @@ fn co_occurrence_heatmap_and_one_feature() {
     // Still centred log ratios, within the 15 samples of produced water.
     assert!(shown
         .iter()
-        .any(|t| t.starts_with("Spearman rho (centred log ratios) = ")));
+        .any(|t| t.starts_with("Spearman rho (centred log-ratios) = ")));
     assert_eq!(harness.app.figure().regions.len(), 15);
     settings.co_occurrence_pair = "g__Methanosarcina".to_string();
     harness.app.set_plot_settings(settings.clone());
@@ -4147,9 +4147,7 @@ fn box_plot_of_several_features_and_the_prevalence_plot() {
     assert!(!figure.regions.is_empty());
     let shown = texts(&figure);
     assert!(shown.iter().any(|t| t == "Bacteroidetes"), "{shown:?}");
-    assert!(shown
-        .iter()
-        .any(|t| t == "Mean relative abundance (%) (log scale)"));
+    assert!(shown.iter().any(|t| t == "Mean proportion (%) (log scale)"));
     assert!(figure
         .regions
         .iter()
@@ -5379,7 +5377,7 @@ fn documentation_screenshots_of_the_wizard() {
         .comparison(&facts)
         .unwrap_err()
         .contains("No metadata field names subjects"));
-    assert!(row("Kruskal-Wallis H-test").comparison(&facts).is_ok());
+    assert!(row("Kruskal-Wallis H test").comparison(&facts).is_ok());
     // A row leads to its recommendation, which sets the analysis up.
     assert!(harness.app.wizard.follow(row("PERMANOVA"), &facts));
     harness.settle();
@@ -6941,7 +6939,7 @@ fn diversity_tests_are_named_as_they_run() {
     );
     assert_eq!(
         names(4, false, false, false),
-        ["Kruskal-Wallis H-test", "ANOVA", "Welch's ANOVA"]
+        ["Kruskal-Wallis H test", "ANOVA", "Welch's ANOVA"]
     );
     // Adjusted for other fields: no ANOVA, and the two tests of means are
     // one linear model.

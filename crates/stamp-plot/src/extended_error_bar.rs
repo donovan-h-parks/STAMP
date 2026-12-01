@@ -272,7 +272,9 @@ struct Drawn<'a> {
 /// Build the figure.
 pub fn plot(data: &Data, options: &Options) -> Figure {
     if data.rows.is_empty() {
-        return Figure::message("No active features or degenerate plot");
+        return Figure::message(
+            "Nothing to plot: no feature passes the filters, or the values do not vary.",
+        );
     }
 
     // Order the rows, top to bottom.
@@ -740,7 +742,7 @@ mod tests {
             color2: SAMPLE2_COLOR,
             bar_label: "Proportions (%)".to_string(),
             bar_is_count: false,
-            effect_label: "Difference between proportions (%)".to_string(),
+            effect_label: "Difference in proportions (%)".to_string(),
             is_ratio: false,
             coverage: 0.95,
             corrected_kind: PValueKind::Corrected,
@@ -796,7 +798,7 @@ mod tests {
             "Gamma",
             "95% confidence intervals",
             "Proportions (%)",
-            "Difference between proportions (%)",
+            "Difference in proportions (%)",
             "Corrected p-value",
             "< 1e-15",
             "0.060",
@@ -981,7 +983,7 @@ mod tests {
         empty.rows.clear();
         assert_eq!(
             texts(&plot(&empty, &Options::default())),
-            ["No active features or degenerate plot"]
+            ["Nothing to plot: no feature passes the filters, or the values do not vary."]
         );
 
         let narrow = plot(

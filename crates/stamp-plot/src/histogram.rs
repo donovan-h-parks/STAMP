@@ -158,7 +158,7 @@ impl Default for PValueOptions {
 }
 
 const GREY: Color = Color::rgb(128, 128, 128);
-const NOTHING: &str = "No active features or degenerate plot";
+const NOTHING: &str = "Nothing to plot: no feature passes the filters, or the values do not vary.";
 
 #[allow(clippy::too_many_arguments)]
 fn one_histogram(

@@ -49,13 +49,17 @@ impl MultiGroupTest {
         match self {
             MultiGroupTest::Anova => "ANOVA",
             MultiGroupTest::WelchAnova => "Welch's ANOVA",
-            MultiGroupTest::KruskalWallis => "Kruskal-Wallis H-test",
+            MultiGroupTest::KruskalWallis => "Kruskal-Wallis H test",
             MultiGroupTest::Friedman => "Friedman test",
             MultiGroupTest::ChiSquarePresence => "Chi-square test (presence/absence)",
         }
     }
 
     pub fn from_name(name: &str) -> Option<MultiGroupTest> {
+        // STAMP v2's name of the Kruskal-Wallis test.
+        if name == "Kruskal-Wallis H-test" {
+            return Some(MultiGroupTest::KruskalWallis);
+        }
         Self::ALL.into_iter().find(|t| t.name() == name)
     }
 
@@ -272,7 +276,7 @@ const SPREAD_CONSTANT_WITHIN: &str = "degenerate case: in each group every value
     from the median, so any difference in spread between the groups is taken as real";
 const NO_SPREAD: &str = "degenerate case: every group has the same spread (none or equal)";
 
-/// Kruskal-Wallis H-test, with correction for ties, as R's `kruskal.test`
+/// Kruskal-Wallis H test, with correction for ties, as R's `kruskal.test`
 /// computes it: for groups of any size, the p-value from the chi-square
 /// approximation. Groups without samples are left out. (STAMP v2 refused
 /// groups of fewer than five samples and reported p = 1.)
@@ -309,7 +313,7 @@ fn kruskal_wallis(groups: &[&[f64]]) -> (f64, &'static str) {
     let ties = 1.0 - tie_sum / (n * n * n - n);
     if ties == 0.0 {
         // Every value is identical.
-        return (1.0, "Invalid input data for Kruskal-Wallis H-test.");
+        return (1.0, "Invalid input data for Kruskal-Wallis H test.");
     }
 
     let mut rank_term = 0.0;
@@ -421,7 +425,7 @@ mod tests {
     }
 
     // Reference values from R 4.5.3: `oneway.test(y ~ g, var.equal = TRUE)`
-    // for ANOVA and `kruskal.test(y, g)` for the Kruskal-Wallis test.
+    // for ANOVA and `kruskal.test(y, g)` for the Kruskal-Wallis H test.
     #[test]
     fn anova_values() {
         use MultiGroupTest::Anova;
@@ -707,7 +711,7 @@ mod tests {
         let (p, note) = MultiGroupTest::KruskalWallis.run(&[constant, constant]);
         assert_eq!(
             (p, note),
-            (1.0, "Invalid input data for Kruskal-Wallis H-test.")
+            (1.0, "Invalid input data for Kruskal-Wallis H test.")
         );
     }
 }

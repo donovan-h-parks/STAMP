@@ -29,7 +29,7 @@ use super::StampRng;
 /// The test of a difference in alpha diversity between groups.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum DiversityTest {
-    /// The Mann-Whitney U test (two groups) or the Kruskal-Wallis test.
+    /// The Mann-Whitney U test (two groups) or the Kruskal-Wallis H test.
     Rank,
     /// The t-test (two groups) or ANOVA.
     Means,
@@ -84,7 +84,7 @@ impl DiversityTest {
     }
 
     /// Its name for two groups and for more, as one choice: "Mann-Whitney
-    /// U test / Kruskal-Wallis H-test".
+    /// U test / Kruskal-Wallis H test".
     pub fn long_name(self) -> String {
         format!(
             "{} / {}",
@@ -216,7 +216,7 @@ pub struct PairTest {
 #[derive(Debug, Clone, PartialEq)]
 pub struct DiversityResult {
     pub metric: AlphaMetric,
-    /// The test that was run, as named in results ("Kruskal-Wallis H-test",
+    /// The test that was run, as named in results ("Kruskal-Wallis H test",
     /// "Linear model, adjusted for Age").
     pub test: String,
     /// The coefficient of a correlation, with its name.
@@ -912,7 +912,7 @@ mod tests {
         // Every diversity measure but Chao1, which needs counts, is tested.
         assert_eq!(results.diversity.len(), 4);
         let shannon = results.diversity_of(AlphaMetric::Shannon).unwrap();
-        assert_eq!(shannon.test, "Kruskal-Wallis H-test");
+        assert_eq!(shannon.test, "Kruskal-Wallis H test");
         assert!(
             shannon.p_value > 0.0 && shannon.p_value < 0.05,
             "{shannon:?}"

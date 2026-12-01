@@ -256,7 +256,7 @@ fn glance(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
                             ui.add_space(6.0);
                             if ui
                                 .small_button("Show")
-                                .on_hover_text("Setup analysis with this test")
+                                .on_hover_text("Show recommendations for this test")
                                 .clicked()
                             {
                                 follow = Some(row);

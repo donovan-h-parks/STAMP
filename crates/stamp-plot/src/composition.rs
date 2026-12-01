@@ -431,7 +431,9 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 .iter()
                 .any(|row| row.len() != data.samples.len())
             {
-                return Figure::message("No active features or degenerate plot");
+                return Figure::message(
+                    "Nothing to plot: no feature passes the filters, or the values do not vary.",
+                );
             }
             arranged = reordered(data, &sample_order(data, options.sample_order));
             &arranged
@@ -447,7 +449,9 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         || data.values.len() != data.features.len()
         || data.values.iter().any(|row| row.len() != bars)
     {
-        return Figure::message("No active features or degenerate plot");
+        return Figure::message(
+            "Nothing to plot: no feature passes the filters, or the values do not vary.",
+        );
     }
 
     // Features named unclassified go with the unclassified sequences set

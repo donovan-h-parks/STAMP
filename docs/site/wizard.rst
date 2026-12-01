@@ -151,7 +151,7 @@ test, the plot), and gives:
   compared (at least three) and, for matched groups, the field that names
   the subjects; or the numeric field the features are correlated with.
   Each part of the page has a heading that folds it away, as the sections
-  of the Statistics frame do.
+  of the Statistics panel do.
   With an adjusted design, **Adjust for** chooses the fields the test is
   adjusted for. Changing it here sets the analysis up again at once, as
   **Set up this analysis** does.
@@ -173,14 +173,14 @@ test, the plot), and gives:
 .. figure:: images/gui_wizard_result.png
    :width: 100%
 
-   The recommendation for small groups: the Kruskal-Wallis H-test with
+   The recommendation for small groups: the Kruskal-Wallis H test with
    Dunn's test.
 
 **Set up this analysis** chooses those settings in the Statistics panel,
 runs the analysis and shows the first of the plots. The wizard stays open,
 in front of the other windows, so that *Show* beside another plot can show
 that plot; **Close** at its bottom closes it. **Assistant > Undo
-assistant's last change** (or *Undo assistant's change* in the status bar)
+assistant's last change** (or *Undo assistant's last change* in the status bar)
 puts back the analysis and plot as they were before the wizard set them up,
 including the profile level and data chosen in the wizard, as it does for an
 AI assistant's changes. For a test of many
@@ -289,7 +289,7 @@ Where each path leads
        features differs (Brown-Forsythe test)
    * -
      - Different subjects; small groups or extreme samples
-     - Kruskal-Wallis H-test with Dunn's test
+     - Kruskal-Wallis H test with Dunn's test
    * -
      - Different subjects; found in more samples
      - Chi-square test (presence/absence)

@@ -1244,7 +1244,7 @@ mod tests {
             },
         );
         let texts = self::texts(&log);
-        assert!(texts.contains(&"Logarithmic scale".to_string()));
+        assert!(texts.contains(&"log10 scale".to_string()));
         assert!(texts.iter().any(|t| t == "1 zero drawn at 0.5"));
         assert!(texts.contains(&"0".to_string()));
         // The legend is beside the plot, to the right of the main panel.
@@ -1252,7 +1252,7 @@ mod tests {
             .shapes
             .iter()
             .find_map(|s| match s {
-                Shape::Text { x, text, .. } if text == "Logarithmic scale" => Some(*x),
+                Shape::Text { x, text, .. } if text == "log10 scale" => Some(*x),
                 _ => None,
             })
             .unwrap();

@@ -356,7 +356,7 @@ const ADJUST_HELP: &str = "Other metadata fields that may differ between the gro
     with the field), such as age or sex. The test then asks whether the groups differ once these \
     fields are taken into account, and the test list names the method that runs: a linear model \
     in place of the t-test, ANOVA and Pearson correlation, logistic regression in place of the \
-    presence/absence tests, and in place of the Mann-Whitney and Kruskal-Wallis tests a \
+    presence/absence tests, and in place of the Mann-Whitney and Kruskal-Wallis H tests a \
     stratified rank test (for one categorical field) or ordinal regression. Tests with no \
     adjusted form leave the list. Samples with no value for a chosen field are left out.";
 
@@ -4357,7 +4357,7 @@ impl StampApp {
                     effect_heading = if results.effect_is_odds_ratio() {
                         "Odds ratio"
                     } else {
-                        "Diff. between means"
+                        "Diff. in means"
                     };
                     feature_rows = results
                         .rows
@@ -5460,8 +5460,8 @@ impl StampApp {
         if !stamp_core::stats::ancom::TESTS.contains(&settings.test) {
             settings.test = MultiGroupTest::Anova;
         }
-        ui.label("Test of log ratios:").on_hover_text(
-            "The test applied to the log ratio of every pair of features. ANCOM gives no \
+        ui.label("Test of log-ratios:").on_hover_text(
+            "The test applied to the log-ratio of every pair of features. ANCOM gives no \
              p-value of its own: W counts the ratios of a feature that differ",
         );
         let tests = named(&stamp_core::stats::ancom::TESTS, MultiGroupTest::name);
@@ -5804,7 +5804,7 @@ impl StampApp {
                 let ticked = self.session.multi.active_groups.len();
                 ui.label("Groups:");
                 ui.weak(format!("{ticked} groups")).on_hover_text(format!(
-                    "The groups ticked in Profile and groups:\n{}",
+                    "The groups ticked in the group list:\n{}",
                     self.session.multi.active_groups.join("\n")
                 ));
                 ui.end_row();
@@ -6223,7 +6223,7 @@ impl StampApp {
                             );
                         });
                         ui.end_row();
-                        rerun |= row(ui, "CI method:", |ui| {
+                        rerun |= row(ui, "Confidence interval:", |ui| {
                             let methods = named(&SampleCi::ALL, SampleCi::name);
                             choose(ui, "sample-ci", &mut state.analysis.ci_method, &methods)
                         });
@@ -6309,7 +6309,7 @@ impl StampApp {
                             );
                         });
                         ui.end_row();
-                        row(ui, "CI method:", |ui| {
+                        row(ui, "Confidence interval:", |ui| {
                             let adjusted = state
                                 .analysis
                                 .test
@@ -7687,7 +7687,7 @@ impl StampApp {
                     restore_positions = ui
                         .button("Restore window position defaults")
                         .on_hover_text(
-                            "Put the frames around the plot and the floating windows back \
+                            "Put the panels around the plot and the floating windows back \
                              where STAMP first opens them",
                         )
                         .clicked();
