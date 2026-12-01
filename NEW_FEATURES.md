@@ -517,8 +517,8 @@ Add an entry here whenever a feature is added that v2 did not have.
   feature of a PICRUSt profile, over two minutes for its 333 features. It
   now adds up the tables that can change the sum (those within a part in
   10^20 of it), with the same results; the example takes half a second.
-- **Analysis wizard** (Assistant > Analysis wizard, and a button at the top of
-  the Statistics panel; `crates/stamp-gui/src/wizard.rs`, `wizard_ui.rs`,
+- **Analysis wizard** (Assistant > Analysis wizard, Ctrl+G;
+  `crates/stamp-gui/src/wizard.rs`, `wizard_ui.rs`,
   `docs/site/wizard.rst`), in front of STAMP's other windows; it stays open
   after setting up an analysis, so that each recommended plot can be shown in
   turn. A few questions lead from what the user wants to

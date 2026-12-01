@@ -1856,6 +1856,25 @@ impl StampApp {
         }
     }
 
+    /// After "Adjust for" changed on the wizard's result page: the
+    /// analysis follows at once, as it does the other choices of that page.
+    /// With fields chosen the recommendation is set up again, as *Set up
+    /// this analysis* does; with none, an adjusted test cannot be set up,
+    /// and the analysis is left unadjusted rather than adjusted for the
+    /// fields last chosen.
+    pub fn wizard_adjust_for_changed(&mut self) {
+        let facts = self.wizard_facts();
+        let Some(mode) = self.wizard.recommendation(&facts).map(|r| r.mode) else {
+            return;
+        };
+        if self.wizard.covariates.is_empty() {
+            self.wizard_will_change();
+            self.set_adjust_for(mode, &[]);
+        } else {
+            self.apply_wizard(None);
+        }
+    }
+
     /// Set up the analysis the wizard recommends: its settings in the
     /// Statistics panel, the analysis run again if they changed, and
     /// `plot` shown (the recommendation's first plot if `None`). The
@@ -5965,14 +5984,6 @@ impl StampApp {
             ui.label("Load a profile to choose a statistical test.");
             return;
         }
-        if ui
-            .button(icons::label(icons::SLIDERS, "Analysis wizard..."))
-            .on_hover_text("A few questions that lead to the test and plots for your data")
-            .clicked()
-        {
-            self.show_wizard = true;
-        }
-        ui.add_space(4.0);
         let corrections = named(&Correction::ALL, Correction::name);
         let test_types = named(&TestType::ALL, TestType::name);
         let coverages: Vec<(f64, String)> =

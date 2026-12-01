@@ -6,7 +6,15 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-02).** Committed and pushed: wizard result page: headings bold
+**Idle (2026-12-02).** Committed and pushed: "Adjust for" on the wizard's result
+page is applied at once (`StampApp::wizard_adjust_for_changed`): fields
+chosen set the analysis up as the button does, and None leaves the
+analysis unadjusted (it stayed adjusted for the fields last chosen). The
+Analysis wizard button is gone from the Statistics section (the wizard
+opens from the Assistant menu, Ctrl+G). Test
+`adjust_for_in_the_wizard_is_applied_at_once`.
+
+Before that, committed and pushed: wizard result page: headings bold
 (drawn twice, the interface font has no bold), 2 points larger, with a line
 to the right edge (`section` in wizard_ui.rs); **the "Data used" rows no
 longer overlap** when the group tick boxes wrap: they were in an egui Grid,

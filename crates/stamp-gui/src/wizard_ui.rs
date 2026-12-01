@@ -994,14 +994,18 @@ fn covariate_row(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts, width: f3
     if app.wizard.design != Some(Design::Adjusted) {
         return;
     }
+    let mut changed = false;
     data_row(ui, width, "Adjust for:", |ui| {
-        crate::app::adjust_for_control(
+        changed = crate::app::adjust_for_control(
             ui,
             "wizard-adjust-for-row",
             &facts.covariate_fields,
             &mut app.wizard.covariates,
         );
     });
+    if changed {
+        app.wizard_adjust_for_changed();
+    }
 }
 
 /// The field that pairs or matches the samples, among those that do.

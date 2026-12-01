@@ -5,8 +5,7 @@ The wizard asks a few questions about what you want to know and leads to
 the analysis, statistical test and plots in STAMP that answer it. It is for
 anyone who is unsure which test suits their data; it chooses nothing that
 cannot also be chosen by hand in the Statistics panel. Open it with **Assistant >
-Analysis wizard**, or with the *Analysis wizard* button at the top of the
-Statistics panel.
+Analysis wizard** (Ctrl+G).
 
 A choice that the loaded data cannot support is greyed and says why (for
 example, "No metadata field holds a number"), so that the wizard also shows

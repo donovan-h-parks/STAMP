@@ -2140,9 +2140,9 @@ fn filter_is_named_for_q_values_under_a_false_discovery_rate() {
         let frame = layout.tiles.rect(tile).expect("the frame was laid out");
         let (left, top) = (frame.min.x as usize, frame.min.y as usize);
         (left + 42..left + 140)
-            // Below the Design section, the wizard's button, the statistics,
-            // the Results table button and the filters' heading.
-            .flat_map(|x| (top + 464..top + 486).map(move |y| (x, y)))
+            // Below the Design section, the statistics, the Results table
+            // button and the filters' heading.
+            .flat_map(|x| (top + 436..top + 458).map(move |y| (x, y)))
             .map(|(x, y)| shot.pixel(x, y))
             .collect::<Vec<_>>()
     };
@@ -6777,4 +6777,51 @@ fn the_wizard_result_page_holds_many_groups() {
     harness.app.wizard = wizard;
     harness.settle();
     harness.screenshot("wizard_result_many_groups_feature");
+}
+
+/// "Adjust for" on the wizard's result page acts at once: fields chosen
+/// set up the analysis, as the button does, and "None" leaves the analysis
+/// unadjusted rather than adjusted for the fields last chosen.
+#[test]
+fn adjust_for_in_the_wizard_is_applied_at_once() {
+    use stamp_gui::wizard::{Choice, Comparison, Design, Question};
+    let mut harness = Harness::new();
+    harness
+        .app
+        .load_example_data(stamp_gui::app::Example::GlacierFedStreams);
+    harness.settle();
+    harness.app.session.set_group_field("Mountain_range");
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.settle();
+    harness.app.show_wizard(true);
+    let facts = harness.app.wizard_facts();
+    let wizard = &mut harness.app.wizard;
+    assert!(wizard.choose(Choice::Comparison(Comparison::MultipleGroups), &facts));
+    assert!(wizard.choose(Choice::Question(Question::Communities), &facts));
+    assert!(wizard.choose(Choice::Design(Design::Adjusted), &facts));
+    assert!(harness.app.session.multi.adjust_for.is_empty());
+
+    // A field chosen: the analysis is adjusted for it without the button.
+    harness.app.wizard.covariates = vec!["pH".to_string()];
+    harness.app.wizard_adjust_for_changed();
+    harness.settle();
+    assert_eq!(harness.app.session.multi.adjust_for, ["pH"]);
+    assert_eq!(harness.app.mode, Mode::MultipleGroups);
+    assert_eq!(harness.app.plot_kind(), PlotKind::Ordination);
+
+    // A second field follows.
+    harness
+        .app
+        .wizard
+        .covariates
+        .push("Elevation_m".to_string());
+    harness.app.wizard_adjust_for_changed();
+    harness.settle();
+    assert_eq!(harness.app.session.multi.adjust_for, ["pH", "Elevation_m"]);
+
+    // Back to None: the Statistics panel is not left adjusted.
+    harness.app.wizard.covariates.clear();
+    harness.app.wizard_adjust_for_changed();
+    harness.settle();
+    assert!(harness.app.session.multi.adjust_for.is_empty());
 }
