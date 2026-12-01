@@ -1111,9 +1111,10 @@ pub struct Saved {
     pub replicates: usize,
     pub pseudocount: f64,
     pub other_samples_color: stamp_plot::Color,
-    /// The settings of the community analysis (Statistics > Community).
+    /// The settings of the community analysis (Statistics > Community
+    /// statistics).
     pub community: CommunitySettings,
-    /// The settings of ANCOM (Statistics > ANCOM).
+    /// The settings of ANCOM (in its table and the options of its plot).
     pub ancom: crate::session::AncomSettings,
     pub plots: PlotSettings,
     /// The [`DEFAULTS_VERSION`] the plot settings were saved under; zero
@@ -5312,10 +5313,16 @@ impl StampApp {
             }
         });
         ui.separator();
-        if self.mode != Mode::TwoSamples && self.session.metadata.is_some() {
+        // What is compared, and how the samples relate: shared by the tests
+        // of the features and the community tests below.
+        let has_design = match self.mode {
+            Mode::TwoSamples => self.session.tree.is_some(),
+            _ => self.session.metadata.is_some(),
+        };
+        if has_design {
             section(ui, "Design", |ui| self.design_section(ui));
         }
-        section(ui, "Statistics", |ui| {
+        section(ui, "Feature statistics", |ui| {
             self.statistics_section(ui);
             if self.session.tree.is_some() {
                 ui.add_space(2.0);
@@ -5328,10 +5335,10 @@ impl StampApp {
                 }
             }
         });
-        section(ui, "Filtering", |ui| self.filtering_section(ui));
+        section(ui, "Feature filters", |ui| self.filtering_section(ui));
         // Two samples are not groups of communities: nothing to test.
         if self.mode != Mode::TwoSamples {
-            section(ui, "Community", |ui| self.community_section(ui));
+            section(ui, "Community statistics", |ui| self.community_section(ui));
         }
     }
 
@@ -5582,7 +5589,13 @@ impl StampApp {
         );
         let (paired, adjusting) = (pair_field.is_some(), !adjust_for.is_empty());
         let (mut pair_changed, mut adjust_changed) = (false, false);
+        let mut compared_changed = false;
         egui::Grid::new("design").num_columns(2).show(ui, |ui| {
+            compared_changed = self.compared_rows(ui);
+            // Two samples are neither paired nor adjusted.
+            if mode == Mode::TwoSamples {
+                return;
+            }
             if mode != Mode::Correlation {
                 // Any field but the group field can say which samples belong
                 // together.
@@ -5626,6 +5639,9 @@ impl StampApp {
                 ui.end_row();
             }
         });
+        if compared_changed {
+            self.session.invalidate(mode);
+        }
         if pair_changed {
             self.session.set_pair_field(mode, pair_field);
             self.apply_filters();
@@ -5636,6 +5652,89 @@ impl StampApp {
             self.session.invalidate(mode);
             self.apply_filters();
         }
+    }
+
+    /// The rows of the Design section that say what is compared: the two
+    /// samples, the two groups, the groups ticked, or the numeric field.
+    /// The tests of the features and the community tests both take these.
+    /// Returns true if a choice changed.
+    fn compared_rows(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        match self.mode {
+            Mode::TwoSamples => {
+                // Samples switched off in the metadata table are not offered.
+                let metadata = self.session.metadata.as_ref();
+                let mut names: Vec<String> = self
+                    .session
+                    .tree
+                    .as_ref()
+                    .map(|t| t.sample_names().to_vec())
+                    .unwrap_or_default();
+                // In alphabetical order, as in STAMP v2.
+                names.sort();
+                let names: Vec<String> = names
+                    .into_iter()
+                    .filter(|name| metadata.is_none_or(|m| !m.contains(name) || m.is_active(name)))
+                    .collect();
+                let samples = strings(&names);
+                let state = &mut self.session.samples;
+                changed |= row(ui, "Sample 1:", |ui| {
+                    choose(ui, "sample1", &mut state.sample1, &samples)
+                });
+                changed |= row(ui, "Sample 2:", |ui| {
+                    choose(ui, "sample2", &mut state.sample2, &samples)
+                });
+            }
+            Mode::TwoGroups => {
+                let Some(groups) = self.session.grouping() else {
+                    return false;
+                };
+                // Groups unticked in the group list are not offered.
+                let active = &self.session.multi.active_groups;
+                let names: Vec<String> = groups
+                    .names()
+                    .filter(|name| active.iter().any(|a| a == name))
+                    .map(str::to_string)
+                    .collect();
+                if names.is_empty() {
+                    ui.label("Groups:");
+                    ui.weak("Tick at least one group in the group list.");
+                    ui.end_row();
+                    return false;
+                }
+                let mut seconds: Vec<(Option<String>, String)> =
+                    names.iter().map(|n| (Some(n.clone()), n.clone())).collect();
+                seconds.push((None, stamp_core::ALL_OTHER_SAMPLES.to_string()));
+                let state = &mut self.session.groups;
+                changed |= row(ui, "Group 1:", |ui| {
+                    choose(ui, "group1", &mut state.group1, &strings(&names))
+                });
+                changed |= row(ui, "Group 2:", |ui| {
+                    choose(ui, "group2", &mut state.group2, &seconds)
+                });
+            }
+            Mode::MultipleGroups => {
+                // The groups are those ticked in the group list.
+                let ticked = self.session.multi.active_groups.len();
+                ui.label("Groups:");
+                ui.weak(format!("the {ticked} ticked in Profile and groups"))
+                    .on_hover_text(self.session.multi.active_groups.join("\n"));
+                ui.end_row();
+            }
+            Mode::Correlation => {
+                let fields = self.session.numeric_fields();
+                if fields.is_empty() {
+                    return false;
+                }
+                let fields: Vec<(Option<String>, String)> =
+                    fields.into_iter().map(|f| (Some(f.clone()), f)).collect();
+                let state = &mut self.session.correlation;
+                changed |= row(ui, "Numeric field:", |ui| {
+                    choose(ui, "correlation-field", &mut state.field, &fields)
+                });
+            }
+        }
+        changed
     }
 
     /// The community analysis: its settings and the outcome of its main
@@ -5683,8 +5782,14 @@ impl StampApp {
                     // One choice of correlation, for the features and the
                     // communities alike.
                     row(ui, "Correlation:", |ui| {
-                        ui.label(self.session.correlation.analysis.method.name())
-                            .on_hover_text("As chosen for the features, under Statistics");
+                        ui.label(format!(
+                            "{} (set in Feature statistics)",
+                            self.session.correlation.analysis.method.name()
+                        ))
+                        .on_hover_text(
+                            "The Mantel test and the correlations of diversity use the \
+                             correlation chosen for the features",
+                        );
                         false
                     });
                 } else {
@@ -6003,31 +6108,10 @@ impl StampApp {
 
         match mode {
             Mode::TwoSamples => {
-                // Samples switched off in the metadata table are not offered.
-                let metadata = self.session.metadata.as_ref();
-                let mut names: Vec<String> = self
-                    .session
-                    .tree
-                    .as_ref()
-                    .map(|t| t.sample_names().to_vec())
-                    .unwrap_or_default();
-                // In alphabetical order, as in STAMP v2.
-                names.sort();
-                let names: Vec<String> = names
-                    .into_iter()
-                    .filter(|name| metadata.is_none_or(|m| !m.contains(name) || m.is_active(name)))
-                    .collect();
-                let samples = strings(&names);
                 let state = &mut self.session.samples;
                 egui::Grid::new("sample-stats")
                     .num_columns(2)
                     .show(ui, |ui| {
-                        rerun |= row(ui, "Sample 1:", |ui| {
-                            choose(ui, "sample1", &mut state.sample1, &samples)
-                        });
-                        rerun |= row(ui, "Sample 2:", |ui| {
-                            choose(ui, "sample2", &mut state.sample2, &samples)
-                        });
                         rerun |= row(ui, "Statistical test:", |ui| {
                             // The preferred tests first; below the line, those
                             // kept for compatibility with STAMP v2.
@@ -6077,36 +6161,16 @@ impl StampApp {
                     });
             }
             Mode::TwoGroups => {
-                let Some(groups) = self.session.grouping() else {
+                if self.session.grouping().is_none() {
                     ui.label("Load a metadata file to compare groups.");
                     return;
-                };
-                // Groups unticked in the group list are not offered.
-                let active = &self.session.multi.active_groups;
-                let names: Vec<String> = groups
-                    .names()
-                    .filter(|name| active.iter().any(|a| a == name))
-                    .map(str::to_string)
-                    .collect();
-                if names.is_empty() {
-                    ui.label("Tick at least one group in the group list.");
-                    return;
                 }
-                let mut seconds: Vec<(Option<String>, String)> =
-                    names.iter().map(|n| (Some(n.clone()), n.clone())).collect();
-                seconds.push((None, stamp_core::ALL_OTHER_SAMPLES.to_string()));
                 let transforms = named(&Transform::ALL, Transform::name);
                 let stratified = self.session.stratifies(Mode::TwoGroups);
                 let state = &mut self.session.groups;
                 egui::Grid::new("group-stats")
                     .num_columns(2)
                     .show(ui, |ui| {
-                        rerun |= row(ui, "Group 1:", |ui| {
-                            choose(ui, "group1", &mut state.group1, &strings(&names))
-                        });
-                        rerun |= row(ui, "Group 2:", |ui| {
-                            choose(ui, "group2", &mut state.group2, &seconds)
-                        });
                         // The design (the section above) decides which
                         // tests apply.
                         let adjusting = !state.adjust_for.is_empty();
@@ -6313,15 +6377,10 @@ impl StampApp {
                     ui.label("No metadata field holds a number for at least three samples.");
                     return;
                 }
-                let fields: Vec<(Option<String>, String)> =
-                    fields.into_iter().map(|f| (Some(f.clone()), f)).collect();
                 let state = &mut self.session.correlation;
                 egui::Grid::new("correlation-stats")
                     .num_columns(2)
                     .show(ui, |ui| {
-                        rerun |= row(ui, "Numeric field:", |ui| {
-                            choose(ui, "correlation-field", &mut state.field, &fields)
-                        });
                         let adjusting = !state.adjust_for.is_empty();
                         rerun |= row(ui, "Correlation:", |ui| {
                             let methods = test_options(

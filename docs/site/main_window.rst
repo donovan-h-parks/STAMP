@@ -108,22 +108,26 @@ The tabs at the top choose the kind of analysis: **Multiple groups**, **Two
 groups**, **Two samples** or **Correlation** (see :doc:`analyses`). Below
 them, from top to bottom:
 
-* **Design** (when metadata is loaded; not for two samples): how the
-  samples belong together. **Samples paired by** names the field that says
-  which samples came from the same subject, which makes every test a
-  paired one; **Adjust for** names other fields the tests should take into
+* **Design**: what is compared, and how the samples belong together. The
+  tests of the features and the community tests both follow it. First what
+  is compared: **Sample 1** and **Sample 2**; **Group 1** and **Group 2**;
+  for multiple groups, a reminder that the groups are those ticked in
+  *Profile and groups*; or the **Numeric field** of a correlation. Then,
+  for groups, **Samples paired by** names the field that says which
+  samples came from the same subject, which makes every test a paired
+  one; and **Adjust for** names other fields the tests should take into
   account (see :ref:`design`).
-* **Statistics**: the samples or groups compared, the statistical test, the
+* **Feature statistics**: the statistical test of each feature, the
   confidence interval method and coverage, and the multiple-test correction.
   *Correction info* summarises the correction (for example, the estimated
   proportion of true null hypotheses for Storey's FDR). **Results table**
   shows the table of every feature with its statistics, in front of the
   tabs it shares its place with, as **Community table** and **ANCOM table**
   do for theirs.
-* **Filtering**: which features are *active*, by p-value, number of
+* **Feature filters**: which features are *active*, by p-value, number of
   sequences and effect size, or chosen by hand with *Select specific
   features*.
-* **Community** (not for two samples): the tests of whole communities
+* **Community statistics** (not for two samples): the tests of whole communities
   (PERMANOVA, ANOSIM, PERMDISP, the Mantel test, alpha diversity), their
   distance, treatment of the samples, permutations and diversity test, and
   their main results;
@@ -149,7 +153,7 @@ bar at the bottom of the window, with a **Cancel** button:
   bar shows *Community:* with what is being done and a progress bar (for
   example *PERMANOVA 412/999*), and a **Cancel** button; once cancelled,
   they run again when a setting changes, or with **Run again** in the
-  Community section. Meanwhile the ordination plot says *Community tests:
+  Community statistics section. Meanwhile the ordination plot says *Community tests:
   computing...* above the samples.
 * **ANCOM.** While its plot is shown or its table is the tab in front,
   ANCOM runs after the analysis has results. The status bar shows *ANCOM:*
@@ -187,7 +191,7 @@ Tables
 ------
 
 * **View > Results table** (shown when STAMP starts; also the **Results
-  table** button of the Statistics section) shows the results along the
+  table** button of the Feature statistics section) shows the results along the
   bottom of the window: every feature with its hierarchy and statistics.
   *Show only active features* hides those removed by the filters. *Show
   sample specific results* adds the columns of each sample (its sequences,
@@ -386,7 +390,7 @@ Preferences
   included, and the number of **replicates** of the resampling methods of
   the feature tests (bootstrap, permutation, White's test;
   the community tests have their own number of permutations, in the
-  Community section). The same seed gives the same results every time;
+  Community statistics section). The same seed gives the same results every time;
 * the **pseudocount** added where a ratio would otherwise be undefined
   (a feature absent from a sample);
 * the **smallest p-value reported**: smaller ones are shown as a bound, such

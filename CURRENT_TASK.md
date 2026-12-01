@@ -6,7 +6,13 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-02).** Committed and pushed: **ANCOM's two settings moved** from a
+**Idle (2026-12-02).** Committed and pushed: the Statistics frame's sections are
+Design (now also holding what is compared: `compared_rows`; shown for two
+samples too), Feature statistics, Feature filters and Community statistics
+(renamed; CHANGES #89). The app's and the guide's references to the old
+names are updated.
+
+Before that, committed and pushed: **ANCOM's two settings moved** from a
 section of the Statistics frame (removed, with Run ANCOM and
 `ancom_requested`) to the top of the ANCOM table and of Configure plot for
 the ANCOM plot (`StampApp::ancom_settings`; both edit `session.ancom`).

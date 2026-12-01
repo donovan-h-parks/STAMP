@@ -1206,7 +1206,7 @@ impl Wizard {
                     r.why = format!(
                         "Each sample is summarised by one diversity value, and the {test} \
                          compares it within subjects: whether a subject's diversity differs \
-                         between the groups. It is the diversity test of the Community section \
+                         between the groups. It is the diversity test of the Community statistics section \
                          of the Statistics panel for paired samples, which this sets. The \
                          measure is chosen in Configure plot."
                     );
@@ -1243,7 +1243,7 @@ impl Wizard {
                             " Since the groups differ in another variable, a multi-factor \
                              PERMANOVA also tests the groups given that variable, and the \
                              variable given the groups: how much of the variation each \
-                             accounts for beyond the other. It is listed in the Community \
+                             accounts for beyond the other. It is listed in the Community statistics \
                              section and table and above the plot; PERMANOVA, ANOSIM and \
                              PERMDISP of the groups alone are still shown, unadjusted.",
                         );
@@ -1269,7 +1269,7 @@ impl Wizard {
                         r.settings.push(("Diversity test", test.clone()));
                         r.why = format!(
                             "Each sample is summarised by one diversity value, and the rank test \
-                             of the Community section, adjusted for the other variable ({test}), \
+                             of the Community statistics section, adjusted for the other variable ({test}), \
                              asks whether the groups differ in it among samples alike in that \
                              variable. The measure is chosen in Configure plot."
                         );
@@ -2393,7 +2393,7 @@ pub const GLANCE: [Row; 24] = {
                 "You want to know whether the whole community changes along a measured \
                  variable (pH, age, depth).",
                 "Asks whether samples that differ more in the variable also differ more in \
-                 composition. One of the community tests (the Community section of the \
+                 composition. One of the community tests (the Community statistics section of the \
                  Statistics panel); the Mantel test plot shows it.",
                 "A numeric metadata field. The p-value is found by shuffling the samples.",
             ],
@@ -2408,7 +2408,7 @@ pub const GLANCE: [Row; 24] = {
                 "You want to know whether the groups differ in overall composition, not \
                  feature by feature.",
                 "Asks whether samples are more alike within the groups than between them. \
-                 One of the community tests (the Community section of the Statistics \
+                 One of the community tests (the Community statistics section of the Statistics \
                  panel), with PERMDISP and ANOSIM; the ordination plot shows them.",
                 "Groups that are similarly spread out, which PERMDISP checks. The p-value \
                  is found by shuffling the samples.",
@@ -2440,7 +2440,7 @@ pub const GLANCE: [Row; 24] = {
                  samples hold, or how evenly.",
                 "Asks whether the samples of some groups tend to be more diverse (Mann- \
                  Whitney for two groups, Kruskal-Wallis for more). Shown with the alpha \
-                 diversity plot and in the Community section of the Statistics panel.",
+                 diversity plot and in the Community statistics section of the Statistics panel.",
                 "Samples sequenced to a similar depth, or rarefied: more sequences find \
                  more features.",
             ],
@@ -2571,7 +2571,7 @@ fn communities(comparison: Comparison) -> Recommendation {
             "The Mantel test asks whether samples that are close in the measurement are also \
              alike in composition: it correlates the difference in the measurement between every \
              two samples with the distance between their communities, and obtains its p-value by \
-             permuting the samples. Its distance and permutations are set in the Community \
+             permuting the samples. Its distance and permutations are set in the Community statistics \
              section of the Statistics panel, and its correlation is the one chosen for the \
              features.",
             vec![
@@ -2619,7 +2619,7 @@ fn communities(comparison: Comparison) -> Recommendation {
                 None,
             );
             recommendation.alternatives = vec![
-                "Another distance (Statistics > Community): Jaccard looks only at which \
+                "Another distance (Statistics > Community statistics): Jaccard looks only at which \
                  features are present, Aitchison allows for a few features dominating.",
                 "NMDS (Method, in Configure plot): another ordination of the same distances, as \
                  a check that does not assume they are Euclidean.",
@@ -2670,7 +2670,7 @@ fn diversity(comparison: Comparison, facts: &Facts) -> Recommendation {
             "Alpha diversity scatter plot",
             Mode::Correlation,
             "The diversity of each sample is plotted against the measurement, with their \
-             correlation and its p-value (the correlation of Statistics > Community). The \
+             correlation and its p-value (the correlation of Statistics > Community statistics). The \
              measure is chosen in Configure plot: observed features counts them; Shannon and \
              Simpson also weigh evenness.",
             vec![(
@@ -2679,7 +2679,7 @@ fn diversity(comparison: Comparison, facts: &Facts) -> Recommendation {
             )],
             Some(
                 "The number of features found rises with the number of sequences read: \
-                 rarefy the samples (Statistics > Community) unless they were sequenced to \
+                 rarefy the samples (Statistics > Community statistics) unless they were sequenced to \
                  similar depths.",
             ),
         ),
@@ -2717,7 +2717,7 @@ fn diversity(comparison: Comparison, facts: &Facts) -> Recommendation {
                 heading,
                 comparison.mode(),
                 &format!(
-                    "{why} It is the diversity test of the Community section of the Statistics \
+                    "{why} It is the diversity test of the Community statistics section of the Statistics \
                      panel, which this sets; every measure is tested, and the plot shows one. \
                      The measure is chosen in Configure plot: observed features counts them, \
                      Shannon and Simpson also weigh evenness, and Chao1 estimates the features \
@@ -2726,7 +2726,7 @@ fn diversity(comparison: Comparison, facts: &Facts) -> Recommendation {
                 plots,
                 Some(
                     "The number of features found rises with the number of sequences read: \
-                     rarefy the samples (Statistics > Community) unless they were sequenced \
+                     rarefy the samples (Statistics > Community statistics) unless they were sequenced \
                      to similar depths.",
                 ),
             );

@@ -9,8 +9,11 @@ whole communities (see `Community tests`_), and **ANCOM** is a second way
 of finding the features that differ (see `ANCOM`_).
 
 The Statistics frame follows that order, from top to bottom: **Design**
-(how the samples belong together, see `Design`_), **Statistics** (the test
-of the features), **Filtering**, **Community** and **ANCOM**.
+(what is compared and how the samples belong together, see `Design`_),
+**Feature statistics** (the test of each feature), **Feature filters**
+(which features are kept) and **Community statistics** (the tests of whole
+samples). Design is shared by the sections beneath it; nothing in Feature
+statistics or Feature filters changes a community result.
 
 .. list-table::
    :header-rows: 1
@@ -130,11 +133,16 @@ test and the correlation of each diversity measure).
 Design
 ------
 
-The **Design** section, at the top of the Statistics frame once metadata
-is loaded, says how the samples belong together beyond their groups. It
-applies to everything beneath it: the test of the features and the
-community tests. Two samples have no design, and the section is not shown
-for them.
+The **Design** section, at the top of the Statistics frame, says what is
+compared and how the samples belong together. It applies to everything
+beneath it: the test of the features and the community tests.
+
+What is compared
+   **Sample 1** and **Sample 2** (two samples); **Group 1** and **Group 2**
+   (two groups; the second may be *All other samples*); the **Numeric
+   field** (correlation). For multiple groups the groups are those ticked
+   in *Profile and groups*, and the section says how many. Two samples have
+   nothing further: they are neither paired nor adjusted.
 
 Samples paired by (two groups, multiple groups)
    The metadata field that says which samples came from the same subject
@@ -168,7 +176,7 @@ is greyed out while the other is in use.
 .. figure:: images/gui_design.png
    :width: 100%
 
-   The Design section above the Statistics section: the enterotypes
+   The Design section above the Feature statistics section: the enterotypes
    compared with *Adjust for* set to Gender, so the test list names the
    adjusted method (here logistic regression for a test of presence) and
    *Samples paired by* is greyed out.
@@ -217,8 +225,8 @@ Multiple test correction
    Adjusts the p-values for the number of features tested; see
    :ref:`multiple-testing`.
 
-Filtering
----------
+Feature filters
+---------------
 
 Filters decide which features are **active**: listed in the plots of all
 features and kept by "Show only active features". They do not change the
@@ -273,8 +281,8 @@ panel and in the status bar.
 Community tests
 ---------------
 
-The tests above are of each feature. The **Community** section of the
-Statistics frame, beneath Filtering, tests whole communities: whether the groups differ
+The tests above are of each feature. The **Community statistics** section of the
+Statistics frame, beneath Feature filters, tests whole communities: whether the groups differ
 in composition and in diversity, or whether composition and diversity
 follow the numeric field. (Two samples are not groups of communities, and
 the section is not shown for them.) They run, in the background, for the samples and
@@ -352,7 +360,7 @@ plots the diversity test of their measure.
 .. figure:: images/gui_community.png
    :width: 100%
 
-   The Community section of the Statistics frame and the Community table,
+   The Community statistics section of the Statistics frame and the Community table,
    for the four sample types of the coal seam gas example.
 
 .. _ancom-analysis:
@@ -364,7 +372,7 @@ ANCOM
 features differ between the groups, by the ratios between features rather
 than their proportions (see :ref:`ancom`). It is an analysis of its own:
 it has its own test, gives each feature a count (W) and a verdict rather
-than a p-value, and so the test, correction and filters of the Statistics
+than a p-value, and so the test, correction and filters of the Feature statistics
 section do not apply to it, nor do pairing and *Adjust for*. Its two
 settings are beside its results: at the top of the **ANCOM table**, and in
 *Configure plot* for the ANCOM plot. They are one pair of settings, so the

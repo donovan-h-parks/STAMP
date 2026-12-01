@@ -541,7 +541,7 @@ features left after the filters.
    (default), ``simpson`` or ``chao1``.
 ``--distance``, ``--rarefy``, ``--permutations N``, ``--diversity-test TEST``
    The settings of the community tests, which the plots of whole
-   communities use and show (the Community section of the Statistics
+   communities use and show (the Community statistics section of the Statistics
    frame): the distance, ``bray-curtis`` (default), ``jaccard``,
    ``aitchison`` or ``euclidean`` (a PCoA of Euclidean distances is a PCA
    of the proportions); rarefying every sample to the smallest before

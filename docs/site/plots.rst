@@ -6,7 +6,7 @@ current analysis under five headings, by the analysis whose results they
 show:
 
 * `Feature tests: all features`_: the results of the test of the features
-  (the Statistics section), for every feature. Which features differ, and
+  (the Feature statistics section), for every feature. Which features differ, and
   by how much?
 * `Feature tests: one feature`_: the same results for the feature selected
   in the feature table. What does it look like in every sample?
@@ -61,7 +61,7 @@ Feature tests: all features
 ---------------------------
 
 These plots show the results of the test of the features, chosen in the
-Statistics section, for every feature, or for those that pass the
+Feature statistics section, for every feature, or for those that pass the
 filters.
 
 .. _plot-extended-error-bar:
@@ -389,7 +389,7 @@ These plots show the results of the :ref:`community tests
 <community-analysis>`, which compare whole communities rather than single
 features: the diversity of each sample, and how alike the samples are in
 composition. They use the distance, treatment of the samples and number of
-permutations of the Community section of the Statistics frame, and are
+permutations of the Community statistics section of the Statistics frame, and are
 drawn again when those change.
 
 The plots of composition place samples so that similar samples are close
@@ -402,7 +402,7 @@ Alpha diversity plot
 
 *Two groups, multiple groups.* The diversity of each sample, by group, with
 a test of whether the groups differ, named after the p-value: the
-**diversity test** of the community tests, chosen in the Community section
+**diversity test** of the community tests, chosen in the Community statistics section
 of the Statistics frame (``--diversity-test`` on the command line). It is
 the Mann-Whitney U test (two groups) or the Kruskal-Wallis H-test by
 default, since diversity is often skewed, Chao1 and observed features
@@ -417,7 +417,7 @@ groups, the Friedman test for more (see :ref:`paired-community-tests`).
 The Community table lists the test of every measure. The
 measure (observed features, Shannon, Simpson, Chao1) is chosen in
 *Configure plot*; see :doc:`statistics` for what each means. Whether the
-samples are rarefied is chosen in the Community section (``--rarefy``). The
+samples are rarefied is chosen in the Community statistics section (``--rarefy``). The
 value axis names the measure and the profile level it is of, for example
 *Shannon index (Genus)*.
 
@@ -477,11 +477,11 @@ Alpha diversity scatter plot
 *Correlation.* The diversity of each sample against the numeric field: one
 point per sample, coloured by the groups of the group field, with the
 least-squares line and the correlation (Spearman's or Pearson's, the
-method chosen for the analysis in the Statistics section; ``--method`` on
+method chosen for the analysis in the Feature statistics section; ``--method`` on
 the command line), its p-value and the number of samples. With fields chosen in
 *Adjust for*, the correlation is the partial correlation, adjusted for
 them. The measure is chosen in *Configure plot*, and whether the samples
-are rarefied in the Community section.
+are rarefied in the Community statistics section.
 
 **What to look for.** Whether diversity rises or falls along the variable,
 and whether the trend is carried by all the samples or by a few at one end
@@ -507,7 +507,7 @@ PCoA and NMDS draw the differences between the samples, whatever causes
 them, with the community tests above the plot; db-RDA and CCA draw the part
 of them that the chosen fields account for, and test how much each field
 explains. The distance and the treatment of the samples are those of the
-community tests, chosen in the Community section of the Statistics frame
+community tests, chosen in the Community statistics section of the Statistics frame
 (``--distance`` and ``--rarefy`` on the command line). Colours, shapes, the
 legend and the figure size are set in Configure plot the same way for every
 method (see :ref:`ordination-colours`).
@@ -529,7 +529,7 @@ samples differ most, PCo2 the next, at right angles to it, and so on; each
 axis gives the share of all variation it captures. Three panels show PCo1
 against PCo2, PCo3 against PCo2 and PCo1 against PCo3.
 
-The distance, chosen in the Community section of the Statistics frame
+The distance, chosen in the Community statistics section of the Statistics frame
 (``--distance`` on the command line), decides what "similar" means:
 
 * **Bray-Curtis** (the default): the share of the abundance two samples do
@@ -769,8 +769,8 @@ Mantel test plot
 metadata number between the two samples along the bottom, the distance
 between their communities up the side. Above the plot is the Mantel test of
 whether the two are correlated, from the community tests (the distance and
-permutations of the Community section, and the correlation chosen for the
-analysis in the Statistics section).
+permutations of the Community statistics section, and the correlation chosen for the
+analysis in the Feature statistics section).
 
 **What to look for.** A rising cloud of points and a significant Mantel
 test: samples that differ more in the number differ more in composition. A
@@ -1191,7 +1191,7 @@ Other analyses
 --------------
 
 Two analyses with a test of their own, independent of the test of the
-Statistics section and of the community tests.
+Feature statistics section and of the community tests.
 
 ANCOM plot
 ^^^^^^^^^^
@@ -1205,7 +1205,7 @@ it, with an example.
 ANCOM is an analysis of its own: its test of the log ratios and its
 significance level are at the top of *Configure plot* (and of the ANCOM
 table, which always shows the same), and the test, correction and filters of the
-Statistics section do not apply to it. Choosing the plot runs it (the
+Feature statistics section do not apply to it. Choosing the plot runs it (the
 status bar shows its progress, with **Cancel**); the **ANCOM table** lists
 its result for every feature (see :ref:`ancom-analysis`).
 

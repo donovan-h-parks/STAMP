@@ -840,7 +840,7 @@ Simpson index
    dominated by one feature has a value near 0.
 
 The community analysis tests every measure (see `Community tests`_): between
-groups with the **diversity test** of the Community section, the
+groups with the **diversity test** of the Community statistics section, the
 Mann-Whitney U test (two groups) or the Kruskal-Wallis test by default, or
 the t-test, ANOVA or Welch's tests; within subjects when the samples are
 paired (see :ref:`paired-community-tests`); against a numeric field with
@@ -886,7 +886,8 @@ Community tests
 These tests ask whether groups of samples differ as a whole. They work on
 the distances between samples and get their p-values by shuffling the
 samples between groups (999 times by default). They are the **community
-analysis**, which has a section of its own in the *Statistics* panel (the
+analysis**, which has a section of its own in the *Statistics* panel,
+*Community statistics* (the
 distance, how the samples are made comparable, the number of permutations
 and the diversity test) and a table of its own, **View > Community table**,
 listing every test (see :ref:`community-analysis`). They are run for the

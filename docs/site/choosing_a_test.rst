@@ -111,7 +111,7 @@ Correlation
 * **Pearson** when the relationship is linear and the data have no extreme
   values.
 * To ask whether the community as a whole changes with the number, look at
-  the Mantel test in the **Community** section of the Statistics frame (and
+  the Mantel test in the **Community statistics** section of the Statistics frame (and
   the **Mantel test plot**).
 * To ask which features rise and fall with *each other*, use the
   **Co-occurrence heatmap**, and its scatter view to look at any one pair.
@@ -174,8 +174,8 @@ Community-level questions
 -------------------------
 
 The community tests are run for every analysis of groups or of a numeric
-field, whatever plot is shown; their main results are in the **Community**
-section of the Statistics frame, and every test in the **Community table**
+field, whatever plot is shown; their main results are in the **Community
+statistics** section of the Statistics frame, and every test in the **Community table**
 (see :ref:`community-analysis`). The plots show them. They follow the
 design of the analysis: with a field in *Samples paired by* they compare
 within subjects, and with fields in *Adjust for* they allow for them.
@@ -187,12 +187,12 @@ within subjects, and with fields in *Adjust for* they allow for them.
    * - Question
      - Where to look
    * - Do the groups differ in composition overall?
-     - PERMANOVA, ANOSIM and PERMDISP (Community section); the
+     - PERMANOVA, ANOSIM and PERMDISP (Community statistics section); the
        **ordination plot** (PCoA, NMDS) shows them
    * - Which of three or more groups differ in composition?
      - Pairwise PERMANOVA (Community table; the **ordination plot**)
    * - Are the samples of one group more variable than another?
-     - PERMDISP (Community section); **Distance box plot**
+     - PERMDISP (Community statistics section); **Distance box plot**
    * - Do the groups differ once other fields are allowed for?
      - Multi-factor PERMANOVA, with fields in *Adjust for* (Community table)
    * - Do paired or matched samples (the same subjects in every group)
@@ -202,14 +202,14 @@ within subjects, and with fields in *Adjust for* they allow for them.
    * - How much of the composition do several metadata fields explain?
      - **Ordination plot**: db-RDA or CCA, with a test of each field
    * - Do the groups differ in diversity?
-     - The diversity tests (Community section); **Alpha diversity plot**
+     - The diversity tests (Community statistics section); **Alpha diversity plot**
    * - Does diversity change with a measured number?
-     - The diversity correlations (Community section, of a correlation
+     - The diversity correlations (Community statistics section, of a correlation
        analysis); **Alpha diversity scatter plot**
    * - Have the samples been sequenced deeply enough?
      - **Rarefaction curves**
    * - Does composition change with a measured number?
-     - The Mantel test (Community section, of a correlation analysis);
+     - The Mantel test (Community statistics section, of a correlation analysis);
        **Mantel test plot**, and the **ordination plot** coloured by the
        number
    * - Which features differ, robustly to compositional effects?

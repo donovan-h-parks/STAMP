@@ -208,7 +208,7 @@ pub fn session(app: &StampApp) -> String {
     if let Some(error) = s.error(app.mode) {
         let _ = writeln!(out, "- Error: {error}");
     }
-    // The tests of whole communities (Statistics > Community).
+    // The tests of whole communities (Statistics > Community statistics).
     if app.mode != Mode::TwoSamples {
         let _ = writeln!(out, "\n## Community tests\n");
         let _ = writeln!(
