@@ -201,6 +201,14 @@ test in mind and want to check that it fits, or to see what else there is.
    The start of the table for the enterotype example, with the adjusted
    methods listed after the tests they stand in for.
 
+Each test has a small drawing of its own, put together from what the test
+is for. Groups are columns of dots, two or four of them. Lines join the
+samples of the same subject in a paired or matched test, and a green
+outline marks the samples that differ in the other variable of an adjusted
+test. Few dots with one far from the rest stand for small groups or extreme
+values, and hollow dots for samples without the feature. The tests of
+relationships and of whole communities show their plot in miniature.
+
 As with the questions, a test that the loaded data cannot support is greyed
 and says why. *Show* beside a test opens its recommendation, the same page
 the questions lead to, from which the analysis can be set up. A test that

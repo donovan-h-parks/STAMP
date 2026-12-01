@@ -6,7 +6,20 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-02).** Committed and pushed: the wizard's **At a glance** page
+**Idle (2026-12-02).** Committed and pushed: in the wizard's At a glance table
+every "What it does" starts "Asks whether ..." and "What it assumes" lists
+its items in one order (who the samples are; the metadata needed; the data
+it suits; the shape assumed; how the data must be prepared; the samples
+needed or other limits; notes). The UI test checks the first two columns'
+openings. Also committed: **a drawing of its own for each of the 24
+tests** (`wizard::Picture`, `Row::picture`; `draw_picture`, `draw_groups`
+and `picture_sheet` in wizard_ui.rs): columns of dots by number of groups,
+lines for matched designs, green outlines for adjusted ones, the data kind
+by where the dots are; Mantel has a drawing of distances. Test
+`every_test_of_the_wizard_has_its_own_drawing` (writes
+`wizard_pictures.png`).
+
+Before that, committed and pushed: the wizard's **At a glance** page
 tidied (no title or note above the table, no "Test" heading, the column
 headings on the line of the first section heading, the Show button's
 tooltip "Setup analysis with this test"; `glance` in wizard_ui.rs). A

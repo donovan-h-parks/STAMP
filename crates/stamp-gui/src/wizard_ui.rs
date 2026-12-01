@@ -12,7 +12,8 @@ use crate::icons;
 use crate::plots::PlotKind;
 use crate::session::Mode;
 use crate::wizard::{
-    Availability, Choice, Comparison, Data, Design, Facts, Goal, Question, Setting, Step, GLANCE,
+    Availability, Choice, Comparison, Data, Design, Facts, Goal, Picture, Question, Setting, Step,
+    GLANCE,
 };
 
 /// Size of a card.
@@ -220,7 +221,7 @@ fn glance(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 let (picture, _) = ui.allocate_exact_size(GLANCE_PICTURE, Sense::hover());
-                draw(
+                draw_picture(
                     &ui.painter_at(picture),
                     picture,
                     row.picture(),
@@ -1133,6 +1134,183 @@ fn stacked(painter: &egui::Painter, rect: Rect, x: f32, shares: &[(f32, Color32)
     }
 }
 
+/// The drawing of every test of the "At a glance" table, six to a row at
+/// the size they have in the table, each with the name of its test
+/// beneath: for looking at them together. Returns where each was drawn.
+pub fn picture_sheet(ui: &mut egui::Ui) -> Vec<Rect> {
+    let cell = GLANCE_PICTURE + vec2(70.0, 40.0);
+    let origin = ui.max_rect().min + vec2(12.0, 12.0);
+    let pens = Pens::new(ui.visuals().text_color(), ui.visuals().panel_fill, 1.0);
+    let mut drawn = Vec::new();
+    for (index, row) in GLANCE.iter().enumerate() {
+        let corner = origin + vec2((index % 6) as f32 * cell.x, (index / 6) as f32 * cell.y);
+        let rect = Rect::from_min_size(corner + vec2(35.0, 0.0), GLANCE_PICTURE);
+        draw_picture(&ui.painter_at(rect), rect, row.picture(), &pens);
+        ui.painter().text(
+            pos2(rect.center().x, rect.bottom() + 6.0),
+            egui::Align2::CENTER_TOP,
+            row.test,
+            egui::FontId::proportional(9.0),
+            ui.visuals().text_color(),
+        );
+        drawn.push(rect);
+    }
+    drawn
+}
+
+/// A sample marked as differing in another variable: a green outline.
+fn marked(painter: &egui::Painter, rect: Rect, x: f32, y: f32, pens: &Pens) {
+    painter.circle_stroke(at(rect, x, y), 4.2, Stroke::new(1.4, pens.color(GREEN)));
+}
+
+/// The drawing beside a test of the "At a glance" table.
+fn draw_picture(painter: &egui::Painter, rect: Rect, picture: Picture, pens: &Pens) {
+    match picture {
+        Picture::Choice(choice) => draw(painter, rect, choice, pens),
+        Picture::Groups {
+            columns,
+            design,
+            data,
+        } => draw_groups(painter, rect, columns, design, data, pens),
+        Picture::Question { question, adjusted } => {
+            draw(painter, rect, Choice::Question(question), pens);
+            if !adjusted {
+                return;
+            }
+            // The samples that differ in the other variable.
+            let samples: &[(f32, f32)] = match question {
+                Question::Follow => &[(0.56, 0.4), (0.66, 0.44), (0.74, 0.22), (0.3, 0.78)],
+                Question::Communities => &[
+                    (0.22, 0.3),
+                    (0.66, 0.4),
+                    (0.8, 0.3),
+                    (0.64, 0.72),
+                    (0.78, 0.78),
+                ],
+                _ => &[],
+            };
+            for (x, y) in samples {
+                marked(painter, rect, *x, *y, pens);
+            }
+        }
+        Picture::Distances => {
+            axes(painter, rect, pens);
+            let purple = pens.color(PURPLE);
+            // A pair of samples for each point: the further apart in the
+            // variable, the further apart in composition.
+            for (x, y) in [
+                (0.2, 0.8),
+                (0.24, 0.66),
+                (0.32, 0.74),
+                (0.36, 0.58),
+                (0.44, 0.64),
+                (0.48, 0.46),
+                (0.54, 0.56),
+                (0.6, 0.38),
+                (0.66, 0.48),
+                (0.72, 0.28),
+                (0.78, 0.4),
+                (0.84, 0.2),
+            ] {
+                painter.circle_filled(at(rect, x, y), 2.2, purple);
+            }
+            painter.line_segment(
+                [at(rect, 0.18, 0.8), at(rect, 0.88, 0.2)],
+                Stroke::new(1.5, pens.color(ORANGE)),
+            );
+        }
+    }
+}
+
+/// Groups of samples as columns of dots. `columns` is two or four;
+/// matched groups have each subject's samples joined by a line; adjusted
+/// groups have the samples that differ in the other variable outlined,
+/// more of them in some groups than in others. The data decide where the
+/// dots are: evenly spread, few with one far from the rest, or filled
+/// where the feature is present and hollow where it is absent.
+fn draw_groups(
+    painter: &egui::Painter,
+    rect: Rect,
+    columns: usize,
+    design: Design,
+    data: Data,
+    pens: &Pens,
+) {
+    const SPREAD: [f32; 5] = [0.18, 0.34, 0.5, 0.66, 0.82];
+    // Where each subject of a matched design lies in each group.
+    const MATCHED: [[f32; 5]; 4] = [
+        SPREAD,
+        [0.3, 0.2, 0.62, 0.5, 0.86],
+        [0.22, 0.4, 0.46, 0.7, 0.76],
+        [0.36, 0.24, 0.6, 0.56, 0.9],
+    ];
+    const FEW: [[f32; 3]; 4] = [
+        [0.62, 0.74, 0.86],
+        [0.58, 0.72, 0.1],
+        [0.5, 0.64, 0.78],
+        [0.66, 0.78, 0.9],
+    ];
+    // In how many samples of each group the feature is present.
+    const PRESENT: [usize; 4] = [4, 1, 3, 2];
+    // Whether a sample of a group differs in the other variable: one of
+    // the first group and every other one of the second, and so on, so
+    // that the groups differ in it and the outlines stay apart.
+    let differs = |group: usize, sample: usize, samples: usize| match group {
+        0 => sample == samples - 1,
+        1 => sample.is_multiple_of(2),
+        2 => sample == samples / 2,
+        _ => sample % 2 == 1,
+    };
+    let colors = [
+        pens.color(BLUE),
+        pens.color(ORANGE),
+        pens.color(GREEN),
+        pens.color(PURPLE),
+    ];
+    let xs: &[f32] = if columns > 2 {
+        &[0.2, 0.4, 0.6, 0.8]
+    } else {
+        &[0.36, 0.64]
+    };
+    let heights = |group: usize| -> Vec<f32> {
+        match data {
+            Data::SmallOrExtreme => FEW[group].to_vec(),
+            _ if design == Design::Matched && data != Data::Presence => MATCHED[group].to_vec(),
+            _ => SPREAD.to_vec(),
+        }
+    };
+    if design == Design::Matched {
+        for group in 1..xs.len() {
+            let (before, after) = (heights(group - 1), heights(group));
+            for (from, to) in before.iter().zip(&after) {
+                painter.line_segment(
+                    [at(rect, xs[group - 1], *from), at(rect, xs[group], *to)],
+                    pens.line(),
+                );
+            }
+        }
+    }
+    for (group, x) in xs.iter().enumerate() {
+        // Adjusted groups are told apart by the green outlines, so the
+        // third and fourth keep to blue and orange.
+        let color = if design == Design::Adjusted {
+            colors[group % 2]
+        } else {
+            colors[group]
+        };
+        for (sample, y) in heights(group).iter().enumerate() {
+            if data == Data::Presence && sample >= PRESENT[group] {
+                painter.circle_stroke(at(rect, *x, *y), 3.2, Stroke::new(1.2, color));
+            } else {
+                painter.circle_filled(at(rect, *x, *y), 3.6, color);
+            }
+            if design == Design::Adjusted && differs(group, sample, heights(group).len()) {
+                marked(painter, rect, *x, *y, pens);
+            }
+        }
+    }
+}
+
 /// The drawing of a choice.
 fn draw(painter: &egui::Painter, rect: Rect, choice: Choice, pens: &Pens) {
     let (blue, orange, green, purple, red) = (
@@ -1271,8 +1449,10 @@ fn draw(painter: &egui::Painter, rect: Rect, choice: Choice, pens: &Pens) {
             ] {
                 painter.circle_filled(at(rect, x, y), 3.6, orange);
             }
-            painter.circle_stroke(at(rect, 0.28, 0.48), 22.0, Stroke::new(1.0, blue));
-            painter.circle_stroke(at(rect, 0.73, 0.56), 22.0, Stroke::new(1.0, orange));
+            // Within the drawing, however small it is.
+            let radius = (0.4 * rect.height()).min(22.0);
+            painter.circle_stroke(at(rect, 0.28, 0.48), radius, Stroke::new(1.0, blue));
+            painter.circle_stroke(at(rect, 0.73, 0.56), radius, Stroke::new(1.0, orange));
         }
         Choice::Question(Question::Diversity) => {
             for (x, top, bottom, low, high, color) in [

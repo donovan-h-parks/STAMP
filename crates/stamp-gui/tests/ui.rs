@@ -6652,6 +6652,12 @@ fn the_wizard_says_what_each_test_answers_and_how_many_samples_are_active() {
             row.test,
             row.when
         );
+        assert!(
+            row.does.starts_with("Asks whether "),
+            "{}: {}",
+            row.test,
+            row.does
+        );
         for text in [row.when, row.does, row.assumes] {
             assert!(text.ends_with('.'), "{}: {text}", row.test);
         }
@@ -6674,4 +6680,58 @@ fn the_wizard_says_what_each_test_answers_and_how_many_samples_are_active() {
         stamp_gui::wizard_ui::loaded_label(&harness.app, &facts),
         "Loaded: 39 samples (38 active)."
     );
+}
+
+/// Every test of the wizard's table has a drawing of its own.
+#[test]
+fn every_test_of_the_wizard_has_its_own_drawing() {
+    let pictures: Vec<_> = stamp_gui::wizard::GLANCE
+        .iter()
+        .map(|r| r.picture())
+        .collect();
+    for (index, picture) in pictures.iter().enumerate() {
+        assert!(
+            !pictures[index + 1..].contains(picture),
+            "{} shares its drawing",
+            stamp_gui::wizard::GLANCE[index].test
+        );
+    }
+    // And they look different: no two are the same pixels.
+    let mut harness = Harness::new();
+    let mut drawn = Vec::new();
+    let image = harness.renderer.render(|ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
+            drawn = stamp_gui::wizard_ui::picture_sheet(ui);
+        });
+    });
+    assert_eq!(drawn.len(), 24);
+    let pixels = |rect: &egui::Rect| -> Vec<egui::Color32> {
+        let (left, top) = (rect.min.x as usize, rect.min.y as usize);
+        (0..rect.height() as usize)
+            .flat_map(|y| (0..rect.width() as usize).map(move |x| (x, y)))
+            .map(|(x, y)| image.pixel(left + x, top + y))
+            .collect()
+    };
+    let looks: Vec<_> = drawn.iter().map(pixels).collect();
+    for (index, look) in looks.iter().enumerate() {
+        assert!(
+            look.iter().any(|p| *p != look[0]),
+            "nothing drawn at {index}"
+        );
+        for (other, second) in looks.iter().enumerate().skip(index + 1) {
+            assert!(
+                look != second,
+                "{} and {} look the same",
+                stamp_gui::wizard::GLANCE[index].test,
+                stamp_gui::wizard::GLANCE[other].test
+            );
+        }
+    }
+    if let Ok(directory) = std::env::var("STAMP_SCREENSHOTS") {
+        std::fs::write(
+            PathBuf::from(directory).join("wizard_pictures.png"),
+            image.to_png(),
+        )
+        .unwrap();
+    }
 }
