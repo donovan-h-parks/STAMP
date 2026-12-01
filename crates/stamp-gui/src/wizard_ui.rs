@@ -55,6 +55,8 @@ pub fn show(app: &mut StampApp, ctx: &egui::Context) {
 }
 
 fn contents(app: &mut StampApp, ui: &mut egui::Ui) {
+    // "Adjust for" here and in the Statistics panel are one choice.
+    app.sync_wizard_adjust_for();
     let facts = app.wizard_facts();
     ui.horizontal(|ui| {
         ui.selectable_value(&mut app.wizard.glance, false, "Step by step")
@@ -454,15 +456,19 @@ fn covariate_fields(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
     if app.wizard.design != Some(Design::Adjusted) {
         return;
     }
+    let mut changed = false;
     ui.horizontal(|ui| {
         ui.label("Adjust for:");
-        crate::app::adjust_for_control(
+        changed = crate::app::adjust_for_control(
             ui,
             "wizard-adjust-for",
             &facts.covariate_fields,
             &mut app.wizard.covariates,
         );
     });
+    if changed {
+        app.wizard_adjust_for_changed();
+    }
     ui.add_space(4.0);
 }
 
@@ -740,15 +746,8 @@ fn result(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
         .num_columns(3)
         .spacing([12.0, 3.0])
         .show(ui, |ui| {
-            // An adjusted test cannot be set up before its fields are
-            // chosen.
-            let ready = !app.wizard.needs_covariates();
             for (plot, purpose) in &recommendation.plots {
-                if ui
-                    .add_enabled(ready, egui::Button::new("Show").small())
-                    .on_disabled_hover_text("Select the fields to adjust for, above, first")
-                    .clicked()
-                {
+                if ui.add(egui::Button::new("Show").small()).clicked() {
                     show_plot = Some(Some(*plot));
                 }
                 ui.label(RichText::new(plot.name()).strong());

@@ -6,7 +6,14 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-02).** Committed and pushed: "Adjust for" on the wizard's result
+**Idle (2026-12-02).** Committed and pushed: the wizard's "Adjust for" and the
+Statistics panel's are one choice (`sync_wizard_adjust_for` before the
+wizard is drawn; `wizard_adjust_for_changed` on both of the wizard's
+controls). None is valid: `apply_wizard` sets up the community tests
+unadjusted, and for a test of features the recommendation of the same
+answers with Design::Independent; the Show buttons are never disabled.
+
+Before that, committed and pushed: "Adjust for" on the wizard's result
 page is applied at once (`StampApp::wizard_adjust_for_changed`): fields
 chosen set the analysis up as the button does, and None leaves the
 analysis unadjusted (it stayed adjusted for the fields last chosen). The

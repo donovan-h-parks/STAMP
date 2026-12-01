@@ -1856,22 +1856,46 @@ impl StampApp {
         }
     }
 
-    /// After "Adjust for" changed on the wizard's result page: the
-    /// analysis follows at once, as it does the other choices of that page.
-    /// With fields chosen the recommendation is set up again, as *Set up
-    /// this analysis* does; with none, an adjusted test cannot be set up,
-    /// and the analysis is left unadjusted rather than adjusted for the
-    /// fields last chosen.
-    pub fn wizard_adjust_for_changed(&mut self) {
-        let facts = self.wizard_facts();
-        let Some(mode) = self.wizard.recommendation(&facts).map(|r| r.mode) else {
+    /// The analysis whose "Adjust for" the wizard's own mirrors: that of
+    /// the comparison chosen, while the design chosen is the adjusted one.
+    fn wizard_adjusted_mode(&self) -> Option<Mode> {
+        let adjusted = self.wizard.design == Some(crate::wizard::Design::Adjusted);
+        let mode = self.wizard.comparison?.mode();
+        (adjusted && mode != Mode::TwoSamples).then_some(mode)
+    }
+
+    /// Make the wizard's "Adjust for" show the fields the analysis is
+    /// adjusted for in the Statistics panel. The two are one choice: the
+    /// wizard opens with the fields already chosen there, and a change
+    /// there while the wizard is open shows in it. Called before the
+    /// wizard is drawn.
+    pub fn sync_wizard_adjust_for(&mut self) {
+        let Some(mode) = self.wizard_adjusted_mode() else {
             return;
         };
-        if self.wizard.covariates.is_empty() {
-            self.wizard_will_change();
-            self.set_adjust_for(mode, &[]);
-        } else {
+        let fields = self.session.adjust_for(mode).to_vec();
+        if self.wizard.covariates != fields {
+            self.wizard.covariates = fields;
+        }
+    }
+
+    /// After "Adjust for" changed in the wizard: the analysis follows at
+    /// once, so that the Statistics panel always shows the same fields. On
+    /// the result page, with fields chosen, the recommendation is set up
+    /// again, as *Set up this analysis* does; otherwise the fields (or
+    /// none) are set in the Statistics panel as they are.
+    pub fn wizard_adjust_for_changed(&mut self) {
+        let Some(mode) = self.wizard_adjusted_mode() else {
+            return;
+        };
+        let at_result = self.wizard.step() == crate::wizard::Step::Result;
+        if at_result && !self.wizard.covariates.is_empty() {
             self.apply_wizard(None);
+        } else {
+            self.wizard_will_change();
+            let fields = self.wizard.covariates.clone();
+            self.session.set_adjust_for(mode, fields);
+            self.view_dirty = true;
         }
     }
 
@@ -1884,11 +1908,21 @@ impl StampApp {
     /// to adjust for.
     pub fn apply_wizard(&mut self, plot: Option<PlotKind>) -> bool {
         let facts = self.wizard_facts();
-        let Some(recommendation) = self.wizard.recommendation(&facts) else {
+        let Some(mut recommendation) = self.wizard.recommendation(&facts) else {
             return false;
         };
-        if self.wizard.needs_covariates() {
-            return false;
+        // "Adjust for: None" is a choice like any other. For the community
+        // tests it leaves them unadjusted. A test of the features has no
+        // adjusted form without a field, so its unadjusted counterpart is
+        // set up: the test the same answers lead to for different
+        // subjects in each group.
+        if self.wizard.needs_covariates() && !recommendation.change.sets_design {
+            let mut unadjusted = self.wizard.clone();
+            unadjusted.design = Some(crate::wizard::Design::Independent);
+            match unadjusted.recommendation(&facts) {
+                Some(plain) => recommendation = plain,
+                None => return false,
+            }
         }
         let before = self.wizard_before.take().unwrap_or_else(|| self.snapshot());
         self.push_undo(before);

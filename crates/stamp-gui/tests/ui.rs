@@ -5536,8 +5536,9 @@ fn the_wizard_leads_to_an_analysis() {
     harness.app.wizard.restart();
     assert!(!harness.app.apply_wizard(None));
 
-    // An adjusted test is not set up until a field to adjust for is
-    // chosen: it would be the plain t-test in place of Welch's.
+    // With no field to adjust for, the unadjusted test of the same answers
+    // is set up (Welch's t-test), not the plain t-test that a linear model
+    // without other variables would be.
     let facts = harness.app.wizard_facts();
     for choice in [
         Choice::Comparison(Comparison::TwoGroups),
@@ -5548,9 +5549,12 @@ fn the_wizard_leads_to_an_analysis() {
         harness.app.wizard.choose(choice, &facts);
     }
     assert!(harness.app.wizard.needs_covariates());
-    let before = harness.app.session.groups.analysis.test;
-    assert!(!harness.app.apply_wizard(None));
-    assert_eq!(harness.app.session.groups.analysis.test, before);
+    assert!(harness.app.apply_wizard(None));
+    assert_eq!(
+        harness.app.session.groups.analysis.test,
+        stamp_core::stats::two_group::GroupTest::Welch
+    );
+    assert!(harness.app.session.groups.adjust_for.is_empty());
     let field = harness.app.wizard_facts().covariate_fields[0].clone();
     harness.app.wizard.covariates = vec![field.clone()];
     assert!(harness.app.apply_wizard(None));
@@ -6181,7 +6185,11 @@ fn the_wizard_sets_the_design_for_the_community_tests() {
     ] {
         assert!(harness.app.wizard.choose(choice, &facts), "{choice:?}");
     }
-    assert!(!harness.app.apply_wizard(None), "no field chosen yet");
+    // With no field chosen it is set up all the same: the tests are
+    // unadjusted, and their plot is shown.
+    assert!(harness.app.apply_wizard(None));
+    assert!(harness.app.session.multi.adjust_for.is_empty());
+    assert_eq!(harness.app.plot_kind(), PlotKind::Ordination);
     harness.app.wizard.covariates = vec!["Depth".to_string()];
     assert!(harness.app.apply_wizard(None));
     harness.app.session.community.permutations = 99;
@@ -6824,4 +6832,32 @@ fn adjust_for_in_the_wizard_is_applied_at_once() {
     harness.app.wizard_adjust_for_changed();
     harness.settle();
     assert!(harness.app.session.multi.adjust_for.is_empty());
+
+    // The other way: a field chosen in the Statistics panel shows in the
+    // wizard, which is open, when it is next drawn.
+    harness
+        .app
+        .set_adjust_for(Mode::MultipleGroups, &["Elevation_m"]);
+    harness.settle();
+    assert_eq!(harness.app.wizard.covariates, ["Elevation_m"]);
+    harness.app.set_adjust_for(Mode::MultipleGroups, &[]);
+    harness.settle();
+    assert!(harness.app.wizard.covariates.is_empty());
+
+    // With None, Set up this analysis works: the unadjusted tests, and the
+    // ordination plot.
+    harness.app.set_plot_kind(PlotKind::Box);
+    assert!(harness.app.apply_wizard(None));
+    harness.settle();
+    assert_eq!(harness.app.plot_kind(), PlotKind::Ordination);
+    assert!(harness.app.session.multi.adjust_for.is_empty());
+
+    // A wizard opened on an analysis that is already adjusted shows its
+    // fields.
+    harness.app.show_wizard(false);
+    harness.app.set_adjust_for(Mode::MultipleGroups, &["pH"]);
+    harness.settle();
+    harness.app.show_wizard(true);
+    harness.settle();
+    assert_eq!(harness.app.wizard.covariates, ["pH"]);
 }

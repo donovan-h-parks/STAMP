@@ -92,8 +92,12 @@ The questions
    (see :ref:`adjusting`). **Adjust for**, above the next question's
    choices and again on the last page, chooses the metadata fields that
    hold it; any field but the group field can be chosen, numeric or not.
-   Until a field is chosen the recommendation cannot be set up or its plots
-   shown, and it says so. For communities the adjusted design leads to the
+   It is the same choice as **Adjust for** in the Design section of the
+   Statistics panel: the wizard opens showing the fields chosen there, and
+   a change in either shows in the other at once. *None* is a valid
+   choice: the analysis is then set up unadjusted (for a test of features,
+   the test the same answers lead to with different subjects in each
+   group). For communities the adjusted design leads to the
    multi-factor PERMANOVA, and for diversity to the adjusted rank test.
 
    For samples along a measured variable there are no groups to pair, so
@@ -147,7 +151,8 @@ test, the plot), and gives:
   compared (at least three) and, for matched groups, the field that names
   the subjects; or the numeric field the features are correlated with.
   With an adjusted design, **Adjust for** chooses the fields the test is
-  adjusted for.
+  adjusted for. Changing it here sets the analysis up again at once, as
+  **Set up this analysis** does.
   When a recommended plot shows a single feature (the bar, box, post-hoc
   and correlation scatter plots), **Feature** chooses it from every feature
   at the profile level; type in the search box at the top of its list to
