@@ -387,8 +387,8 @@ Add an entry here whenever a feature is added that v2 did not have.
   `PairwiseRun::within`, `CommunityDesign::Groups::subjects`.
 - **The Statistics frame by what each part acts on** (2026-12-02):
   *Design* (what is compared and how the samples relate, shared by all
-  tests), *Feature statistics*, *Feature filters* and *Community
-  statistics*. The sample, group and numeric-field choosers moved into
+  tests), *Feature statistics* (with the filters as its *Filters* part)
+  and *Community statistics*. The sample, group and numeric-field choosers moved into
   Design (`compared_rows`); see CHANGES #89.
 - **ANCOM's settings are beside its results** (2026-12-02): its test of
   the log ratios and significance level are at the top of the ANCOM table

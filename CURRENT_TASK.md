@@ -6,7 +6,11 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-02).** Committed and pushed: the parts of the wizard's result
+**Idle (2026-12-02).** Committed and pushed: the filters are a "Filters"
+sub-panel of Feature statistics (the top-level Feature filters section is
+gone); docs, NEW_FEATURES and CHANGES #89 follow.
+
+Before that, committed and pushed: the parts of the wizard's result
 page are collapsible panels (`section` in wizard_ui.rs is now a
 CollapsingHeader, open by default; the bold heading with a line is gone);
 a Metadata table button ends the Groups section of Profile and groups. Shorter

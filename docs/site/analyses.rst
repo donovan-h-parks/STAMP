@@ -10,10 +10,10 @@ of finding the features that differ (see `ANCOM`_).
 
 The Statistics frame follows that order, from top to bottom: **Design**
 (what is compared and how the samples belong together, see `Design`_),
-**Feature statistics** (the test of each feature), **Feature filters**
-(which features are kept) and **Community statistics** (the tests of whole
-samples). Design is shared by the sections beneath it; nothing in Feature
-statistics or Feature filters changes a community result.
+**Feature statistics** (the test of each feature and, in its **Filters**
+part, which features are kept) and **Community statistics** (the tests of
+whole samples). Design is shared by the sections beneath it; nothing in
+Feature statistics changes a community result.
 
 .. list-table::
    :header-rows: 1
@@ -225,10 +225,10 @@ Multiple test correction
    Adjusts the p-values for the number of features tested; see
    :ref:`multiple-testing`.
 
-Feature filters
----------------
+Filters
+-------
 
-Filters decide which features are **active**: listed in the plots of all
+The **Filters** part of Feature statistics, which folds away, decides which features are **active**: listed in the plots of all
 features and kept by "Show only active features". They do not change the
 statistics of any feature, only which are shown.
 
@@ -282,7 +282,7 @@ Community tests
 ---------------
 
 The tests above are of each feature. The **Community statistics** section of the
-Statistics frame, beneath Feature filters, tests whole communities: whether the groups differ
+Statistics frame, beneath Feature statistics, tests whole communities: whether the groups differ
 in composition and in diversity, or whether composition and diversity
 follow the numeric field. (Two samples are not groups of communities, and
 the section is not shown for them.) They run, in the background, for the samples and

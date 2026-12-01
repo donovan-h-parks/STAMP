@@ -2139,10 +2139,10 @@ fn filter_is_named_for_q_values_under_a_false_discovery_rate() {
             .expect("the Statistics frame");
         let frame = layout.tiles.rect(tile).expect("the frame was laid out");
         let (left, top) = (frame.min.x as usize, frame.min.y as usize);
-        (left + 42..left + 140)
-            // Below the Design section, the statistics, the Results table
-            // button and the filters' heading.
-            .flat_map(|x| (top + 436..top + 458).map(move |y| (x, y)))
+        (left + 60..left + 160)
+            // Below the Design section and the statistics, in the Filters
+            // part of Feature statistics.
+            .flat_map(|x| (top + 406..top + 428).map(move |y| (x, y)))
             .map(|(x, y)| shot.pixel(x, y))
             .collect::<Vec<_>>()
     };

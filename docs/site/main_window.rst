@@ -125,10 +125,9 @@ them, from top to bottom:
   proportion of true null hypotheses for Storey's FDR). **Results table**
   shows the table of every feature with its statistics, in front of the
   tabs it shares its place with, as **Community table** and **ANCOM table**
-  do for theirs.
-* **Feature filters**: which features are *active*, by p-value, number of
-  sequences and effect size, or chosen by hand with *Select specific
-  features*.
+  do for theirs. Its **Filters** part, which folds away, says which
+  features are *active*: by p-value, number of sequences and effect size,
+  or chosen by hand with *Select specific features*.
 * **Community statistics** (not for two samples): the tests of whole communities
   (PERMANOVA, ANOSIM, PERMDISP, the Mantel test, alpha diversity), their
   distance, treatment of the samples, permutations and diversity test, and

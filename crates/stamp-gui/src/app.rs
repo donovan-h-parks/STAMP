@@ -5379,6 +5379,13 @@ impl StampApp {
         }
         section(ui, "Feature statistics", |ui| {
             self.statistics_section(ui);
+            // Which features are kept, in a part of its own that folds
+            // away: the filters act on the results of the tests above.
+            ui.add_space(4.0);
+            egui::CollapsingHeader::new(RichText::new("Filters").strong())
+                .id_salt("feature-filters")
+                .default_open(true)
+                .show(ui, |ui| self.filtering_section(ui));
             if self.session.tree.is_some() {
                 ui.add_space(2.0);
                 if ui
@@ -5390,7 +5397,6 @@ impl StampApp {
                 }
             }
         });
-        section(ui, "Feature filters", |ui| self.filtering_section(ui));
         // Two samples are not groups of communities: nothing to test.
         if self.mode != Mode::TwoSamples {
             section(ui, "Community statistics", |ui| self.community_section(ui));
