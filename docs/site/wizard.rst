@@ -183,8 +183,12 @@ The tests at a glance
 **At a glance**, at the top of the wizard, shows the same tests as one
 table instead of as questions: a row for each test, under what it is for
 (compare two samples, two groups, three or more groups, presence or
-absence, find relationships, compare whole communities), with when to use
-it, what it does and what it assumes. The adjusted methods have rows of
+absence, find relationships, compare whole communities), with what it
+tells you (*Use it when*: "You want to know which features differ in mean
+abundance between two groups"), what it does and what it assumes of the
+study and the data. The line above the table says how many samples are
+loaded and, if some are switched off or left out by the sample filter, how
+many take part: "Loaded: 158 samples (157 active)". The adjusted methods have rows of
 their own (the linear model, the stratified rank tests and ordinal
 regression, logistic regression, the partial correlation and the
 multi-factor PERMANOVA), and the Mantel test is listed with the other

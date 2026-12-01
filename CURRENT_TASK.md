@@ -6,7 +6,19 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-02).** Latest work, DONE, committed and pushed (2026-12-02): **keyboard
+**Idle (2026-12-02).** Committed and pushed: the wizard's **At a glance** page
+tidied (no title or note above the table, no "Test" heading, the column
+headings on the line of the first section heading, the Show button's
+tooltip "Setup analysis with this test"; `glance` in wizard_ui.rs). A
+review of the text of the 24 rows (`GLANCE` in wizard.rs) was given to the
+user and applied on their word: every "Use it when" now
+starts "You want to know ..." and states the question; the conditions it
+held moved to "What it assumes"; the Mann-Whitney assumption kept as it
+was. "Loaded: N samples (M active)." when samples are left out
+(`wizard_ui::loaded_label`). Test
+`the_wizard_says_what_each_test_answers_and_how_many_samples_are_active`.
+
+Before that: Latest work, DONE, committed and pushed (2026-12-02): **keyboard
 shortcuts rearranged** as the user listed (`shortcut::ALL` in app.rs;
 Send plot to window moved to Ctrl+Shift+W because Ctrl+W became the
 wizard's; CHANGES #88; test

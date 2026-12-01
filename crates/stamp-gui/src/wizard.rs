@@ -2007,8 +2007,6 @@ pub const GLANCE: [Row; 24] = {
             assumes,
         }
     }
-    const NAMED: &str = "A metadata field that names the subject of each sample.";
-    const OTHER_FIELD: &str = "Another metadata field to adjust for (age, sex, site).";
     [
         other(
             Goal::TwoSamples,
@@ -2016,10 +2014,12 @@ pub const GLANCE: [Row; 24] = {
             &[TwoSamples],
             Question::Differ,
             [
-                "One sample of each condition, without replicates.",
+                "You want to know which features differ in proportion between two single \
+                 samples.",
                 "Compares each feature's share of the sequences of the two samples.",
-                "Counts of sequences. A difference is between these two samples, not \
-                 between the conditions they came from.",
+                "One sample of each condition, without replicates. Counts of sequences. A \
+                 difference is between these two samples, not between the conditions they \
+                 came from.",
             ],
         ),
         differ(
@@ -2029,10 +2029,12 @@ pub const GLANCE: [Row; 24] = {
             Design::Independent,
             Data::Typical,
             [
-                "Different subjects in each group, about ten or more samples in each.",
-                "Compares the mean abundance of each feature in the two groups.",
-                "Roughly bell-shaped data, or ten or more samples in each group. The \
-                 groups may differ in size and spread.",
+                "You want to know which features differ in mean abundance between two \
+                 groups.",
+                "Compares the two group means of each feature against the variation within \
+                 the groups.",
+                "Different subjects in each group. Roughly bell-shaped data, or about ten \
+                 or more samples in each group. The groups may differ in size and spread.",
             ],
         ),
         differ(
@@ -2042,11 +2044,12 @@ pub const GLANCE: [Row; 24] = {
             Design::Independent,
             Data::SmallOrExtreme,
             [
-                "Small groups, or a few samples with extreme values.",
+                "You want to know which features tend to be higher in one of two groups.",
                 "Asks whether the samples of one group tend to rank higher than those of \
                  the other.",
-                "Nothing about the shape of the data. Four or more samples in each group \
-                 are needed to reach p < 0.05.",
+                "Different subjects in each group. Suited to small groups, or a few samples \
+                 with extreme values. Nothing about the shape of the data. Four or more \
+                 samples in each group are needed to reach p < 0.05.",
             ],
         ),
         differ(
@@ -2056,10 +2059,13 @@ pub const GLANCE: [Row; 24] = {
             Design::Independent,
             Data::MostlyAbsent,
             [
-                "Features that are absent from most samples.",
+                "You want to know which features differ in mean between two groups.",
                 "Compares the means, with p-values found by shuffling the samples between \
-                 the groups.",
-                "Nothing about the shape of the data. Slower than the other tests.",
+                 the groups; sparse features are tested with Fisher's exact test instead.",
+                "Different subjects in each group. Suited to features that are absent from \
+                 most samples. Nothing about the shape of the data. Its smallest p-value is \
+                 one over the number of replicates, which may not survive correction over \
+                 many features. Slower than the other tests.",
             ],
         ),
         differ(
@@ -2069,10 +2075,13 @@ pub const GLANCE: [Row; 24] = {
             Design::Independent,
             Data::Dominated,
             [
-                "One or a few features make up most of every sample.",
+                "You want to know which features differ between two groups relative to the \
+                 rest of the community.",
                 "Compares each feature relative to the others of its sample, so that a \
                  change in a dominant feature does not appear as a change in all the rest.",
-                "As Welch's t-test, after the transform.",
+                "Suited to samples in which one or a few features make up most of the \
+                 sequences. As Welch's t-test, after the transform. Zeros are replaced by a \
+                 small value first, so features absent from many samples are unreliable.",
             ],
         ),
         differ(
@@ -2082,10 +2091,13 @@ pub const GLANCE: [Row; 24] = {
             Design::Adjusted,
             Data::Typical,
             [
-                "The groups also differ in another variable (age, sex, site).",
-                "Compares the mean of each feature in the two groups among samples alike \
-                 in the other variable.",
-                OTHER_FIELD,
+                "You want to know which features differ between two groups that also differ \
+                 in another variable (age, sex, site).",
+                "Compares the mean of each feature in the two groups among samples alike in \
+                 the other variable.",
+                "Another metadata field to adjust for (age, sex, site), whose effect is the \
+                 same in every group. Roughly bell-shaped scatter about the model, or many \
+                 samples.",
             ],
         ),
         differ(
@@ -2095,11 +2107,13 @@ pub const GLANCE: [Row; 24] = {
             Design::Adjusted,
             Data::SmallOrExtreme,
             [
-                "The groups also differ in another variable, and the samples are few or \
-                 some are extreme.",
-                "A rank test adjusted for the other variable: within its categories, or \
-                 by ordinal regression for a number or several fields.",
-                OTHER_FIELD,
+                "You want to know which features tend to be higher in one group, in groups \
+                 that also differ in another variable.",
+                "A rank test adjusted for the other variable: within its categories, or by \
+                 ordinal regression for a number or several fields.",
+                "Another metadata field to adjust for (age, sex, site); the groups differ \
+                 the same way at every value of it. Suited to few samples, or some with \
+                 extreme values.",
             ],
         ),
         differ(
@@ -2109,11 +2123,11 @@ pub const GLANCE: [Row; 24] = {
             Design::Matched,
             Data::Typical,
             [
-                "The same subjects in both groups (before and after), about ten or more \
-                 subjects.",
+                "You want to know which features changed, on average, within subjects \
+                 sampled twice (before and after).",
                 "Asks whether the changes within the subjects average to zero.",
-                "A metadata field that names the subject of each sample. Changes that are \
-                 roughly bell-shaped, or ten or more subjects.",
+                "The same subjects in both groups, named by a metadata field. Changes that \
+                 are roughly bell-shaped, or about ten or more subjects.",
             ],
         ),
         differ(
@@ -2123,10 +2137,12 @@ pub const GLANCE: [Row; 24] = {
             Design::Matched,
             Data::SmallOrExtreme,
             [
-                "The same subjects in both groups, with few subjects or extreme changes.",
+                "You want to know which features tend to rise or fall within subjects \
+                 sampled twice.",
                 "Asks whether the changes within the subjects tend to go one way.",
-                "A metadata field that names the subject of each sample. Six or more \
-                 subjects are needed to reach p < 0.05.",
+                "The same subjects in both groups, named by a metadata field. Suited to few \
+                 subjects, or extreme changes. Six or more subjects whose two samples \
+                 differ are needed to reach p < 0.05.",
             ],
         ),
         differ(
@@ -2136,14 +2152,16 @@ pub const GLANCE: [Row; 24] = {
             Design::Independent,
             Data::Typical,
             [
-                "Different subjects in each group, about ten or more samples in each.",
-                "Asks whether the group means differ by more than the variation within \
-                 the groups explains. Welch's ANOVA, with the Games-Howell post-hoc test, \
-                 is chosen when the groups differ twofold in size or in spread \
-                 (Brown-Forsythe test); otherwise ANOVA with Tukey-Kramer. The post-hoc \
-                 test says which pairs of groups differ.",
-                "Roughly bell-shaped data, or ten or more samples in each group. ANOVA \
-                 assumes equal spread; Welch's ANOVA allows each group its own.",
+                "You want to know which features differ in mean abundance among three or \
+                 more groups, and between which of them.",
+                "Asks whether the group means differ by more than the variation within the \
+                 groups explains. A post-hoc test then says which pairs differ. Welch's \
+                 ANOVA with Games-Howell replaces ANOVA with Tukey-Kramer when the groups \
+                 differ at least twofold in size, or the Brown-Forsythe test finds their \
+                 spread unequal for many features.",
+                "Different subjects in each group. Roughly bell-shaped data, or about ten \
+                 or more samples in each group. ANOVA assumes equal spread; Welch's ANOVA \
+                 allows each group its own.",
             ],
         ),
         differ(
@@ -2153,10 +2171,12 @@ pub const GLANCE: [Row; 24] = {
             Design::Independent,
             Data::SmallOrExtreme,
             [
-                "Small groups, or a few samples with extreme values.",
+                "You want to know which features tend to be higher in some of three or more \
+                 groups.",
                 "Asks whether the samples of some groups tend to rank higher. Dunn's test \
                  then says which pairs of groups differ.",
-                "Nothing about the shape of the data.",
+                "Different subjects in each group. Suited to small groups, or a few samples \
+                 with extreme values. Nothing about the shape of the data.",
             ],
         ),
         differ(
@@ -2166,10 +2186,13 @@ pub const GLANCE: [Row; 24] = {
             Design::Adjusted,
             Data::Typical,
             [
-                "The groups also differ in another variable (age, sex, site).",
+                "You want to know which features differ among three or more groups that \
+                 also differ in another variable (age, sex, site).",
                 "Asks whether the mean of each feature differs between the groups among \
                  samples alike in the other variable.",
-                OTHER_FIELD,
+                "Another metadata field to adjust for (age, sex, site), whose effect is the \
+                 same in every group. Roughly bell-shaped scatter about the model, or many \
+                 samples.",
             ],
         ),
         differ(
@@ -2179,11 +2202,13 @@ pub const GLANCE: [Row; 24] = {
             Design::Matched,
             Data::Typical,
             [
-                "The same subjects sampled once in every group.",
+                "You want to know which features differ among three or more groups in which \
+                 the same subjects were sampled.",
                 "Ranks each subject's samples across the groups and asks whether some \
                  groups tend to rank higher. The Wilcoxon signed-rank test then says which \
                  pairs of groups differ.",
-                NAMED,
+                "The same subjects sampled once in every group, named by a metadata field. \
+                 Subjects missing from a group are left out.",
             ],
         ),
         differ(
@@ -2193,10 +2218,12 @@ pub const GLANCE: [Row; 24] = {
             Design::Independent,
             Data::Presence,
             [
-                "Two groups, when the question is in how many samples a feature is found \
-                 and not how abundant it is.",
+                "You want to know which features are found in more samples of one group \
+                 than of the other, whatever their abundance.",
                 "Compares the share of each group's samples that have the feature.",
-                "Nothing about the data: it is exact for any number of samples.",
+                "Different subjects in each group. Samples sequenced to a similar depth, or \
+                 rarefied: a deeper sample finds more features. Exact for any number of \
+                 samples.",
             ],
         ),
         differ(
@@ -2206,10 +2233,11 @@ pub const GLANCE: [Row; 24] = {
             Design::Matched,
             Data::Presence,
             [
-                "The same subjects in both groups.",
+                "You want to know which features appear or disappear within subjects \
+                 sampled twice.",
                 "Asks whether a feature appears within subjects more often than it \
                  disappears.",
-                "A metadata field that names the subject of each sample. Only the \
+                "The same subjects in both groups, named by a metadata field. Only the \
                  subjects in which the feature appears or disappears count.",
             ],
         ),
@@ -2220,11 +2248,13 @@ pub const GLANCE: [Row; 24] = {
             Design::Independent,
             Data::Presence,
             [
-                "Three or more groups.",
+                "You want to know which features are found in a different share of the \
+                 samples of three or more groups.",
                 "Asks whether the feature is found in the same share of the samples of \
                  every group.",
-                "About five or more samples expected with and without the feature in \
-                 each group; features with fewer are noted.",
+                "Different subjects in each group. Samples sequenced to a similar depth, or \
+                 rarefied. About five or more samples expected with and without the feature \
+                 in each group; features with fewer are noted.",
             ],
         ),
         differ(
@@ -2234,10 +2264,11 @@ pub const GLANCE: [Row; 24] = {
             Design::Adjusted,
             Data::Presence,
             [
-                "Presence or absence, in groups that also differ in another variable.",
-                "Asks whether the chance of finding the feature differs between the \
-                 groups among samples alike in the other variable; gives an odds ratio.",
-                OTHER_FIELD,
+                "You want to know which features are found more often in one group, in \
+                 groups that also differ in another variable.",
+                "Asks whether the chance of finding the feature differs between the groups \
+                 among samples alike in the other variable; gives an odds ratio.",
+                "Another metadata field to adjust for (age, sex, site).",
             ],
         ),
         designed(
@@ -2247,7 +2278,8 @@ pub const GLANCE: [Row; 24] = {
             Question::Follow,
             Design::Independent,
             [
-                "Samples along a measured variable (pH, age, depth).",
+                "You want to know which features rise or fall along a measured variable \
+                 (pH, age, depth).",
                 "Asks whether each feature rises or falls as the variable does.",
                 "A numeric metadata field. A steady rise or fall, which need not be a \
                  straight line.",
@@ -2259,7 +2291,8 @@ pub const GLANCE: [Row; 24] = {
             &[MultipleGroups, TwoGroups, Variable],
             Question::Together,
             [
-                "Which features are found together, and which avoid each other?",
+                "You want to know which features are found together and which avoid each \
+                 other.",
                 "Correlates every pair of the most abundant features across the samples.",
                 "Many samples. Features can occur together because they prefer the same \
                  kind of sample, not because they interact.",
@@ -2272,10 +2305,12 @@ pub const GLANCE: [Row; 24] = {
             Question::Follow,
             Design::Adjusted,
             [
-                "Samples along a measured variable that also differ in other variables.",
-                "Asks whether each feature follows the variable among samples alike in \
-                 the others.",
-                "A straight-line relationship. Another metadata field to adjust for.",
+                "You want to know which features follow a measured variable, in samples \
+                 that also differ in other variables.",
+                "Asks whether each feature follows the variable among samples alike in the \
+                 others.",
+                "A straight-line relationship, without extreme values. Another metadata \
+                 field to adjust for.",
             ],
         ),
         other(
@@ -2284,9 +2319,10 @@ pub const GLANCE: [Row; 24] = {
             &[Variable],
             Question::Communities,
             [
-                "Does the whole community change along a measured variable?",
-                "Asks whether samples that differ more in the variable also differ more \
-                 in composition. One of the community tests (the Community section of the \
+                "You want to know whether the whole community changes along a measured \
+                 variable (pH, age, depth).",
+                "Asks whether samples that differ more in the variable also differ more in \
+                 composition. One of the community tests (the Community section of the \
                  Statistics panel); the Mantel test plot shows it.",
                 "A numeric metadata field. The p-value is found by shuffling the samples.",
             ],
@@ -2298,10 +2334,10 @@ pub const GLANCE: [Row; 24] = {
             Question::Communities,
             Design::Independent,
             [
-                "Do the groups differ in overall composition, and not only feature by \
-                 feature?",
-                "Asks whether samples are more alike within the groups than between \
-                 them. One of the community tests (the Community section of the Statistics \
+                "You want to know whether the groups differ in overall composition, not \
+                 feature by feature.",
+                "Asks whether samples are more alike within the groups than between them. \
+                 One of the community tests (the Community section of the Statistics \
                  panel), with PERMDISP and ANOSIM; the ordination plot shows them.",
                 "Groups that are similarly spread out, which PERMDISP checks. The p-value \
                  is found by shuffling the samples.",
@@ -2314,7 +2350,8 @@ pub const GLANCE: [Row; 24] = {
             Question::Communities,
             Design::Adjusted,
             [
-                "Groups that also differ in another variable (age, site, batch).",
+                "You want to know whether groups differ in overall composition when they \
+                 also differ in another variable (age, site, batch).",
                 "Asks whether the groups differ in overall composition beyond what the \
                  other variable accounts for, and how much each accounts for.",
                 "Another metadata field to adjust for. db-RDA and CCA (the ordination \
@@ -2328,8 +2365,8 @@ pub const GLANCE: [Row; 24] = {
             Question::Diversity,
             Design::Independent,
             [
-                "Do the groups differ in how many features their samples hold, or how \
-                 evenly?",
+                "You want to know whether the groups differ in how many features their \
+                 samples hold, or how evenly.",
                 "Compares the diversity of the samples of the groups (Mann-Whitney for two, \
                  Kruskal-Wallis for more). Shown with the alpha diversity plot and in the \
                  Community section of the Statistics panel.",

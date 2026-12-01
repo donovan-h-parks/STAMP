@@ -6640,3 +6640,38 @@ fn a_feature_clicked_in_one_table_is_shown_in_the_others() {
     assert_eq!(harness.app.tables_to_scroll(), [false; 3]);
     assert_eq!(selected(&harness), Some(in_ancom_table));
 }
+
+/// The wizard's table: every test says what you want to know, and the
+/// label above it counts the samples that take part.
+#[test]
+fn the_wizard_says_what_each_test_answers_and_how_many_samples_are_active() {
+    for row in &stamp_gui::wizard::GLANCE {
+        assert!(
+            row.when.starts_with("You want to know "),
+            "{}: {}",
+            row.test,
+            row.when
+        );
+        for text in [row.when, row.does, row.assumes] {
+            assert!(text.ends_with('.'), "{}: {text}", row.test);
+        }
+    }
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    let facts = harness.app.wizard_facts();
+    assert_eq!(
+        stamp_gui::wizard_ui::loaded_label(&harness.app, &facts),
+        "Loaded: 39 samples."
+    );
+    let sample = harness.app.session.tree.as_ref().unwrap().sample_names()[0].clone();
+    harness
+        .app
+        .session
+        .set_samples_active(std::slice::from_ref(&sample), false);
+    harness.settle();
+    let facts = harness.app.wizard_facts();
+    assert_eq!(
+        stamp_gui::wizard_ui::loaded_label(&harness.app, &facts),
+        "Loaded: 39 samples (38 active)."
+    );
+}

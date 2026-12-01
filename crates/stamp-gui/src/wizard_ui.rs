@@ -127,6 +127,25 @@ fn contents(app: &mut StampApp, ui: &mut egui::Ui) {
     });
 }
 
+/// How many samples are loaded and, if some are left out of the analyses
+/// (switched off, or not kept by the sample filter), how many take part:
+/// "Loaded: 158 samples (157 active)."
+pub fn loaded_label(app: &StampApp, facts: &Facts) -> String {
+    let active = app.session.metadata.as_ref().map(|metadata| {
+        metadata
+            .samples()
+            .iter()
+            .filter(|sample| metadata.is_active(sample))
+            .count()
+    });
+    match active {
+        Some(active) if active != facts.samples => {
+            format!("Loaded: {} samples ({active} active).", facts.samples)
+        }
+        _ => format!("Loaded: {} samples.", facts.samples),
+    }
+}
+
 /// Width and height of the drawing of a test in the table.
 const GLANCE_PICTURE: egui::Vec2 = vec2(60.0, 40.0);
 /// Width of the column that names the test.
@@ -138,19 +157,6 @@ const GLANCE_TEST: f32 = 168.0;
 /// recommendation.
 fn glance(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
     ui.add_space(4.0);
-    ui.label(
-        RichText::new("Which test for which question?")
-            .heading()
-            .strong(),
-    );
-    ui.label(
-        RichText::new(
-            "Tests that the loaded data cannot support are greyed, with the reason. \"Show\" \
-             explains a test further and can set it up.",
-        )
-        .weak(),
-    );
-    ui.add_space(12.0);
     if facts.samples > 0 {
         if app.wizard.setting_info.is_some() {
             explanation(app, ui);
@@ -176,30 +182,29 @@ fn glance(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
     let text = |ui: &mut egui::Ui, text: RichText| {
         ui.add(egui::Label::new(text.size(SMALL)).wrap());
     };
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = gap;
-        ui.allocate_exact_size(vec2(GLANCE_PICTURE.x, 0.0), Sense::hover());
-        for (heading, width) in [
-            ("Test", GLANCE_TEST),
-            ("Use it when", column),
-            ("What it does", column),
-            ("What it assumes", column),
-        ] {
-            cell(ui, width, &mut |ui| {
-                text(ui, RichText::new(heading).strong())
-            });
-        }
-    });
-
     let visuals = ui.visuals().clone();
     let mut follow = None;
-    for goal in Goal::ALL {
+    for (index, goal) in Goal::ALL.into_iter().enumerate() {
         ui.add_space(6.0);
-        ui.label(
-            RichText::new(goal.heading())
-                .strong()
-                .color(visuals.selection.stroke.color),
-        );
+        // What the tests below are for, over the drawing and the name of
+        // each; beside the first, the headings of the other columns.
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            cell(ui, GLANCE_PICTURE.x + gap + GLANCE_TEST, &mut |ui| {
+                ui.label(
+                    RichText::new(goal.heading())
+                        .strong()
+                        .color(visuals.selection.stroke.color),
+                );
+            });
+            if index == 0 {
+                for heading in ["Use it when", "What it does", "What it assumes"] {
+                    cell(ui, column, &mut |ui| {
+                        text(ui, RichText::new(heading).strong())
+                    });
+                }
+            }
+        });
         ui.separator();
         for row in GLANCE.iter().filter(|row| row.goal == goal) {
             let availability = row.comparison(facts);
@@ -232,10 +237,7 @@ fn glance(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
                             ui.add_space(6.0);
                             if ui
                                 .small_button("Show")
-                                .on_hover_text(
-                                    "Why and when this test is recommended, its plots, and the \
-                                     button that sets it up",
-                                )
+                                .on_hover_text("Setup analysis with this test")
                                 .clicked()
                             {
                                 follow = Some(row);
@@ -320,7 +322,7 @@ fn data_summary(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
         .as_ref()
         .map(|tree| tree.hierarchy_headings().to_vec())
         .unwrap_or_default();
-    ui.label(format!("Loaded: {} samples.", facts.samples));
+    ui.label(loaded_label(app, facts));
     if levels.len() > 1 {
         ui.horizontal_wrapped(|ui| {
             let level = app.session.profile_level.clone();
