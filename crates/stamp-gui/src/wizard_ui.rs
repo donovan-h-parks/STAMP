@@ -58,10 +58,11 @@ fn contents(app: &mut StampApp, ui: &mut egui::Ui) {
     let facts = app.wizard_facts();
     ui.horizontal(|ui| {
         ui.selectable_value(&mut app.wizard.glance, false, "Step by step")
-            .on_hover_text("A few questions that lead to a test");
+            .on_hover_text("A sequence of questions leading to a recommended analysis");
         ui.selectable_value(&mut app.wizard.glance, true, "At a glance")
             .on_hover_text(
-                "Every test in one table: when to use it, what it does, what it assumes",
+                "All tests in one table: the question each answers, what it does and what it \
+                 assumes",
             );
     });
     ui.separator();
@@ -83,18 +84,19 @@ fn contents(app: &mut StampApp, ui: &mut egui::Ui) {
         Step::Result => result(app, ui, &facts),
         _ => {
             let hint = match step {
-                Step::Comparison => format!(
-                    "Choices that the loaded data cannot support are greyed, with the reason. \
-                     The {} on a choice explains it.",
-                    icons::INFO
+                Step::Design => Some(
+                    "This decides whether each subject is compared with itself, the groups \
+                     are compared with each other, or the comparison is adjusted for \
+                     another variable that differs between the groups.",
                 ),
-                Step::Question => "Choose the question closest to yours.".to_string(),
-                Step::Design => "This decides whether each subject is compared with itself or \
-                    the groups with each other."
-                    .to_string(),
-                _ => "Choose the description closest to your data and your question.".to_string(),
+                Step::Data => {
+                    Some("Choose the description closest to your data and your question.")
+                }
+                _ => None,
             };
-            ui.label(RichText::new(hint).weak());
+            if let Some(hint) = hint {
+                ui.label(RichText::new(hint).weak());
+            }
             ui.add_space(4.0);
             explanation(app, ui);
             if step == Step::Comparison {
@@ -149,6 +151,8 @@ pub fn loaded_label(app: &StampApp, facts: &Facts) -> String {
 
 /// Width and height of the drawing of a test in the table.
 const GLANCE_PICTURE: egui::Vec2 = vec2(60.0, 40.0);
+/// How much of its place in the table a drawing takes.
+const GLANCE_SCALE: f32 = 0.95;
 /// Width of the column that names the test.
 const GLANCE_TEST: f32 = 168.0;
 
@@ -207,7 +211,12 @@ fn glance(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
             }
         });
         ui.separator();
-        for row in GLANCE.iter().filter(|row| row.goal == goal) {
+        // Every other row of a section is shaded, to keep the eye on its
+        // row across the columns.
+        let shade = visuals
+            .window_fill
+            .lerp_to_gamma(visuals.text_color(), 0.05);
+        for (place, row) in GLANCE.iter().filter(|row| row.goal == goal).enumerate() {
             let availability = row.comparison(facts);
             let available = availability.is_ok();
             let dim = |text: &str| {
@@ -218,16 +227,23 @@ fn glance(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
                     text.weak()
                 }
             };
-            ui.horizontal_top(|ui| {
+            // The shading goes behind the row, whose height is known only
+            // once it is laid out.
+            let band = ui.painter().add(egui::Shape::Noop);
+            let shaded = place % 2 == 1;
+            let laid_out = ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 let (picture, _) = ui.allocate_exact_size(GLANCE_PICTURE, Sense::hover());
+                // Drawn a little smaller than its place, and not cut off at
+                // the edges of it: dots and outlines reach past the points
+                // they are centred on.
                 draw_picture(
-                    &ui.painter_at(picture),
-                    picture,
+                    &ui.painter_at(picture.expand(4.0)),
+                    Rect::from_center_size(picture.center(), GLANCE_PICTURE * GLANCE_SCALE),
                     row.picture(),
                     &Pens::new(
                         visuals.text_color(),
-                        visuals.window_fill,
+                        if shaded { shade } else { visuals.window_fill },
                         if available { 1.0 } else { 0.3 },
                     ),
                 );
@@ -253,6 +269,14 @@ fn glance(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
                     cell(ui, column, &mut |ui| text(ui, dim(words)));
                 }
             });
+            if shaded {
+                let across = ui.max_rect().x_range();
+                let down = laid_out.response.rect.y_range().expand(4.0);
+                ui.painter().set(
+                    band,
+                    egui::Shape::rect_filled(Rect::from_x_y_ranges(across, down), 2.0, shade),
+                );
+            }
             ui.add_space(8.0);
         }
     }
@@ -660,17 +684,15 @@ fn result(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
             .strong()
             .color(ui.visuals().selection.stroke.color),
     );
-    ui.label(format!("{} analysis", recommendation.mode.name()));
     ui.add_space(6.0);
 
     let mut show_plot: Option<Option<PlotKind>> = None;
     if ui
-        .add(
-            egui::Button::new(RichText::new("Set up this analysis").strong())
-                .min_size(vec2(180.0, 30.0)),
-        )
+        .add(egui::Button::new(
+            RichText::new("Set up this analysis").strong(),
+        ))
         .on_hover_text(
-            "Chooses these settings in the Statistics panel, runs the analysis and shows the \
+            "Applies these settings in the Statistics panel, runs the analysis and shows the \
              first plot",
         )
         .clicked()
@@ -724,7 +746,7 @@ fn result(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
             for (plot, purpose) in &recommendation.plots {
                 if ui
                     .add_enabled(ready, egui::Button::new("Show").small())
-                    .on_disabled_hover_text("First tick the fields to adjust for, above")
+                    .on_disabled_hover_text("Select the fields to adjust for, above, first")
                     .clicked()
                 {
                     show_plot = Some(Some(*plot));
@@ -860,7 +882,7 @@ fn data_used(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts, mode: Mode, o
             }
             if one_feature && !facts.features.is_empty() {
                 ui.weak("Feature:")
-                    .on_hover_text("The feature the single-feature plots show");
+                    .on_hover_text("The feature shown by the single-feature plots");
                 let feature = app.session.selected_feature.clone().unwrap_or_default();
                 if let Some(chosen) =
                     pick_searching(ui, "wizard-feature", &feature, &facts.features)
@@ -925,7 +947,7 @@ fn group_ticks(app: &mut StampApp, ui: &mut egui::Ui, comparison: Option<Compari
                     enabled,
                     egui::Checkbox::new(&mut active, format!("{name} ({size})")),
                 )
-                .on_disabled_hover_text(format!("At least {minimum} groups are compared"));
+                .on_disabled_hover_text(format!("The comparison needs at least {minimum} groups"));
             if response.changed() {
                 app.wizard_will_change();
                 app.session.set_group_ticked(name, active);
@@ -1145,7 +1167,12 @@ pub fn picture_sheet(ui: &mut egui::Ui) -> Vec<Rect> {
     for (index, row) in GLANCE.iter().enumerate() {
         let corner = origin + vec2((index % 6) as f32 * cell.x, (index / 6) as f32 * cell.y);
         let rect = Rect::from_min_size(corner + vec2(35.0, 0.0), GLANCE_PICTURE);
-        draw_picture(&ui.painter_at(rect), rect, row.picture(), &pens);
+        draw_picture(
+            &ui.painter_at(rect.expand(4.0)),
+            Rect::from_center_size(rect.center(), GLANCE_PICTURE * GLANCE_SCALE),
+            row.picture(),
+            &pens,
+        );
         ui.painter().text(
             pos2(rect.center().x, rect.bottom() + 6.0),
             egui::Align2::CENTER_TOP,

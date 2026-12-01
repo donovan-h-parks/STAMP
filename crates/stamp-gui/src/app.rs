@@ -134,8 +134,10 @@ impl Example {
     }
 }
 
-/// Width of the combo boxes in the side panels, in points.
+/// The greatest width of the combo boxes in the side panels, in points.
 const COMBO_WIDTH: f32 = 132.0;
+/// The least: a box of very short choices is still easy to click.
+const COMBO_MIN_WIDTH: f32 = 64.0;
 
 /// A combo box over a fixed list of choices. Returns true if the choice
 /// changed.
@@ -235,11 +237,27 @@ pub(crate) fn choose_grouped<T: PartialEq + Clone>(
         .find(|(value, _)| value == current)
         .map(|(_, name)| name.clone())
         .unwrap_or_default();
-    // A fixed width keeps the side panels narrow; long choices are cut short
-    // in the box and shown in full when pointed at.
+    // As wide as its longest choice needs, so that a list of short names
+    // is a small box, but no wider than `COMBO_WIDTH`, which keeps the side
+    // panels narrow: longer choices are cut short in the box and shown in
+    // full when pointed at.
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let longest = groups
+        .iter()
+        .flat_map(|group| group.iter())
+        .map(|(_, name)| {
+            ui.painter()
+                .layout_no_wrap(name.clone(), font.clone(), Color32::PLACEHOLDER)
+                .size()
+                .x
+        })
+        .fold(0.0, f32::max);
+    let spacing = ui.spacing();
+    let needed =
+        longest + 2.0 * spacing.button_padding.x + spacing.icon_width + spacing.icon_spacing + 2.0;
     let combo = egui::ComboBox::from_id_salt(id)
         .selected_text(selected.clone())
-        .width(COMBO_WIDTH)
+        .width(needed.clamp(COMBO_MIN_WIDTH, COMBO_WIDTH))
         .truncate()
         .show_ui(ui, |ui| {
             for (index, group) in groups.iter().enumerate() {

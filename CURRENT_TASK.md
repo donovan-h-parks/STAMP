@@ -6,7 +6,23 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-02).** Committed and pushed: in the wizard's At a glance table
+**Idle (2026-12-02).** Committed and pushed: wizard Step by step: no hint under
+the first two headings; "Each sample has an associated measurement, e.g.
+pH, age, depth, dose."; the seven question descriptions rewritten; a
+question that never applies to the comparison is left out, not greyed
+(`Question::applies_to`). The question descriptions start "Identify"
+(a test follows) or "Explore" (plots only); the Design hint mentions the
+adjusted design; every explanation behind an "i" button (`Choice::info`,
+`Setting::info`) and the hover texts of the wizard rewritten: formal,
+shorter, for a reader who knows statistics. Result page: the "... analysis"
+line under the heading removed, and the Set up this analysis button the
+size of its text. Combo boxes of the side panels are as wide as their
+longest choice, between `COMBO_MIN_WIDTH` and `COMBO_WIDTH` (were all
+132 points; `choose_grouped` in app.rs). Also committed: At a glance drawings 5% smaller
+(`GLANCE_SCALE`) and no longer cut off at the edge of their place, and
+every other row of a section shaded (`glance` in wizard_ui.rs).
+
+Before that, committed and pushed: in the wizard's At a glance table
 every "What it does" starts "Asks whether ..." and "What it assumes" lists
 its items in one order (who the samples are; the metadata needed; the data
 it suits; the shape assumed; how the data must be prepared; the samples

@@ -114,6 +114,22 @@ impl Question {
         Question::MadeOf,
         Question::Depth,
     ];
+
+    /// Whether the question can be asked of a comparison at all, whatever
+    /// data are loaded. Which features differ is asked of samples or
+    /// groups, which follow a variable of samples along one, and two
+    /// samples cannot show which features occur together.
+    pub fn applies_to(self, comparison: Comparison) -> bool {
+        !matches!(
+            (self, comparison),
+            (Question::Differ, Comparison::Variable)
+                | (
+                    Question::Follow,
+                    Comparison::TwoSamples | Comparison::TwoGroups | Comparison::MultipleGroups
+                )
+                | (Question::Together, Comparison::TwoSamples)
+        )
+    }
 }
 
 impl Design {
@@ -197,16 +213,36 @@ impl Choice {
                 Comparison::MultipleGroups => {
                     "Several samples of each of three or more conditions."
                 }
-                Comparison::Variable => "Each sample has a number: pH, age, depth, dose.",
+                Comparison::Variable => {
+                    "Each sample has an associated measurement, e.g. pH, age, depth, dose."
+                }
             },
             Choice::Question(q) => match q {
-                Question::Differ => "Taxa or functions that are more abundant on one side.",
-                Question::Follow => "Features whose abundance follows the number.",
-                Question::Together => "Features that are abundant in the same samples.",
-                Question::Communities => "Overall composition, all features at once.",
-                Question::Diversity => "How many features a sample has, and how evenly.",
-                Question::MadeOf => "A description: no test, plots that show the data.",
-                Question::Depth => "Would more sequences have found more features?",
+                Question::Differ => {
+                    "Identify taxa or functions that are more abundant in one sample or group \
+                     than in another."
+                }
+                Question::Follow => {
+                    "Identify features that become more or less abundant as the measurement \
+                     increases."
+                }
+                Question::Together => {
+                    "Explore which features tend to be abundant in the same samples, and \
+                     which avoid each other."
+                }
+                Question::Communities => {
+                    "Identify whether the samples differ in overall composition, taking all \
+                     features together."
+                }
+                Question::Diversity => {
+                    "Identify whether the samples differ in how many features they hold, and \
+                     in how evenly abundant those features are."
+                }
+                Question::MadeOf => "Explore what each sample contains, with plots and no test.",
+                Question::Depth => {
+                    "Explore whether sequencing the samples further would have found more \
+                     features."
+                }
             },
             Choice::Design(d) => match d {
                 Design::Independent => "Patients and healthy controls; two different lakes.",
@@ -228,150 +264,136 @@ impl Choice {
         match self {
             Choice::Comparison(c) => match c {
                 Comparison::TwoSamples => {
-                    "Choose this when you have a single sample of each condition: one \
-                     metagenome from a healthy gut and one from a diseased gut, say. STAMP \
-                     can then tell whether a feature makes up a different share of the \
-                     sequences of the two samples, allowing for how many sequences were \
-                     read. It cannot tell whether the two conditions differ, because \
-                     without replicates there is no way to know how much two samples of \
-                     the same condition would differ anyway. Treat the result as a \
-                     description of these two samples."
+                    "A single sample of each condition, such as one metagenome from a healthy \
+                     gut and one from a diseased gut. The tests assess whether a feature \
+                     makes up a different proportion of the sequences in the two samples, \
+                     given the number of sequences in each. Without replicates, the variation \
+                     among samples of the same condition is unknown, so the result describes \
+                     these two samples and cannot be generalised to the conditions."
                 }
                 Comparison::TwoGroups => {
-                    "Choose this when you have replicate samples of two conditions: ten \
-                     patients and ten controls, or six samples from each of two sites. \
-                     The groups come from a column of the metadata file (the group \
-                     field); each of its values is a group. The variation among the \
-                     samples of a group tells STAMP how large a difference between the \
-                     groups must be before it is unlikely to be chance."
+                    "Replicate samples of two conditions, such as ten patients and ten \
+                     controls. The groups are the values of a metadata field (the group \
+                     field). The variation among the samples within each group determines how \
+                     large a difference between the groups must be to be statistically \
+                     significant."
                 }
                 Comparison::MultipleGroups => {
-                    "Choose this when the group field has three or more values: three \
-                     diets, four seasons, five body sites. Each feature is first tested \
-                     for any difference among the groups; a second (post-hoc) test then \
-                     says which pairs of groups differ. Comparing every pair with a \
-                     two-group test instead would find too many differences by chance."
+                    "A group field with three or more values, such as three diets or four \
+                     seasons. Each feature is tested for any difference among the groups, and \
+                     a post-hoc test then identifies the pairs of groups that differ. Testing \
+                     every pair with a two-group test instead would inflate the number of \
+                     false positives."
                 }
                 Comparison::Variable => {
-                    "Choose this when the interesting thing about a sample is a number \
-                     rather than a category: the pH of a soil, the age of a person, the \
-                     depth of a water sample. The number comes from a column of the \
-                     metadata file. Instead of comparing groups, STAMP asks whether \
-                     features rise or fall as the number rises."
+                    "Each sample has a numeric measurement in the metadata rather than a \
+                     category, such as soil pH, host age or water depth. Instead of comparing \
+                     groups, the analysis assesses whether the abundance of each feature \
+                     increases or decreases with the measurement."
                 }
             },
             Choice::Question(q) => match q {
                 Question::Differ => {
-                    "The most common question: which taxa or functions are more abundant \
-                     in one sample or group than in another? Every feature is tested on \
-                     its own, so with hundreds of features some will look different by \
-                     chance; the recommended analysis corrects for that. The answer is a \
-                     list of features, each with the size of its difference, a \
-                     confidence interval and a p-value."
+                    "Identifies the taxa or functions that are more abundant in one sample or \
+                     group than in another. Each feature is tested separately, so the \
+                     recommended analysis includes a correction for multiple tests. The \
+                     result is a list of features, each with an effect size, a confidence \
+                     interval and a p-value."
                 }
                 Question::Follow => {
-                    "Which features become more or less abundant as the measured number \
-                     rises? For example, which genera increase with the pH of the soil. \
-                     Each feature gets a correlation between -1 (falls steadily) and +1 \
-                     (rises steadily), and a p-value."
+                    "Identifies the features whose abundance increases or decreases with the \
+                     measurement, such as genera that increase with soil pH. Each feature is \
+                     given a correlation coefficient, from -1 (a consistent decrease) to +1 \
+                     (a consistent increase), and a p-value."
                 }
                 Question::Together => {
-                    "Which features tend to be abundant in the same samples, and which \
-                     replace each other? This compares features with each other rather \
-                     than samples or groups. A correlation between two features is a \
-                     hint, not proof that they interact: both may simply respond to the \
-                     same conditions."
+                    "Explores which features tend to be abundant in the same samples and \
+                     which tend to exclude each other, by correlating pairs of features \
+                     across the samples. A correlation between two features does not show \
+                     that they interact: both may respond to the same conditions."
                 }
                 Question::Communities => {
-                    "Instead of one feature at a time, this looks at each sample as a \
-                     whole: are the samples of one group more like each other than like \
-                     the samples of another group? Samples are placed on a map so that \
-                     similar samples lie close together, and a test says whether the \
-                     groups occupy different places. Often the first thing to look at in \
-                     a new data set."
+                    "Considers each sample as a whole rather than one feature at a time. An \
+                     ordination places similar samples close together, and permutation tests \
+                     assess whether composition differs between the groups or changes with \
+                     the measurement. A useful first analysis of a new data set."
                 }
                 Question::Diversity => {
-                    "Diversity within a sample (alpha diversity): how many different \
-                     features it holds, and whether a few dominate or many share the \
-                     sequences evenly. For example, is the gut community less diverse \
-                     after antibiotics? Each sample gets one number, and the groups are \
-                     compared by those numbers."
+                    "Alpha diversity summarises each sample as a single value: the number of \
+                     features it holds (richness), or how evenly the sequences are shared \
+                     among them. These values are then compared between the groups, for \
+                     example to assess whether a gut community is less diverse after \
+                     antibiotics."
                 }
                 Question::MadeOf => {
-                    "Sometimes the aim is to describe, not to test: which features are \
-                     most abundant, how samples resemble each other, which features are \
-                     shared between groups, where the samples were taken. These plots \
-                     show the data as they are and involve no p-value."
+                    "Describes the data without a statistical test: the most abundant \
+                     features, the similarity of the samples, the features shared between \
+                     groups, and where the samples were collected."
                 }
                 Question::Depth => {
-                    "A sample that was sequenced too shallowly misses its rare features, \
-                     which can make it look less diverse than it is. Rarefaction curves \
-                     show how many features would have been found with fewer sequences: \
-                     a curve that has levelled off means that more sequencing would have \
-                     added little."
+                    "A sample sequenced too shallowly lacks its rare features and appears \
+                     less diverse than it is. Rarefaction curves show the number of features \
+                     that would have been found with fewer sequences; a curve that has \
+                     levelled off indicates that further sequencing would add few features."
                 }
             },
             Choice::Design(d) => match d {
                 Design::Independent => {
-                    "The samples of one group have nothing to do with particular samples \
-                     of another: different people, different animals, different sites. \
-                     This is the usual design, and the one to choose if you are unsure."
+                    "The samples of one group are unrelated to particular samples of another: \
+                     different people, animals or sites. This is the most common design, and \
+                     the appropriate choice when no pairing or confounding variable is known."
                 }
                 Design::Matched => {
                     "Each subject (a person, an animal, a site) was sampled once in every \
-                     group: before and after a treatment, or at each of several time \
-                     points. A test for matched samples compares each subject only with \
-                     itself, so that the differences between subjects, which are often \
-                     large, do not hide a consistent change. STAMP needs a column of the \
-                     metadata that names the subject of each sample."
+                     group, for example before and after a treatment or at each time point. A \
+                     paired test compares each subject with itself, so that variation between \
+                     subjects, which is often large, does not obscure a consistent change. A \
+                     metadata field must identify the subject of each sample."
                 }
                 Design::Adjusted => {
-                    "Different subjects in each group, but the groups also differ in \
-                     something else that affects the microbes: the patients are older than \
-                     the controls, take a drug the controls do not, or were sampled at \
-                     other sites. A difference found between the groups might then be a \
-                     difference of age, drug or site. The test is adjusted for that \
-                     variable (one or more metadata fields): it asks whether the groups \
-                     differ once the variable is taken into account. Samples with no value \
-                     for the variable are left out."
+                    "The subjects differ between the groups, and so does another variable \
+                     that may affect the community: for example, the patients are older than \
+                     the controls or were sampled at other sites. A difference between the \
+                     groups could then reflect that variable. The test is adjusted for one or \
+                     more metadata fields, and assesses whether the groups differ once those \
+                     fields are accounted for. Samples without a value for a field are \
+                     excluded."
                 }
             },
             Choice::Data(d) => match d {
                 Data::Typical => {
-                    "With roughly ten or more samples in each group, tests that compare \
-                     the average abundance (t-tests, analysis of variance) are reliable \
-                     even when the values are not bell-shaped. They are also the most \
-                     sensitive, and give a difference with a confidence interval that is \
-                     easy to report."
+                    "With about ten or more samples in each group, tests of the mean \
+                     abundance (t-tests, analysis of variance) are reliable even when the \
+                     data are not normally distributed. They have the greatest power and give \
+                     a difference in means with a confidence interval."
                 }
                 Data::SmallOrExtreme => {
-                    "With few samples, or when one or two samples have a far higher \
-                     abundance than the rest, an average can be carried by those \
-                     samples. Rank-based tests use only the order of the values, so that \
-                     an extreme sample counts for no more than any other. They are a \
-                     little less sensitive when the data are well behaved."
+                    "With few samples, or when one or two samples have a far higher abundance \
+                     than the rest, a mean can be determined by those samples. Rank-based \
+                     tests use only the order of the values, so an extreme sample has no more \
+                     influence than any other. They have slightly less power when the data \
+                     are approximately normal."
                 }
                 Data::MostlyAbsent => {
-                    "Rare features are zero in most samples and present in a few, which \
-                     suits neither averages nor ranks well. White's non-parametric test \
-                     was designed for such sparse data from two groups: it shuffles the \
-                     samples between the groups to find its p-values, and falls back on \
-                     counts for the sparsest features."
+                    "Features that are zero in most samples and present in a few are poorly \
+                     suited to tests of means or of ranks. White's non-parametric t-test was \
+                     designed for such sparse data from two groups: it obtains p-values by \
+                     permuting the samples between the groups, and uses Fisher's exact test \
+                     on pooled counts for the sparsest features."
                 }
                 Data::Presence => {
-                    "A different question from abundance: is the feature found in more \
-                     of the samples of one group? For example, a pathogen present in 8 of \
-                     10 patients and 1 of 10 controls. Only whether each sample has the \
-                     feature counts, not how much of it. Useful for features that are \
-                     absent from many samples."
+                    "Tests whether a feature is detected in a greater proportion of the \
+                     samples of one group, regardless of its abundance: for example, a \
+                     pathogen present in 8 of 10 patients and 1 of 10 controls. Suited to \
+                     features that are absent from many samples."
                 }
                 Data::Dominated => {
-                    "Abundances are shares of a whole, so when one abundant feature \
-                     rises, every other share must fall even if nothing else changed. \
-                     When a few features hold most of the sequences this can create \
-                     differences that are not real. The centred log-ratio transform \
-                     expresses each feature relative to the typical feature of its \
-                     sample instead, which removes the effect."
+                    "Abundances are proportions of a whole, so an increase in one abundant \
+                     feature lowers the proportion of every other feature even if nothing \
+                     else has changed. Where a few features hold most of the sequences, this \
+                     can produce spurious differences. The centred log-ratio transform \
+                     expresses each feature relative to the geometric mean of its sample, \
+                     which removes this effect."
                 }
             },
         }
@@ -819,29 +841,29 @@ impl Setting {
     pub fn info(self) -> &'static str {
         match self {
             Setting::ParentLevel => {
-                "What each feature's proportion is a proportion of. With \"Entire sample\", \
-                 a feature's proportion is its share of all the sequences of a sample. With a \
-                 parent level, such as Phylum, it is its share of its own parent instead: each \
-                 genus as a proportion of its phylum. That asks a different question: whether \
-                 a genus makes up more or less of its phylum in one sample or group than in \
-                 another, whatever happens to the phylum itself. The parent level is always \
-                 above the profile level; \"Entire sample\" suits most analyses."
+                "The denominator of each feature's proportion. With \"Entire sample\", a \
+                 feature's proportion is its share of all the sequences of the sample. \
+                 With a parent level such as Phylum, it is its share of its parent: each \
+                 genus as a proportion of its phylum. The analysis then assesses whether \
+                 a genus makes up more or less of its phylum, independently of changes in \
+                 the phylum itself. The parent level is always above the profile level; \
+                 \"Entire sample\" suits most analyses."
             }
             Setting::ProfileLevel => {
-                "The level of the hierarchy whose features are compared: for a taxonomic \
-                 profile, for example Phylum, Family or Genus; for a functional profile, a \
-                 pathway or a gene family. Each feature counts the sequences assigned to it \
-                 and to everything below it. A higher level has fewer, more abundant features \
-                 and fewer tests to correct for; a lower level is more specific, with more and \
-                 rarer features."
+                "The hierarchical level whose features are compared: for a taxonomic \
+                 profile, Phylum, Family or Genus; for a functional profile, a pathway or \
+                 gene family. A feature includes the sequences assigned to it and to \
+                 everything below it. A higher level has fewer, more abundant features \
+                 and fewer tests to correct for; a lower level is more specific, with \
+                 more and rarer features."
             }
             Setting::GroupField => {
-                "The metadata column whose values put the samples in groups: Treatment, with \
-                 the values Control and Drug, say. Each value that has samples is a group, \
-                 listed beside the box with its number of samples. It decides what can be \
-                 compared: two groups need a field with at least two groups, multiple groups \
-                 at least three. A group can be left out by unticking it in the group list of \
-                 the Profile and groups panel, or on the wizard's last page."
+                "The metadata field whose values define the groups, for example Treatment \
+                 with the values Control and Drug. Each value with samples is a group, \
+                 listed beside the box with its number of samples. A two-group comparison \
+                 needs a field with at least two groups, and a multiple-group comparison \
+                 at least three. A group can be excluded by unticking it in the group \
+                 list of the Profile and groups panel, or on the last page of the wizard."
             }
         }
     }
@@ -998,8 +1020,11 @@ impl Wizard {
                 .into_iter()
                 .map(|c| (Choice::Comparison(c), facts.comparison(c)))
                 .collect(),
+            // Only the questions that can be asked of the comparison: one
+            // that never applies to it is left out, not greyed.
             Step::Question => Question::ALL
                 .into_iter()
+                .filter(|q| q.applies_to(comparison))
                 .map(|q| (Choice::Question(q), facts.question(comparison, q)))
                 .collect(),
             Step::Design => Design::ALL

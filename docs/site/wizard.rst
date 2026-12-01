@@ -8,9 +8,13 @@ cannot also be chosen by hand in the Statistics panel. Open it with **Assistant 
 Analysis wizard**, or with the *Analysis wizard* button at the top of the
 Statistics panel.
 
-Every choice is always shown. A choice that the loaded data cannot support
-is greyed and says why (for example, "No metadata field holds a number"),
-so that the wizard also shows what a data set would need for an analysis.
+A choice that the loaded data cannot support is greyed and says why (for
+example, "No metadata field holds a number"), so that the wizard also shows
+what a data set would need for an analysis. A question that can never be
+asked of the comparison chosen is left out: "Which features rise or fall
+with the variable?" is offered only for samples along a measured variable,
+"Which features differ?" only for samples or groups, and "Which features
+occur together?" not for two samples.
 Each choice has a small drawing of what it means and an **i** button with
 a longer explanation and an example: pointing at it shows the explanation,
 and clicking it shows it above the choices until closed.
@@ -18,9 +22,9 @@ and clicking it shows it above the choices until closed.
 .. figure:: images/gui_wizard_question.png
    :width: 100%
 
-   The second question, for the enterotype example. Two questions are
-   greyed: the samples have no measured variable, and the profile holds
-   proportions rather than counts of sequences.
+   The second question, for the groups of the enterotype example. One
+   question is greyed: the profile holds proportions rather than counts of
+   sequences.
 
 The questions
 -------------
@@ -31,8 +35,8 @@ The questions
    * *Two groups*: several samples of each of two conditions.
    * *Multiple groups*: several samples of each of three or more
      conditions.
-   * *Samples along a measured variable*: each sample has a number (pH,
-     age, depth) in the metadata.
+   * *Samples along a measured variable*: each sample has an associated
+     measurement (pH, age, depth, dose) in the metadata.
 
    The **parent level** (what each feature's proportion is a proportion
    of), the **profile level** (the level of the hierarchy whose features
@@ -42,13 +46,25 @@ The questions
 
 2. **What is your research question?**
 
-   * *Which features differ?*
-   * *Which features rise or fall with the variable?*
-   * *Which features occur together?*
-   * *Do the communities differ as a whole?*
-   * *Does diversity differ?*
-   * *What are the samples made of?* (a description, with no test)
-   * *Were the samples sequenced deeply enough?*
+   The questions that lead to a statistical test begin "Identify"; those
+   that lead to plots alone begin "Explore".
+
+   * *Which features differ?* Identify taxa or functions that are more
+     abundant in one sample or group than in another.
+   * *Which features rise or fall with the variable?* Identify features
+     that become more or less abundant as the measurement increases (only
+     for samples along a measured variable).
+   * *Which features occur together?* Explore which features tend to be
+     abundant in the same samples, and which avoid each other.
+   * *Do the communities differ as a whole?* Identify whether the samples
+     differ in overall composition, taking all features together.
+   * *Does diversity differ?* Identify whether the samples differ in how
+     many features they hold, and in how evenly abundant those features
+     are.
+   * *What are the samples made of?* Explore what each sample contains,
+     with plots and no test.
+   * *Were the samples sequenced deeply enough?* Explore whether sequencing
+     the samples further would have found more features.
 
    Three questions about groups go on to the design (question 3), since
    their tests depend on it: which features differ, whether the communities
