@@ -23,6 +23,17 @@ impl SampleEffectSize {
         }
     }
 
+    /// The name shown in menus and lists. STAMP v2's name, which
+    /// [`SampleEffectSize::name`] keeps for the headings of saved tables and for
+    /// reading v2's files, except that "Difference between proportions" is
+    /// shortened to "Difference in proportions".
+    pub fn label(self) -> &'static str {
+        match self {
+            SampleEffectSize::DiffBetweenProp => "Difference in proportions",
+            other => other.name(),
+        }
+    }
+
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|e| e.name() == name)
     }
@@ -100,6 +111,17 @@ impl GroupEffectSize {
         match self {
             GroupEffectSize::DiffBetweenProp => "Difference between proportions",
             GroupEffectSize::RatioProportions => "Ratio of proportions",
+        }
+    }
+
+    /// The name shown in menus and lists. STAMP v2's name, which
+    /// [`GroupEffectSize::name`] keeps for the headings of saved tables and for
+    /// reading v2's files, except that "Difference between proportions" is
+    /// shortened to "Difference in proportions".
+    pub fn label(self) -> &'static str {
+        match self {
+            GroupEffectSize::DiffBetweenProp => "Difference in proportions",
+            other => other.name(),
         }
     }
 

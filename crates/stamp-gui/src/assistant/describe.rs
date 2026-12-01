@@ -223,7 +223,16 @@ pub fn session(app: &StampApp) -> String {
         match s.community_outcome(app.mode) {
             Some(Ok(results)) => {
                 for line in crate::app::community_summary_lines(results) {
-                    let _ = writeln!(out, "- {line}");
+                    // The measures of diversity are items of the test
+                    // named on the line before them.
+                    match line.strip_prefix('\u{2022}') {
+                        Some(item) => {
+                            let _ = writeln!(out, "  -{item}");
+                        }
+                        None => {
+                            let _ = writeln!(out, "- {line}");
+                        }
+                    }
                 }
             }
             Some(Err(message)) => {

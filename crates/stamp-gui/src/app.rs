@@ -668,6 +668,32 @@ fn section(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(4.0);
 }
 
+/// A part of a section that folds away, under a bold heading: the arrow
+/// or the heading folds and unfolds it. Open to begin with.
+fn sub_panel(ui: &mut egui::Ui, id: &str, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    use egui::collapsing_header::{paint_default_icon, CollapsingState};
+    let id = ui.make_persistent_id(id);
+    let mut state = CollapsingState::load_with_default_open(ui.ctx(), id, true);
+    let header = ui.horizontal(|ui| {
+        state.show_toggle_button(ui, paint_default_icon);
+        // The interface font has no bold: the heading is drawn twice, a
+        // fraction of a point apart, which thickens its strokes.
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let color = ui.visuals().strong_text_color();
+        let galley = ui.painter().layout_no_wrap(title.to_string(), font, color);
+        let (rect, heading) = ui.allocate_exact_size(galley.size(), egui::Sense::click());
+        ui.painter().galley(rect.min, galley.clone(), color);
+        ui.painter()
+            .galley(rect.min + egui::vec2(0.6, 0.0), galley, color);
+        heading.clicked()
+    });
+    // The arrow folds and unfolds by itself; so does the heading.
+    if header.inner {
+        state.toggle(ui);
+    }
+    state.show_body_indented(&header.response, ui, add);
+}
+
 /// A sequence-count filter as the user set it: whether it is on, its kind
 /// (an index into the kinds offered) and its one or two thresholds.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -3173,7 +3199,7 @@ impl StampApp {
         match mode {
             Mode::TwoSamples => SampleTest::ALL
                 .iter()
-                .map(|t| t.name().to_string())
+                .map(|t| t.label().to_string())
                 .collect(),
             Mode::TwoGroups => names(test_options(
                 &GroupTest::ALL,
@@ -5382,10 +5408,9 @@ impl StampApp {
             // Which features are kept, in a part of its own that folds
             // away: the filters act on the results of the tests above.
             ui.add_space(4.0);
-            egui::CollapsingHeader::new(RichText::new("Filters").strong())
-                .id_salt("feature-filters")
-                .default_open(true)
-                .show(ui, |ui| self.filtering_section(ui));
+            sub_panel(ui, "feature-filters", "Filters", |ui| {
+                self.filtering_section(ui)
+            });
             if self.session.tree.is_some() {
                 ui.add_space(2.0);
                 if ui
@@ -5889,10 +5914,8 @@ impl StampApp {
         // The main results, in a part of their own that folds away: with
         // several fields adjusted for they run to many lines. The
         // Community table lists every test in full.
-        egui::CollapsingHeader::new(RichText::new("Results").strong())
-            .id_salt("community-results")
-            .default_open(true)
-            .show(ui, |ui| match self.session.community_outcome(mode) {
+        sub_panel(ui, "community-results", "Results", |ui| {
+            match self.session.community_outcome(mode) {
                 None if self.session.community_progress(mode).is_some() => {
                     ui.horizontal(|ui| {
                         ui.add(egui::Spinner::new());
@@ -5914,10 +5937,21 @@ impl StampApp {
                 Some(Ok(results)) => {
                     let results = Arc::clone(results);
                     for line in community_summary_lines(&results) {
-                        ui.label(line);
+                        if line.ends_with(':') {
+                            // The name of the diversity test, set apart
+                            // from the tests of composition above it.
+                            ui.add_space(6.0);
+                            ui.label(line);
+                        } else if line.starts_with('\u{2022}') {
+                            // Indented beneath the name of its test.
+                            ui.label(format!("   {line}"));
+                        } else {
+                            ui.label(line);
+                        }
                     }
                 }
-            });
+            }
+        });
         ui.add_space(2.0);
         if ui
             .button(icons::label(icons::TABLE, "Community table"))
@@ -6170,8 +6204,8 @@ impl StampApp {
                         rerun |= row(ui, "Statistical test:", |ui| {
                             // The preferred tests first; below the line, those
                             // kept for compatibility with STAMP v2.
-                            let preferred = named(&SampleTest::PREFERRED, SampleTest::name);
-                            let others = named(&SampleTest::OTHERS, SampleTest::name);
+                            let preferred = named(&SampleTest::PREFERRED, SampleTest::label);
+                            let others = named(&SampleTest::OTHERS, SampleTest::label);
                             choose_grouped(
                                 ui,
                                 "sample-test",
@@ -6536,7 +6570,7 @@ impl StampApp {
             | match mode {
                 Mode::TwoSamples => {
                     let measures: Vec<&str> =
-                        SampleEffectSize::ALL.iter().map(|m| m.name()).collect();
+                        SampleEffectSize::ALL.iter().map(|m| m.label()).collect();
                     filter.show(
                         ui,
                         "samples",
@@ -6549,7 +6583,7 @@ impl StampApp {
                 }
                 Mode::TwoGroups => {
                     let measures: Vec<&str> =
-                        GroupEffectSize::ALL.iter().map(|m| m.name()).collect();
+                        GroupEffectSize::ALL.iter().map(|m| m.label()).collect();
                     filter.show(
                         ui,
                         "groups",
@@ -7923,11 +7957,17 @@ pub(crate) fn community_summary_lines(results: &CommunityResults) -> Vec<String>
             });
         }
     }
+    // The measures of diversity under the name of the test that compared
+    // them (a line ending in a colon), each as an item beneath it.
+    let mut heading: Option<&str> = None;
     for test in &results.diversity {
         if !test.p_value.is_nan() {
-            // The test is named by the control above these lines.
+            if heading != Some(test.test.as_str()) {
+                heading = Some(test.test.as_str());
+                lines.push(format!("{}:", test.test));
+            }
             lines.push(format!(
-                "{}: p = {}",
+                "\u{2022} {}: p = {}",
                 test.metric.name(),
                 format_p_value(test.p_value, -15)
             ));

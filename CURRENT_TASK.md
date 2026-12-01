@@ -6,7 +6,14 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-02).** Committed and pushed: the filters are a "Filters"
+**Idle (2026-12-02).** Committed and pushed: "Difference in proportions" in the
+test and effect size lists (`label()` beside `name()`, which keeps v2's
+wording for saved tables; CHANGES #90); the Filters and Results headings
+are bold (`sub_panel` in app.rs, drawn twice). The diversity results are
+listed as items under the name of their test, set apart from the tests
+of composition (`community_summary_lines`).
+
+Before that, committed and pushed: the filters are a "Filters"
 sub-panel of Feature statistics (the top-level Feature filters section is
 gone); docs, NEW_FEATURES and CHANGES #89 follow.
 

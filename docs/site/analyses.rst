@@ -255,9 +255,9 @@ Effect size filters
    a feature that fails either one, *both filters (AND)* removes it only if
    it fails both. The measures are:
 
-   * two samples: difference between proportions (in percentage points),
+   * two samples: difference in proportions (in percentage points),
      ratio of proportions, odds ratio;
-   * two groups: difference between proportions (of the group means), ratio
+   * two groups: difference in proportions (of the group means), ratio
      of proportions;
    * multiple groups: eta-squared (starts at 0.8);
    * correlation: the size of the correlation, whatever its sign (starts at

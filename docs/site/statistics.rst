@@ -226,8 +226,8 @@ Chi-square test, Chi-square test (w/ Yates')
    The classic test of a 2×2 table, with the same kind of approximation as
    the G-test, and very similar results. Two-sided only.
 
-Difference between proportions
-   A z-test on the difference between the two proportions, using the
+Difference in proportions
+   (STAMP v2's "Difference between proportions".) A z-test on the difference between the two proportions, using the
    pooled proportion. Its two-sided p-value is that of the chi-square test
    (without Yates' correction); it also gives a one-sided p-value.
 

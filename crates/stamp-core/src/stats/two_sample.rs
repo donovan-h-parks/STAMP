@@ -96,6 +96,17 @@ impl SampleTest {
         }
     }
 
+    /// The name shown in menus and lists. STAMP v2's name, which
+    /// [`SampleTest::name`] keeps for the headings of saved tables and for
+    /// reading v2's files, except that "Difference between proportions" is
+    /// shortened to "Difference in proportions".
+    pub fn label(self) -> &'static str {
+        match self {
+            SampleTest::DiffBetweenProp => "Difference in proportions",
+            other => other.name(),
+        }
+    }
+
     pub fn from_name(name: &str) -> Option<SampleTest> {
         Self::ALL.into_iter().find(|t| t.name() == name)
     }
