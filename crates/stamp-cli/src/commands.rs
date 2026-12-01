@@ -813,7 +813,7 @@ fn two_samples(args: TwoSamplesArgs) -> CliResult {
             )?,
             other => return Err(unavailable(other, "two samples")),
         };
-        write_figure(path, &figure, plot.plot_dpi)?;
+        write_figure(path, &figure, plot)?;
     }
     let table = sample_table(&profile, &results, rows);
     write_table(args.profile.output.as_deref(), &table)
@@ -1185,7 +1185,7 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
             }
             other => return Err(unavailable(other, "two groups")),
         };
-        write_figure(path, &figure, plot.plot_dpi)?;
+        write_figure(path, &figure, plot)?;
     }
     write_streamed(args.profile.output.as_deref(), |out, progress| {
         write_group_table(out, &profile, &results, &rows, progress)
@@ -1674,7 +1674,7 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
             other => return Err(unavailable(other, "several groups")),
         };
         warn_of_repeated_colors(profile.group_names.len());
-        write_figure(path, &figure, plot.plot_dpi)?;
+        write_figure(path, &figure, plot)?;
     }
     write_streamed(args.profile.output.as_deref(), |out, progress| {
         write_multi_group_table(out, &profile, &results, &rows, progress)
@@ -1732,7 +1732,7 @@ fn post_hoc(args: PostHocArgs) -> CliResult {
                 false,
                 &error_bar_options(&args.plot),
             );
-            write_figure(path, &figure, args.plot.plot_dpi)?;
+            write_figure(path, &figure, &args.plot)?;
         }
         let table = post_hoc_table(feature, &result, args.coverage);
         match &mut combined {
@@ -2103,7 +2103,7 @@ fn correlation(args: CorrelationArgs) -> CliResult {
             }
             other => return Err(unavailable(other, "a correlation")),
         };
-        write_figure(path, &figure, plot.plot_dpi)?;
+        write_figure(path, &figure, plot)?;
     }
     write_streamed(args.profile.output.as_deref(), |out, progress| {
         write_correlation_table(out, &profile, &results, &rows, progress)
@@ -2600,7 +2600,7 @@ fn co_occurrence(args: CoOccurrenceArgs) -> CliResult {
         }
     };
     if let Some(path) = &args.plot.plot {
-        write_figure(path, &figure, args.plot.plot_dpi)?;
+        write_figure(path, &figure, &args.plot)?;
     }
     write_table(args.profile.output.as_deref(), &table)
 }
@@ -3180,7 +3180,7 @@ fn ancom(args: AncomArgs) -> CliResult {
             }
             other => return Err(unavailable(other, "the ancom command")),
         };
-        write_figure(path, &figure, args.plot.plot_dpi)?;
+        write_figure(path, &figure, &args.plot)?;
     }
     let table = ancom_table(&profile.profile, &result, profile.group_names.len());
     write_table(args.profile.output.as_deref(), &table)
@@ -3245,7 +3245,16 @@ fn error_bar_options(args: &PlotArgs) -> extended_error_bar::Options {
 }
 
 /// Save a figure in the format of the file's extension.
-fn write_figure(path: &Path, figure: &stamp_plot::Figure, dpi: f64) -> CliResult {
+fn write_figure(path: &Path, figure: &stamp_plot::Figure, plot: &PlotArgs) -> CliResult {
+    let dpi = plot.plot_dpi;
+    // On no page, if asked for.
+    let clear;
+    let figure = if plot.plot_transparent {
+        clear = figure.clone().without_background();
+        &clear
+    } else {
+        figure
+    };
     let format = Format::from_file_name(&path.to_string_lossy()).ok_or_else(|| {
         format!(
             "cannot tell the image format of {}: use a .png, .svg or .pdf extension",

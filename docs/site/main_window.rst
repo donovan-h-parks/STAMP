@@ -96,6 +96,11 @@ Once a row has been clicked, the **Up** and **Down** arrow keys move to the
 row above or below, until you click elsewhere; the results table works the
 same way.
 
+The Feature table, the Results table and the ANCOM table go together: a
+feature clicked in any of them is selected in all three, and the other two
+scroll to its row. A table hidden behind another tab goes to the feature
+when it is next shown.
+
 Statistics (left, a tab)
 ------------------------
 
@@ -223,10 +228,10 @@ Tables
   the bottom of the window (its W, whether it is called different, and its
   effect size), and runs ANCOM if it has not been run (see
   :ref:`ancom-analysis`).
-* **View > Assistant** (desktop application) shows or hides the assistant
-  panel on the right of the window, with a tab for each assistant open
-  (OpenCode, Claude Code, Google Antigravity); see :doc:`assistant`. **View
-  > Assistant activity** lists every request an assistant has made of STAMP.
+* The assistant panel, on the right of the window with a tab for each
+  assistant open (OpenCode, Claude Code, Google Antigravity), is opened
+  from the **Assistant** menu; see :doc:`assistant`. **Assistant > Chat
+  activity** lists every request an assistant has made of STAMP.
 
 The tables along the bottom share the room as tabs: click a tab to bring
 its table to the front.
@@ -252,7 +257,7 @@ table*, the *Profile table*, the *Community table*, the *ANCOM table*,
 *Configure plot* and the *Assistant*.
 Each has a tab with its name. STAMP starts with *Profile and groups*,
 *Statistics* and *Configure plot* as tabs on the left, the *Feature table* on the right, and the
-*Metadata table*, *Results table*, *Profile table*, *Community table* and
+*Metadata table*, *Profile table*, *Results table*, *Community table* and
 *ANCOM table* as tabs along the bottom (shown when you choose them in the View menu); the *Assistant* appears on the right
 when you open an assistant.
 
@@ -267,7 +272,7 @@ when you open an assistant.
   another tab brings it to the front.
 * **Settings > Preferences > Restore window position defaults** puts every
   frame back where STAMP first put it, and floating windows (such as
-  Preferences and Assistant activity) back where they first open.
+  Preferences and Chat activity) back where they first open.
 
 STAMP remembers the arrangement from one run to the next.
 
@@ -317,7 +322,10 @@ Saving plots
 **File > Save plot as** saves the current plot:
 
 * **PNG**, a picture, at a resolution you choose (300 dots per inch suits
-  most journals);
+  most journals). Tick *Transparent background* to leave the page clear
+  instead of white, for a slide or poster with a background of its own:
+  the image is then transparent wherever nothing is drawn. STAMP remembers
+  the choice;
 * **SVG** or **PDF**, drawings whose text and shapes stay editable in
   programs such as Inkscape or Adobe Illustrator. The text of a PDF is real
   text in the plot's font, which is embedded, so it can be searched and
@@ -396,13 +404,31 @@ Settings are remembered between sessions.
 Keyboard shortcuts
 ------------------
 
-========================  =========================================
-Ctrl+O (Cmd+O on macOS)   Load profile file
-Ctrl+S                    Save the plot as a PNG image
-Ctrl+T                    Show or hide the results table
-Ctrl+M                    Show or hide the metadata table
-Ctrl+L                    Show or hide the profile and groups frame
-Ctrl+P                    Show or hide the statistics frame
-Ctrl+W                    Send the plot to a window of its own
-Ctrl+Q                    Exit
-========================  =========================================
+On a Mac, Cmd takes the place of Ctrl. Each shortcut is shown beside its
+menu item.
+
+================  ==========================================
+Ctrl+O            Load profile file
+Ctrl+M            Load metadata
+Ctrl+L            Load session
+Ctrl+S            Save session
+Ctrl+Q            Exit
+Ctrl+Z            Undo
+Ctrl+Shift+Z      Redo (also Ctrl+Y)
+Ctrl+Shift+G      Show or hide Profile and groups
+Ctrl+Shift+S      Show or hide Statistics
+Ctrl+Shift+E      Show or hide Configure plot
+Ctrl+Shift+F      Show or hide the Feature table
+Ctrl+Shift+M      Show or hide the Metadata table
+Ctrl+Shift+P      Show or hide the Profile table
+Ctrl+Shift+R      Show or hide the Results table
+Ctrl+Shift+C      Show or hide the Community table
+Ctrl+Shift+A      Show or hide the ANCOM table
+Ctrl+Shift+W      Send the plot to a window of its own
+Ctrl+P            Preferences
+Ctrl+W            Analysis wizard
+Ctrl+D            Documentation
+Ctrl+F            Forum
+================  ==========================================
+
+The keys go to the assistant instead while its panel is being typed in.

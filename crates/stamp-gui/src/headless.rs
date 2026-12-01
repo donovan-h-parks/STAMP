@@ -154,10 +154,20 @@ impl Renderer {
 
     /// Press and release a key while Ctrl (Command on macOS) is held, as for
     /// a keyboard shortcut.
-    pub fn press_shortcut(&mut self, key: egui::Key, mut ui: impl FnMut(&mut egui::Ui)) {
+    pub fn press_shortcut(&mut self, key: egui::Key, ui: impl FnMut(&mut egui::Ui)) {
+        self.press_keys(key, false, ui);
+    }
+
+    /// The same with Shift held too.
+    pub fn press_shift_shortcut(&mut self, key: egui::Key, ui: impl FnMut(&mut egui::Ui)) {
+        self.press_keys(key, true, ui);
+    }
+
+    fn press_keys(&mut self, key: egui::Key, shift: bool, mut ui: impl FnMut(&mut egui::Ui)) {
         let modifiers = egui::Modifiers {
             ctrl: true,
             command: true,
+            shift,
             ..Default::default()
         };
         let event = |pressed| egui::Event::Key {

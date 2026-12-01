@@ -25,7 +25,9 @@ use egui_tiles::{Container, Tile, TileId, Tiles, Tree};
 /// 4: the Profile table added, as a tab along the bottom.
 /// 5: the Community table added, as a tab along the bottom.
 /// 6: the ANCOM table added, as a tab along the bottom.
-pub const LAYOUT_VERSION: u32 = 6;
+/// 7: the tabs along the bottom in the order Metadata, Profile, Results,
+///    Community, ANCOM (the Profile table was after the Results table).
+pub const LAYOUT_VERSION: u32 = 7;
 
 /// The gap between frames, in points.
 const GAP: f32 = 2.0;
@@ -118,8 +120,8 @@ pub fn default_tree() -> Tree<Frame> {
         &mut tiles,
         &[
             Frame::Metadata,
-            Frame::Results,
             Frame::ProfileTable,
+            Frame::Results,
             Frame::Community,
             Frame::Ancom,
         ],

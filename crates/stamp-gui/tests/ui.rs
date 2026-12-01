@@ -1986,18 +1986,20 @@ fn shortcuts_plot_windows_and_remembered_settings() {
     let mut harness = Harness::enterotypes();
     harness.settle();
 
-    // Ctrl+M shows the metadata table and Ctrl+W sends the plot to a window.
+    // Ctrl+Shift+M shows the metadata table and Ctrl+Shift+W sends the plot
+    // to a window.
     let app = &mut harness.app;
     harness
         .renderer
-        .press_shortcut(egui::Key::M, |ui| app.draw(ui));
+        .press_shift_shortcut(egui::Key::M, |ui| app.draw(ui));
     harness.settle();
     let with_table = harness.app.saved();
     assert!(with_table.show_metadata_table);
     let app = &mut harness.app;
     harness
         .renderer
-        .press_shortcut(egui::Key::W, |ui| app.draw(ui));
+        .press_shift_shortcut(egui::Key::W, |ui| app.draw(ui));
+    assert!(!harness.app.wizard_shown(), "Ctrl+Shift+W is not Ctrl+W");
     harness.app.send_plot_to_window();
     harness.settle();
     assert_eq!(harness.app.plot_window_count(), 2);
@@ -6462,4 +6464,176 @@ fn a_session_keeps_the_design_and_the_sample_filter() {
     assert_eq!(session.unclassified, stamp_core::Unclassified::Remove);
     assert_eq!(session.sample_filter(), filter);
     assert_eq!(other.app.figure(), &figure);
+}
+
+/// No two keyboard shortcuts are the same, and each does what its menu
+/// item does.
+#[test]
+fn keyboard_shortcuts_are_distinct_and_do_what_their_menu_items_do() {
+    use stamp_gui::app::shortcut;
+    use stamp_gui::layout::Frame;
+    for (index, (first, what)) in shortcut::ALL.iter().enumerate() {
+        for (second, other) in &shortcut::ALL[index + 1..] {
+            assert_ne!(first, second, "{what} and {other} share a shortcut");
+        }
+    }
+    // Those with Shift are looked for before those without.
+    let first_plain = shortcut::ALL
+        .iter()
+        .position(|(s, _)| !s.modifiers.shift)
+        .unwrap();
+    assert!(shortcut::ALL[first_plain..]
+        .iter()
+        .all(|(s, _)| !s.modifiers.shift));
+
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    // Each frame of the View menu, with Ctrl+Shift and its letter.
+    for (key, frame) in [
+        (egui::Key::G, Frame::Profile),
+        (egui::Key::S, Frame::Statistics),
+        (egui::Key::E, Frame::ConfigurePlot),
+        (egui::Key::F, Frame::Features),
+        (egui::Key::M, Frame::Metadata),
+        (egui::Key::P, Frame::ProfileTable),
+        (egui::Key::R, Frame::Results),
+        (egui::Key::C, Frame::Community),
+        (egui::Key::A, Frame::Ancom),
+    ] {
+        let shown = harness.app.frame_shown(frame);
+        let app = &mut harness.app;
+        harness
+            .renderer
+            .press_shift_shortcut(key, |ui| app.draw(ui));
+        harness.settle();
+        // As its item of the View menu: a frame behind another tab comes
+        // to the front; otherwise it is shown or hidden.
+        let front = stamp_gui::layout::is_in_front(harness.app.layout(), frame);
+        assert!(
+            harness.app.frame_shown(frame) != shown || front,
+            "{frame:?}"
+        );
+        // Nothing that shares the letter without Shift happened.
+        assert!(!harness.app.preferences_shown(), "{frame:?}");
+        assert!(!harness.app.wizard_shown(), "{frame:?}");
+    }
+    // Ctrl+P is Preferences and Ctrl+W the wizard; no frame changes.
+    let frames = |app: &StampApp| {
+        [Frame::ProfileTable, Frame::Statistics, Frame::Features].map(|f| app.frame_shown(f))
+    };
+    let before = frames(&harness.app);
+    let app = &mut harness.app;
+    harness
+        .renderer
+        .press_shortcut(egui::Key::P, |ui| app.draw(ui));
+    assert!(harness.app.preferences_shown());
+    let app = &mut harness.app;
+    harness
+        .renderer
+        .press_shortcut(egui::Key::W, |ui| app.draw(ui));
+    assert!(harness.app.wizard_shown());
+    assert_eq!(harness.app.plot_window_count(), 0);
+    assert_eq!(frames(&harness.app), before);
+    // Ctrl+S saves the session (it saved the plot as a PNG image); the
+    // keys that open a file dialog are not pressed here.
+    let named = |shortcut: &egui::KeyboardShortcut| {
+        shortcut::ALL
+            .iter()
+            .find(|(s, _)| s == shortcut)
+            .map(|(_, what)| *what)
+    };
+    let plain = |key| egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, key);
+    assert_eq!(named(&plain(egui::Key::S)), Some("Save session"));
+    assert_eq!(named(&plain(egui::Key::L)), Some("Load session"));
+    assert_eq!(named(&plain(egui::Key::M)), Some("Load metadata"));
+    assert_eq!(named(&plain(egui::Key::D)), Some("Documentation"));
+    assert_eq!(named(&plain(egui::Key::F)), Some("Forum"));
+}
+
+/// The Feature table, the Results table and the ANCOM table go together:
+/// a feature clicked in one is selected in all three, and the other two
+/// scroll to it.
+#[test]
+fn a_feature_clicked_in_one_table_is_shown_in_the_others() {
+    use stamp_gui::app::{ANCOM_TABLE, FEATURE_TABLE, RESULTS_TABLE};
+    use stamp_gui::layout::Frame;
+    let mut harness = Harness::new();
+    harness
+        .app
+        .load_example_data(stamp_gui::app::Example::GlacierFedStreams);
+    harness.settle();
+    let selected = |harness: &Harness| harness.app.session.selected_feature.clone();
+    // A table scrolls to a row over several frames.
+    let scrolled = |harness: &mut Harness| {
+        harness.settle();
+        let app = &mut harness.app;
+        harness.renderer.run(90, |ui| app.draw(ui));
+    };
+    // Far more rows than either table shows at once.
+    let features = harness.app.feature_table();
+    assert!(features.len() > 100);
+
+    // A feature chosen elsewhere: every table has to go to it; those shown
+    // do so at once, the ANCOM table when it is next shown.
+    let last = features.last().unwrap().feature.clone();
+    harness.app.select_feature(&last);
+    assert_eq!(harness.app.tables_to_scroll(), [true; 3]);
+    scrolled(&mut harness);
+    let waiting = harness.app.tables_to_scroll();
+    assert!(!waiting[FEATURE_TABLE] && !waiting[RESULTS_TABLE] && waiting[ANCOM_TABLE]);
+    harness.screenshot("linked_tables_selected");
+
+    // Clicked in the Feature table: the Results table goes to it, and the
+    // Feature table stays where it is.
+    let table = frame_rect(&harness, Frame::Features);
+    let row = egui::pos2(table.min.x + 40.0, table.min.y + 97.0);
+    let app = &mut harness.app;
+    harness.renderer.click(row, |ui| app.draw(ui));
+    let in_feature_table = selected(&harness).expect("a row was clicked");
+    assert_ne!(in_feature_table, last);
+    scrolled(&mut harness);
+    assert!(!harness.app.tables_to_scroll()[RESULTS_TABLE]);
+    let after_feature_click = harness.screenshot("linked_tables_feature_click");
+
+    // Clicked in the Results table: the Feature table goes to it.
+    let results = frame_rect(&harness, Frame::Results);
+    let row = egui::pos2(results.min.x + 40.0, results.min.y + 140.0);
+    let app = &mut harness.app;
+    harness.renderer.click(row, |ui| app.draw(ui));
+    let in_results_table = selected(&harness).expect("a row was clicked");
+    assert_ne!(in_results_table, in_feature_table);
+    scrolled(&mut harness);
+    assert!(!harness.app.tables_to_scroll()[FEATURE_TABLE]);
+    let after_results_click = harness.screenshot("linked_tables_results_click");
+    // The Feature table moved: its part of the window is not as it was.
+    let differs = |a: &Image, b: &Image, rect: egui::Rect| {
+        (rect.min.y as usize..rect.max.y as usize).any(|y| {
+            (rect.min.x as usize..rect.max.x as usize).any(|x| a.pixel(x, y) != b.pixel(x, y))
+        })
+    };
+    assert!(differs(&after_feature_click, &after_results_click, table));
+
+    // The ANCOM table, once it is there, goes to the feature too, and a
+    // row clicked in it is selected in the others.
+    harness.app.request_ancom();
+    harness.app.open_frame(Frame::Ancom);
+    scrolled(&mut harness);
+    assert!(harness.app.ancom_table().is_some());
+    assert_eq!(harness.app.tables_to_scroll(), [false; 3]);
+    let ancom = frame_rect(&harness, Frame::Ancom);
+    let row = egui::pos2(ancom.min.x + 40.0, ancom.min.y + 100.0);
+    let app = &mut harness.app;
+    harness.renderer.click(row, |ui| app.draw(ui));
+    let in_ancom_table = selected(&harness).expect("a row was clicked");
+    assert_ne!(in_ancom_table, in_results_table);
+    scrolled(&mut harness);
+    // The Feature table has gone to it; the Results table, behind the
+    // ANCOM table's tab, will when it is next shown.
+    let waiting = harness.app.tables_to_scroll();
+    assert!(!waiting[FEATURE_TABLE] && !waiting[ANCOM_TABLE] && waiting[RESULTS_TABLE]);
+    harness.screenshot("linked_tables_ancom_click");
+    harness.app.open_frame(Frame::Results);
+    scrolled(&mut harness);
+    assert_eq!(harness.app.tables_to_scroll(), [false; 3]);
+    assert_eq!(selected(&harness), Some(in_ancom_table));
 }

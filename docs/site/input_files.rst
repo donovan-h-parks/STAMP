@@ -126,7 +126,12 @@ Other formats
 
 **File > Load profile file** also opens these formats directly, converting
 them as they are read. STAMP tells the formats apart by their contents, not
-by the file extension:
+by the file extension. The dialog starts by showing the files of every
+format (*All profile files*); its list of file types narrows what is shown
+to one format, such as *STAMP profile (\*.spf, \*.spf.gz)* or *BIOM table
+(\*.biom, \*.biom.gz)*, or widens it to *All files*. The choice only
+changes which files are listed: a file opens the same way under any of
+them.
 
 .. list-table::
    :header-rows: 1

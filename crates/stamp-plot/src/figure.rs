@@ -229,6 +229,20 @@ pub struct Figure {
 }
 
 impl Figure {
+    /// The same figure on no background: an image of it is transparent
+    /// wherever nothing is drawn (the plot areas, legends and labels keep
+    /// their own colours).
+    pub fn without_background(mut self) -> Figure {
+        self.background.a = 0;
+        self
+    }
+
+    /// Whether the figure has a background (see
+    /// [`Figure::without_background`]).
+    pub fn has_background(&self) -> bool {
+        self.background.a != 0
+    }
+
     /// Replace colours throughout the figure. `map` is given each colour
     /// and whether it is the fill of a shape (as opposed to a line, an
     /// outline or text), and returns the colour to use instead.

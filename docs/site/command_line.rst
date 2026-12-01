@@ -522,6 +522,10 @@ features left after the filters.
    Size in inches.
 ``--plot-dpi``
    Resolution of PNG files (default 300).
+``--plot-transparent``
+   Leave the page of the plot clear instead of white: a PNG image is then
+   transparent wherever nothing is drawn, and an SVG or PDF has no
+   background.
 ``--plot-sort-by``
    ``p-values``, ``effect-sizes`` or ``feature-labels``.
 ``--plot-legend``

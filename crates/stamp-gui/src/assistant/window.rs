@@ -9,8 +9,10 @@ use crate::StampApp;
 
 /// The Assistant menu.
 pub(crate) fn menu(app: &mut StampApp, ui: &mut egui::Ui) {
+    let wizard = egui::Button::new(icons::label(icons::SLIDERS, "Analysis wizard..."))
+        .shortcut_text(ui.ctx().format_shortcut(&crate::app::shortcut::WIZARD));
     if ui
-        .button(icons::label(icons::SLIDERS, "Analysis wizard..."))
+        .add(wizard)
         .on_hover_text("A few questions that lead to the test and plots for your data")
         .clicked()
     {
@@ -35,6 +37,16 @@ pub(crate) fn menu(app: &mut StampApp, ui: &mut egui::Ui) {
         {
             show_agent(app, ui.ctx(), agent);
         }
+    }
+    ui.separator();
+    let activity = egui::Button::new(icons::label(icons::PULSE, "Chat activity"))
+        .selected(app.assistant.show_window);
+    if ui
+        .add(activity)
+        .on_hover_text("Every request the assistant has made of STAMP")
+        .clicked()
+    {
+        app.assistant.show_window = !app.assistant.show_window;
     }
     if ui
         .add_enabled(
@@ -381,7 +393,7 @@ fn activity_window(app: &mut StampApp, ctx: &egui::Context) {
     let mut open = app.assistant.show_window;
     let mut stop = false;
     let mut reopen = false;
-    egui::Window::new("Assistant activity")
+    egui::Window::new("Chat activity")
         .open(&mut open)
         .default_size([520.0, 360.0])
         .show(ctx, |ui| {

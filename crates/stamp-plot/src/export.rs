@@ -110,6 +110,31 @@ mod tests {
         figure
     }
 
+    /// The corner pixel of a PNG image, as red, green, blue and alpha.
+    fn corner(png: &[u8]) -> [u8; 4] {
+        let pixmap = resvg::tiny_skia::Pixmap::decode_png(png).unwrap();
+        let pixel = pixmap.pixel(pixmap.width() - 1, 0).unwrap();
+        [pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()]
+    }
+
+    #[test]
+    fn a_figure_without_a_background_is_transparent_where_nothing_is_drawn() {
+        let white = to_png(&sample(), 72.0).unwrap();
+        assert_eq!(corner(&white), [255, 255, 255, 255]);
+        let clear = sample().without_background();
+        assert!(!clear.has_background());
+        let png = to_png(&clear, 72.0).unwrap();
+        assert_eq!(corner(&png)[3], 0, "nothing drawn there");
+        // What is drawn is as it was: the red square at the left.
+        let pixmap = resvg::tiny_skia::Pixmap::decode_png(&png).unwrap();
+        let red = pixmap.pixel(5, 5).unwrap();
+        assert_eq!((red.red(), red.green(), red.alpha()), (255, 0, 255));
+        // The drawings have no background either.
+        assert!(to_svg(&sample()).contains("<rect width=\"72\" height=\"36\" fill=\"#ffffff\"/>"));
+        assert!(!to_svg(&clear).contains("<rect width=\"72\" height=\"36\""));
+        assert!(to_pdf(&clear).unwrap().len() < to_pdf(&sample()).unwrap().len());
+    }
+
     #[test]
     fn formats_from_file_names() {
         assert_eq!(Format::from_file_name("plot.SVG"), Some(Format::Svg));

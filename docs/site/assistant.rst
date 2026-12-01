@@ -68,7 +68,7 @@ Sharing stops when you choose **Assistant > Stop sharing** (see
 your own computer (address 127.0.0.1), and only answers requests that carry a
 password made afresh each time sharing starts; requests from web pages are
 refused. The password is written to the assistant's settings in STAMP's
-assistant folder, readable only by you. **View > Assistant activity** lists
+assistant folder, readable only by you. **Assistant > Chat activity** lists
 every request the assistant has made.
 
 Claude Code
@@ -366,8 +366,8 @@ Seeing what was shared
 ~~~~~~~~~~~~~~~~~~~~~~
 
 The status bar says *Sharing with assistant* while STAMP is sharing, and
-*Assistant connected* once the assistant has connected. **View >
-Assistant activity** lists every request the assistant has made and the
+*Assistant connected* once the assistant has connected. **Assistant >
+Chat activity** lists every request the assistant has made and the
 first line of each answer, latest first. What the assistant can read, and
 where it is sent, is described in :ref:`what-is-shared`.
 

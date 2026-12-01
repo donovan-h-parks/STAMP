@@ -293,6 +293,10 @@ pub struct PlotArgs {
     /// Resolution of a PNG plot, in dots per inch
     #[arg(long, default_value_t = 300.0, value_name = "DPI")]
     pub plot_dpi: f64,
+    /// Leave the page of the plot clear instead of white (a PNG image is
+    /// then transparent wherever nothing is drawn)
+    #[arg(long)]
+    pub plot_transparent: bool,
     /// Width of the plot, in inches
     #[arg(long, default_value_t = 7.0, value_name = "INCHES")]
     pub plot_width: f64,

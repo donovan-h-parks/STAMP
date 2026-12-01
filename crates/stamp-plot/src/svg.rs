@@ -91,11 +91,13 @@ pub fn to_svg(figure: &Figure) -> String {
 /// The background and shapes of a figure, and the closing tag.
 fn write_body(figure: &Figure, out: &mut String) {
     let (w, h) = (n(figure.width), n(figure.height));
-    let _ = writeln!(
-        out,
-        "<rect width=\"{w}\" height=\"{h}\" fill=\"{}\"/>",
-        figure.background.to_hex()
-    );
+    if figure.has_background() {
+        let _ = writeln!(
+            out,
+            "<rect width=\"{w}\" height=\"{h}\" fill=\"{}\"/>",
+            figure.background.to_hex()
+        );
+    }
 
     for shape in &figure.shapes {
         match shape {

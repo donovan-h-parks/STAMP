@@ -30,12 +30,12 @@ Add an entry here whenever a feature is added that v2 did not have.
   results, samples and plot, show any plot, change plot options and the
   analysis, and undo; STAMP answers changes once the analysis and plot have
   caught up. Every change can be undone from the status bar; View >
-  Assistant activity lists every request. Opening an assistant that is not
+  Chat activity lists every request. Opening an assistant that is not
   installed installs it with its maker's installer. What is shared, and
   with whom, is in the documentation (`assistant.rst`, "What is shared")
   rather than in a dialog before opening. **Claude
   Code runs inside STAMP**, in the assistant panel on the right of the
-  window (View > Assistant): a terminal built on
+  window (opened from the Assistant menu): a terminal built on
   `alacritty_terminal` (ConPTY on Windows) drawn with egui
   (`assistant/terminal.rs`), with keys, paste, Ctrl+C, mouse selection,
   a scroll bar, and the mouse wheel scrolling the scrollback or, for
@@ -467,6 +467,29 @@ Add an entry here whenever a feature is added that v2 did not have.
   to the front when it is already shown behind another tab (they did so
   only when it was hidden; `StampApp::open_frame`). The Profile section
   has a Profile table button in the same way.
+- **Menus and tabs tidied**: the tables along the bottom start in the
+  order Metadata, Profile, Results, Community, ANCOM (`LAYOUT_VERSION` 7,
+  so a remembered arrangement is reset once); *View > Assistant* is gone
+  (the panel opens from the Assistant menu) and *View > Assistant
+  activity* is *Assistant > Chat activity*, in a section with *Stop
+  sharing*.
+- **PNG images on a transparent background**: *Transparent background* in
+  the Save plot as PNG window (remembered between runs), and
+  `--plot-transparent` on the command line, which also leaves the
+  background out of an SVG or PDF (`Figure::without_background`).
+- **The Feature, Results and ANCOM tables are linked**: a feature clicked
+  in any one is selected in all three and the others scroll to it (before,
+  only the Feature table followed the Results table).
+- **The Load profile file dialog lists each kind of file**: *All profile
+  files* (as before), then *STAMP profile (\*.spf, \*.spf.gz)*, *BIOM
+  table*, *mothur taxonomy* and one for each profiler, then *All files*
+  (`platform::profile_filters`).
+- **More keyboard shortcuts**, rearranged: Ctrl with a letter for files
+  and settings (Ctrl+M Load metadata, Ctrl+L Load session, Ctrl+S Save
+  session, Ctrl+P Preferences, Ctrl+W Analysis wizard, Ctrl+D
+  Documentation, Ctrl+F Forum) and Ctrl+Shift with a letter for each frame
+  of the View menu (G, S, E, F, M, P, R, C, A) and Send plot to window
+  (W). See *Keyboard shortcuts* in the user guide.
 - **Sessions**: *File > Save session* writes the profile, the metadata and
   the whole state of the window (analysis, design, filters, plots and
   their options, selected feature, group colours and order, frames,

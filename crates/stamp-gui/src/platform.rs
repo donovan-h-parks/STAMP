@@ -270,7 +270,7 @@ fn perform(request: Request) -> Result<Option<Event>, String> {
         Request::OpenProfile => {
             // Several files can be chosen: profilers usually write one file
             // per sample.
-            let files = open("Load profile file", &PROFILE_EXTENSIONS, true)?;
+            let files = open_filtered("Load profile file", &profile_filters(), true)?;
             Ok((!files.is_empty()).then_some(Event::Profile(files)))
         }
         Request::OpenProfileDirectory => {
@@ -279,11 +279,13 @@ fn perform(request: Request) -> Result<Option<Event>, String> {
         Request::OpenMetadata => Ok(open("Load metadata", &METADATA_EXTENSIONS, false)?
             .pop()
             .map(Event::Metadata)),
-        Request::OpenSession => Ok(
-            open("Load session", &[crate::session_file::EXTENSION], false)?
+        Request::OpenSession => {
+            let extensions = vec![crate::session_file::EXTENSION.to_string()];
+            let filters = [(SESSION_FILTER.to_string(), extensions)];
+            Ok(open_filtered("Load session", &filters, false)?
                 .pop()
-                .map(Event::Session),
-        ),
+                .map(Event::Session))
+        }
         Request::OpenAuxiliary(which) => {
             let (title, extensions): (&str, &[&str]) = match which {
                 Auxiliary::MothurGroups => ("mothur groups file", &["groups", "gz"]),
@@ -338,11 +340,83 @@ fn read(path: &std::path::Path) -> Result<OpenedFile, String> {
     OpenedFile::new(name, bytes)
 }
 
+/// What a session file is called in the dialogs that load and save one.
+pub const SESSION_FILTER: &str = "STAMP session file (*.stm)";
+
+/// The kinds of profile that Load profile file opens, each with the
+/// extensions its files usually have (the kind is told from a file's
+/// contents, so any of them opens under any choice).
+const PROFILE_KINDS: [(&str, &[&str]); 11] = [
+    ("STAMP profile", &["spf", "spf.gz"]),
+    ("BIOM table", &["biom", "biom.gz"]),
+    ("mothur taxonomy", &["taxonomy", "taxonomy.gz"]),
+    ("SingleM profile", &["tsv", "tsv.gz", "txt"]),
+    ("Sandpiper profile", &["json", "json.gz"]),
+    ("mOTUs profile", &["motus", "relab", "tsv", "txt"]),
+    ("MetaPhlAn profile", &["txt", "tsv", "tsv.gz"]),
+    (
+        "Kraken report",
+        &["kreport", "k2report", "kreport2", "report", "mpa", "txt"],
+    ),
+    ("Bracken table", &["bracken", "kreport", "txt"]),
+    ("HUMAnN table", &["tsv", "tsv.gz"]),
+    ("PICRUSt2 table", &["tsv", "tsv.gz"]),
+];
+
+/// A choice of the "files of type" list of a file dialog: its name, and
+/// the extensions of the files it shows.
+pub type FileFilter = (String, Vec<String>);
+
+/// The choices of the Load profile file dialog: every kind of profile
+/// together, which is what the dialog opens with, then each kind on its
+/// own, named with its extensions ("BIOM table (*.biom, *.biom.gz)").
+/// [`open_filtered`] adds "All files" after them.
+pub fn profile_filters() -> Vec<FileFilter> {
+    let all = PROFILE_EXTENSIONS.iter().map(|e| e.to_string()).collect();
+    let mut filters = vec![("All profile files".to_string(), all)];
+    for (kind, extensions) in PROFILE_KINDS {
+        let patterns: Vec<String> = extensions.iter().map(|e| format!("*.{e}")).collect();
+        filters.push((
+            format!("{kind} ({})", patterns.join(", ")),
+            extensions.iter().map(|e| e.to_string()).collect(),
+        ));
+    }
+    filters
+}
+
+/// The extensions as the system's dialog takes them. A Mac's knows only
+/// the last part of an extension: "gz" for "spf.gz".
+fn dialog_extensions(extensions: &[String]) -> Vec<String> {
+    let mut result: Vec<String> = Vec::new();
+    for extension in extensions {
+        let extension = match extension.rsplit_once('.') {
+            Some((_, last)) if cfg!(target_os = "macos") => last.to_string(),
+            _ => extension.clone(),
+        };
+        if !result.contains(&extension) {
+            result.push(extension);
+        }
+    }
+    result
+}
+
 fn open(title: &str, extensions: &[&str], several: bool) -> Result<Vec<OpenedFile>, String> {
-    let dialog = rfd::FileDialog::new()
-        .set_title(title)
-        .add_filter(title, extensions)
-        .add_filter("All files", &["*"]);
+    let extensions = extensions.iter().map(|e| e.to_string()).collect();
+    open_filtered(title, &[(title.to_string(), extensions)], several)
+}
+
+/// Ask for a file, or several, with a list of the types to choose from,
+/// the first chosen to begin with; "All files" ends the list.
+fn open_filtered(
+    title: &str,
+    filters: &[FileFilter],
+    several: bool,
+) -> Result<Vec<OpenedFile>, String> {
+    let mut dialog = rfd::FileDialog::new().set_title(title);
+    for (name, extensions) in filters {
+        dialog = dialog.add_filter(name, &dialog_extensions(extensions));
+    }
+    let dialog = dialog.add_filter("All files", &["*"]);
     let paths = if several {
         dialog.pick_files().unwrap_or_default()
     } else {
@@ -402,10 +476,16 @@ pub fn read_directory(path: &std::path::Path) -> Result<ProfileDirectory, String
 /// if the user cancelled.
 fn save(default_name: &str, bytes: Vec<u8>) -> Result<Option<String>, String> {
     let extension = default_name.rsplit_once('.').map_or("", |(_, e)| e);
+    // A session is named as what it is; other files by their extension.
+    let (title, filter) = if extension == crate::session_file::EXTENSION {
+        ("Save session", SESSION_FILTER)
+    } else {
+        ("Save", extension)
+    };
     let Some(path) = rfd::FileDialog::new()
-        .set_title("Save")
+        .set_title(title)
         .set_file_name(default_name)
-        .add_filter(extension, &[extension])
+        .add_filter(filter, &[extension])
         .save_file()
     else {
         return Ok(None);
@@ -444,6 +524,42 @@ fn image(figure: &Figure, dpi: f64) -> Result<egui::ColorImage, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Load profile file dialog lists every kind of profile together,
+    /// then each kind with its extensions.
+    #[test]
+    fn the_profile_dialog_lists_each_kind_of_file() {
+        let filters = profile_filters();
+        assert_eq!(filters[0].0, "All profile files");
+        assert_eq!(filters[1].0, "STAMP profile (*.spf, *.spf.gz)");
+        assert_eq!(filters[2].0, "BIOM table (*.biom, *.biom.gz)");
+        assert_eq!(filters.len(), 1 + PROFILE_KINDS.len());
+        // No kind is listed twice, and none is without extensions.
+        for (index, (name, extensions)) in filters.iter().enumerate() {
+            assert!(!extensions.is_empty(), "{name}");
+            assert!(filters[index + 1..].iter().all(|(other, _)| other != name));
+        }
+        // Whatever a kind shows, the first choice shows too (a compressed
+        // file by its last extension).
+        let all = &filters[0].1;
+        for (name, extensions) in &filters[1..] {
+            for extension in extensions {
+                let last = extension.rsplit('.').next().unwrap();
+                assert!(
+                    all.iter().any(|e| e == extension || e == last),
+                    "{name}: {extension}"
+                );
+            }
+        }
+        assert!(SESSION_FILTER.contains(&format!("*.{}", crate::session_file::EXTENSION)));
+        let given = ["spf".to_string(), "spf.gz".to_string()];
+        let taken = dialog_extensions(&given);
+        if cfg!(target_os = "macos") {
+            assert_eq!(taken, ["spf", "gz"]);
+        } else {
+            assert_eq!(taken, given);
+        }
+    }
 
     fn file(name: &str, text: &str) -> OpenedFile {
         OpenedFile {

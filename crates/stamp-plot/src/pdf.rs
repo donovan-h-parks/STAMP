@@ -230,8 +230,10 @@ fn content_stream(figure: &Figure, face: &ttf_parser::Face<'_>, glyphs: &mut Gly
         a: 255,
         ..figure.background
     };
-    state.set_fill(&mut out, glyphs, background);
-    let _ = writeln!(out, "0 0 {} {} re f", num(figure.width), num(figure.height));
+    if figure.has_background() {
+        state.set_fill(&mut out, glyphs, background);
+        let _ = writeln!(out, "0 0 {} {} re f", num(figure.width), num(figure.height));
+    }
 
     for shape in &figure.shapes {
         match shape {

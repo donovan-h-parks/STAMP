@@ -957,24 +957,72 @@ const GROUP_COUNT_KINDS: [&str; 4] = [
 ];
 
 /// Keyboard shortcuts, as in STAMP v2.
-mod shortcut {
+/// The keyboard shortcuts. Each is Ctrl (Command on a Mac) with a letter;
+/// those of the View menu add Shift. No two are the same
+/// ([`shortcut::ALL`], checked by a test).
+pub mod shortcut {
     use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 
     const fn command(key: Key) -> KeyboardShortcut {
         KeyboardShortcut::new(Modifiers::COMMAND, key)
     }
+    const fn command_shift(key: Key) -> KeyboardShortcut {
+        KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), key)
+    }
+    // File
     pub const LOAD_PROFILE: KeyboardShortcut = command(Key::O);
-    pub const SAVE_PLOT: KeyboardShortcut = command(Key::S);
+    pub const LOAD_METADATA: KeyboardShortcut = command(Key::M);
+    pub const LOAD_SESSION: KeyboardShortcut = command(Key::L);
+    pub const SAVE_SESSION: KeyboardShortcut = command(Key::S);
     pub const EXIT: KeyboardShortcut = command(Key::Q);
-    pub const PLOT_WINDOW: KeyboardShortcut = command(Key::W);
-    pub const STATISTICS: KeyboardShortcut = command(Key::P);
-    pub const GROUPS: KeyboardShortcut = command(Key::L);
-    pub const METADATA: KeyboardShortcut = command(Key::M);
-    pub const RESULTS: KeyboardShortcut = command(Key::T);
+    // Edit
     pub const UNDO: KeyboardShortcut = command(Key::Z);
-    pub const REDO: KeyboardShortcut =
-        KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
+    pub const REDO: KeyboardShortcut = command_shift(Key::Z);
     pub const REDO_Y: KeyboardShortcut = command(Key::Y);
+    // View
+    pub const GROUPS: KeyboardShortcut = command_shift(Key::G);
+    pub const STATISTICS: KeyboardShortcut = command_shift(Key::S);
+    pub const CONFIGURE_PLOT: KeyboardShortcut = command_shift(Key::E);
+    pub const FEATURES: KeyboardShortcut = command_shift(Key::F);
+    pub const METADATA: KeyboardShortcut = command_shift(Key::M);
+    pub const PROFILE_TABLE: KeyboardShortcut = command_shift(Key::P);
+    pub const RESULTS: KeyboardShortcut = command_shift(Key::R);
+    pub const COMMUNITY: KeyboardShortcut = command_shift(Key::C);
+    pub const ANCOM: KeyboardShortcut = command_shift(Key::A);
+    pub const PLOT_WINDOW: KeyboardShortcut = command_shift(Key::W);
+    // Settings, Assistant, Help
+    pub const PREFERENCES: KeyboardShortcut = command(Key::P);
+    pub const WIZARD: KeyboardShortcut = command(Key::W);
+    pub const DOCUMENTATION: KeyboardShortcut = command(Key::D);
+    pub const FORUM: KeyboardShortcut = command(Key::F);
+
+    /// Every shortcut with what it does. Those with Shift come first:
+    /// they must be looked for first, since a shortcut without Shift is
+    /// also taken as pressed while Shift is held.
+    pub const ALL: [(KeyboardShortcut, &str); 22] = [
+        (REDO, "Redo"),
+        (GROUPS, "Show or hide Profile and groups"),
+        (STATISTICS, "Show or hide Statistics"),
+        (CONFIGURE_PLOT, "Show or hide Configure plot"),
+        (FEATURES, "Show or hide the Feature table"),
+        (METADATA, "Show or hide the Metadata table"),
+        (PROFILE_TABLE, "Show or hide the Profile table"),
+        (RESULTS, "Show or hide the Results table"),
+        (COMMUNITY, "Show or hide the Community table"),
+        (ANCOM, "Show or hide the ANCOM table"),
+        (PLOT_WINDOW, "Send the plot to a window of its own"),
+        (LOAD_PROFILE, "Load profile file"),
+        (LOAD_METADATA, "Load metadata"),
+        (LOAD_SESSION, "Load session"),
+        (SAVE_SESSION, "Save session"),
+        (EXIT, "Exit"),
+        (UNDO, "Undo"),
+        (REDO_Y, "Redo"),
+        (PREFERENCES, "Preferences"),
+        (WIZARD, "Analysis wizard"),
+        (DOCUMENTATION, "Documentation"),
+        (FORUM, "Forum"),
+    ];
 }
 
 /// A profile in another format that is being opened: the file, and what
@@ -1036,6 +1084,8 @@ pub struct Saved {
     pub show_metadata_table: bool,
     pub show_profile_table: bool,
     pub show_plot_config: bool,
+    /// Whether PNG images are saved on a transparent background.
+    pub png_transparent: bool,
     pub zoom: f32,
     pub seed: u64,
     pub replicates: usize,
@@ -1119,6 +1169,7 @@ impl Default for Saved {
             show_metadata_table: false,
             show_profile_table: false,
             show_plot_config: true,
+            png_transparent: false,
             zoom: DEFAULT_ZOOM,
             seed: session.seed,
             replicates: session.stats.replicates,
@@ -1293,6 +1344,8 @@ pub struct StampApp {
     /// The resolution being chosen for a PNG image, while that window is
     /// open.
     png_dpi: Option<f64>,
+    /// Whether PNG images are saved on a transparent background.
+    png_transparent: bool,
     plot_windows: Vec<PlotWindow>,
     next_plot_window: u64,
     pending_profile: Option<PendingProfile>,
@@ -1347,9 +1400,10 @@ pub struct StampApp {
     /// A frame to bring to the front of its tabs when the frames are next
     /// drawn (the layout is out of reach while they are being drawn).
     front_wanted: Option<Frame>,
-    /// Scroll the Feature table to the selected feature, chosen elsewhere
-    /// (the analysis wizard, the assistant).
-    scroll_to_selected: std::cell::Cell<bool>,
+    /// Whether the Feature table, the Results table and the ANCOM table
+    /// have still to scroll to the selected feature, chosen elsewhere (in
+    /// another of them, the analysis wizard, the assistant).
+    scroll_to_selected: std::cell::Cell<[bool; 3]>,
     /// Where the frames of the window are.
     layout: egui_tiles::Tree<Frame>,
     /// The layout is the default, not yet drawn: its left frame is then
@@ -1422,6 +1476,12 @@ pub const DOCUMENTATION_URL: &str = "https://donovan-h-parks.github.io/STAMP";
 
 /// The STAMP users' group, opened by Help > Forum.
 pub const FORUM_URL: &str = "https://groups.google.com/g/stamp_help";
+
+/// The tables of features, which go to the row of the selected feature
+/// together: places in `StampApp::scroll_to_selected`.
+pub const FEATURE_TABLE: usize = 0;
+pub const RESULTS_TABLE: usize = 1;
+pub const ANCOM_TABLE: usize = 2;
 
 /// The authors named in the About window.
 pub const ABOUT_AUTHORS: &str = "Donovan Parks and Pierre-Alain Chaumeil";
@@ -1657,6 +1717,7 @@ impl StampApp {
             show_correction_info: false,
             results_only_active: false,
             png_dpi: None,
+            png_transparent: false,
             plot_windows: Vec::new(),
             next_plot_window: 1,
             pending_profile: None,
@@ -1684,7 +1745,7 @@ impl StampApp {
             table_epoch: 0,
             front_wanted: None,
             wizard_before: None,
-            scroll_to_selected: std::cell::Cell::new(false),
+            scroll_to_selected: std::cell::Cell::new([false; 3]),
             layout: layout::default_tree(),
             fit_layout: true,
         }
@@ -2172,6 +2233,11 @@ impl StampApp {
         self.show_preferences = show;
     }
 
+    /// Whether the Preferences window is open.
+    pub fn preferences_shown(&self) -> bool {
+        self.show_preferences
+    }
+
     /// Limit the current analysis to features chosen by hand, as "Select
     /// specific features" does; `None` returns to every feature.
     pub fn set_selected_features(&mut self, features: Option<&[&str]>) {
@@ -2447,6 +2513,7 @@ impl StampApp {
             show_metadata_table: self.show_metadata_table,
             show_profile_table: self.show_profile_table,
             show_plot_config: self.show_plot_config,
+            png_transparent: self.png_transparent,
             zoom: self.zoom,
             seed: self.session.seed,
             replicates: self.session.stats.replicates,
@@ -2501,6 +2568,7 @@ impl StampApp {
         self.show_metadata_table = saved.show_metadata_table;
         self.show_profile_table = saved.show_profile_table;
         self.show_plot_config = saved.show_plot_config;
+        self.png_transparent = saved.png_transparent;
         self.set_zoom(saved.zoom);
         self.session.seed = saved.seed;
         self.session.stats.replicates = saved.replicates.clamp(10, 1_000_000);
@@ -2752,26 +2820,49 @@ impl StampApp {
         let pressed =
             |shortcut: &egui::KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(shortcut));
         let loaded = self.session.tree.is_some();
-        if pressed(&shortcut::LOAD_PROFILE) {
-            self.platform.request(Request::OpenProfile, ctx);
-        }
-        if pressed(&shortcut::SAVE_PLOT) && loaded {
-            self.png_dpi = Some(platform::DEFAULT_DPI);
+        // The shortcuts with Shift first: one without it is also taken as
+        // pressed while Shift is held.
+        for (shortcut, frame) in [
+            (&shortcut::GROUPS, Frame::Profile),
+            (&shortcut::STATISTICS, Frame::Statistics),
+            (&shortcut::CONFIGURE_PLOT, Frame::ConfigurePlot),
+            (&shortcut::FEATURES, Frame::Features),
+            (&shortcut::METADATA, Frame::Metadata),
+            (&shortcut::PROFILE_TABLE, Frame::ProfileTable),
+            (&shortcut::RESULTS, Frame::Results),
+            (&shortcut::COMMUNITY, Frame::Community),
+            (&shortcut::ANCOM, Frame::Ancom),
+        ] {
+            if pressed(shortcut) {
+                self.toggle_frame(frame);
+            }
         }
         if pressed(&shortcut::PLOT_WINDOW) {
             self.send_plot_to_window();
         }
-        if pressed(&shortcut::STATISTICS) {
-            self.toggle_frame(Frame::Statistics);
+        if pressed(&shortcut::LOAD_PROFILE) {
+            self.platform.request(Request::OpenProfile, ctx);
         }
-        if pressed(&shortcut::GROUPS) {
-            self.toggle_frame(Frame::Profile);
+        if pressed(&shortcut::LOAD_METADATA) && loaded {
+            self.platform.request(Request::OpenMetadata, ctx);
         }
-        if pressed(&shortcut::METADATA) {
-            self.toggle_frame(Frame::Metadata);
+        if pressed(&shortcut::LOAD_SESSION) {
+            self.platform.request(Request::OpenSession, ctx);
         }
-        if pressed(&shortcut::RESULTS) {
-            self.toggle_frame(Frame::Results);
+        if pressed(&shortcut::SAVE_SESSION) && loaded {
+            self.save_session(ctx);
+        }
+        if pressed(&shortcut::PREFERENCES) {
+            self.show_preferences = true;
+        }
+        if pressed(&shortcut::WIZARD) {
+            self.show_wizard(true);
+        }
+        if pressed(&shortcut::DOCUMENTATION) {
+            self.open_documentation(ctx);
+        }
+        if pressed(&shortcut::FORUM) {
+            self.open_forum(ctx);
         }
         if pressed(&shortcut::EXIT) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -3552,11 +3643,42 @@ impl StampApp {
     }
 
     /// Select the feature shown by the single-feature plots, and bring its
-    /// row of the Feature table into view.
+    /// row of the Feature table, the Results table and the ANCOM table
+    /// into view.
     pub fn select_feature(&mut self, feature: &str) {
+        self.select_feature_from(feature, None);
+    }
+
+    /// Select a feature that was clicked in one of the tables of features
+    /// (`table`: [`FEATURE_TABLE`], [`RESULTS_TABLE`] or [`ANCOM_TABLE`]).
+    /// The other tables go to its row; the one clicked stays where it is.
+    fn select_feature_from(&mut self, feature: &str, table: Option<usize>) {
         self.session.selected_feature = Some(feature.to_string());
-        self.scroll_to_selected.set(true);
+        let mut scroll = [true; 3];
+        if let Some(table) = table {
+            scroll[table] = false;
+        }
+        self.scroll_to_selected.set(scroll);
         self.view_dirty = true;
+    }
+
+    /// Whether the table (`FEATURE_TABLE`, ...) is to go to the row of the
+    /// selected feature, which is in it (`found`); it is asked to once.
+    fn scroll_wanted(&self, table: usize, found: bool) -> bool {
+        let mut scroll = self.scroll_to_selected.get();
+        let wanted = scroll[table] && found;
+        if wanted {
+            scroll[table] = false;
+            self.scroll_to_selected.set(scroll);
+        }
+        wanted
+    }
+
+    /// Whether each of the Feature, Results and ANCOM tables has still to
+    /// go to the row of the selected feature (it does when next drawn with
+    /// that feature in it).
+    pub fn tables_to_scroll(&self) -> [bool; 3] {
+        self.scroll_to_selected.get()
     }
 
     /// The zoom of the plot; 1 shows one figure point per screen point.
@@ -3745,11 +3867,27 @@ impl StampApp {
     pub fn save_png(&mut self, ctx: &egui::Context, dpi: f64) {
         self.platform.request(
             Request::SavePng {
-                figure: Box::new(self.figure.clone()),
+                figure: Box::new(self.png_figure(&self.figure)),
                 dpi,
             },
             ctx,
         );
+    }
+
+    /// `figure` as it is saved as a PNG image: on a white page, or on none
+    /// if a transparent background was asked for.
+    pub fn png_figure(&self, figure: &Figure) -> Figure {
+        if self.png_transparent {
+            figure.clone().without_background()
+        } else {
+            figure.clone()
+        }
+    }
+
+    /// Save PNG images on a transparent background, as the box of the
+    /// Save plot as PNG window does.
+    pub fn set_png_transparent(&mut self, transparent: bool) {
+        self.png_transparent = transparent;
     }
 
     /// Put an image of the plot on the clipboard, at twice the resolution
@@ -4361,7 +4499,7 @@ impl StampApp {
     /// Put every window back where STAMP first opens it, as Preferences >
     /// Restore window position defaults does: the frames around the plot
     /// (as Reset layout does) and the floating windows (Preferences,
-    /// Assistant activity and the like). Which frames are shown does not
+    /// Chat activity and the like). Which frames are shown does not
     /// change.
     pub fn restore_window_positions(&mut self, ctx: &egui::Context) {
         self.reset_layout();
@@ -4486,7 +4624,11 @@ impl StampApp {
                 if directory.clicked() {
                     self.platform.request(Request::OpenProfileDirectory, &ctx);
                 }
-                let metadata = item(icons::TAG, "Load metadata...", None);
+                let metadata = item(
+                    icons::TAG,
+                    "Load metadata...",
+                    Some(&shortcut::LOAD_METADATA),
+                );
                 if ui.add_enabled(loaded, metadata).clicked() {
                     self.platform.request(Request::OpenMetadata, &ctx);
                 }
@@ -4501,7 +4643,11 @@ impl StampApp {
                     }
                 });
                 ui.separator();
-                let load_session = item(icons::FOLDER_OPEN, "Load session...", None);
+                let load_session = item(
+                    icons::FOLDER_OPEN,
+                    "Load session...",
+                    Some(&shortcut::LOAD_SESSION),
+                );
                 let load_session = ui.add(load_session).on_hover_text(
                     "Open a STAMP session file (.stm): its data, with the analysis, the \
                      plot and the window as they were when it was saved",
@@ -4509,7 +4655,11 @@ impl StampApp {
                 if load_session.clicked() {
                     self.platform.request(Request::OpenSession, &ctx);
                 }
-                let save_session = item(icons::FLOPPY_DISK, "Save session...", None);
+                let save_session = item(
+                    icons::FLOPPY_DISK,
+                    "Save session...",
+                    Some(&shortcut::SAVE_SESSION),
+                );
                 let save_session = ui.add_enabled(loaded, save_session).on_hover_text(
                     "Save the data, the analysis, the plot and the arrangement of the \
                          window in one STAMP session file (.stm)",
@@ -4520,7 +4670,7 @@ impl StampApp {
                 ui.separator();
                 ui.add_enabled_ui(loaded, |ui| {
                     ui.menu_button(icons::label(icons::FLOPPY_DISK, "Save plot as"), |ui| {
-                        let png = item(icons::FILE_PNG, "PNG image", Some(&shortcut::SAVE_PLOT));
+                        let png = item(icons::FILE_PNG, "PNG image", None);
                         if ui.add(png).clicked() {
                             // The resolution is asked for first.
                             self.png_dpi = Some(platform::DEFAULT_DPI);
@@ -4636,27 +4786,31 @@ impl StampApp {
                     icons::SLIDERS,
                     Some(&shortcut::STATISTICS),
                 );
-                toggle(ui, Frame::ConfigurePlot, icons::PAINT_BRUSH, None);
+                toggle(
+                    ui,
+                    Frame::ConfigurePlot,
+                    icons::PAINT_BRUSH,
+                    Some(&shortcut::CONFIGURE_PLOT),
+                );
                 // The frames of settings above, those of data below.
                 ui.separator();
-                toggle(ui, Frame::Features, icons::LIST, None);
+                toggle(ui, Frame::Features, icons::LIST, Some(&shortcut::FEATURES));
                 toggle(ui, Frame::Metadata, icons::ROWS, Some(&shortcut::METADATA));
-                toggle(ui, Frame::ProfileTable, icons::GRID_FOUR, None);
+                toggle(
+                    ui,
+                    Frame::ProfileTable,
+                    icons::GRID_FOUR,
+                    Some(&shortcut::PROFILE_TABLE),
+                );
                 // The tables of results, together and with one icon.
                 toggle(ui, Frame::Results, icons::TABLE, Some(&shortcut::RESULTS));
-                toggle(ui, Frame::Community, icons::TABLE, None);
-                toggle(ui, Frame::Ancom, icons::TABLE, None);
-                ui.separator();
-                toggle(ui, Frame::ClaudeCode, icons::TERMINAL, None);
-                let activity = item(icons::PULSE, "Assistant activity", None)
-                    .selected(self.assistant.show_window);
-                if ui
-                    .add(activity)
-                    .on_hover_text("Every request the assistant has made of STAMP")
-                    .clicked()
-                {
-                    self.assistant.show_window = !self.assistant.show_window;
-                }
+                toggle(
+                    ui,
+                    Frame::Community,
+                    icons::TABLE,
+                    Some(&shortcut::COMMUNITY),
+                );
+                toggle(ui, Frame::Ancom, icons::TABLE, Some(&shortcut::ANCOM));
                 ui.separator();
                 let window = item(
                     icons::WINDOW_OUT,
@@ -4671,20 +4825,25 @@ impl StampApp {
                 }
             });
             ui.menu_button("Settings", |ui| {
-                if ui.add(item(icons::GEAR, "Preferences...", None)).clicked() {
+                let preferences = item(icons::GEAR, "Preferences...", Some(&shortcut::PREFERENCES));
+                if ui.add(preferences).clicked() {
                     self.show_preferences = true;
                 }
             });
             ui.menu_button("Assistant", |ui| assistant::window::menu(self, ui));
             ui.menu_button("Help", |ui| {
                 let documentation = ui
-                    .add(item(icons::BOOK_OPEN, "Documentation", None))
+                    .add(item(
+                        icons::BOOK_OPEN,
+                        "Documentation",
+                        Some(&shortcut::DOCUMENTATION),
+                    ))
                     .on_hover_text(DOCUMENTATION_URL);
                 if documentation.clicked() {
                     self.open_documentation(&ctx);
                 }
                 let forum = ui
-                    .add(item(icons::CHATS, "Forum", None))
+                    .add(item(icons::CHATS, "Forum", Some(&shortcut::FORUM)))
                     .on_hover_text(FORUM_URL);
                 if forum.clicked() {
                     self.open_forum(&ctx);
@@ -5286,10 +5445,21 @@ impl StampApp {
         let selected = self.session.selected_feature.clone();
         let feature_column = table.headings.len().saturating_sub(4);
         let mut select = None;
+        // A feature selected elsewhere is brought into view once.
+        let current = selected.as_deref().and_then(|feature| {
+            order.iter().position(|&row| {
+                table.rows[row].get(feature_column).map(String::as_str) == Some(feature)
+            })
+        });
+        let shown = current.filter(|_| self.scroll_wanted(ANCOM_TABLE, current.is_some()));
         egui::ScrollArea::horizontal().show(ui, |ui| {
-            TableBuilder::new(ui)
+            let mut builder = TableBuilder::new(ui)
                 .id_salt(("ancom-table", self.table_epoch))
-                .striped(true)
+                .striped(true);
+            if let Some(row) = shown {
+                builder = builder.scroll_to_row(row, Some(egui::Align::Center));
+            }
+            builder
                 .sense(egui::Sense::click())
                 .columns(
                     Column::auto().at_least(90.0).clip(true).resizable(true),
@@ -5310,7 +5480,10 @@ impl StampApp {
                                 plain_label(ui, shorten_number(cell));
                             });
                         }
-                        if table_row.response().clicked() {
+                        let response = table_row
+                            .response()
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if response.clicked() {
                             select = Some(feature);
                         }
                     });
@@ -5318,7 +5491,7 @@ impl StampApp {
         });
         self.ancom_sort = sort;
         if let Some(feature) = select {
-            self.select_feature(&feature);
+            self.select_feature_from(&feature, Some(ANCOM_TABLE));
         }
     }
 
@@ -6829,8 +7002,7 @@ impl StampApp {
             select = Some(rows[row].feature.clone());
         }
         // A feature selected elsewhere is brought into view once.
-        let shown = if self.scroll_to_selected.get() && current.is_some() {
-            self.scroll_to_selected.set(false);
+        let shown = if self.scroll_wanted(FEATURE_TABLE, current.is_some()) {
             current.map(|row| (row, Some(egui::Align::Center)))
         } else {
             moved.map(|row| (row, None))
@@ -6882,7 +7054,7 @@ impl StampApp {
         table_focus(ui, keys, table.inner_rect, clicked);
         self.feature_sort = sort;
         if let Some(feature) = select {
-            self.select_feature(&feature);
+            self.select_feature_from(&feature, Some(FEATURE_TABLE));
         }
         if let Some(feature) = toggle {
             self.toggle_box_feature(&feature);
@@ -7068,13 +7240,19 @@ impl StampApp {
             if let Some(row) = moved {
                 select = self.table_features.get(order[row]).cloned();
             }
+            // A feature selected elsewhere is brought into view once.
+            let shown = if self.scroll_wanted(RESULTS_TABLE, current.is_some()) {
+                current.map(|row| (row, Some(egui::Align::Center)))
+            } else {
+                moved.map(|row| (row, None))
+            };
             let mut clicked = false;
             let table = egui::ScrollArea::horizontal().show(ui, |ui| {
                 let mut builder = TableBuilder::new(ui)
                     .id_salt(("results-table", self.table_epoch))
                     .striped(true);
-                if let Some(row) = moved {
-                    builder = builder.scroll_to_row(row, None);
+                if let Some((row, align)) = shown {
+                    builder = builder.scroll_to_row(row, align);
                 }
                 builder
                     .sense(egui::Sense::click())
@@ -7123,7 +7301,7 @@ impl StampApp {
             table_focus(ui, keys, table.inner_rect, clicked);
         });
         if let Some(feature) = select {
-            self.select_feature(&feature);
+            self.select_feature_from(&feature, Some(RESULTS_TABLE));
         }
         self.table_sort = sort;
         self.view_dirty |= only_active_changed;
@@ -7199,7 +7377,7 @@ impl StampApp {
             });
 
         if let Some(dpi) = &mut self.png_dpi {
-            let (save, cancel) = png_resolution_dialog(ctx, dpi);
+            let (save, cancel) = png_resolution_dialog(ctx, dpi, &mut self.png_transparent);
             let dpi = *dpi;
             if save {
                 self.save_png(ctx, dpi);
@@ -7352,6 +7530,7 @@ impl StampApp {
                 .with_inner_size(size);
             let id = egui::ViewportId::from_hash_of(("plot-window", window.id));
             let platform = &self.platform;
+            let png_transparent = &mut self.png_transparent;
             ctx.show_viewport_immediate(id, builder, |ui, class| {
                 let embedded = class == egui::ViewportClass::EmbeddedWindow;
                 let viewport = ui.ctx().clone();
@@ -7390,11 +7569,16 @@ impl StampApp {
                 }
                 // The resolution is asked for in the plot's own window.
                 if let Some(dpi) = &mut window.png_dpi {
-                    let (save, cancel) = png_resolution_dialog(&viewport, dpi);
+                    let (save, cancel) = png_resolution_dialog(&viewport, dpi, png_transparent);
                     if save {
+                        let figure = window.figure.clone();
                         platform.request(
                             Request::SavePng {
-                                figure: Box::new(window.figure.clone()),
+                                figure: Box::new(if *png_transparent {
+                                    figure.without_background()
+                                } else {
+                                    figure
+                                }),
                                 dpi: *dpi,
                             },
                             &viewport,
@@ -7617,7 +7801,11 @@ fn shorten_number(cell: &str) -> String {
 
 /// The dialog that asks for the resolution of a PNG image of a plot, in
 /// the window of `ctx`: whether Save or Cancel was clicked.
-fn png_resolution_dialog(ctx: &egui::Context, dpi: &mut f64) -> (bool, bool) {
+fn png_resolution_dialog(
+    ctx: &egui::Context,
+    dpi: &mut f64,
+    transparent: &mut bool,
+) -> (bool, bool) {
     let (mut save, mut cancel) = (false, false);
     egui::Window::new("Save plot as PNG")
         .collapsible(false)
@@ -7633,6 +7821,11 @@ fn png_resolution_dialog(ctx: &egui::Context, dpi: &mut f64) -> (bool, bool) {
                         .suffix(" dpi"),
                 );
             });
+            ui.checkbox(transparent, "Transparent background")
+                .on_hover_text(
+                    "Leave the page clear instead of white, for a slide or poster with a \
+                     background of its own",
+                );
             ui.horizontal(|ui| {
                 save = ui.button("Save").clicked();
                 cancel = ui.button("Cancel").clicked();

@@ -6,7 +6,27 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-11-30).** Latest work: (a) **Group order by drag and drop**: DONE,
+**Idle (2026-12-02).** Latest work, DONE, committed and pushed (2026-12-02): **keyboard
+shortcuts rearranged** as the user listed (`shortcut::ALL` in app.rs;
+Send plot to window moved to Ctrl+Shift+W because Ctrl+W became the
+wizard's; CHANGES #88; test
+`keyboard_shortcuts_are_distinct_and_do_what_their_menu_items_do`) and
+**a file type for each kind of profile in the Load profile file dialog**
+(`platform::profile_filters`). Neither can be tried without a display.
+Also DONE, committed: session dialogs name the type "STAMP session
+file (*.stm)"; **transparent PNG** (`Figure::without_background`, the
+box in the PNG window, `Saved::png_transparent`, `--plot-transparent`);
+**linked tables** (`scroll_to_selected` is now a flag per table;
+`select_feature_from`; test
+`a_feature_clicked_in_one_table_is_shown_in_the_others`). OPEN: the user
+asked for alternatives to Ctrl+W (Analysis wizard) and Ctrl+M (Load
+metadata), which are the Mac's close and minimise keys; suggested Ctrl+G
+and Ctrl+T, awaiting the choice. Also DONE, committed: bottom tabs
+default to Metadata, Profile, Results, Community, ANCOM (`LAYOUT_VERSION`
+7); View > Assistant removed; View > Assistant activity is now Assistant
+> Chat activity (window title too), in a section with Stop sharing.
+
+Before that (2026-11-30): (a) **Group order by drag and drop**: DONE,
 committed and pushed. `Groups` (core) has an order (`in_order`,
 `alphabetical_position`); `Session::group_order` applied in `grouping()`
 and the adjusted-metadata paths; handles (`DOTS_SIX_VERTICAL`), insertion
