@@ -6,7 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use stamp_core::import::{biom, cog, NamedText};
-use stamp_core::ProfileTree;
+use stamp_core::{ProfileTree, Unclassified};
 
 fn path(relative: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -100,16 +100,17 @@ fn biom_with_kegg_pathway_hierarchy() {
 #[test]
 fn cog_categories_example() {
     let source = read("examples/Assign_COGs_Example.tsv");
-    let header = "COG classes\tCOG category names\tCOG category codes\tCOG annotations\tCOG IDs\tSample 1\tSample 2\n";
+    let header = "COG classes\tCOG category names\tCOG category codes\tCOGs\tSample 1\tSample 2\n";
+    let eh = "Amino acid transport and metabolism; Coenzyme transport and metabolism";
 
     let as_feature = cog::append_categories(&source, cog::MultiCodeTreatment::AsFeature).unwrap();
     assert_eq!(
         as_feature,
         format!(
             "{header}\
-             Metabolism\tCoenzyme transport and metabolism\tH\tCould\tCOG0001\t5\t1\n\
-             Metabolism\tAmino acid transport and metabolism\tE\tbe\tCOG0002\t1\t8\n\
-             EH\tEH\tEH\tanything\tCOG0059\t4\t1\n"
+             Metabolism\tCoenzyme transport and metabolism\tH\tCOG0001: Could\t5\t1\n\
+             Metabolism\tAmino acid transport and metabolism\tE\tCOG0002: be\t1\t8\n\
+             Metabolism\t{eh}\tEH\tCOG0059: anything\t4\t1\n"
         )
     );
     ProfileTree::read(&as_feature).unwrap();
@@ -119,11 +120,61 @@ fn cog_categories_example() {
         each,
         format!(
             "{header}\
-             Metabolism\tCoenzyme transport and metabolism\tH\tCould\tCOG0001\t5\t1\n\
-             Metabolism\tAmino acid transport and metabolism\tE\tbe\tCOG0002\t1\t8\n\
-             Metabolism\tAmino acid transport and metabolism\tE\tanything\tCOG0059\t4\t1\n\
-             Metabolism\tCoenzyme transport and metabolism\tH\tanything\tCOG0059\t4\t1\n"
+             Metabolism\tCoenzyme transport and metabolism\tH\tCOG0001: Could\t5\t1\n\
+             Metabolism\tAmino acid transport and metabolism\tE\tCOG0002: be\t1\t8\n\
+             Metabolism\tAmino acid transport and metabolism\tE\tCOG0059: anything\t4\t1\n\
+             Metabolism\tCoenzyme transport and metabolism\tH\tCOG0059: anything - #1\t4\t1\n"
         )
+    );
+    // COG0059 is counted once among the COGs, and in both its categories.
+    let tree = ProfileTree::read(&each).unwrap();
+    let samples = ["Sample 1", "Sample 2"];
+    let cogs = tree
+        .profile(&samples, None, "COGs", Unclassified::Retain)
+        .unwrap();
+    assert_eq!(cogs.num_features(), 3);
+    assert_eq!(cogs.sample_totals(), [10.0, 10.0]);
+    let categories = tree
+        .profile(&samples, None, "COG category names", Unclassified::Retain)
+        .unwrap();
+    assert_eq!(categories.num_features(), 2);
+    assert_eq!(categories.sample_totals(), [14.0, 11.0]);
+    let in_categories = tree
+        .profile(
+            &samples,
+            Some("COG category names"),
+            "COGs",
+            Unclassified::Retain,
+        )
+        .unwrap();
+    assert_eq!(in_categories.num_features(), 4);
+}
+
+/// The IMG/M COG table of the MouseGut example, which STAMP v2 converted to
+/// profiles it could not load, loads with either treatment of multi-category
+/// COGs and when read directly.
+#[test]
+fn mouse_gut_cog_table_loads() {
+    let source = read("examples/MouseGut-IMG-M/MouseGut.COG.profile.tsv");
+    let cogs = source.lines().count() - 1;
+    for treatment in [
+        cog::MultiCodeTreatment::AsFeature,
+        cog::MultiCodeTreatment::AssignToEachCode,
+    ] {
+        let spf = cog::append_categories(&source, treatment).unwrap();
+        let tree = ProfileTree::read(&spf).unwrap_or_else(|e| panic!("{treatment:?}: {e}"));
+        let samples: Vec<&str> = tree.sample_names().iter().map(String::as_str).collect();
+        let profile = tree
+            .profile(&samples, None, "COGs", Unclassified::Retain)
+            .unwrap();
+        assert_eq!(profile.num_features(), cogs, "{treatment:?}");
+        let total: f64 = profile.sample_totals().iter().sum();
+        assert_eq!(total, 7259.0, "{treatment:?}");
+    }
+    let direct = cog::img_function_table_to_spf(&source).unwrap();
+    assert_eq!(
+        direct,
+        cog::append_categories(&source, cog::MultiCodeTreatment::AsFeature).unwrap()
     );
 }
 

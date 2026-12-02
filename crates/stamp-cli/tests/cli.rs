@@ -204,7 +204,26 @@ fn analyses_reproduce_the_python_reference_tables() {
             args.push(name.to_string());
             args.push(value.to_string());
         };
-        arg("--profile", case.profile.as_deref().unwrap());
+        // The case whose reference table has features STAMP v2 counted twice
+        // (bug 38 in docs/CHANGES_FROM_PYTHON.md) is run on v2's own counts,
+        // taken from the reference table (see `golden_stats.rs`).
+        let reference_counts;
+        let profile = if case.id == "s_cowrumen_function_chi2" {
+            let text = fs::read_to_string(repo().join("tests/golden").join(&case.file)).unwrap();
+            let mut spf = String::new();
+            for line in text.lines() {
+                let cells: Vec<&str> = line.split('\t').collect();
+                spf.push_str(&cells[..6].join("\t"));
+                spf.push('\n');
+            }
+            reference_counts = std::env::temp_dir()
+                .join(format!("stamp-cli-v2-counts-{}.spf", std::process::id()));
+            fs::write(&reference_counts, spf).unwrap();
+            reference_counts.to_str().unwrap()
+        } else {
+            case.profile.as_deref().unwrap()
+        };
+        arg("--profile", profile);
         arg("--profile-level", case.profile_level.as_deref().unwrap());
         if case.parent_level.as_deref() != Some("Entire sample") {
             arg("--parent-level", case.parent_level.as_deref().unwrap());
@@ -879,6 +898,14 @@ fn convert_and_output_file() {
         "--assign-to-each-code",
     ]);
     assert_eq!(cog.lines().count(), 5);
+    assert!(cog.contains("\tCOG0059: anything - #1\t"));
+    // An IMG/M function table is also read as it is.
+    let table = stdout(&[
+        "info",
+        "--profile",
+        "examples/MouseGut-IMG-M/MouseGut.COG.profile.tsv",
+    ]);
+    assert!(table.contains("COGs"), "{table}");
 }
 
 #[test]
@@ -2121,6 +2148,17 @@ fn ancom_matches_scikit_bio_and_new_plots_are_drawn() {
     assert_eq!(ws, ["7", "1", "1", "1", "1", "1", "1", "0"]);
     assert!(two.headings.iter().any(|h| h == "Difference in mean CLR"));
     assert!(failure(&with("ancom", &base, &["--alpha", "2"])).contains("--alpha"));
+    // The detection threshold: 70% of the other features by default (W of 5
+    // or more out of 7); 90% needs W of 7, which f0 and f1 still reach.
+    let message = |extra: &[&str]| {
+        let output = stamp(&with("ancom", &base, extra));
+        assert!(output.status.success());
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+    assert!(message(&[]).contains("(W above 0.7 of the other features)"));
+    assert!(message(&["--detection", "0.9"]).contains("2 of 8 features differ"));
+    assert!(message(&["--detection", "empirical"]).contains("empirical cut-off"));
+    assert!(failure(&with("ancom", &base, &["--detection", "0.5"])).contains("--detection"));
     // Only tests of a measured value in independent groups suit a log ratio.
     for test in ["friedman", "chi-square-presence"] {
         assert!(failure(&with("ancom", &base, &["--test", test])).contains("does not apply"));

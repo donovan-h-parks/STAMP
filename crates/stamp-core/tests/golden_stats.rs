@@ -249,8 +249,37 @@ fn test_type(case: &Case) -> TestType {
     }
 }
 
+/// The case whose reference table has features STAMP v2 counted twice (bug
+/// 38 in docs/CHANGES_FROM_PYTHON.md; `golden_profiles.rs` checks how its
+/// counts relate to STAMP's). Its statistics are checked on v2's own counts,
+/// read from the reference table: each feature with v2's counts, which add up
+/// to v2's sample totals.
+const V2_DOUBLED_CASE: &str = "s_cowrumen_function_chi2";
+
+/// A STAMP profile of the features and counts of a two-sample reference
+/// table.
+fn profile_of_reference_counts(case: &Case) -> String {
+    let text = read(&format!("tests/golden/{}", case.file));
+    let k = case.key_columns;
+    let mut lines = text.lines();
+    let header: Vec<&str> = lines.next().unwrap().split('\t').collect();
+    let mut spf = header[..k + 2].join("\t");
+    spf.push('\n');
+    for line in lines {
+        let cells: Vec<&str> = line.split('\t').collect();
+        spf.push_str(&cells[..k + 2].join("\t"));
+        spf.push('\n');
+    }
+    spf
+}
+
 fn sample_profile(case: &Case) -> SampleProfile {
-    let tree = ProfileTree::read(&read(case.profile.as_deref().unwrap())).unwrap();
+    let text = if case.id == V2_DOUBLED_CASE {
+        profile_of_reference_counts(case)
+    } else {
+        read(case.profile.as_deref().unwrap())
+    };
+    let tree = ProfileTree::read(&text).unwrap();
     tree.sample_profile(
         case.sample1.as_deref().unwrap(),
         case.sample2.as_deref().unwrap(),

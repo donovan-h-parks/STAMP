@@ -96,6 +96,14 @@ better source, named in the test.
   for any ties. STAMP uses the exact distribution of the tied ranks up to
   50 pairs, checked against `exactRankTests::wilcox.exact` and SciPy's
   permutation method.
+* **ANCOM's detection threshold**: STAMP's default is that of the
+  reference implementation, ANCOM 2.1 and ANCOMBC's `ancom()`: a feature is
+  different when `W > share × (n − 1)`, with share 0.6, 0.7 (default), 0.8
+  or 0.9. ANCOMBC is not in the pixi environment, and its rule is a single
+  comparison, so `reference_python.rs` applies it to scikit-bio's W for
+  each case and share and checks that STAMP calls the same features
+  different. scikit-bio's own empirical cut-off is the choice *Empirical
+  (scikit-bio)* and is checked against scikit-bio directly.
 * **scikit-bio's `ancom` cut-off**: when the largest W is between a tenth
   and a quarter of the features, its empirical rule can choose a cut at or
   below zero, and then every feature, even one with W = 0, is called

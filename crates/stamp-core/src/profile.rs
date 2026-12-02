@@ -1,7 +1,7 @@
 //! Profiles: the features at one hierarchical level, with their counts and
 //! the counts of their parent category, for a chosen set of samples.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::error::{Result, StampError};
 use crate::metadata::{Groups, Metadata};
@@ -171,6 +171,8 @@ impl ProfileTree {
         let mut index: HashMap<String, usize> = HashMap::new();
         let mut parents: Vec<Vec<f64>> = Vec::new();
         let mut parent_index: HashMap<&str, usize> = HashMap::new();
+        // Features first met as a copy with a " - #n" suffix.
+        let mut from_suffixed: HashSet<String> = HashSet::new();
 
         for leaf in self.leaves() {
             let node_name = self.node_name(leaf.path[profile_depth - 1]);
@@ -205,8 +207,9 @@ impl ProfileTree {
             if as_feature {
                 // Leaf features that an importer disambiguated with a " - #n"
                 // suffix are compared without it when the parent is the whole
-                // sample. Only the first of each such name is kept; the
-                // others are dropped, reads included.
+                // sample. Only the first of each such name is kept, whether
+                // or not it is the copy with the suffix; the others are
+                // dropped, reads included.
                 let mut name = node_name;
                 let mut truncated = false;
                 if profile_depth == num_levels && parent_depth == 0 {
@@ -217,8 +220,25 @@ impl ProfileTree {
                 }
 
                 let existing = index.get(name).copied();
-                if truncated && existing.is_some() {
-                    continue;
+                if let Some(i) = existing {
+                    if truncated {
+                        continue;
+                    }
+                    if from_suffixed.remove(name) {
+                        // The original copy, met after a suffixed one: its
+                        // reads are already counted, but its place in the
+                        // hierarchy is the feature's.
+                        if pooled.is_none() {
+                            features[i].hierarchy = leaf.path[..profile_depth]
+                                .iter()
+                                .map(|&n| self.node_name(n).to_string())
+                                .collect();
+                        }
+                        continue;
+                    }
+                }
+                if truncated {
+                    from_suffixed.insert(name.to_string());
                 }
                 let i = existing.unwrap_or_else(|| {
                     features.push(Feature {
@@ -767,6 +787,23 @@ mod tests {
         assert_eq!(kinase.counts, [1.0, 2.0]);
         // The dropped duplicate does not count towards the sample total either.
         assert_eq!(p.counts(kinase).parent_seq1, 6.0);
+
+        // The copy with the suffix may come first in the hierarchy; the
+        // other is still dropped rather than added to it.
+        let spf = "L1\tFunction\tA\tB\n\
+            y\tKinase - #1\t1\t2\n\
+            x\tKinase\t1\t2\n\
+            y\tOther\t5\t5\n";
+        let first = ProfileTree::read(spf).unwrap();
+        let q = first
+            .sample_profile("A", "B", None, "Function", Unclassified::Retain)
+            .unwrap();
+        assert_eq!(names(&q.profile), ["Kinase", "Other"]);
+        let kinase = q.profile.feature("Kinase").unwrap();
+        assert_eq!(kinase.counts, [1.0, 2.0]);
+        // It is placed where the copy without the suffix is.
+        assert_eq!(kinase.hierarchy, ["x", "Kinase"]);
+        assert_eq!(q.counts(kinase).parent_seq1, 6.0);
 
         // With a parent level the suffixed name is a feature in its own right.
         let p = t

@@ -319,12 +319,25 @@ fn other_formats_load() {
     )
     .unwrap();
     assert_eq!(ProfileTree::read(&spf).unwrap().sample_names(), SAMPLES);
+    // An IMG/M function table is also loaded as it is, as a profiler's
+    // output, with the categories of its COGs.
+    let table = read("IMG-M_COG/cog_profile.tsv");
+    assert_eq!(
+        ProfilerFormat::detect(&table),
+        Some(ProfilerFormat::ImgFunctions)
+    );
+    let named = [NamedText {
+        name: "cog_profile.tsv",
+        text: &table,
+    }];
+    let (format, loaded) = profiler::combine(&named).unwrap().unwrap();
+    assert_eq!(format, ProfilerFormat::ImgFunctions);
+    assert_eq!(loaded, spf);
     // None of these is taken for a profiler's output.
     for path in [
         "mothur/stool.groups",
         "mothur/stool.names",
         "mothur/stool.unique.rdp.wang.taxonomy",
-        "IMG-M_COG/cog_profile.tsv",
         "metadata.tsv",
     ] {
         assert_eq!(ProfilerFormat::detect(&read(path)), None, "{path}");

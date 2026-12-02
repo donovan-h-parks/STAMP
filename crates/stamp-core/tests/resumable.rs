@@ -4,7 +4,7 @@
 //! to stop when cancelled. The results must not depend on
 //! where they pause, and the progress they report must only go forwards.
 
-use stamp_core::stats::ancom::{ancom, AncomRun};
+use stamp_core::stats::ancom::{ancom, AncomRun, Detection};
 use stamp_core::stats::community::{mantel, CommunityTest, MantelRun};
 use stamp_core::stats::correlation::CorrelationMethod;
 use stamp_core::stats::diversity::{distances, nmds, pcoa, Distance, DistanceRun, NmdsRun};
@@ -206,8 +206,8 @@ fn the_mantel_test_is_the_same_wherever_it_pauses() {
 fn ancom_is_the_same_wherever_it_pauses() {
     let (samples, groups) = table(24, 30);
     for test in [MultiGroupTest::Anova, MultiGroupTest::KruskalWallis] {
-        let whole = ancom(&samples, &groups, test, 0.05).unwrap();
-        let mut run = AncomRun::new(&samples, &groups, test, 0.05).unwrap();
+        let whole = ancom(&samples, &groups, test, 0.05, Detection::Share70).unwrap();
+        let mut run = AncomRun::new(&samples, &groups, test, 0.05, Detection::Share70).unwrap();
         assert_eq!(run.features(), 30);
         let stepped = stepped(3, &mut |pace| run.advance(pace));
         assert_eq!(stepped.result, whole, "{test:?}");

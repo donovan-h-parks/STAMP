@@ -877,7 +877,16 @@ fn the_assistant_sets_the_design_and_reads_the_community_tests() {
     // ANCOM runs when its table is asked for, and the answer waits for it.
     let ancom = text(&h.call("get_results", json!({"table": "ancom", "rows": 3})));
     assert!(ancom.contains("\tW\t"), "{ancom}");
-    assert_eq!(ancom.lines().count(), 4, "{ancom}");
+    // How many differ, and by which cut-off, then the heading and rows.
+    assert_eq!(ancom.lines().count(), 5, "{ancom}");
+    assert!(
+        ancom
+            .lines()
+            .next()
+            .unwrap()
+            .contains("above 70% of the other features"),
+        "{ancom}"
+    );
     // Two samples are not groups: no ANCOM, and no waiting for it.
     let mode = h.app.mode;
     h.app.set_mode(Mode::TwoSamples);

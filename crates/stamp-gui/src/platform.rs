@@ -231,7 +231,7 @@ pub const SESSION_FILTER: &str = "STAMP session file (*.stm)";
 /// The kinds of profile that Load profile file opens, each with the
 /// extensions its files usually have (the kind is told from a file's
 /// contents, so any of them opens under any choice).
-const PROFILE_KINDS: [(&str, &[&str]); 11] = [
+const PROFILE_KINDS: [(&str, &[&str]); 12] = [
     ("STAMP profile", &["spf", "spf.gz"]),
     ("BIOM table", &["biom", "biom.gz"]),
     ("mothur taxonomy", &["taxonomy", "taxonomy.gz"]),
@@ -246,6 +246,7 @@ const PROFILE_KINDS: [(&str, &[&str]); 11] = [
     ("Bracken table", &["bracken", "kreport", "txt"]),
     ("HUMAnN table", &["tsv", "tsv.gz"]),
     ("PICRUSt2 table", &["tsv", "tsv.gz"]),
+    ("IMG/M function table", &["tsv", "txt"]),
 ];
 
 /// A choice of the "files of type" list of a file dialog: its name, and

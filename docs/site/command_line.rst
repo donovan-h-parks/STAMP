@@ -76,8 +76,8 @@ Options common to the analyses
 
 ``-p, --profile FILE``
    The profile: a STAMP profile, a file written by SingleM, Sandpiper,
-   mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2, or a directory of
-   such files (see :ref:`profile-directory`), read without first being
+   mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2, an IMG/M function
+   table (see :ref:`img-tables`), or a directory of such files (see :ref:`profile-directory`), read without first being
    converted.
    Files may be gzip-compressed (``.gz``).
 ``--profile-format FORMAT``
@@ -88,8 +88,8 @@ Options common to the analyses
    ``motus``, ``metaphlan``, ``kraken``, ``kraken-mpa``, ``bracken-report``,
    ``bracken``, ``humann-genefamilies``, ``humann-pathabundance``,
    ``humann-pathcoverage``, ``picrust2-functions``,
-   ``picrust2-pathabundance``, ``picrust2-pathcoverage`` and
-   ``picrust2-contributions``.
+   ``picrust2-pathabundance``, ``picrust2-pathcoverage``,
+   ``picrust2-contributions`` and ``img-functions``.
 ``-m, --metadata FILE``
    The metadata (all commands but ``two-samples``), plain or
    gzip-compressed.
@@ -501,10 +501,14 @@ ANCOM
 
 ``--test`` is ``anova`` (default), ``welch-anova`` or ``kruskal-wallis``,
 the test applied to the log-ratio of every pair of features; ``--alpha`` its significance level
-(default 0.05). In the window these are the settings at the top of the
-ANCOM table and in the options of the ANCOM plot, and the table is the
-ANCOM table (see
-:ref:`ancom-analysis`).
+(default 0.05). ``--detection`` is the detection threshold: ``0.6``,
+``0.7`` (default), ``0.8`` or ``0.9``, the share of the other features a
+feature's W must exceed to be called different, as in ANCOM 2.1, or
+``empirical``, scikit-bio's cut-off chosen from the values of W (see
+:ref:`ancom`). The message on standard error says how many features differ
+and by which threshold. In the window these are the settings at the top of
+the ANCOM table and in the options of the ANCOM plot, and the table is the
+ANCOM table (see :ref:`ancom-analysis`).
 
 Plots
 -----
@@ -893,7 +897,7 @@ written to the screen or to ``-o FILE``:
    stamp-cli convert sandpiper runs/*.json -o profile.spf
 
 * **profiles**: the outputs of SingleM, Sandpiper, mOTUs, MetaPhlAn,
-  Kraken, Bracken, HUMAnN or PICRUSt2, recognised by their contents (see
+  Kraken, Bracken, HUMAnN or PICRUSt2, or IMG/M function tables, recognised by their contents (see
   :ref:`supported-versions`), given as files or directories; files of one
   tool are combined, one sample per file or per column. ``--format`` (the
   names of ``--profile-format``) chooses the kind read from directories that
@@ -903,9 +907,13 @@ written to the screen or to ``-o FILE``:
 * **biom**: a BIOM table (JSON or HDF5, optionally gzip-compressed).
   ``--metadata-field`` names the observation metadata holding the hierarchy,
   such as ``taxonomy`` or ``KEGG_Pathways``.
-* **cog**: adds COG categories to an IMG/M COG profile.
-  ``--assign-to-each-code`` gives a COG with several category codes to each
-  of its categories.
+* **cog**: adds COG categories to an IMG/M COG table, as loading the
+  table does (see :ref:`img-tables`). ``--assign-to-each-code`` gives a COG
+  with several category codes to each of its categories instead of
+  treating the combined code as a category of its own; its second and
+  later copies are named ``COG0059: ... - #1``, ``- #2``, so that the COG is
+  counted once among all COGs of a sample and once in each of its
+  categories.
 * **singlem**: SingleM condensed profiles (``singlem pipe -p`` or
   ``singlem summarise``); a file may hold many samples, and several files
   or directories of them may be given (other files in a directory are

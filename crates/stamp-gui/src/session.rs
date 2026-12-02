@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use stamp_core::metadata::Scope;
 use stamp_core::stats::adjusted::{AdjustedMethod, Covariates};
-use stamp_core::stats::ancom::{AncomResult, AncomRun};
+use stamp_core::stats::ancom::{AncomResult, AncomRun, Detection};
 use stamp_core::stats::ci::SampleCi;
 use stamp_core::stats::community_analysis::{
     CommunityAnalysisRun, CommunityDesign, CommunityResults, CommunitySettings,
@@ -219,12 +219,16 @@ pub struct Session {
 }
 
 /// What ANCOM is run with: the test applied to the log ratio of every pair
-/// of features, and its significance level.
+/// of features, its significance level, and how the cut-off on W is chosen.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct AncomSettings {
     pub test: MultiGroupTest,
     pub alpha: f64,
+    /// Applied to W once the log ratios are tested; changing it does not
+    /// test them again. (Sessions and settings saved before it existed get
+    /// the default.)
+    pub detection: Detection,
 }
 
 impl Default for AncomSettings {
@@ -232,6 +236,7 @@ impl Default for AncomSettings {
         AncomSettings {
             test: MultiGroupTest::Anova,
             alpha: 0.05,
+            detection: Detection::default(),
         }
     }
 }
@@ -1591,7 +1596,9 @@ impl Session {
                     value.to_bits().hash(&mut hasher);
                 }
             }
-            (&groups, format!("{settings:?}")).hash(&mut hasher);
+            // The cut-off on W is not part of the key: it is applied to
+            // the outcome as it is (below).
+            (&groups, settings.test, settings.alpha.to_bits()).hash(&mut hasher);
             let key = hasher.finish().max(1);
             if slot.key != key {
                 slot.key = key;
@@ -1608,6 +1615,7 @@ impl Session {
                             &groups,
                             settings.test,
                             settings.alpha,
+                            settings.detection,
                         ) {
                             Some(new) => run = Some(new),
                             None => return Some(Some(None)),
@@ -1631,13 +1639,23 @@ impl Session {
                 self.community_generation += 1;
             }
         }
+        let detection = self.ancom.detection;
         let slot = &mut self.ancom_runs[index];
+        // Another cut-off on W is applied to the W already found.
+        if let Some(Ok(result)) = &slot.outcome {
+            if result.detection != detection {
+                let redone = result.as_ref().clone().with_detection(detection);
+                slot.outcome = Some(Ok(Arc::new(redone)));
+                self.community_generation += 1;
+            }
+        }
         let Some(job) = &slot.job else {
             return false;
         };
         let outcome = match job.poll() {
             Err(true) => return true,
-            Ok(Some(Some(result))) => Ok(Arc::new(result)),
+            // The cut-off may have been changed while it ran.
+            Ok(Some(Some(result))) => Ok(Arc::new(result.with_detection(detection))),
             Ok(Some(None)) => Err(ANCOM_UNAVAILABLE.to_string()),
             Ok(None) => Err(ANCOM_CANCELLED.to_string()),
             Err(false) => Err("ANCOM stopped unexpectedly.".to_string()),
