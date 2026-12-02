@@ -9,7 +9,8 @@ meaningful step, and when it finishes.
 **Idle (2026-12-03).** Everything below is DONE and checked (fmt,
 clippy, every test suite, Sphinx).
 
-- **Diversity and distance box plots: "Style" group** (NOT committed):
+- **Diversity and distance box plots: "Style" group** (committed as
+  9a9c0d6, pushed, Windows package rebuilt from it):
   the "Samples" group is "Style" and holds "Show average of each group"
   (was under Other options), `plot_config.rs`.
   The ordination plot gains a "Style" group (marker size, opacity, around
