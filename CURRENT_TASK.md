@@ -7,9 +7,10 @@ meaningful step, and when it finishes.
 ## Status
 
 **Idle (2026-12-02).** Everything below is DONE and checked (fmt,
-clippy, every test suite, Sphinx). All but the first item was committed
-(480efdc) and pushed to `rust-port`, with the Windows package rebuilt from
-it; the first item is NOT committed.
+clippy, every test suite, Sphinx). The first item was committed as
+b3fb531, the rest as 480efdc; both are pushed to `rust-port`, and the
+Windows package (`dist/stamp-3.0.0-windows-x86_64.zip`) was rebuilt from
+b3fb531.
 
 - **No plot titles; grid lines under Other options** (user's request
   after 480efdc). Removed the user-defined title everywhere
