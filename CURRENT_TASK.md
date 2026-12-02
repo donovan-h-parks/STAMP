@@ -9,7 +9,7 @@ meaningful step, and when it finishes.
 **Idle (2026-12-03).** Everything below is DONE and checked (fmt,
 clippy, every test suite, Sphinx).
 
-- **Heatmaps, field names, prevalence plot** (NOT committed): the
+- **Heatmaps, field names, prevalence plot** (committed as 73089dc; Windows zip packaged): the
   sample heatmap has no "features of highest mean value" note and shows
   25 features by default (`heatmap::Options::max_features` Some(25),
   DEFAULTS_VERSION 6; the CLI sets None); `axes::field_label` writes
