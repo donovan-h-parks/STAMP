@@ -6,11 +6,9 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-03).** Latest work NOT committed: **"Fit to window" on
-every plot**, DONE and checked (fmt, clippy, every test suite, Sphinx).
-Part of it (app.rs `figures_shown`/`Fit::generation`, an early
-plot_config.rs and tests/ui.rs) went into 9340e15 by mistake from another
-session; the next commit completes it on top (do not rewrite 9340e15).
+**Idle (2026-12-03).** **"Fit to window" on every plot** committed as
+475d6c4 on top of 9340e15 (which held part of it), pushed; Windows zip
+packaged. Checked: fmt, clippy, every test suite, Sphinx.
 `FIT_MARGIN` 0.02; `Rows::fitted`/`fitted_if` with `FitAxis`
 (Across/Down/Both) replace `inches` for every length in a Figure size
 group (Width, Height, Row height, Column width, Cell width/height/size);
