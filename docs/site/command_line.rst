@@ -527,10 +527,9 @@ features left after the filters.
    Leave the page of the plot clear instead of white: a PNG image is then
    transparent wherever nothing is drawn, and an SVG or PDF has no
    background.
-``--plot-title TEXT``, ``--plot-title-font-size POINTS``
-   A title written above the plot, and its size (default 11 points).
 ``--plot-grid``
-   Draw pale grid lines across the plot at the numbered ticks of its axes.
+   Draw pale grid lines across the plot at the numbered ticks of its axes
+   (not on the composition bar plot, the heatmaps or the map).
 ``--plot-sort-by``
    ``p-values``, ``effect-sizes`` or ``feature-labels``.
 ``--plot-legend``

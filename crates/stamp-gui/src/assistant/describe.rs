@@ -583,10 +583,10 @@ pub fn option_fields(mode: Mode, kind: PlotKind) -> &'static [&'static str] {
     }
 }
 
-/// Fields of the plot settings shared by every plot. `decorations` holds
-/// the title and grid lines of each plot given either, by the plot's id.
+/// Fields of the plot settings shared by every plot. `grid_lines` lists
+/// the ids of the plots drawn with grid lines.
 pub const SHARED_OPTION_FIELDS: [&str; 7] = [
-    "decorations",
+    "grid_lines",
     "highlighted",
     "min_p_exponent",
     "axes_color",

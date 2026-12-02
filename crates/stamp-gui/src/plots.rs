@@ -591,9 +591,9 @@ pub struct PlotSettings {
     pub distance_box_show: community_plots::DistanceBoxes,
     /// A metadata field drawn as a second strip above the heatmap.
     pub heatmap_annotation_field: Option<String>,
-    /// The title and grid lines of the plots given either, by the name of
-    /// the plot ([`PlotSettings::decoration`]).
-    pub decorations: std::collections::BTreeMap<String, Decoration>,
+    /// The plots drawn with grid lines, by their ids
+    /// ([`PlotSettings::grid_lines`]).
+    pub grid_lines: std::collections::BTreeSet<String>,
     /// Draw only the features that pass the filters in the heatmap.
     pub heatmap_only_active: bool,
     /// Show sequence counts instead of proportions in the heatmap.
@@ -646,50 +646,27 @@ pub struct PlotSettings {
     pub fonts: stamp_plot::axes::Fonts,
 }
 
-/// What can be added to any plot: a title above it and grid lines behind it.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
-pub struct Decoration {
-    /// Written above the plot; nothing if empty.
-    pub title: String,
-    /// In points.
-    pub title_font_size: f64,
-    /// Pale lines across the plot at the numbered ticks of its axes.
-    pub grid: bool,
-}
-
-impl Default for Decoration {
-    fn default() -> Self {
-        Decoration {
-            title: String::new(),
-            title_font_size: 11.0,
-            grid: false,
-        }
-    }
-}
-
 impl PlotSettings {
-    /// The title and grid lines of a plot.
-    pub fn decoration(&self, kind: PlotKind) -> Decoration {
-        self.decorations
-            .get(&format!("{kind:?}"))
-            .cloned()
-            .unwrap_or_default()
+    /// True if the plot `kind` is drawn with grid lines: pale lines across
+    /// it at the numbered ticks of its axes.
+    pub fn grid_lines(&self, kind: PlotKind) -> bool {
+        Self::has_grid(kind) && self.grid_lines.contains(&format!("{kind:?}"))
     }
 
-    /// Set the title and grid lines of a plot. Only what differs from the
-    /// default is kept, so that settings never touched stay as they were.
-    pub fn set_decoration(&mut self, kind: PlotKind, decoration: Decoration) {
+    /// Draw the plot `kind` with grid lines or without.
+    pub fn set_grid_lines(&mut self, kind: PlotKind, on: bool) {
         let key = format!("{kind:?}");
-        if decoration == Decoration::default() {
-            self.decorations.remove(&key);
+        if on {
+            self.grid_lines.insert(key);
         } else {
-            self.decorations.insert(key, decoration);
+            self.grid_lines.remove(&key);
         }
     }
 
-    /// True if the plot `kind` has axes of numbers, across which grid lines
-    /// can be drawn.
+    /// True if the plot `kind` can have grid lines: it has axes of numbers
+    /// across which they help to read values. Not the heatmaps and the
+    /// map, which have no such axes, nor the composition bar plot, whose
+    /// stacked bars they would cross.
     pub fn has_grid(kind: PlotKind) -> bool {
         !matches!(
             kind,
@@ -697,6 +674,7 @@ impl PlotSettings {
                 | PlotKind::GroupHeatmap
                 | PlotKind::CoOccurrence
                 | PlotKind::Map
+                | PlotKind::Composition
                 | PlotKind::Custom
         )
     }
@@ -806,7 +784,7 @@ impl Default for PlotSettings {
             co_occurrence_only_active: false,
             distance_box_show: community_plots::DistanceBoxes::Both,
             heatmap_annotation_field: None,
-            decorations: std::collections::BTreeMap::new(),
+            grid_lines: std::collections::BTreeSet::new(),
             heatmap_only_active: false,
             heatmap_sequence_counts: false,
             group_heatmap: group_heatmap::Options::default(),
@@ -840,7 +818,7 @@ impl PlotSettings {
     /// Return the settings of one plot to their defaults.
     pub fn reset(&mut self, mode: Mode, kind: PlotKind) {
         let defaults = PlotSettings::default();
-        self.decorations.remove(&format!("{kind:?}"));
+        self.grid_lines.remove(&format!("{kind:?}"));
         match kind {
             PlotKind::ExtendedErrorBar => {
                 self.error_bar = defaults.error_bar;
@@ -1384,18 +1362,10 @@ fn typed_cell(text: &str) -> stamp_plot::custom::Cell {
 
 /// Build the figure for the current results of `mode`.
 pub fn build(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSettings) -> Figure {
-    let decoration = settings.decoration(kind);
     let mut figure = stamp_plot::axes::with_fonts(settings.fonts, || {
-        let figure =
-            stamp_plot::axes::with_grid(decoration.grid && PlotSettings::has_grid(kind), || {
-                build_plain(session, mode, kind, settings)
-            });
-        // A message in place of a plot has no title.
-        if figure.is_message() || kind == PlotKind::Custom {
-            figure
-        } else {
-            figure.with_title(&decoration.title, decoration.title_font_size)
-        }
+        stamp_plot::axes::with_grid(settings.grid_lines(kind), || {
+            build_plain(session, mode, kind, settings)
+        })
     });
     // The colours chosen in the preferences replace the built-in ones: the
     // grey of axes wherever it draws lines or text, and, for two samples,

@@ -654,8 +654,9 @@ Add an entry here whenever a feature is added that v2 did not have.
 - **The same settings on every plot, and many more of them** (2026-12-02).
   Settings that some plots had and similar plots lacked are now on all of
   them, under one name each:
-  - *Every plot*: a **title** above the plot and **grid lines** behind it
-    (`--plot-title`, `--plot-title-font-size`, `--plot-grid`).
+  - **Grid lines** behind every plot with axes of numbers, except the
+    composition bar plot ("Show grid lines" under Other options;
+    `--plot-grid`).
   - **Marker size** (area in square points) and **Opacity** on every plot
     with markers: scatter, volcano, correlation and alpha diversity
     scatter, Mantel, ANCOM, prevalence-abundance, box, ordination and map.

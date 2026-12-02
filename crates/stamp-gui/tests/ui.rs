@@ -7033,13 +7033,12 @@ fn diversity_tests_are_named_as_they_run() {
     }
 }
 
-/// The options every plot has (a title, grid lines) and those that reach a
+/// Grid lines, which most plots can have, and the options that reach a
 /// plot through the session: only the active features, the second colour
 /// bar of the heatmap, the brackets of the box plot, the boxes of the
 /// distances.
 #[test]
-fn titles_grid_lines_and_options_that_use_the_session() {
-    use stamp_gui::plots::Decoration;
+fn grid_lines_and_options_that_use_the_session() {
     use stamp_plot::community_plots::DistanceBoxes;
     let texts = |figure: &stamp_plot::Figure| -> Vec<String> {
         figure
@@ -7067,36 +7066,27 @@ fn titles_grid_lines_and_options_that_use_the_session() {
     harness.app.set_p_value_filter(Some(0.4));
     harness.app.set_plot_kind(PlotKind::Volcano);
     harness.settle();
-    let (all, height) = {
+    let all = {
         let figure = harness.app.figure();
         assert_eq!(grid_lines(figure), 0);
-        (figure.regions.len(), figure.height)
+        figure.regions.len()
     };
     let names = texts(harness.app.figure()).len();
 
-    // A title, grid lines and the name of the most significant feature
-    // (only features that are significant are named).
+    // Grid lines and the name of the most significant feature (only
+    // features that are significant are named).
     let mut settings = harness.app.plot_settings().clone();
-    settings.set_decoration(
-        PlotKind::Volcano,
-        Decoration {
-            title: "Enterotypes compared".to_string(),
-            grid: true,
-            ..Default::default()
-        },
-    );
+    settings.set_grid_lines(PlotKind::Volcano, true);
     settings.volcano.label_top = 1;
     harness.app.set_plot_settings(settings);
     harness.settle();
     {
         let figure = harness.app.figure();
-        assert!(has(figure, "Enterotypes compared"));
-        assert!(figure.height > height, "the title takes room of its own");
         assert!(grid_lines(figure) > 2);
         assert_eq!(figure.regions.len(), all);
-        assert_eq!(texts(figure).len(), names + 2, "a title and a name");
+        assert_eq!(texts(figure).len(), names + 1, "a name");
     }
-    harness.screenshot("volcano_title_grid_names");
+    harness.screenshot("volcano_grid_names");
     let mut settings = harness.app.plot_settings().clone();
     settings.volcano_only_active = true;
     harness.app.set_plot_settings(settings);
@@ -7108,14 +7098,13 @@ fn titles_grid_lines_and_options_that_use_the_session() {
             "{} of {all}",
             figure.regions.len()
         );
-        assert!(has(figure, "Enterotypes compared"));
+        assert!(grid_lines(figure) > 2);
     }
 
-    // The title is the volcano plot's alone; the scatter plot can leave
-    // out the features that fail the filters too.
+    // The grid lines are the volcano plot's alone; the scatter plot can
+    // leave out the features that fail the filters too.
     harness.app.set_plot_kind(PlotKind::Scatter);
     harness.settle();
-    assert!(!has(harness.app.figure(), "Enterotypes compared"));
     assert_eq!(grid_lines(harness.app.figure()), 0);
     let points = harness.app.figure().regions.len();
     let mut settings = harness.app.plot_settings().clone();
@@ -7124,13 +7113,13 @@ fn titles_grid_lines_and_options_that_use_the_session() {
     harness.settle();
     assert!(harness.app.figure().regions.len() < points);
 
-    // Resetting a plot takes its title and grid lines away.
+    // Resetting a plot takes its grid lines away. The composition bar
+    // plot never has them.
     let mut settings = harness.app.plot_settings().clone();
     settings.reset(Mode::TwoGroups, PlotKind::Volcano);
-    assert_eq!(
-        settings.decoration(PlotKind::Volcano),
-        Decoration::default()
-    );
+    assert!(!settings.grid_lines(PlotKind::Volcano));
+    settings.set_grid_lines(PlotKind::Composition, true);
+    assert!(!settings.grid_lines(PlotKind::Composition));
     assert!(!settings.volcano_only_active);
     harness.app.set_plot_settings(settings);
 

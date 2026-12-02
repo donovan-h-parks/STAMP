@@ -1326,31 +1326,24 @@ fn every_plot_type_can_be_drawn() {
     );
     // No correction was chosen.
     assert!(has(&volcano, "Eta-squared") && has(&volcano, "\u{2212}log10(Uncorrected p-value)"));
-    // A title, grid lines and the names of the most significant features.
-    let titled = svg_plot(
+    // Grid lines and the names of the most significant features.
+    let named = svg_plot(
         "multi-groups",
         &multi,
         &[
             "--plot-type",
             "volcano",
-            "--plot-title",
-            "Enterotypes compared",
             "--plot-grid",
             "--volcano-label-top",
             "3",
         ],
         &directory,
-        "m-volcano-titled",
+        "m-volcano-named",
     );
-    assert!(has(&titled, "Enterotypes compared") && !has(&volcano, "Enterotypes compared"));
     let texts = |svg: &str| svg.matches("</text>").count();
-    assert_eq!(
-        texts(&titled),
-        texts(&volcano) + 4,
-        "a title and three names"
-    );
+    assert_eq!(texts(&named), texts(&volcano) + 3, "three names");
     let grid = "#e4e4e4";
-    assert!(titled.contains(grid) && !volcano.contains(grid));
+    assert!(named.contains(grid) && !volcano.contains(grid));
     let composition = svg_plot(
         "multi-groups",
         &multi,

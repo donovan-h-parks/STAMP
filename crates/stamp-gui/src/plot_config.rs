@@ -496,6 +496,11 @@ impl Rows<'_> {
 struct Dialog<'a> {
     ui: &'a mut egui::Ui,
     changed: bool,
+    /// Whether the plot is drawn with grid lines, if it can be: a row of
+    /// the Other options group.
+    grid_lines: Option<bool>,
+    /// The titles of the groups shown, in order.
+    titles: Vec<String>,
 }
 
 impl Dialog<'_> {
@@ -523,9 +528,24 @@ impl Dialog<'_> {
         }
     }
 
-    /// Related options in a frame with a title.
+    /// Related options in a frame with a title. The Other options group
+    /// also holds the switch for grid lines.
     fn group(&mut self, title: &str, add: impl FnOnce(&mut Rows)) {
-        self.grid(title, true, add);
+        self.titles.push(title.to_string());
+        let mut grid_lines = if title == OTHER_OPTIONS {
+            self.grid_lines.take()
+        } else {
+            None
+        };
+        self.grid(title, true, |rows| {
+            add(rows);
+            if let Some(on) = grid_lines.as_mut() {
+                rows.check("Show grid lines", on);
+            }
+        });
+        if grid_lines.is_some() {
+            self.grid_lines = grid_lines;
+        }
     }
 
     fn legend(&mut self, value: &mut LegendPosition) {
@@ -1075,13 +1095,13 @@ impl Dialog<'_> {
 /// The order of the groups of every plot: the figure size; what is
 /// plotted (the values, the features, the method); how it is arranged
 /// (sorting, layout); what is drawn (elements, markers, limits); the
-/// colours; the legend; the font sizes; the other options; and, for every
-/// plot alike, its title and grid lines.
+/// colours; the legend; the font sizes; and last the other options (with
+/// grid lines, for every plot that can have them).
 ///
 /// Title of the frame, after the figure size, for which values are plotted.
 const VALUES: &str = "Values";
-/// Title of the frame, the last of those particular to a plot, for the
-/// options that belong to no other group.
+/// Title of the frame, always the last, for the options that belong to no
+/// other group.
 const OTHER_OPTIONS: &str = "Other options";
 /// Title of the frame of the font sizes particular to a plot. Those of tick
 /// labels, axis labels and legends are in the preferences.
@@ -1155,7 +1175,24 @@ pub fn show(
     settings: &mut PlotSettings,
     context: &Context,
 ) -> bool {
-    let mut dialog = Dialog { ui, changed: false };
+    show_groups(ui, mode, kind, settings, context).0
+}
+
+/// [`show`], also returning the titles of the groups shown, in order.
+fn show_groups(
+    ui: &mut egui::Ui,
+    mode: Mode,
+    kind: PlotKind,
+    settings: &mut PlotSettings,
+    context: &Context,
+) -> (bool, Vec<String>) {
+    let grid_lines = PlotSettings::has_grid(kind).then(|| settings.grid_lines(kind));
+    let mut dialog = Dialog {
+        ui,
+        changed: false,
+        grid_lines,
+        titles: Vec::new(),
+    };
     match kind {
         PlotKind::ExtendedErrorBar => dialog.error_bar(
             &mut settings.error_bar,
@@ -2445,30 +2482,17 @@ pub fn show(
             });
         }
     }
-    // What any plot can be given: a title above it and, where it has axes
-    // of numbers, grid lines.
-    if kind != PlotKind::Custom {
-        let mut decoration = settings.decoration(kind);
-        let grid = PlotSettings::has_grid(kind);
-        let title = if grid {
-            "Title and grid lines"
-        } else {
-            "Title"
-        };
-        dialog.group(title, |rows| {
-            rows.line("Title:", &mut decoration.title);
-            rows.font_if(
-                !decoration.title.trim().is_empty(),
-                "Title font size:",
-                &mut decoration.title_font_size,
-            );
-            if grid {
-                rows.check("Show grid lines", &mut decoration.grid);
-            }
-        });
-        settings.set_decoration(kind, decoration);
+    // A plot without other options still has its grid lines there.
+    if dialog.grid_lines.is_some() && !dialog.titles.iter().any(|t| t == OTHER_OPTIONS) {
+        dialog.group(OTHER_OPTIONS, |_| {});
     }
-    dialog.changed
+    if let Some(on) = dialog.grid_lines {
+        if on != settings.grid_lines(kind) {
+            settings.set_grid_lines(kind, on);
+            dialog.changed = true;
+        }
+    }
+    (dialog.changed, dialog.titles)
 }
 
 #[cfg(test)]
@@ -2482,12 +2506,30 @@ mod tests {
             for &kind in PlotKind::available(mode) {
                 let mut settings = PlotSettings::default();
                 let mut drawn = false;
+                let mut titles = Vec::new();
                 let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
                     let before = ui.min_rect();
-                    assert!(!show(ui, mode, kind, &mut settings, &Context::default()));
+                    let (changed, shown) =
+                        show_groups(ui, mode, kind, &mut settings, &Context::default());
+                    assert!(!changed);
+                    titles = shown;
                     drawn = ui.min_rect().height() > before.height() + 40.0;
                 });
                 assert!(drawn, "{mode:?} {kind:?} has no settings");
+                // Other options, where there are any, come last, once; every
+                // plot that can have grid lines has them there.
+                let others = titles.iter().filter(|t| *t == OTHER_OPTIONS).count();
+                assert!(others <= 1, "{mode:?} {kind:?}: {titles:?}");
+                if others == 1 {
+                    assert_eq!(
+                        titles.last().map(String::as_str),
+                        Some(OTHER_OPTIONS),
+                        "{mode:?} {kind:?}: {titles:?}"
+                    );
+                }
+                if PlotSettings::has_grid(kind) {
+                    assert_eq!(others, 1, "{mode:?} {kind:?}: {titles:?}");
+                }
                 // Nothing changes without the user doing something.
                 assert_eq!(settings, PlotSettings::default());
 

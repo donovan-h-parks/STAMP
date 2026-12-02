@@ -320,14 +320,8 @@ pub struct PlotArgs {
     /// their points
     #[arg(long, default_value_t = 0, value_name = "N")]
     pub volcano_label_top: usize,
-    /// A title written above the plot
-    #[arg(long, value_name = "TEXT")]
-    pub plot_title: Option<String>,
-    /// Font size of the plot's title, in points
-    #[arg(long, default_value_t = 11.0, value_name = "POINTS")]
-    pub plot_title_font_size: f64,
     /// Draw pale grid lines across the plot at the numbered ticks of its
-    /// axes
+    /// axes (not the composition bar plot, the heatmaps or the map)
     #[arg(long)]
     pub plot_grid: bool,
     /// Font size of the plot's tick labels, in points

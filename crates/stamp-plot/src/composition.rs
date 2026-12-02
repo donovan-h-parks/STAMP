@@ -638,6 +638,11 @@ pub(crate) fn slanted(angle: f64) -> crate::figure::TextStyle {
 }
 
 pub fn plot(data: &Data, options: &Options) -> Figure {
+    // Grid lines would cross the stacked bars: never drawn here.
+    crate::axes::with_grid(false, || plot_bars(data, options))
+}
+
+fn plot_bars(data: &Data, options: &Options) -> Figure {
     // Raw values are the percentages times the totals of the samples; the
     // order of the samples is that of their proportions either way.
     let raw = options.raw_values && data.totals.len() == data.samples.len();
@@ -1466,6 +1471,14 @@ mod tests {
         assert!(below.iter().all(|&(_, y)| y + 6.0 < figure.height));
         assert!(below_bottom < right_bottom);
         assert!(at(Legend::None).0.is_empty());
+    }
+
+    #[test]
+    fn no_grid_lines_cross_the_bars() {
+        let data = data();
+        let plain = plot(&data, &Options::default());
+        let asked = crate::axes::with_grid(true, || plot(&data, &Options::default()));
+        assert_eq!(plain, asked);
     }
 
     #[test]

@@ -67,15 +67,15 @@ Settings the plots share
 
 *Configure plot* lists the settings of every plot under the same headings
 in the same order: the figure size, what is plotted, how it is arranged,
-what is drawn, the colours, the legend, the font sizes, the other options,
-and last the title and grid lines. A setting has the same name, and means
-the same, on every plot that has it:
+what is drawn, the colours, the legend, the font sizes, and last the other
+options. A setting has the same name, and means the same, on every plot
+that has it:
 
-* **Title** and **Title font size**: a title written above the plot
-  (``--plot-title``, ``--plot-title-font-size``). Each plot keeps its own.
-* **Show grid lines** (``--plot-grid``): pale lines across the plot at the
-  numbered ticks of its axes, behind everything else. The heatmaps and the
-  map, which have no axes of numbers, have only the title.
+* **Show grid lines** (``--plot-grid``), under Other options: pale lines
+  across the plot at the numbered ticks of its axes, behind everything
+  else. Each plot keeps its own. The heatmaps and the map, which have no
+  axes of numbers, and the composition bar plot, whose stacked bars they
+  would cross, have none.
 * **Marker size**: the area of a marker in square points, on every plot
   that draws markers (a round marker of size 30 is about 6 points across).
 * **Opacity**: from nearly clear to solid (1). Lower it where markers lie
@@ -98,7 +98,7 @@ the same, on every plot that has it:
   characters.
 
 *Restore defaults* returns the plot being shown to how it started,
-its title and grid lines included.
+its grid lines included.
 
 Feature tests: one feature
 --------------------------
@@ -477,8 +477,8 @@ and *Custom y-axis limits* set the ends of the axes.
 .. figure:: images/tg_volcano_names.png
    :width: 70%
 
-   The volcano plot with a title, grid lines and the names of the most
-   significant genera.
+   The volcano plot with grid lines and the names of the most significant
+   genera of Enterotypes 1 and 3.
 
 Feature tests: other methods
 ----------------------------

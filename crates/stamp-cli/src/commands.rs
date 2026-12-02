@@ -64,7 +64,6 @@ fn fonts_of(plot: &PlotArgs) -> CliResult<stamp_plot::axes::Fonts> {
         plot.tick_font_size,
         plot.axis_label_font_size,
         plot.legend_font_size,
-        plot.plot_title_font_size,
     ] {
         if !(1.0..=72.0).contains(&size) {
             return Err("font sizes must lie between 1 and 72 points".to_string());
@@ -3271,15 +3270,6 @@ fn error_bar_options(args: &PlotArgs) -> extended_error_bar::Options {
 /// Save a figure in the format of the file's extension.
 fn write_figure(path: &Path, figure: &stamp_plot::Figure, plot: &PlotArgs) -> CliResult {
     let dpi = plot.plot_dpi;
-    // Beneath its title, unless it is a message in place of a plot.
-    let titled;
-    let figure = match &plot.plot_title {
-        Some(title) if !figure.is_message() => {
-            titled = figure.clone().with_title(title, plot.plot_title_font_size);
-            &titled
-        }
-        _ => figure,
-    };
     // On no page, if asked for.
     let clear;
     let figure = if plot.plot_transparent {

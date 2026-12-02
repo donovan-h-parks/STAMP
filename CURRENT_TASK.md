@@ -6,10 +6,25 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-02).** Everything below is DONE, checked (fmt, clippy,
-every test suite, Sphinx), committed (480efdc) and pushed to `rust-port`;
-the Windows package (`dist/stamp-3.0.0-windows-x86_64.zip`) was rebuilt
-from that commit.
+**Idle (2026-12-02).** Everything below is DONE and checked (fmt,
+clippy, every test suite, Sphinx). All but the first item was committed
+(480efdc) and pushed to `rust-port`, with the Windows package rebuilt from
+it; the first item is NOT committed.
+
+- **No plot titles; grid lines under Other options** (user's request
+  after 480efdc). Removed the user-defined title everywhere
+  (`Figure::with_title`, `translate`, `is_message`, `plots::Decoration`,
+  the "Title and grid lines" group, `--plot-title`,
+  `--plot-title-font-size`). `PlotSettings.grid_lines` is the set of plot
+  ids drawn with grid lines (`grid_lines()`, `set_grid_lines()`,
+  `has_grid()`, which now excludes the composition bar plot;
+  `composition::plot` never draws them, CLI included). "Show grid lines"
+  is the last row of Other options (`Dialog::group`); a plot without
+  other options gets the group for it. Other options is always the last
+  group: checked by `every_plot_has_settings_and_can_be_reset` through
+  `show_groups`. Assistant option `grid_lines`. Guide, NEW_FEATURES,
+  CHANGES #97 and `tg_volcano_names.png` (redrawn without a title)
+  updated.
 
 - **"All of A and B": the same settings on every plot, and new ones**
   (the user's answer to the review of Configure plot). DONE in the plot
@@ -22,11 +37,8 @@ from that commit.
     `co_occurrence_plot::Settings.only`), feature names beside points
     (`axes::point_labels`), Legend position for the composition plot and
     the map (`composition::Legend`). `DEFAULTS_VERSION` is 4.
-  - *Every plot*: title and grid lines (`PlotSettings.decorations`, a map
-    by plot id of `plots::Decoration`; `axes::with_grid`,
-    `Figure::with_title`; `build()` in plots.rs applies them; CLI
-    `--plot-title`, `--plot-title-font-size`, `--plot-grid`). The assistant
-    sets them through the shared option `decorations`.
+  - *Every plot*: title and grid lines (titles since removed; see the
+    first item).
   - *New per plot*: box brackets (`FeatureData.comparisons`,
     `post_hoc_comparisons` in plots.rs), notches (`feature_plots::notch`),
     outliers; alpha and distance box options (`DistanceBoxes`,
@@ -54,7 +66,7 @@ from that commit.
     threshold line existed, so it became a switch.
   - *Guide*: plots.rst has a new section "Settings the plots share" and a
     paragraph per plot; figures `tg_volcano_names.png` (enterotypes 1
-    against 3, Genera, `--plot-uncorrected-p-values --plot-title ...
+    against 3, Genera, `--plot-uncorrected-p-values
     --plot-grid --volcano-label-top 5 --plot-dpi 110`) and
     `mg_pcoa_ellipses.png` (coal, `--field Environment --profile-level
     Genus --unclassified remove --plot-type ordination --group-outline
