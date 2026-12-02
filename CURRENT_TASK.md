@@ -6,7 +6,7 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-03). Configure plot regrouping committed and pushed.**
+**Idle (2026-12-03). Configure plot regrouping committed (232b1fd) and pushed; Windows zip packaged from a clean worktree at 232b1fd.**
 From `CONFIGURE_PLOT_ASSESSMENT.md` (untracked), approved by the user with
 the prevalence font named "Feature names". All plots regrouped in
 plot_config.rs (shared order in `SHARED_ORDER`, checked by
