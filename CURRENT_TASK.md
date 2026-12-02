@@ -7,8 +7,9 @@ meaningful step, and when it finishes.
 ## Status
 
 **Idle (2026-12-02).** Everything below is DONE, checked (fmt, clippy,
-every test suite, Sphinx) and NOT committed; the Windows package is not
-rebuilt.
+every test suite, Sphinx), committed (480efdc) and pushed to `rust-port`;
+the Windows package (`dist/stamp-3.0.0-windows-x86_64.zip`) was rebuilt
+from that commit.
 
 - **"All of A and B": the same settings on every plot, and new ones**
   (the user's answer to the review of Configure plot). DONE in the plot
