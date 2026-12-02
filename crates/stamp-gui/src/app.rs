@@ -146,7 +146,7 @@ impl Example {
 }
 
 /// The greatest width of the combo boxes in the side panels, in points.
-const COMBO_WIDTH: f32 = 132.0;
+pub(crate) const COMBO_WIDTH: f32 = 132.0;
 /// The least: a box of very short choices is still easy to click.
 const COMBO_MIN_WIDTH: f32 = 64.0;
 
@@ -1330,8 +1330,13 @@ pub struct StampApp {
     /// The current plot and tables, rebuilt when `view_dirty` is set.
     figure: Figure,
     /// Plots drawn recently, by a key describing everything they were drawn
-    /// from, oldest first.
-    figure_cache: Vec<(String, Figure)>,
+    /// from, oldest first, each with the feature found most strongly
+    /// correlated if it is the co-occurrence scatter plot drawn without one
+    /// chosen.
+    figure_cache: Vec<(String, Figure, Option<String>)>,
+    /// That feature for the plot shown, which Configure plot shows as the
+    /// choice of the scatter plot's second feature.
+    pair_partner: Option<String>,
     /// Number of plots drawn, as opposed to taken from the cache.
     figures_built: usize,
     /// The slow part of the current plot, while it is computed, and when
@@ -1777,6 +1782,7 @@ impl StampApp {
             select_dialog: None,
             figure: Figure::message("Load a profile to begin"),
             figure_cache: Vec::new(),
+            pair_partner: None,
             figures_built: 0,
             plot_job: None,
             stale_figure: None,
@@ -4234,7 +4240,21 @@ impl StampApp {
             post_hoc_coverage: Some(self.session.multi.post_hoc_coverage),
             lat_field: metadata.and_then(|m| stamp_plot::map_plot::coordinate_fields(m).0),
             lon_field: metadata.and_then(|m| stamp_plot::map_plot::coordinate_fields(m).1),
+            // Only the co-occurrence plot chooses a feature by name.
+            features: if self.plot_kind() == PlotKind::CoOccurrence {
+                self.session.analysed_features(self.mode)
+            } else {
+                Vec::new()
+            },
+            pair_partner: self.pair_partner.clone(),
         }
+    }
+
+    /// The feature the co-occurrence scatter plot shown was drawn against
+    /// when none is chosen (the most strongly correlated), which Configure
+    /// plot shows as the choice.
+    pub fn pair_partner(&self) -> Option<&str> {
+        self.pair_partner.as_deref()
     }
 
     /// Rebuild the plot and the tables from the session.
@@ -4269,15 +4289,17 @@ impl StampApp {
             self.session.plot_fingerprint(),
             self.plot_settings
         );
-        if let Some(index) = self.figure_cache.iter().position(|(k, _)| *k == key) {
-            let (key, figure) = self.figure_cache.remove(index);
+        if let Some(index) = self.figure_cache.iter().position(|(k, _, _)| *k == key) {
+            let (key, figure, partner) = self.figure_cache.remove(index);
             self.figure = figure.clone();
-            self.figure_cache.push((key, figure));
+            self.pair_partner = partner.clone();
+            self.figure_cache.push((key, figure, partner));
             self.plot_job = None;
             self.stale_figure = None;
             self.cancelled_plot = None;
         } else {
             let figure = plots::build(&self.session, self.mode, kind, &self.plot_settings);
+            self.pair_partner = plots::take_pair_partner();
             self.figures_built += 1;
             match self.session.ordinations.take_request() {
                 // The plot needs something slow computed first: in a job,
@@ -4315,7 +4337,11 @@ impl StampApp {
                         if self.figure_cache.len() >= FIGURE_CACHE_SIZE {
                             self.figure_cache.remove(0);
                         }
-                        self.figure_cache.push((key, self.figure.clone()));
+                        self.figure_cache.push((
+                            key,
+                            self.figure.clone(),
+                            self.pair_partner.clone(),
+                        ));
                     }
                 }
             }

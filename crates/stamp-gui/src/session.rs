@@ -2076,6 +2076,20 @@ impl Session {
         }
     }
 
+    /// The names of the features of the profile analysed in `mode`, in
+    /// the profile's order; empty before the analysis has run.
+    pub fn analysed_features(&self, mode: Mode) -> Vec<String> {
+        let profile = match mode {
+            Mode::TwoSamples => self.samples.output.as_ref().map(|(p, _)| &p.profile),
+            Mode::TwoGroups => self.groups.output.as_ref().map(|(p, _)| &p.profile),
+            Mode::MultipleGroups => self.multi.output.as_ref().map(|(p, _)| &p.profile),
+            Mode::Correlation => self.correlation.output.as_ref().map(|(p, _)| &p.profile),
+        };
+        profile.map_or_else(Vec::new, |p| {
+            p.features().iter().map(|f| f.name.clone()).collect()
+        })
+    }
+
     /// Number of features in total and passing the filters, for `mode`.
     pub fn feature_counts(&self, mode: Mode) -> (usize, usize) {
         match mode {

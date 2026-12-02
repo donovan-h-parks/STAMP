@@ -1019,6 +1019,20 @@ fn group_heatmap_figure(
     group_heatmap::plot(&data, &options)
 }
 
+thread_local! {
+    /// The feature the co-occurrence scatter plot last drew against the
+    /// selected one when none was chosen (the most strongly correlated),
+    /// for the settings to show ([`take_pair_partner`]).
+    static PAIR_PARTNER: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The most strongly correlated feature found while the last figure was
+/// built, if it drew the co-occurrence scatter plot without a feature
+/// chosen; cleared by taking it.
+pub fn take_pair_partner() -> Option<String> {
+    PAIR_PARTNER.with(|p| p.take())
+}
+
 /// The features typed in the co-occurrence settings, one per line.
 pub fn typed_features(text: &str) -> Vec<String> {
     text.lines()
@@ -1079,9 +1093,24 @@ fn co_occurrence_figure(
             let Some(feature) = &session.selected_feature else {
                 return Figure::message(NO_FEATURE);
             };
-            // The first name typed.
+            // The first name typed; without one, the most strongly
+            // correlated feature, which the settings then show.
             let typed = typed_features(&settings.co_occurrence_pair);
-            let other = typed.first().map_or("", String::as_str);
+            let chosen = match typed.first() {
+                Some(name) => Some(name.clone()),
+                None => {
+                    let partner = co_occurrence_plot::strongest_partner(
+                        profile,
+                        columns.as_deref(),
+                        feature,
+                        &co,
+                    )
+                    .ok();
+                    PAIR_PARTNER.with(|p| p.replace(partner.clone()));
+                    partner
+                }
+            };
+            let other = chosen.as_deref().unwrap_or("");
             let colors: Vec<Color> = groups.iter().map(|g| session.group_color(g)).collect();
             co_occurrence_plot::pair_plot(
                 profile,

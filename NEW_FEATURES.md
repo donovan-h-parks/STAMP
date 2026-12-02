@@ -693,11 +693,14 @@ Add an entry here whenever a feature is added that v2 did not have.
     zeros in grey, the most abundant features only, values in the cells,
     a figure fitted to cells of a chosen size, and a **second colour bar**
     for any metadata field.
+  - *Co-occurrence scatter plot*: the second feature is chosen from a
+    searchable list of every feature (2026-12-03); left to *Most strongly
+    correlated*, the list shows the feature that is.
   - *Composition*: horizontal bars, raw values, a choice of eight
     palettes (each listed with its number of colours: matplotlib's tab20
     without greys, Paul Tol's muted, ColorBrewer's Set3, Set1 and 12-class
-    Paired, Tableau's classic 20 and its version-10 Tableau 20, and
-    viridis), and the legend on the right, the left, above or below. *Map*:
+    Paired, Tableau's classic 20 and its version-10 Tableau 20 as Classic
+    and Classic muted, without their greys, and viridis), and the legend on the right, the left, above or below. *Map*:
     the same legend positions.
   - *Rarefaction*: line width, a logarithmic x-axis, a **standard error
     band** (Heck et al. 1975, as vegan's `rarefy(se = TRUE)`) and a line at

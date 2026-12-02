@@ -3897,11 +3897,19 @@ fn co_occurrence_heatmap_and_one_feature() {
         .iter()
         .any(|t| t.starts_with("Spearman rho (centred log-ratios) = ")));
     assert_eq!(harness.app.figure().regions.len(), 15);
+    // With no feature chosen, Configure plot shows the one drawn: the most
+    // strongly correlated.
+    let partner = harness.app.pair_partner().expect("a partner").to_string();
+    assert!(
+        shown.contains(&format!("{partner} against g__Methanobacterium")),
+        "{partner}"
+    );
     settings.co_occurrence_pair = "g__Methanosarcina".to_string();
     harness.app.set_plot_settings(settings.clone());
     harness.settle();
     assert!(figure_texts(&harness.app)
         .contains(&"g__Methanosarcina against g__Methanobacterium".to_string()));
+    assert_eq!(harness.app.pair_partner(), None);
     harness.screenshot("co_occurrence_pair");
     settings.co_occurrence_pair = "g__Nothing".to_string();
     harness.app.set_plot_settings(settings);
@@ -4776,6 +4784,7 @@ fn map_settings_dialog() {
         post_hoc_coverage: Some(0.95),
         lat_field: Some("Latitude".into()),
         lon_field: Some("Longitude".into()),
+        ..Context::default()
     };
     let mut renderer = Renderer::new(420.0, 1010.0, 1.0);
     let mut settings = PlotSettings::default();

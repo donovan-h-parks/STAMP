@@ -9,10 +9,21 @@ meaningful step, and when it finishes.
 **Idle (2026-12-03).** Everything below is DONE and checked (fmt,
 clippy, every test suite, Sphinx).
 
+- **Co-occurrence "Against:" is a searchable feature list** (committed
+  with the Tableau palettes without greys, pushed, Windows package
+  rebuilt): `Rows::feature_choice` in `plot_config.rs` (search box,
+  "Most strongly correlated" first); `Context::features`
+  (`Session::analysed_features`) and `Context::pair_partner`; the plot
+  records the automatically chosen partner (`co_occurrence_plot::
+  strongest_partner`, `plots::take_pair_partner`, kept with each cached
+  figure in `app.rs`). The hint beneath the box is gone.
+
 - **Plot settings, 2026-12-03** (committed as 28a0c36, pushed, Windows
   package rebuilt from it): composition palettes
-  Paired, Classic 20 and Classic 20 muted (Tableau 20 of v10, values from
-  ggthemes; Classic 20 from Tableau's help page), each listed with its
+  Paired, Classic and Classic muted (Tableau's classic 20 from its help
+  page and its v10 Tableau 20 from ggthemes, both without their greys, 18
+  colours each; serde aliases for the earlier names; renamed after
+  9811283, NOT committed), each listed with its
   number of colours; legends Above/Below (shared `LegendPosition`,
   `axes::outside_legend` grows the figure, `Figure::translate`;
   composition and map have their own); "Truncate group/sample names to"
@@ -21,8 +32,10 @@ clippy, every test suite, Sphinx).
   `no_vertical_grid`, `has_grid(mode, kind, grid)`; `axes::with_grids`),
   both on by default (DEFAULTS_VERSION 5), in both panels of the error
   bar/post-hoc plots; no Close button in Configure plot;
-  p-value inset 5% in from the corner; "Labels beside points" font label
-  on volcano/scatter/ANCOM.
+  p-value inset 5% in from the corner. After 9811283 (NOT committed):
+  the volcano/scatter/ANCOM font label is "Feature names" again (it was
+  briefly "Labels beside points"); the box plot's layout choice "A box
+  per group at each feature" is "Grouped by feature".
 - **No file names in Profile and groups** (committed in 28a0c36): the profile's
   and metadata's file names under the Profile and Groups headings are
   removed (`app.rs` `profile_section`, `groups_section`); the drag test's

@@ -223,12 +223,14 @@ pub enum Palette {
     /// ColorBrewer's 12-class "Paired": six pairs of a pale and a strong
     /// shade.
     Paired,
-    /// Tableau's classic "Tableau 20" (now "Tableau Classic 20"): ten pairs
-    /// of a strong and a pale shade.
-    Classic20,
+    /// Tableau's classic "Tableau 20" (now "Tableau Classic 20") without
+    /// its greys: nine pairs of a strong and a pale shade.
+    #[serde(alias = "Classic20")]
+    Classic,
     /// Tableau's "Tableau 20" of version 10.0, Maureen Stone's softer
-    /// redesign of the classic one.
-    Classic20Muted,
+    /// redesign of the classic one, without its greys.
+    #[serde(alias = "Classic20Muted")]
+    ClassicMuted,
     /// Steps along viridis, from the most abundant feature (dark) to the
     /// least (light).
     Viridis,
@@ -241,8 +243,8 @@ impl Palette {
         Palette::Pastel,
         Palette::Vivid,
         Palette::Paired,
-        Palette::Classic20,
-        Palette::Classic20Muted,
+        Palette::Classic,
+        Palette::ClassicMuted,
         Palette::Viridis,
     ];
 
@@ -253,8 +255,8 @@ impl Palette {
             Palette::Pastel => "Pastel",
             Palette::Vivid => "Vivid",
             Palette::Paired => "Paired",
-            Palette::Classic20 => "Classic 20",
-            Palette::Classic20Muted => "Classic 20 muted",
+            Palette::Classic => "Classic",
+            Palette::ClassicMuted => "Classic muted",
             Palette::Viridis => "Viridis",
         }
     }
@@ -277,8 +279,8 @@ impl Palette {
             Palette::Pastel => Some(&PASTEL_COLORS),
             Palette::Vivid => Some(&VIVID_COLORS),
             Palette::Paired => Some(&PAIRED_COLORS),
-            Palette::Classic20 => Some(&CLASSIC_20_COLORS),
-            Palette::Classic20Muted => Some(&CLASSIC_20_MUTED_COLORS),
+            Palette::Classic => Some(&CLASSIC_COLORS),
+            Palette::ClassicMuted => Some(&CLASSIC_MUTED_COLORS),
             Palette::Viridis => None,
         }
     }
@@ -517,11 +519,11 @@ const PAIRED_COLORS: [Color; 12] = [
     Color::rgb(255, 255, 153),
     Color::rgb(177, 89, 40),
 ];
-/// Tableau's classic "Tableau 20", greys included, each strong colour
-/// followed by its pale shade (the values of Tableau's list of
-/// discontinued palettes, help.tableau.com, "Create Custom Color
-/// Palettes").
-const CLASSIC_20_COLORS: [Color; 20] = [
+/// Tableau's classic "Tableau 20" without its two greys (kept for "Other"
+/// and "Unclassified"), each strong colour followed by its pale shade (the
+/// values of Tableau's list of discontinued palettes, help.tableau.com,
+/// "Create Custom Color Palettes").
+const CLASSIC_COLORS: [Color; 18] = [
     Color::rgb(0x1f, 0x77, 0xb4),
     Color::rgb(0xae, 0xc7, 0xe8),
     Color::rgb(0xff, 0x7f, 0x0e),
@@ -536,16 +538,14 @@ const CLASSIC_20_COLORS: [Color; 20] = [
     Color::rgb(0xc4, 0x9c, 0x94),
     Color::rgb(0xe3, 0x77, 0xc2),
     Color::rgb(0xf7, 0xb6, 0xd2),
-    Color::rgb(0x7f, 0x7f, 0x7f),
-    Color::rgb(0xc7, 0xc7, 0xc7),
     Color::rgb(0xbc, 0xbd, 0x22),
     Color::rgb(0xdb, 0xdb, 0x8d),
     Color::rgb(0x17, 0xbe, 0xcf),
     Color::rgb(0x9e, 0xda, 0xe5),
 ];
-/// Tableau's "Tableau 20" of version 10.0, in Tableau's order (as listed
-/// by the ggthemes R package).
-const CLASSIC_20_MUTED_COLORS: [Color; 20] = [
+/// Tableau's "Tableau 20" of version 10.0 without its two greys, in
+/// Tableau's order (as listed by the ggthemes R package).
+const CLASSIC_MUTED_COLORS: [Color; 18] = [
     Color::rgb(0x4e, 0x79, 0xa7),
     Color::rgb(0xa0, 0xcb, 0xe8),
     Color::rgb(0xf2, 0x8e, 0x2b),
@@ -558,8 +558,6 @@ const CLASSIC_20_MUTED_COLORS: [Color; 20] = [
     Color::rgb(0x86, 0xbc, 0xb6),
     Color::rgb(0xe1, 0x57, 0x59),
     Color::rgb(0xff, 0x9d, 0x9a),
-    Color::rgb(0x79, 0x70, 0x6e),
-    Color::rgb(0xba, 0xb0, 0xac),
     Color::rgb(0xd3, 0x72, 0x95),
     Color::rgb(0xfa, 0xbf, 0xd2),
     Color::rgb(0xb0, 0x7a, 0xa1),
@@ -1778,11 +1776,12 @@ mod tests {
         assert_eq!(colors(Palette::Pastel)[1], Color::rgb(255, 255, 179));
         assert_eq!(colors(Palette::Vivid)[2], Color::rgb(77, 175, 74));
         assert_eq!(colors(Palette::Paired)[1], Color::rgb(31, 120, 180));
-        assert_eq!(colors(Palette::Classic20)[1], Color::rgb(174, 199, 232));
-        assert_eq!(colors(Palette::Classic20Muted)[0], Color::rgb(78, 121, 167));
+        assert_eq!(colors(Palette::Classic)[1], Color::rgb(174, 199, 232));
+        assert_eq!(colors(Palette::ClassicMuted)[0], Color::rgb(78, 121, 167));
         assert_eq!(Palette::Standard.label(), "Standard (18 colours)");
         assert_eq!(Palette::Paired.label(), "Paired (12 colours)");
-        assert_eq!(Palette::Classic20.label(), "Classic 20 (20 colours)");
+        assert_eq!(Palette::Classic.label(), "Classic (18 colours)");
+        assert_eq!(Palette::ClassicMuted.label(), "Classic muted (18 colours)");
         assert_eq!(Palette::Viridis.label(), "Viridis (one per feature)");
         let viridis = colors(Palette::Viridis);
         assert_eq!(viridis[0], Color::rgb(68, 1, 84));

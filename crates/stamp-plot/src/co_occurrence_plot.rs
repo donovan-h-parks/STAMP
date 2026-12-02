@@ -240,6 +240,22 @@ pub fn compute_partners(
     Ok(partners(&values[target], &others, settings.method))
 }
 
+/// The feature most strongly correlated with `feature` in the samples at
+/// `columns` (all if `None`): the one a [`pair_plot`] draws when no other
+/// is named.
+pub fn strongest_partner(
+    profile: &Profile,
+    columns: Option<&[usize]>,
+    feature: &str,
+    settings: &Settings,
+) -> Result<String, String> {
+    compute_partners(profile, columns, feature, settings)?
+        .into_iter()
+        .find(|p| p.coefficient.is_finite())
+        .map(|p| p.feature)
+        .ok_or_else(|| "No other feature varies among these samples".to_string())
+}
+
 /// The groups that colour the samples of a [`pair_plot`].
 #[derive(Debug, Clone, Copy)]
 pub struct PairGroups<'a> {
@@ -293,11 +309,7 @@ pub fn pair_data(
     let x = indices(profile, &[feature.to_string()])?[0];
     let other = match other {
         Some(name) => name.to_string(),
-        None => compute_partners(profile, Some(columns), feature, settings)?
-            .into_iter()
-            .find(|p| p.coefficient.is_finite())
-            .map(|p| p.feature)
-            .ok_or("No other feature varies among these samples")?,
+        None => strongest_partner(profile, Some(columns), feature, settings)?,
     };
     let y = indices(profile, std::slice::from_ref(&other))?[0];
     if x == y {

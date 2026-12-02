@@ -51,6 +51,10 @@ fn label_choices() -> Vec<(composition::Labels, &'static str)> {
 }
 
 /// Where a legend beside or beneath a plot (composition, map) can go.
+/// The choice of the co-occurrence scatter plot's second feature that
+/// leaves it to the correlations.
+const MOST_CORRELATED: &str = "Most strongly correlated";
+
 fn legend_sides() -> Vec<(composition::Legend, &'static str)> {
     composition::Legend::ALL
         .iter()
@@ -425,6 +429,82 @@ impl Rows<'_> {
     /// Shortening of long feature names.
     fn truncate(&mut self, value: &mut Option<usize>) {
         self.truncate_as("Truncate feature names to:", value);
+    }
+
+    /// One feature chosen from `features`, with a box to search them by
+    /// name; the empty name is the first choice, "Most strongly
+    /// correlated", and shows as `found`, the feature that was, if known.
+    fn feature_choice(
+        &mut self,
+        label: &str,
+        value: &mut String,
+        features: &[String],
+        found: Option<&str>,
+    ) {
+        self.ui.label(label);
+        let id = self
+            .ui
+            .make_persistent_id(("feature-choice", self.salt, label));
+        let (shown, hover) = match (value.is_empty(), found) {
+            (false, _) => (value.clone(), value.clone()),
+            (true, Some(found)) => (
+                found.to_string(),
+                format!("{found}: the feature most strongly correlated with the selected one"),
+            ),
+            (true, None) => (MOST_CORRELATED.to_string(), MOST_CORRELATED.to_string()),
+        };
+        let mut changed = false;
+        let combo = egui::ComboBox::from_id_salt(id)
+            .selected_text(shown.clone())
+            .width(crate::app::COMBO_WIDTH)
+            .truncate()
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show_ui(self.ui, |ui| {
+                let mut query: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+                let search = ui.add(
+                    egui::TextEdit::singleline(&mut query)
+                        .hint_text("Search features")
+                        .desired_width(f32::INFINITY),
+                );
+                if !search.has_focus() && query.is_empty() {
+                    search.request_focus();
+                }
+                ui.data_mut(|d| d.insert_temp(id, query.clone()));
+                ui.separator();
+                let mut pick = |ui: &mut egui::Ui, name: &str, text: &str| {
+                    if ui.selectable_label(*value == name, text).clicked() {
+                        if *value != name {
+                            *value = name.to_string();
+                            changed = true;
+                        }
+                        ui.data_mut(|d| d.remove::<String>(id));
+                        ui.close();
+                    }
+                };
+                let needle = query.trim().to_lowercase();
+                egui::ScrollArea::vertical()
+                    .max_height(300.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        if needle.is_empty() {
+                            pick(ui, "", MOST_CORRELATED);
+                        }
+                        let mut any = false;
+                        for feature in features
+                            .iter()
+                            .filter(|f| needle.is_empty() || f.to_lowercase().contains(&needle))
+                        {
+                            any = true;
+                            pick(ui, feature, feature);
+                        }
+                        if !any && !needle.is_empty() {
+                            ui.weak("No feature matches");
+                        }
+                    });
+            });
+        combo.response.on_hover_text(hover);
+        self.changed |= changed;
+        self.ui.end_row();
     }
 
     /// Shortening of long group or sample names.
@@ -1164,6 +1244,11 @@ pub struct Context {
     /// The fields that look like a latitude and a longitude.
     pub lat_field: Option<String>,
     pub lon_field: Option<String>,
+    /// The features of the profile analysed, for choosing one by name.
+    pub features: Vec<String>,
+    /// The feature the co-occurrence scatter plot drew against the
+    /// selected one, the most strongly correlated, when none is chosen.
+    pub pair_partner: Option<String>,
 }
 
 /// The settings of colours and shapes shared by the ordination plots and
@@ -1331,7 +1416,7 @@ fn show_groups(
                     "Several features:",
                     &mut o.layout,
                     &[
-                        (BoxLayout::Grouped, "A box per group at each feature"),
+                        (BoxLayout::Grouped, "Grouped by feature"),
                         (BoxLayout::Panels, "One panel per feature"),
                     ],
                 );
@@ -1549,7 +1634,7 @@ fn show_groups(
             });
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("R\u{b2} value:", &mut o.note_font_size);
-                rows.font("Labels beside points:", &mut o.label_font_size);
+                rows.font("Feature names:", &mut o.label_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
                 if mode == Mode::TwoSamples {
@@ -1729,7 +1814,7 @@ fn show_groups(
                 dialog.legend(&mut o.legend);
             }
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Labels beside points:", &mut o.label_font_size);
+                rows.font("Feature names:", &mut o.label_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
                 rows.marker_size(&mut o.marker_size);
@@ -1974,7 +2059,7 @@ fn show_groups(
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Summary:", &mut o.note_font_size);
-                rows.font("Labels beside points:", &mut o.label_font_size);
+                rows.font("Feature names:", &mut o.label_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
                 rows.check("Show the line at the W threshold", &mut o.show_cutoff);
@@ -2300,13 +2385,12 @@ fn show_groups(
                     rows.lines("Always include (one per line):", features)
                 });
                 rows.when(co.view == View::Pair, |rows| {
-                    rows.lines("Against:", pair);
-                    rows.text("");
-                    // Short lines, so that the group stays as wide as
-                    // the others.
-                    let hint = "Name of a feature;\nempty for the most\nstrongly correlated.";
-                    rows.put(egui::Label::new(egui::RichText::new(hint).weak()));
-                    rows.ui.end_row();
+                    rows.feature_choice(
+                        "Against:",
+                        pair,
+                        &context.features,
+                        context.pair_partner.as_deref(),
+                    );
                 });
                 rows.count_if(
                     co.view == View::OneFeature,

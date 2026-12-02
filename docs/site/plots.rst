@@ -96,7 +96,7 @@ that has it:
   filters.
 * **Name highlighted features** and a number of features to name (volcano,
   scatter and ANCOM plots): write the names of features beside their
-  points, at the size of *Labels beside points* under Font sizes. A name goes to the right of its point, or to the left where
+  points, at the size of *Feature names* under Font sizes. A name goes to the right of its point, or to the left where
   there is no room, and moves down to keep clear of other names.
 * **Legend position**, wherever a plot has a legend: a corner of the plot,
   *Best* (the corner that covers least), or **Above** or **Below** the
@@ -195,8 +195,8 @@ filters (any number), or a list typed one per line. While the box plot is
 shown, **Ctrl+click** (Cmd+click on a Mac) in the feature table adds a
 feature to the list or removes it, and switches the plot to the list. Several features are drawn either
 
-* **side by side**, a box per group at each feature, coloured by group with
-  a legend, or
+* **grouped by feature**, a box per group side by side at each feature,
+  coloured by group with a legend, or
 * **one panel per feature** (small multiples), the groups along the axis of
   each, with the same value axis in every panel or each its own.
 
@@ -568,9 +568,12 @@ With *Show: Selected feature against one other (scatter plot)*, the
 plot shows the two features themselves: one point per sample, the selected
 feature's proportion along the bottom and the other's up the side, coloured
 by group, with the least-squares line, the correlation, its p-value and the
-number of samples. The other feature is the one named under *Against* in
-*Configure plot*, or the feature most strongly correlated with the selected
-one if none is named. The axes always show proportions, also when centred
+number of samples. The other feature is the one chosen under *Against* in
+*Configure plot*, a list of every feature with a box to search it by name.
+Its first choice, *Most strongly correlated*, draws the feature most
+strongly correlated with the selected one (by size, positive or negative,
+among the features the plot correlates); the box then shows that
+feature's name. The axes always show proportions, also when centred
 log-ratios are correlated.
 
 **What to look for.** A coefficient is one number for a whole cloud of
@@ -1116,9 +1119,10 @@ them by that field instead.
   - **Vivid** (8): ColorBrewer's "Set1" without its grey.
   - **Paired** (12): ColorBrewer's 12-class "Paired", six pairs of a pale
     and a strong shade.
-  - **Classic 20** (20): Tableau's classic "Tableau 20", greys included,
+  - **Classic** (18): Tableau's classic "Tableau 20" without its greys,
     each strong colour followed by its pale shade.
-  - **Classic 20 muted** (20): Tableau's softer "Tableau 20" of version 10.
+  - **Classic muted** (18): Tableau's softer "Tableau 20" of version 10,
+    without its greys.
   - **Viridis**: steps along Viridis, one colour per feature, darkest for
     the most abundant.
 * **Legend position**: the list of features to the **Right** of the bars
