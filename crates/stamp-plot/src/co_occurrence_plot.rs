@@ -52,9 +52,21 @@ pub struct Settings {
     /// Leave out features present (above zero) in fewer than this
     /// percentage of the samples, unless chosen by name.
     pub min_prevalence: f64,
+    /// If set, the only features that are ranked and correlated (those
+    /// that pass the filters of the analysis, say), apart from features
+    /// chosen by name. Given when the plot is drawn, so not saved.
+    #[serde(skip)]
+    pub only: Option<Vec<String>>,
 }
 
 impl Settings {
+    /// True if a feature may be ranked and correlated.
+    fn allows(&self, feature: &str) -> bool {
+        self.only
+            .as_ref()
+            .is_none_or(|only| only.iter().any(|name| name == feature))
+    }
+
     /// True if a correlation is marked as significant.
     pub fn marks(&self, coefficient: f64, q: f64) -> bool {
         self.mark_significant
@@ -77,6 +89,7 @@ impl Default for Settings {
             q_threshold: 0.05,
             mark_min_coefficient: 0.0,
             min_prevalence: 0.0,
+            only: None,
         }
     }
 }
@@ -156,7 +169,10 @@ impl Data {
         let (proportions, values) = feature_values(profile, columns, settings.clr);
         // Only features prevalent enough compete for the top places.
         let eligible: Vec<usize> = (0..proportions.len())
-            .filter(|&i| prevalent(&proportions[i], settings.min_prevalence))
+            .filter(|&i| {
+                prevalent(&proportions[i], settings.min_prevalence)
+                    && settings.allows(&profile.features()[i].name)
+            })
             .collect();
         let candidates: Vec<Vec<f64>> = eligible.iter().map(|&i| proportions[i].clone()).collect();
         let mut chosen: Vec<usize> = top_features(&candidates, settings.ranking, settings.top, &[])
@@ -214,7 +230,11 @@ pub fn compute_partners(
         .features()
         .iter()
         .enumerate()
-        .filter(|(i, _)| *i != target && prevalent(&proportions[*i], settings.min_prevalence))
+        .filter(|(i, f)| {
+            *i != target
+                && prevalent(&proportions[*i], settings.min_prevalence)
+                && settings.allows(&f.name)
+        })
         .map(|(i, f)| (f.name.clone(), values[i].as_slice()))
         .collect();
     Ok(partners(&values[target], &others, settings.method))
@@ -950,5 +970,29 @@ mod tests {
         assert!(compute_partners(&profile(), None, "nope", &settings).is_err());
         let flat = partner_plot("d", &[], 6, false, &settings, &Options::default());
         assert!(texts(&flat)[0].contains("does not vary"));
+    }
+
+    #[test]
+    fn only_some_features_may_be_correlated() {
+        // The features that pass the filters of the analysis, say.
+        let only = Settings {
+            only: Some(vec!["a".into(), "c".into(), "e".into()]),
+            ..Settings::default()
+        };
+        let partners = compute_partners(&profile(), None, "a", &only).unwrap();
+        let mut names: Vec<&str> = partners.iter().map(|p| p.feature.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["c", "e"]);
+        let data = Data::compute(&profile(), None, &only).unwrap();
+        let mut features = data.result.features.clone();
+        features.sort();
+        assert_eq!(features, ["a", "c", "e"]);
+        // A feature chosen by name is included whatever passes.
+        let forced = Settings {
+            forced: vec!["b".into()],
+            ..only
+        };
+        let data = Data::compute(&profile(), None, &forced).unwrap();
+        assert!(data.result.features.contains(&"b".to_string()));
     }
 }

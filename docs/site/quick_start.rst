@@ -36,13 +36,18 @@ The window has these parts:
 Compare several groups
 ----------------------
 
-Open the **Statistics** tab on the left and click its **Multiple groups**
-tab. STAMP tests every genus (choose *Genera* as the profile level in
-*Profile and groups*) for a difference between the ticked groups with an
-ANOVA, and shows the **ordination plot** (a PCoA): each point is a
-sample, placed so that samples with similar profiles are close together.
-The three enterotypes form fairly separate clouds, which is how they were
-defined, and the PERMANOVA above the plot confirms that they differ.
+Loaded data open in the **Multiple groups** analysis (the tabs at the top
+of the **Statistics** tab on the left choose the kind of analysis). STAMP
+tests every genus (choose *Genera* as the profile level in *Profile and
+groups*) for a difference between the ticked groups with an ANOVA, and
+shows the **composition bar plot**: the make-up of each sample, its most
+abundant genera stacked in a bar.
+
+Choose **Ordination plot** from the plot selector beneath the plot. It is a
+PCoA: each point is a sample, placed so that samples with similar profiles
+are close together. The three enterotypes form fairly separate clouds,
+which is how they were defined, and the PERMANOVA above the plot confirms
+that they differ.
 
 .. tip::
 
@@ -65,8 +70,8 @@ Compare two groups
 ------------------
 
 In the **Statistics** tab, click the **Two groups** tab and choose
-*Enterotype 1* as group 1 and *Enterotype 3* as group 2. The test is now Welch's t-test, and the plot is
-an **extended error bar plot**:
+*Enterotype 1* as group 1 and *Enterotype 3* as group 2. The test is now
+Welch's t-test. Choose **Extended error bar plot** from the plot selector:
 
 .. figure:: images/tg_extended_error_bar.png
    :width: 90%

@@ -215,6 +215,7 @@ mod tests {
             group_colors: Vec::new(),
             sort_keys: Vec::new(),
             unclassified: Vec::new(),
+            totals: Vec::new(),
         }
     }
 

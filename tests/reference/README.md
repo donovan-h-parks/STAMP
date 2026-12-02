@@ -45,11 +45,11 @@ an undefined value.
 
 | Script | Writes | Compared in | Covers |
 |--------|--------|-------------|--------|
-| `cases_features.R` | `values/features.json.gz` | `reference_features.rs` | tests of two samples, two groups, paired samples, presence, multiple groups, post-hoc tests, correlation, confidence intervals, effect sizes, corrections, distribution functions |
+| `cases_features.R` | `values/features.json.gz` | `reference_features.rs` | tests of two samples, two groups, paired samples, presence, multiple groups, post-hoc tests, correlation, confidence intervals, effect sizes, corrections, distribution functions, the confidence band of a fitted line (`predict(lm, interval = "confidence")`) |
 | `cases_glacier.R` | `values/glacier.json.gz` | `reference_glacier.rs` | the same tests on all 1,392 families of the 158 glacier-fed stream samples (`examples/GlacierFedStreams`) |
-| `cases_community.R` | `values/community.json.gz` | `reference_community.rs` | diversity, distances, ordination, PERMANOVA, ANOSIM, PERMDISP, Mantel, blocked permutations, multi-factor PERMANOVA, db-RDA, CCA, rarefaction, against vegan |
+| `cases_community.R` | `values/community.json.gz` | `reference_community.rs` | diversity, distances, ordination, PERMANOVA, ANOSIM, PERMDISP, Mantel, blocked permutations, multi-factor PERMANOVA, db-RDA, CCA, rarefaction and the standard error of the rarefied richness (`rarefy(se = TRUE)`), against vegan |
 | `cases_adjusted.R` | `values/adjusted.json.gz` | `reference_adjusted.rs` | tests adjusted for covariates (lm, logistf, coin, ordinal, ppcor), Storey's FDR (qvalue), White's test (Metastats), the bootstrap interval |
-| `cases_python.py` | `values/python.json.gz`, `values/python_plot.json.gz` | `reference_python.rs`, `stamp-plot/tests/reference_plot_statistics.rs` | the studentized range, Tukey-Kramer and Games-Howell, rank tests, ANCOM, CLR and Aitchison distance, clustering, PCoA (SciPy, statsmodels, scikit-bio); box-plot statistics (Matplotlib), violin density, quantiles |
+| `cases_python.py` | `values/python.json.gz`, `values/python_plot.json.gz` | `reference_python.rs`, `stamp-plot/tests/reference_plot_statistics.rs` | the studentized range, Tukey-Kramer and Games-Howell, rank tests, ANCOM, CLR and Aitchison distance, clustering, PCoA (SciPy, statsmodels, scikit-bio); box-plot statistics and the notches of boxes (Matplotlib), violin density, quantiles |
 | `reference_values.R` | printed | the `#[cfg(test)]` tests beside the code | the first reference values, pasted into the unit tests; they reproduce under R 4.5.3 |
 
 ```bash
@@ -160,6 +160,18 @@ Marked `DELIBERATE` in the tests.
 * The shares of the PCoA axes are of the positive eigenvalues; Chao2 is
   bias-corrected throughout; the Simpson index of an empty sample and the
   distance between two empty samples are 0.
+
+## Notes on particular values
+
+* **Standard error of the rarefied richness.** Where a subsample is the
+  whole sample the standard error is exactly zero, but both vegan and STAMP
+  compute it as the square root of a difference that rounding leaves a
+  little above zero (about 1e-7). The test therefore compares the variances
+  (the squares), with an absolute tolerance of 1e-11.
+* **Group ellipses of the ordination plot** are checked in a unit test of
+  `ordination_plot.rs` against the covariance and the scale
+  `sqrt(qchisq(0.95, 2))` that vegan's `ordiellipse(kind = "sd")` uses; they
+  are drawing, not a statistic reported to the user, and have no case here.
 
 ## Known limitation
 

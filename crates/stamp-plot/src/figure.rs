@@ -43,6 +43,15 @@ impl Color {
     pub fn to_hex(self) -> String {
         format!("#{:02x}{:02x}{:02x}", self.r, self.g, self.b)
     }
+
+    /// The same colour, see-through: `opacity` runs from 0 (invisible) to 1
+    /// (solid).
+    pub fn with_opacity(self, opacity: f64) -> Color {
+        Color {
+            a: (opacity.clamp(0.0, 1.0) * 255.0).round() as u8,
+            ..self
+        }
+    }
 }
 
 /// How a line is drawn.
@@ -266,6 +275,62 @@ impl Figure {
         }
     }
 
+    /// Move everything drawn, and the regions, by (`dx`, `dy`).
+    pub fn translate(&mut self, dx: f64, dy: f64) {
+        for shape in &mut self.shapes {
+            match shape {
+                Shape::Line { points, .. } | Shape::Polygon { points, .. } => {
+                    for point in points {
+                        *point = (point.0 + dx, point.1 + dy);
+                    }
+                }
+                Shape::Rect { x, y, .. } | Shape::Text { x, y, .. } => {
+                    *x += dx;
+                    *y += dy;
+                }
+                Shape::Circle { cx, cy, .. } => {
+                    *cx += dx;
+                    *cy += dy;
+                }
+                Shape::Area { rings, .. } => {
+                    for point in rings.iter_mut().flatten() {
+                        *point = (point.0 + dx, point.1 + dy);
+                    }
+                }
+            }
+        }
+        for region in &mut self.regions {
+            region.x += dx;
+            region.y += dy;
+        }
+    }
+
+    /// The same figure beneath a title, centred, `size` points high. The
+    /// figure grows taller by the room the title takes; nothing in it is
+    /// squeezed. An empty title changes nothing.
+    pub fn with_title(mut self, title: &str, size: f64) -> Figure {
+        let title = title.trim();
+        if title.is_empty() {
+            return self;
+        }
+        let (above, below) = (6.0, 2.0);
+        let room = above + self.font.ascent(size) + self.font.descent(size) + below;
+        self.translate(0.0, room);
+        self.height += room;
+        self.text(
+            self.width / 2.0,
+            above,
+            title,
+            TextStyle::new(size).align(HAlign::Center, VAlign::Top),
+        );
+        self
+    }
+
+    /// True if the figure is only text: a message in place of a plot.
+    pub fn is_message(&self) -> bool {
+        self.regions.is_empty() && self.shapes.iter().all(|s| matches!(s, Shape::Text { .. }))
+    }
+
     pub fn new(width: f64, height: f64) -> Figure {
         Figure {
             width,
@@ -455,6 +520,38 @@ mod tests {
         };
         assert!((area(&figure.shapes[0]) - 3.0).abs() < 1e-12);
         assert!((area(&figure.shapes[1]) - 8.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_title_is_added_above_the_figure() {
+        let mut figure = Figure::new(100.0, 50.0);
+        figure.rect(10.0, 10.0, 20.0, 20.0, Some(Color::BLACK), None);
+        figure.circle(5.0, 5.0, 1.0, None, None);
+        figure.line(&[(0.0, 0.0), (1.0, 2.0)], Stroke::solid(Color::BLACK, 1.0));
+        figure.region(10.0, 10.0, 20.0, 20.0, "item", String::new());
+        assert!(!figure.is_message());
+        // No title: nothing changes.
+        assert_eq!(figure.clone().with_title("  ", 12.0), figure);
+
+        let titled = figure.clone().with_title("A title", 12.0);
+        let room = titled.height - figure.height;
+        assert!(room > 12.0 && room < 30.0);
+        assert_eq!(titled.width, figure.width);
+        // Everything moved down by the room the title takes.
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        assert!(matches!(titled.shapes[0], Shape::Rect { y, .. } if near(y, 10.0 + room)));
+        assert!(matches!(titled.shapes[1], Shape::Circle { cy, .. } if near(cy, 5.0 + room)));
+        assert!(matches!(&titled.shapes[2], Shape::Line { points, .. }
+            if points[1].0 == 1.0 && near(points[1].1, 2.0 + room)));
+        assert!(near(titled.regions[0].y, 10.0 + room));
+        // The title is centred in the room above.
+        let Some(Shape::Text { x, y, text, style }) = titled.shapes.last() else {
+            panic!("no title")
+        };
+        assert_eq!((text.as_str(), *x, style.size), ("A title", 50.0, 12.0));
+        assert!(*y < room);
+        assert!(Figure::message("Nothing to plot").is_message());
+        assert_eq!(Color::RED.with_opacity(0.5).a, 128);
     }
 
     #[test]

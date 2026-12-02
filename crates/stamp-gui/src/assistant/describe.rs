@@ -528,12 +528,12 @@ pub fn option_fields(mode: Mode, kind: PlotKind) -> &'static [&'static str] {
             "box_category_field",
         ],
         PlotKind::ProfileBar => &["profile_bar", "profile_bar_only_active"],
-        PlotKind::Scatter => &["scatter", "group_spread"],
+        PlotKind::Scatter => &["scatter", "group_spread", "scatter_only_active"],
         PlotKind::SequenceHistogram => &["sequence_histogram"],
         PlotKind::PValueHistogram => &["p_value_histogram", "p_value_histogram_corrected"],
         PlotKind::MultipleComparison => &["multiple_comparison"],
         PlotKind::Rarefaction => &["rarefaction"],
-        PlotKind::Volcano => &["volcano"],
+        PlotKind::Volcano => &["volcano", "volcano_only_active"],
         PlotKind::CorrelationScatter => &["correlation"],
         PlotKind::AlphaScatter => &["correlation", "alpha_metric"],
         PlotKind::Composition => &["composition"],
@@ -548,8 +548,13 @@ pub fn option_fields(mode: Mode, kind: PlotKind) -> &'static [&'static str] {
             "ordination_show_tests",
             "ordination_variables",
         ],
-        PlotKind::DistanceBox => &["distance_box"],
-        PlotKind::Heatmap => &["heatmap", "heatmap_only_active", "heatmap_sequence_counts"],
+        PlotKind::DistanceBox => &["distance_box", "distance_box_show"],
+        PlotKind::Heatmap => &[
+            "heatmap",
+            "heatmap_only_active",
+            "heatmap_sequence_counts",
+            "heatmap_annotation_field",
+        ],
         PlotKind::GroupHeatmap => &[
             "group_heatmap",
             "group_heatmap_summary",
@@ -570,6 +575,7 @@ pub fn option_fields(mode: Mode, kind: PlotKind) -> &'static [&'static str] {
             "co_occurrence_features",
             "co_occurrence_group",
             "co_occurrence_pair",
+            "co_occurrence_only_active",
             "correlation",
         ],
         // Described by its own JSON, which get_current_plot gives.
@@ -577,8 +583,10 @@ pub fn option_fields(mode: Mode, kind: PlotKind) -> &'static [&'static str] {
     }
 }
 
-/// Fields of the plot settings shared by every plot.
-pub const SHARED_OPTION_FIELDS: [&str; 6] = [
+/// Fields of the plot settings shared by every plot. `decorations` holds
+/// the title and grid lines of each plot given either, by the plot's id.
+pub const SHARED_OPTION_FIELDS: [&str; 7] = [
+    "decorations",
     "highlighted",
     "min_p_exponent",
     "axes_color",

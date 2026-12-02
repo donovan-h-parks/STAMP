@@ -57,12 +57,13 @@ Beneath the plot are:
 
 * the **plot selector**, listing the plots available for the current kind of
   analysis under five headings, by the analysis whose results they show:
-  the tests of the features (all features, or the selected one), the
-  community tests, plots that describe the samples without a test, and the
-  other analyses, ANCOM and co-occurrence (see :doc:`plots`);
+  the tests of the features (the selected feature, all features, and the
+  other methods, ANCOM and co-occurrence), the community tests, and
+  exploratory plots that describe the samples without a test; within a
+  heading the plots are in alphabetical order (see :doc:`plots`);
 * **Zoom**, which enlarges the plot on screen without changing its size when
   saved. The percentage beside the slider is the zoom; click it to type
-  one (50% to 400%);
+  one (50% to 400%). STAMP starts at 100%, and **Reset** returns to it;
 * **Highlight**, which draws chosen features in red, in the plots that can:
   choose a level and a name, and every feature under that name is
   highlighted.
@@ -108,7 +109,13 @@ Statistics (left, a tab)
 ------------------------
 
 The tabs at the top choose the kind of analysis: **Multiple groups**, **Two
-groups**, **Two samples** or **Correlation** (see :doc:`analyses`). Below
+groups**, **Two samples** or **Correlation** (see :doc:`analyses`). A
+profile opens in *Two samples*; once metadata are loaded (and for the
+example data) the window turns to *Multiple groups*. Loading a profile or
+metadata file also brings *Profile and groups* to the front. Each analysis
+first shows its own plot: the extended error bar plot for two samples, the
+composition bar plot for groups, the correlation scatter plot for a
+correlation. Below
 them, from top to bottom:
 
 * **Design**: what is compared, and how the samples belong together. The

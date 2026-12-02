@@ -183,7 +183,10 @@ pub fn list() -> Vec<ToolInfo> {
                           show_custom_plot. 'options' is \
                           merged into the plot settings: give only the fields to change, in \
                           the shape get_plot_options returns (nested objects are merged, \
-                          other values replaced). 'feature' selects the feature that the \
+                          other values replaced). A title above a plot and grid lines \
+                          behind it are the shared option 'decorations', by plot id: \
+                          {\"decorations\": {\"Volcano\": {\"title\": \"My title\", \
+                          \"grid\": true}}}. 'feature' selects the feature that the \
                           single-feature plots draw. Answers once the plot is drawn, with \
                           what is shown.",
             input_schema: json!({

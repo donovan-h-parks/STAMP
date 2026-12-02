@@ -36,20 +36,26 @@ use crate::progress::Task;
 type CliResult<T = ()> = Result<T, String>;
 
 pub fn run(cli: Cli) -> CliResult {
-    use stamp_plot::axes::with_fonts;
-    // Plots are drawn with the font sizes the command asks for.
     match cli.command {
         Command::Info(args) => info(args),
-        Command::TwoSamples(args) => with_fonts(fonts_of(&args.plot)?, || two_samples(args)),
-        Command::TwoGroups(args) => with_fonts(fonts_of(&args.plot)?, || two_groups(args)),
-        Command::MultiGroups(args) => with_fonts(fonts_of(&args.plot)?, || multi_groups(args)),
-        Command::PostHoc(args) => with_fonts(fonts_of(&args.plot)?, || post_hoc(args)),
-        Command::Correlation(args) => with_fonts(fonts_of(&args.plot)?, || correlation(args)),
-        Command::Ancom(args) => with_fonts(fonts_of(&args.plot)?, || ancom(args)),
-        Command::CoOccurrence(args) => with_fonts(fonts_of(&args.plot)?, || co_occurrence(args)),
+        Command::TwoSamples(args) => drawn(args, |a| &a.plot, two_samples),
+        Command::TwoGroups(args) => drawn(args, |a| &a.plot, two_groups),
+        Command::MultiGroups(args) => drawn(args, |a| &a.plot, multi_groups),
+        Command::PostHoc(args) => drawn(args, |a| &a.plot, post_hoc),
+        Command::Correlation(args) => drawn(args, |a| &a.plot, correlation),
+        Command::Ancom(args) => drawn(args, |a| &a.plot, ancom),
+        Command::CoOccurrence(args) => drawn(args, |a| &a.plot, co_occurrence),
         Command::Community(args) => community(args),
         Command::Convert(args) => convert(args.format),
     }
+}
+
+/// Run a command whose plots are drawn with the font sizes it asks for
+/// and, if it asks for them, with grid lines.
+fn drawn<A>(args: A, plot: fn(&A) -> &PlotArgs, run: fn(A) -> CliResult) -> CliResult {
+    let fonts = fonts_of(plot(&args))?;
+    let grid = plot(&args).plot_grid;
+    stamp_plot::axes::with_fonts(fonts, || stamp_plot::axes::with_grid(grid, || run(args)))
 }
 
 /// The font sizes of the tick labels, axis labels and legends of a plot.
@@ -58,6 +64,7 @@ fn fonts_of(plot: &PlotArgs) -> CliResult<stamp_plot::axes::Fonts> {
         plot.tick_font_size,
         plot.axis_label_font_size,
         plot.legend_font_size,
+        plot.plot_title_font_size,
     ] {
         if !(1.0..=72.0).contains(&size) {
             return Err("font sizes must lie between 1 and 72 points".to_string());
@@ -787,6 +794,8 @@ fn two_samples(args: TwoSamplesArgs) -> CliResult {
                     corrected: !plot.plot_uncorrected_p_values,
                     // The threshold the table is filtered at, or 0.05.
                     significance: Some(args.significance.unwrap_or(0.05)),
+                    y_scale: plot.volcano_y_scale.scale(),
+                    label_top: plot.volcano_label_top,
                     ..Default::default()
                 },
             ),
@@ -996,7 +1005,6 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
                     height: size(6.0),
                     log_scale: args.boxes.bar_log,
                     labels: args.boxes.bar_labels.into(),
-                    average_error: args.boxes.bar_error.into(),
                     bar_width_percent: args.boxes.bar_width,
                     ..Default::default()
                 },
@@ -1108,6 +1116,8 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
                     corrected: !plot.plot_uncorrected_p_values,
                     // The threshold the table is filtered at, or 0.05.
                     significance: Some(args.significance.unwrap_or(0.05)),
+                    y_scale: plot.volcano_y_scale.scale(),
+                    label_top: plot.volcano_label_top,
                     ..Default::default()
                 },
             ),
@@ -1526,7 +1536,6 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
                     height: size(6.0),
                     log_scale: args.boxes.bar_log,
                     labels: args.boxes.bar_labels.into(),
-                    average_error: args.boxes.bar_error.into(),
                     bar_width_percent: args.boxes.bar_width,
                     ..Default::default()
                 },
@@ -1592,6 +1601,8 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
                     corrected: !plot.plot_uncorrected_p_values,
                     // The threshold the table is filtered at, or 0.05.
                     significance: Some(args.significance.unwrap_or(0.05)),
+                    y_scale: plot.volcano_y_scale.scale(),
+                    label_top: plot.volcano_label_top,
                     ..Default::default()
                 },
             ),
@@ -1876,6 +1887,8 @@ fn correlation(args: CorrelationArgs) -> CliResult {
                     corrected: !plot.plot_uncorrected_p_values,
                     // The threshold the table is filtered at, or 0.05.
                     significance: Some(args.significance.unwrap_or(0.05)),
+                    y_scale: plot.volcano_y_scale.scale(),
+                    label_top: plot.volcano_label_top,
                     ..Default::default()
                 },
             ),
@@ -2527,6 +2540,7 @@ fn co_occurrence(args: CoOccurrenceArgs) -> CliResult {
         q_threshold: args.q_threshold,
         mark_min_coefficient: args.mark_min_coefficient,
         min_prevalence: args.min_feature_prevalence,
+        only: None,
     };
     let options = co_occurrence_plot::Options {
         width: args.plot.plot_width,
@@ -2867,7 +2881,12 @@ fn community_figure(
                     }
                     let permdisp = tests.as_ref().and_then(community_plots::permdisp_p_value);
                     community_plots::draw_distance_box(
-                        community, distance, &matrix, permdisp, &boxes,
+                        community,
+                        distance,
+                        &matrix,
+                        permdisp,
+                        community_plots::DistanceBoxes::Both,
+                        &boxes,
                     )
                 }
                 CommunityOutput::Layout(Err(message)) => stamp_plot::Figure::message(&message),
@@ -3006,6 +3025,11 @@ fn ordination_options(
         legend: stamp_plot::axes::LegendPosition::Best,
         marker_size: args.marker_size,
         opacity: args.opacity,
+        group_outline: match args.group_outline {
+            GroupOutlineArg::None => stamp_plot::ordination_plot::GroupOutline::None,
+            GroupOutlineArg::Ellipses => stamp_plot::ordination_plot::GroupOutline::Ellipse,
+            GroupOutlineArg::Hulls => stamp_plot::ordination_plot::GroupOutline::Hull,
+        },
         color_by: ColorSource::parse(&args.color_by).map_err(|e| format!("--color-by {e}"))?,
         shape_by: args.shape_by.clone(),
         color_map: args.color_map.into(),
@@ -3247,6 +3271,15 @@ fn error_bar_options(args: &PlotArgs) -> extended_error_bar::Options {
 /// Save a figure in the format of the file's extension.
 fn write_figure(path: &Path, figure: &stamp_plot::Figure, plot: &PlotArgs) -> CliResult {
     let dpi = plot.plot_dpi;
+    // Beneath its title, unless it is a message in place of a plot.
+    let titled;
+    let figure = match &plot.plot_title {
+        Some(title) if !figure.is_message() => {
+            titled = figure.clone().with_title(title, plot.plot_title_font_size);
+            &titled
+        }
+        _ => figure,
+    };
     // On no page, if asked for.
     let clear;
     let figure = if plot.plot_transparent {

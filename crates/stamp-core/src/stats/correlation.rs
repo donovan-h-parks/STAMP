@@ -128,6 +128,75 @@ pub fn least_squares(x: &[f64], y: &[f64]) -> Option<(f64, f64)> {
     Some((slope, mean_y - slope * mean_x))
 }
 
+/// A least-squares line and what its confidence band needs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FittedLine {
+    pub slope: f64,
+    pub intercept: f64,
+    /// Number of points.
+    pub n: usize,
+    mean_x: f64,
+    /// Sum of squared deviations of x from its mean.
+    sxx: f64,
+    /// Residual variance: the squared distances in y from the line, summed
+    /// and divided by n - 2 (zero for fewer than three points).
+    residual_variance: f64,
+}
+
+impl FittedLine {
+    /// The line of [`least_squares`] through the points; `None` where that
+    /// gives none.
+    pub fn fit(x: &[f64], y: &[f64]) -> Option<FittedLine> {
+        let (slope, intercept) = least_squares(x, y)?;
+        let mean_x = mean(x);
+        let sxx: f64 = x.iter().map(|a| (a - mean_x) * (a - mean_x)).sum();
+        let sse: f64 = x
+            .iter()
+            .zip(y)
+            .map(|(a, b)| {
+                let residual = b - (intercept + slope * a);
+                residual * residual
+            })
+            .sum();
+        let residual_variance = if x.len() > 2 {
+            sse / (x.len() - 2) as f64
+        } else {
+            0.0
+        };
+        Some(FittedLine {
+            slope,
+            intercept,
+            n: x.len(),
+            mean_x,
+            sxx,
+            residual_variance,
+        })
+    }
+
+    /// The value of the line at `x`.
+    pub fn at(&self, x: f64) -> f64 {
+        self.intercept + self.slope * x
+    }
+
+    /// The confidence interval of the line's value at `x` (of the mean of
+    /// y there, not of a new observation), with the given coverage (0.95
+    /// for 95%): the value give or take the t quantile with n - 2 degrees
+    /// of freedom times its standard error. `None` for fewer than three
+    /// points, which leave no degrees of freedom.
+    pub fn confidence_interval(&self, x: f64, coverage: f64) -> Option<(f64, f64)> {
+        if self.n < 3 || !(coverage > 0.0 && coverage < 1.0) {
+            return None;
+        }
+        let n = self.n as f64;
+        let standard_error = (self.residual_variance
+            * (1.0 / n + (x - self.mean_x) * (x - self.mean_x) / self.sxx))
+            .sqrt();
+        let t = super::dist::t_isf((1.0 - coverage) / 2.0, n - 2.0);
+        let (centre, half) = (self.at(x), t * standard_error);
+        Some((centre - half, centre + half))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,6 +212,38 @@ mod tests {
     // `linregress`).
     const X: [f64; 10] = [1.5, 2.0, 3.5, 4.0, 5.5, 6.0, 7.5, 9.0, 9.5, 12.0];
     const Y: [f64; 10] = [0.12, 0.30, 0.25, 0.41, 0.18, 0.52, 0.35, 0.48, 0.61, 0.56];
+
+    /// Against R 4.5.3: `predict(lm(y ~ x), data.frame(x = ...), interval =
+    /// "confidence", level = ...)`.
+    #[test]
+    fn confidence_band_matches_r() {
+        let line = FittedLine::fit(&X, &Y).unwrap();
+        let (slope, intercept) = least_squares(&X, &Y).unwrap();
+        assert_eq!((line.slope, line.intercept, line.n), (slope, intercept, 10));
+        for (at, coverage, lower, upper) in [
+            (0.0, 0.95, -0.019104040885269929, 0.31992305712438485),
+            (6.05, 0.95, 0.297604488415173396, 0.45839551158482639),
+            (15.0, 0.95, 0.479729953429465894, 0.94963695643167778),
+            (6.05, 0.8, 0.32930204681682684, 0.42669795318317294),
+        ] {
+            let (low, high) = line.confidence_interval(at, coverage).unwrap();
+            close(low, lower);
+            close(high, upper);
+            // The line is in the middle of its band.
+            close((low + high) / 2.0, line.at(at));
+        }
+        // Two points leave no degrees of freedom; a coverage of 0 or 1 no
+        // interval.
+        let two = FittedLine::fit(&X[..2], &Y[..2]).unwrap();
+        assert!(two.confidence_interval(1.0, 0.95).is_none());
+        assert!(line.confidence_interval(1.0, 1.0).is_none());
+        assert!(line.confidence_interval(1.0, 0.0).is_none());
+        // A perfect line has a band of no width.
+        let exact = FittedLine::fit(&[1.0, 2.0, 3.0, 4.0], &[3.0, 5.0, 7.0, 9.0]).unwrap();
+        let (low, high) = exact.confidence_interval(10.0, 0.95).unwrap();
+        close(low, 21.0);
+        close(high, 21.0);
+    }
 
     #[test]
     fn pearson_matches_scipy() {

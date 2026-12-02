@@ -343,6 +343,7 @@ pub fn alpha_plot(
         p_value_kind: None,
         value_label: Some(label),
         paired: subjects.is_some() && pairable,
+        comparisons: Vec::new(),
     };
     feature_plots::box_plot(&data, options)
 }
@@ -1097,7 +1098,43 @@ pub fn distance_box_plot(
     options: &BoxOptions,
 ) -> Figure {
     let matrix = community.table.distances(distance);
-    draw_distance_box(community, distance, &matrix, None, options)
+    draw_distance_box(
+        community,
+        distance,
+        &matrix,
+        None,
+        DistanceBoxes::Both,
+        options,
+    )
+}
+
+/// Which distances the distance box plot shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum DistanceBoxes {
+    /// A box for the distances within each group and one for those between
+    /// samples of different groups.
+    #[default]
+    Both,
+    /// Only the distances within each group.
+    Within,
+    /// Only the distances between samples of different groups.
+    Between,
+}
+
+impl DistanceBoxes {
+    pub const ALL: [DistanceBoxes; 3] = [
+        DistanceBoxes::Both,
+        DistanceBoxes::Within,
+        DistanceBoxes::Between,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            DistanceBoxes::Both => "Within and between groups",
+            DistanceBoxes::Within => "Within groups",
+            DistanceBoxes::Between => "Between groups",
+        }
+    }
 }
 
 /// The distance box plot of a community from its distances, as a
@@ -1109,6 +1146,7 @@ pub fn draw_distance_box(
     distance: Distance,
     matrix: &DistanceMatrix,
     permdisp: Option<String>,
+    boxes: DistanceBoxes,
     options: &BoxOptions,
 ) -> Figure {
     if matrix.size() != community.samples.len() {
@@ -1140,7 +1178,10 @@ pub fn draw_distance_box(
         .flat_map(|a| (a + 1..community.samples.len()).map(move |b| (a, b)))
         .filter(|&(a, b)| community.sample_groups[a] != community.sample_groups[b])
         .collect();
-    if !between.is_empty() {
+    if boxes == DistanceBoxes::Between {
+        groups.clear();
+    }
+    if !between.is_empty() && boxes != DistanceBoxes::Within {
         groups.push(Group {
             name: "Between groups".to_string(),
             color: BETWEEN_COLOR,
@@ -1156,7 +1197,11 @@ pub fn draw_distance_box(
         // Kept short: long titles are cut off.
         feature: match community.table.depth {
             Some(depth) => format!("{label} (rarefied to {depth})"),
-            None => format!("{label} within and between groups"),
+            None => match boxes {
+                DistanceBoxes::Both => format!("{label} within and between groups"),
+                DistanceBoxes::Within => format!("{label} within groups"),
+                DistanceBoxes::Between => format!("{label} between groups"),
+            },
         },
         field: Field::Proportion,
         groups,
@@ -1164,6 +1209,7 @@ pub fn draw_distance_box(
         p_value_kind: None,
         value_label: Some(label),
         paired: false,
+        comparisons: Vec::new(),
     };
     feature_plots::box_plot(&data, options)
 }
@@ -1803,8 +1849,27 @@ mod tests {
             Distance::BrayCurtis,
             &tested.distances,
             Some(p_value),
+            DistanceBoxes::Both,
             &BoxOptions::default(),
         );
+        // Only the distances within groups, or only those between them.
+        let boxes_of = |boxes: DistanceBoxes| -> Vec<String> {
+            let figure = draw_distance_box(
+                &community,
+                Distance::BrayCurtis,
+                &tested.distances,
+                None,
+                boxes,
+                &BoxOptions::default(),
+            );
+            let mut items: Vec<String> = figure.regions.iter().map(|r| r.item.clone()).collect();
+            items.dedup();
+            items
+        };
+        let both = boxes_of(DistanceBoxes::Both);
+        assert_eq!(both.last().map(String::as_str), Some("Between groups"));
+        assert_eq!(boxes_of(DistanceBoxes::Between), ["Between groups"]);
+        assert_eq!(boxes_of(DistanceBoxes::Within), both[..both.len() - 1]);
         assert!(
             self::texts(&figure)
                 .iter()

@@ -1,15 +1,16 @@
 //! A feature against a number known for each sample: one point per sample,
 //! with the least-squares line through them.
 
-use stamp_core::stats::correlation::least_squares;
+use stamp_core::stats::correlation::FittedLine;
 use stamp_core::CorrelationProfile;
 
 use crate::axes::{
-    group_color, legend, marker, marker_legend, scaled_ticks, x_axis, y_axis, y_axis_width, Frame,
+    group_color, legend, marker_legend, marker_styled, scale_label, x_axis, y_axis, Frame,
     LabelRotation, LegendPosition, Marker, AXES_COLOR, INCH,
 };
 use crate::axis::Ticks;
 use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
+use crate::multi_box::ValueAxis;
 
 /// One sample.
 #[derive(Debug, Clone, PartialEq)]
@@ -96,6 +97,19 @@ pub struct Options {
     pub title_font_size: f64,
     /// Size of the correlation and p-value written above the plot.
     pub note_font_size: f64,
+    /// Opacity of the markers, from 0 to 1.
+    pub opacity: f64,
+    /// Shade the confidence band of the fitted line: where the line itself
+    /// lies with the coverage `band_coverage` (0.95 for 95%).
+    pub show_band: bool,
+    pub band_coverage: f64,
+    /// Logarithmic axes.
+    pub log_x: bool,
+    pub log_y: bool,
+    /// Limits of the axes; `None` fits them to the samples. Samples
+    /// outside the limits are not drawn.
+    pub x_limits: Option<(f64, f64)>,
+    pub y_limits: Option<(f64, f64)>,
 }
 
 impl Default for Options {
@@ -110,6 +124,13 @@ impl Default for Options {
             legend: LegendPosition::Best,
             title_font_size: crate::axes::TITLE_SIZE,
             note_font_size: crate::axes::NOTE_SIZE,
+            opacity: 1.0,
+            show_band: false,
+            band_coverage: 0.95,
+            log_x: false,
+            log_y: false,
+            x_limits: None,
+            y_limits: None,
         }
     }
 }
@@ -141,8 +162,30 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     } else {
         0.5
     };
-    let x_ticks = Ticks::covering(x_low - x_pad, x_high + x_pad);
-    let y_ticks = Ticks::covering(0.0, if y_high > 0.0 { y_high * 1.05 } else { 1.0 });
+    // Linear axes fitted to the samples have a little room either side of
+    // the values, and start at zero for the proportions.
+    let chosen = |limits: Option<(f64, f64)>| limits.filter(|(low, high)| high > low);
+    let x_values = points.iter().map(|p| p.value);
+    let x_axis_ = if options.log_x || chosen(options.x_limits).is_some() {
+        ValueAxis::with_limits(x_values, options.log_x, options.x_limits)
+    } else {
+        Some(ValueAxis::from_ticks(&Ticks::covering(
+            x_low - x_pad,
+            x_high + x_pad,
+        )))
+    };
+    let y_values = points.iter().map(|p| p.percent);
+    let y_axis_ = if options.log_y || chosen(options.y_limits).is_some() {
+        ValueAxis::with_limits(y_values, options.log_y, options.y_limits)
+    } else {
+        Some(ValueAxis::from_ticks(&Ticks::covering(
+            0.0,
+            if y_high > 0.0 { y_high * 1.05 } else { 1.0 },
+        )))
+    };
+    let (Some(x_axis_), Some(y_axis_)) = (x_axis_, y_axis_) else {
+        return Figure::message("No samples have a number in this field");
+    };
 
     let statistics_shown = options.show_statistics && data.statistics.is_some();
     let statistics_line = if statistics_shown {
@@ -153,7 +196,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     let mut figure = Figure::with_size_inches(options.width, options.height);
     let padding = 0.2 * INCH;
     let frame = Frame {
-        left: padding + y_axis_width(&y_ticks, true),
+        left: padding + y_axis_.room(true),
         // A line for the title, and one for the correlation beneath it.
         top: padding + options.title_font_size + 9.0 + statistics_line,
         right: figure.width - padding,
@@ -162,38 +205,118 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     if frame.width() < INCH || frame.height() < INCH {
         return Figure::message("The figure is too small for a scatter plot");
     }
+    let x_axis_ = x_axis_.fitted(frame.width());
     let (x, y) = (
-        frame.x_scale(x_ticks.min, x_ticks.max),
-        frame.y_scale(y_ticks.min, y_ticks.max),
+        frame.x_scale(x_axis_.min, x_axis_.max),
+        frame.y_scale(y_axis_.min, y_axis_.max),
     );
 
-    // The line first, so that the points lie on top of it.
+    // The line first, so that the points lie on top of it. It is fitted to
+    // the values themselves, whatever the scales of the axes, on which it
+    // is then a curve.
     let xs: Vec<f64> = points.iter().map(|p| p.value).collect();
     let ys: Vec<f64> = points.iter().map(|p| p.percent).collect();
-    let fitted = least_squares(&xs, &ys);
-    if let (true, Some((slope, intercept))) = (options.show_line, fitted) {
-        // Across the values of the samples, kept inside the frame.
-        let (mut from, mut to) = (x_low, x_high);
-        if slope != 0.0 {
-            let at_bottom = (y_ticks.min - intercept) / slope;
-            let at_top = (y_ticks.max - intercept) / slope;
-            from = from.max(at_bottom.min(at_top));
-            to = to.min(at_bottom.max(at_top));
-        }
+    let fitted = FittedLine::fit(&xs, &ys);
+    if let (true, Some(line)) = (options.show_line, fitted) {
+        // Across the values of the samples that are on the x axis.
+        let (from, to) = (
+            x_axis_.clamped(x_low).max(if x_axis_.log {
+                x_axis_.ticks_min()
+            } else {
+                x_axis_.min
+            }),
+            x_axis_.clamped(x_high),
+        );
+        let straight = !x_axis_.log && !y_axis_.log;
+        let steps = if straight { 1 } else { 80 };
+        // Values of x along the line, and where they are drawn.
+        let along: Vec<(f64, f64)> = (0..=steps)
+            .map(|i| from + (to - from) * i as f64 / steps as f64)
+            .map(|u| (if x_axis_.log { 10f64.powf(u) } else { u }, x.map(u)))
+            .collect();
+        let height = |value: f64| y.map(y_axis_.clamped(value));
         if to > from {
-            figure.line(
-                &[
-                    (x.map(from), y.map(intercept + slope * from)),
-                    (x.map(to), y.map(intercept + slope * to)),
-                ],
-                Stroke::solid(LINE, 1.5),
-            );
+            if options.show_band {
+                // The band: its upper edge left to right, then its lower
+                // edge back, kept inside the frame.
+                let edges: Vec<(f64, f64, f64)> = along
+                    .iter()
+                    .filter_map(|&(value, px)| {
+                        let (low, high) = line.confidence_interval(value, options.band_coverage)?;
+                        Some((px, height(high), height(low)))
+                    })
+                    .collect();
+                // A curved band needs more points than its ends.
+                let edges = if straight && edges.len() == 2 {
+                    (0..=60)
+                        .filter_map(|i| {
+                            let u = from + (to - from) * i as f64 / 60.0;
+                            let (low, high) = line.confidence_interval(u, options.band_coverage)?;
+                            Some((x.map(u), height(high), height(low)))
+                        })
+                        .collect()
+                } else {
+                    edges
+                };
+                if edges.len() >= 2 {
+                    let mut outline: Vec<(f64, f64)> =
+                        edges.iter().map(|&(px, top, _)| (px, top)).collect();
+                    outline.extend(edges.iter().rev().map(|&(px, _, bottom)| (px, bottom)));
+                    figure.shapes.push(crate::figure::Shape::Polygon {
+                        points: outline,
+                        fill: Some(LINE.with_opacity(0.15)),
+                        stroke: None,
+                    });
+                }
+            }
+            // The line, in the pieces of it that are inside the frame.
+            let mut piece: Vec<(f64, f64)> = Vec::new();
+            for pair in along.windows(2) {
+                let ends = crate::axes::clip_segment(
+                    (
+                        pair[0].1,
+                        y.map(y_axis_.coord_unclamped(line.at(pair[0].0))),
+                    ),
+                    (
+                        pair[1].1,
+                        y.map(y_axis_.coord_unclamped(line.at(pair[1].0))),
+                    ),
+                    &frame,
+                );
+                match ends {
+                    Some([a, b]) => {
+                        if piece.last() != Some(&a) {
+                            if piece.len() >= 2 {
+                                figure.line(&piece, Stroke::solid(LINE, 1.5));
+                            }
+                            piece = vec![a];
+                        }
+                        piece.push(b);
+                    }
+                    None => {
+                        if piece.len() >= 2 {
+                            figure.line(&piece, Stroke::solid(LINE, 1.5));
+                        }
+                        piece.clear();
+                    }
+                }
+            }
+            if piece.len() >= 2 {
+                figure.line(&piece, Stroke::solid(LINE, 1.5));
+            }
         }
     }
 
     let radius = options.marker_size.max(0.0).sqrt() / 2.0;
+    let edge = Stroke::solid(Color::BLACK.with_opacity(options.opacity), 0.75);
     for point in &points {
-        let (cx, cy) = (x.map(point.value), y.map(point.percent));
+        if !(x_axis_.contains(point.value) && y_axis_.contains(point.percent)) {
+            continue;
+        }
+        let (cx, cy) = (
+            x.map(x_axis_.coord(point.value)),
+            y.map(y_axis_.coord(point.percent)),
+        );
         let (color, shape) = match point.group {
             Some(group) if options.unique_shapes => {
                 (data.color_of(group), Marker::for_group(group))
@@ -201,7 +324,15 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             Some(group) => (data.color_of(group), Marker::for_group(0)),
             None => (UNGROUPED, Marker::for_group(0)),
         };
-        marker(&mut figure, shape, cx, cy, options.marker_size, color);
+        marker_styled(
+            &mut figure,
+            shape,
+            cx,
+            cy,
+            options.marker_size,
+            Some(color.with_opacity(options.opacity)),
+            edge,
+        );
         let group = point
             .group
             .and_then(|g| data.groups.get(g))
@@ -229,18 +360,23 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     x_axis(
         &mut figure,
         &frame,
-        &scaled_ticks(&x_ticks, &x),
-        Some(&data.field),
+        &x_axis_.scaled(&x),
+        Some(&scale_label(&data.field, x_axis_.log)),
         LabelRotation::Horizontal,
         AXES_COLOR,
     );
     y_axis(
         &mut figure,
         &frame,
-        &scaled_ticks(&y_ticks, &y),
-        Some(data.value_label.as_deref().unwrap_or("Proportions (%)")),
+        &y_axis_.scaled(&y),
+        Some(&scale_label(
+            data.value_label.as_deref().unwrap_or("Proportions (%)"),
+            y_axis_.log,
+        )),
         AXES_COLOR,
     );
+    x_axis_.draw_break(&mut figure, &frame, &x, true);
+    y_axis_.draw_break(&mut figure, &frame, &y, false);
     // The title above the line of the correlation, so that the two never
     // overlap.
     figure.text(
@@ -400,6 +536,107 @@ mod tests {
         let texts = self::texts(&bare);
         assert!(!texts.iter().any(|t| t.starts_with("rho")));
         assert!(!texts.contains(&"Shallow".to_string()));
+    }
+
+    /// The confidence band is a shaded area about the line, narrowest at
+    /// the mean of the field; it is not drawn unless asked for.
+    #[test]
+    fn the_confidence_band_of_the_line() {
+        let band = |figure: &Figure| -> Option<Vec<(f64, f64)>> {
+            figure.shapes.iter().find_map(|s| match s {
+                Shape::Polygon {
+                    points,
+                    stroke: None,
+                    fill: Some(fill),
+                } if fill.a < 255 => Some(points.clone()),
+                _ => None,
+            })
+        };
+        assert!(band(&plot(&data(), &Options::default())).is_none());
+        let shaded = Options {
+            show_band: true,
+            ..Options::default()
+        };
+        let figure = plot(&data(), &shaded);
+        let outline = band(&figure).expect("a band");
+        // Upper edge left to right, then the lower edge back.
+        let half = outline.len() / 2;
+        let width_at = |i: usize| outline[outline.len() - 1 - i].1 - outline[i].1;
+        assert!(width_at(0) > width_at(half / 2) && width_at(half - 1) > width_at(half / 2));
+        // The line lies inside it.
+        assert_eq!(lines(&figure, LINE), 1);
+        // A wider coverage is a wider band.
+        let wide = Options {
+            band_coverage: 0.99,
+            ..shaded.clone()
+        };
+        let wider = band(&plot(&data(), &wide)).unwrap();
+        assert!(wider[0].1 < outline[0].1);
+        // Without the line there is no band.
+        let no_line = Options {
+            show_line: false,
+            ..shaded
+        };
+        assert!(band(&plot(&data(), &no_line)).is_none());
+    }
+
+    #[test]
+    fn logarithmic_axes_limits_and_opacity() {
+        let log = Options {
+            log_x: true,
+            log_y: true,
+            ..Options::default()
+        };
+        let figure = plot(&data(), &log);
+        assert_eq!(figure.regions.len(), 5);
+        let all = texts(&figure);
+        for expected in [
+            "Depth (m) (log scale)",
+            "Proportions (%) (log scale)",
+            "10",
+            "100",
+        ] {
+            assert!(all.contains(&expected.to_string()), "{expected}: {all:?}");
+        }
+        // The line, fitted to the values, is a curve of many points.
+        let curve = figure
+            .shapes
+            .iter()
+            .find_map(|s| match s {
+                Shape::Line { points, stroke } if stroke.color == LINE => Some(points.len()),
+                _ => None,
+            })
+            .unwrap();
+        assert!(curve > 20);
+
+        let limited = Options {
+            x_limits: Some((0.0, 3.5)),
+            y_limits: Some((12.0, 30.0)),
+            ..Options::default()
+        };
+        let figure = plot(&data(), &limited);
+        // S1 (10%) is below the y axis; S4 and S5 beyond the x axis.
+        let drawn: Vec<&str> = figure.regions.iter().map(|r| r.item.as_str()).collect();
+        assert_eq!(drawn, ["S2", "S3"]);
+        assert!(texts(&figure).contains(&"30".to_string()));
+
+        let faint = Options {
+            opacity: 0.5,
+            legend: LegendPosition::None,
+            ..Options::default()
+        };
+        let figure = plot(&data(), &faint);
+        let fills: Vec<u8> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Circle { fill: Some(f), .. } | Shape::Rect { fill: Some(f), .. } => {
+                    Some(f.a)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(fills, [128; 5]);
     }
 
     #[test]

@@ -101,6 +101,10 @@ pub struct Options {
     pub width: f64,
     pub row_height: f64,
     pub sort_by: SortBy,
+    /// Show at most this many features: those with the largest effects if
+    /// the rows are ordered by effect size, otherwise those with the
+    /// smallest p-values. `None` shows every feature.
+    pub max_features: Option<usize>,
     /// Show the bars of proportions on the left.
     pub show_bars: bool,
     /// Show p-values on the right.
@@ -135,6 +139,7 @@ impl Default for Options {
             width: 7.0,
             row_height: 0.2,
             sort_by: SortBy::PValues,
+            max_features: None,
             show_bars: true,
             show_p_values: true,
             show_corrected_p_values: true,
@@ -279,19 +284,28 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
 
     // Order the rows, top to bottom.
     let mut rows: Vec<&Row> = data.rows.iter().collect();
-    match options.sort_by {
-        SortBy::PValues => rows.sort_by(|a, b| a.p_value.total_cmp(&b.p_value)),
-        SortBy::EffectSizes => {
-            // For ratios, 0.5 and 2 are effects of the same size.
-            let size = |r: &Row| {
-                if data.is_ratio {
-                    r.effect_size.ln().abs()
-                } else {
-                    r.effect_size.abs()
-                }
-            };
-            rows.sort_by(|a, b| size(b).total_cmp(&size(a)));
+    // For ratios, 0.5 and 2 are effects of the same size.
+    let size = |r: &Row| {
+        if data.is_ratio {
+            r.effect_size.ln().abs()
+        } else {
+            r.effect_size.abs()
         }
+    };
+    let by_p = |a: &&Row, b: &&Row| a.p_value.total_cmp(&b.p_value);
+    let by_effect = |a: &&Row, b: &&Row| size(b).total_cmp(&size(a));
+    // With a limit on their number, the features kept are chosen before
+    // they are put in order: names say nothing about which matter.
+    if let Some(limit) = options.max_features.filter(|&n| n < rows.len()) {
+        match options.sort_by {
+            SortBy::EffectSizes => rows.sort_by(by_effect),
+            SortBy::PValues | SortBy::FeatureLabels => rows.sort_by(by_p),
+        }
+        rows.truncate(limit.max(1));
+    }
+    match options.sort_by {
+        SortBy::PValues => rows.sort_by(by_p),
+        SortBy::EffectSizes => rows.sort_by(by_effect),
         SortBy::FeatureLabels => rows.sort_by(|a, b| a.feature.cmp(&b.feature)),
     }
 
@@ -855,6 +869,29 @@ mod tests {
         assert_eq!(order(SortBy::PValues), ["Alpha", "Beta", "Gamma"]);
         assert_eq!(order(SortBy::FeatureLabels), ["Alpha", "Beta", "Gamma"]);
         assert_eq!(order(SortBy::EffectSizes)[2], "Gamma");
+
+        // A limit keeps the smallest p-values, or the largest effects when
+        // the rows are in that order, and the plot is shorter for it.
+        let limited = |sort_by| {
+            plot(
+                &data(),
+                &Options {
+                    sort_by,
+                    max_features: Some(2),
+                    ..Options::default()
+                },
+            )
+        };
+        let items = |figure: &Figure| -> Vec<String> {
+            figure.regions.iter().map(|r| r.item.clone()).collect()
+        };
+        assert_eq!(items(&limited(SortBy::PValues)), ["Alpha", "Beta"]);
+        assert_eq!(items(&limited(SortBy::FeatureLabels)), ["Alpha", "Beta"]);
+        assert_eq!(
+            items(&limited(SortBy::EffectSizes)),
+            order(SortBy::EffectSizes)[..2]
+        );
+        assert!(limited(SortBy::PValues).height < plot(&data(), &Options::default()).height);
 
         let figure = plot(&data(), &Options::default());
         assert!(figure.regions[0].y < figure.regions[1].y);

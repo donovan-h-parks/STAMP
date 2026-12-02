@@ -6,11 +6,12 @@ use stamp_core::stats::wilson::wilson_interval;
 use stamp_core::SampleProfile;
 
 use crate::axes::{
-    self, fonts, group_color, legend, scaled_ticks, tick_style, x_axis, y_axis, y_axis_width,
-    Frame, LabelRotation, LegendPosition, AXES_COLOR, INCH,
+    self, fonts, group_color, legend, scaled_ticks, tick_style, x_axis, y_axis, Frame,
+    LabelRotation, LegendPosition, AXES_COLOR, INCH,
 };
 use crate::axis::Ticks;
 use crate::figure::{Color, Figure, HAlign, Stroke, VAlign};
+use crate::multi_box::ValueAxis;
 use crate::p_values::PValueKind;
 use crate::text;
 
@@ -48,6 +49,52 @@ pub struct ProfileBarOptions {
     pub legend: LegendPosition,
     pub truncate_labels: Option<usize>,
     pub highlighted: Vec<String>,
+    /// Logarithmic (base 10) value axis; a feature absent from a sample
+    /// gets no bar there.
+    pub log_scale: bool,
+    /// Angle of the feature names, in degrees from level (0) to upright
+    /// (90); `None` writes them upright.
+    pub label_angle: Option<f64>,
+    /// The order of the features, the first `features_to_show` of which
+    /// are drawn.
+    pub order: ProfileOrder,
+}
+
+/// The order of the features of the profile bar plot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum ProfileOrder {
+    /// Most abundant in the first sample first.
+    #[default]
+    FirstSample,
+    /// Most abundant in the second sample first.
+    SecondSample,
+    /// Largest difference between the proportions of the two samples
+    /// first.
+    Difference,
+    /// Smallest corrected p-value first.
+    PValue,
+    /// By name.
+    Name,
+}
+
+impl ProfileOrder {
+    pub const ALL: [ProfileOrder; 5] = [
+        ProfileOrder::FirstSample,
+        ProfileOrder::SecondSample,
+        ProfileOrder::Difference,
+        ProfileOrder::PValue,
+        ProfileOrder::Name,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ProfileOrder::FirstSample => "Abundance in the first sample",
+            ProfileOrder::SecondSample => "Abundance in the second sample",
+            ProfileOrder::Difference => "Difference between the samples",
+            ProfileOrder::PValue => "p-values",
+            ProfileOrder::Name => "Feature labels",
+        }
+    }
 }
 
 impl Default for ProfileBarOptions {
@@ -65,6 +112,9 @@ impl Default for ProfileBarOptions {
             legend: LegendPosition::UpperRight,
             truncate_labels: Some(50),
             highlighted: Vec::new(),
+            log_scale: false,
+            label_angle: None,
+            order: ProfileOrder::FirstSample,
         }
     }
 }
@@ -79,10 +129,19 @@ pub fn profile_bar<'a>(
     options: &ProfileBarOptions,
 ) -> Figure {
     let mut rows: Vec<&SampleRow> = rows.into_iter().collect();
+    let proportion = |seq: f64, parent: f64| seq / parent.max(1.0);
+    let difference = |r: &SampleRow| {
+        (proportion(r.seq1, r.parent_seq1) - proportion(r.seq2, r.parent_seq2)).abs()
+    };
     rows.sort_by(|a, b| {
-        b.seq1
-            .total_cmp(&a.seq1)
-            .then_with(|| a.feature.cmp(&b.feature))
+        match options.order {
+            ProfileOrder::FirstSample => b.seq1.total_cmp(&a.seq1),
+            ProfileOrder::SecondSample => b.seq2.total_cmp(&a.seq2),
+            ProfileOrder::Difference => difference(b).total_cmp(&difference(a)),
+            ProfileOrder::PValue => a.p_value_corrected.total_cmp(&b.p_value_corrected),
+            ProfileOrder::Name => std::cmp::Ordering::Equal,
+        }
+        .then_with(|| a.feature.cmp(&b.feature))
     });
     rows.truncate(options.features_to_show);
     if rows.is_empty() {
@@ -113,19 +172,50 @@ pub fn profile_bar<'a>(
         .flatten()
         .map(|(v, e)| v + if options.show_cis { *e } else { 0.0 })
         .fold(0.0, f64::max);
-    let ticks = Ticks::covering(0.0, top_value.max(f64::MIN_POSITIVE));
+    // A logarithmic axis covers the bars and the ends of their intervals.
+    let log_axis = options
+        .log_scale
+        .then(|| {
+            ValueAxis::new(
+                bars.iter().flatten().flat_map(|&(v, e)| {
+                    let ends = options.show_cis && e > 0.0;
+                    [Some(v), ends.then_some(v + e), ends.then_some(v - e)]
+                        .into_iter()
+                        .flatten()
+                }),
+                true,
+            )
+        })
+        .flatten();
+    let axis = log_axis.unwrap_or_else(|| {
+        ValueAxis::from_ticks(&Ticks::covering(0.0, top_value.max(f64::MIN_POSITIVE)))
+    });
 
     let labels: Vec<String> = rows
         .iter()
         .map(|r| shorten(&r.feature, options.truncate_labels))
         .collect();
+    // Names are upright unless an angle is chosen.
+    let angle = options
+        .label_angle
+        .filter(|a| a.is_finite())
+        .map(|a| a.clamp(0.0, 90.0))
+        .filter(|&a| a < 90.0);
     let longest = labels
         .iter()
-        .map(|l| text::width(l, fonts().tick))
+        .map(|l| match angle {
+            Some(angle) => crate::composition::name_height(l, angle, fonts().tick),
+            None => text::width(l, fonts().tick),
+        })
         .fold(0.0, f64::max);
     let padding = 0.25 * INCH;
     let column = options.column_width * INCH;
-    let left = padding + y_axis_width(&ticks, true);
+    let mut left = padding + axis.room(true);
+    // A slanted first name would reach past the left edge.
+    if let (Some(angle), Some(first)) = (angle.filter(|&a| a > 0.0), labels.first()) {
+        let reach = text::width(first, fonts().tick) * angle.to_radians().cos();
+        left += (padding - (left + column / 2.0 - reach)).max(0.0);
+    }
     let frame = Frame {
         left,
         top: padding,
@@ -136,7 +226,7 @@ pub fn profile_bar<'a>(
         return Figure::message("The plot is too short for its labels; increase the figure height");
     }
     let mut figure = Figure::new(frame.right + padding, options.height * INCH);
-    let y = frame.y_scale(ticks.min, ticks.max);
+    let y = frame.y_scale(axis.min, axis.max);
     let outline = Stroke::solid(Color::BLACK, 1.0);
     let bar_width = column * (options.bar_width_percent / 100.0).clamp(0.05, 1.0) / 2.0;
 
@@ -145,7 +235,12 @@ pub fn profile_bar<'a>(
         let start = frame.left + column * i as f64 + (column - 2.0 * bar_width) / 2.0;
         for (s, &(shown, error)) in pair.iter().enumerate() {
             let x = start + bar_width * s as f64;
-            let top = y.map(shown);
+            // On a logarithmic axis a feature absent from a sample has no
+            // bar.
+            if axis.log && shown <= 0.0 {
+                continue;
+            }
+            let top = y.map(axis.coord(shown));
             figure.rect(
                 x,
                 top,
@@ -156,7 +251,10 @@ pub fn profile_bar<'a>(
             );
             if options.show_cis && error > 0.0 {
                 let centre = x + bar_width / 2.0;
-                let (low, high) = (y.map((shown - error).max(0.0)), y.map(shown + error));
+                let (low, high) = (
+                    y.map(axis.clamped((shown - error).max(0.0))),
+                    y.map(axis.coord(shown + error)),
+                );
                 figure.line(&[(centre, low), (centre, high)], outline);
                 if options.end_cap_size > 0.0 {
                     for cap in [low, high] {
@@ -179,7 +277,7 @@ pub fn profile_bar<'a>(
                 .fold(0.0, f64::max);
             figure.text(
                 centre,
-                y.map(tallest) - 2.0,
+                y.map(axis.clamped(tallest)) - 2.0,
                 "*",
                 tick_style().align(HAlign::Center, VAlign::Baseline),
             );
@@ -204,25 +302,34 @@ pub fn profile_bar<'a>(
         );
     }
 
+    // Names at an angle are written here; the axis draws its line.
+    let name_style = match angle {
+        Some(angle) => crate::composition::slanted(angle),
+        None => tick_style()
+            .align(HAlign::Right, VAlign::Middle)
+            .rotated(90.0),
+    };
     x_axis(
         &mut figure,
         &frame,
-        &x_ticks,
+        if angle.is_some() { &[] } else { &x_ticks },
         None,
         LabelRotation::Vertical,
         AXES_COLOR,
     );
-    // Highlighted features are drawn again in red over their labels.
     for (i, row) in rows.iter().enumerate() {
-        if options.highlighted.contains(&row.feature) {
+        // Highlighted features are drawn again in red over their labels.
+        let highlighted = options.highlighted.contains(&row.feature);
+        if highlighted || angle.is_some() {
             figure.text(
                 x_ticks[i].0,
                 frame.bottom + axes::TICK_PAD,
                 labels[i].clone(),
-                tick_style()
-                    .align(HAlign::Right, VAlign::Middle)
-                    .rotated(90.0)
-                    .color(Color::RED),
+                if highlighted {
+                    name_style.color(Color::RED)
+                } else {
+                    name_style
+                },
             );
         }
     }
@@ -234,10 +341,11 @@ pub fn profile_bar<'a>(
     y_axis(
         &mut figure,
         &frame,
-        &scaled_ticks(&ticks, &y),
-        Some(y_label),
+        &axis.scaled(&y),
+        Some(&axes::scale_label(y_label, axis.log)),
         AXES_COLOR,
     );
+    axis.draw_break(&mut figure, &frame, &y, false);
     let names = &profile.profile.sample_names;
     let entries = vec![
         (names[0].clone(), group_color(0)),
@@ -811,6 +919,105 @@ mod tests {
             .len(),
             1
         );
+    }
+
+    #[test]
+    fn profile_bar_order_log_axis_and_slanted_names() {
+        let (profile, results) = setup(SampleCi::DiffBetweenPropAsymptotic);
+        let plot = |options: ProfileBarOptions| {
+            profile_bar(&profile, PValueKind::Corrected, &results.rows, &options)
+        };
+        let plain = ProfileBarOptions {
+            legend: LegendPosition::None,
+            ..Default::default()
+        };
+        // The second sample is richest in feature 1; names sort as text.
+        let second = plot(ProfileBarOptions {
+            order: ProfileOrder::SecondSample,
+            ..plain.clone()
+        });
+        assert_eq!(second.regions[0].item, "feature 1");
+        let named = plot(ProfileBarOptions {
+            order: ProfileOrder::Name,
+            ..plain.clone()
+        });
+        assert_eq!(named.regions[1].item, "feature 10");
+        // The features that differ most are at the ends of the profile
+        // (22.2 against 1.3%, 18.6 against 2.6% and 0.2 against 15.4%).
+        let differing = plot(ProfileBarOptions {
+            order: ProfileOrder::Difference,
+            features_to_show: 3,
+            ..plain.clone()
+        });
+        let items: Vec<&str> = differing.regions.iter().map(|r| r.item.as_str()).collect();
+        assert_eq!(items[0], "feature 12");
+        assert!(items.contains(&"feature 11") && items.contains(&"feature 1"));
+        let by_p = plot(ProfileBarOptions {
+            order: ProfileOrder::PValue,
+            ..plain.clone()
+        });
+        let first = |name: &str| {
+            results
+                .rows
+                .iter()
+                .find(|r| r.feature == name)
+                .unwrap()
+                .p_value_corrected
+        };
+        assert!(results
+            .rows
+            .iter()
+            .all(|r| first(&by_p.regions[0].item) <= r.p_value_corrected));
+
+        // A logarithmic axis keeps every bar and says so on the axis.
+        let log = plot(ProfileBarOptions {
+            log_scale: true,
+            ..plain.clone()
+        });
+        assert_eq!(rects(&log, group_color(0)), 12);
+        assert!(log.shapes.iter().any(
+            |s| matches!(s, Shape::Text { text, .. } if text.starts_with("Proportions (%)") && text != "Proportions (%)")
+        ));
+        assert!(log.shapes.iter().all(
+            |s| !matches!(s, Shape::Rect { height, .. } if !height.is_finite() || *height < 0.0)
+        ));
+
+        // Names at 45 degrees take less room below than upright ones, which
+        // leaves more of the figure's height to the bars.
+        let slanted = plot(ProfileBarOptions {
+            label_angle: Some(45.0),
+            highlighted: vec!["feature 12".into()],
+            ..plain.clone()
+        });
+        let upright = plot(plain);
+        let tallest = |figure: &Figure| {
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Rect { height, .. } => Some(*height),
+                    _ => None,
+                })
+                .fold(0.0, f64::max)
+        };
+        assert_eq!(slanted.height, upright.height);
+        assert!(tallest(&slanted) > tallest(&upright));
+        let rotations: Vec<f64> = slanted
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Text { text, style, .. } if text.starts_with("feature ") => {
+                    Some(style.rotation)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rotations.len(), 12);
+        assert!(rotations.iter().all(|r| (r - 45.0).abs() < 1e-9));
+        assert!(slanted.shapes.iter().any(|s| matches!(
+            s,
+            Shape::Text { text, style, .. } if text == "feature 12" && style.color == Color::RED
+        )));
     }
 
     #[test]

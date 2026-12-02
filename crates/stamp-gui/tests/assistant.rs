@@ -54,6 +54,10 @@ impl Harness {
         // features (the one phylum that differs is "Unclassified").
         app.session.unclassified = stamp_core::Unclassified::Retain;
         app.session.invalidate_all();
+        // They were also written for the two-group analysis and its extended
+        // error bar plot (loading metadata opens Multiple groups).
+        app.set_mode(Mode::TwoGroups);
+        app.set_plot_kind(PlotKind::ExtendedErrorBar);
         let mut harness = Harness { renderer, app };
         harness.settle();
         harness
@@ -1637,7 +1641,7 @@ fn load_data_opens_files_by_path() {
     );
     assert!(answer.contains("no longer be undone"), "{answer}");
     assert!(
-        answer.contains("Now showing: Two groups analysis"),
+        answer.contains("Now showing: Multiple groups analysis, Composition bar plot"),
         "{answer}"
     );
     assert_eq!(h.app.session.profile_name, "coal.spf");
@@ -1661,7 +1665,7 @@ fn load_data_opens_files_by_path() {
     );
     assert!(!outcome.is_error, "{}", text(&outcome));
     assert_eq!(h.app.session.metadata_name, "Enterotypes.metadata.tsv");
-    assert_eq!(h.app.mode, Mode::TwoGroups);
+    assert_eq!(h.app.mode, Mode::MultipleGroups);
     let outcome = h.call("load_data", json!({"metadata": "~/no-such-stamp-file.tsv"}));
     assert!(text(&outcome).contains("Could not read ~/no-such-stamp-file.tsv"));
 

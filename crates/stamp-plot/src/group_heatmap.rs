@@ -10,7 +10,7 @@ use stamp_core::{GroupProfile, Metadata, MultiGroupProfile, Profile};
 use crate::axes::{axis_label_style, fonts, group_color, tick_style, INCH, NOTE_SIZE};
 use crate::axis::Ticks;
 use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
-use crate::heatmap::{arrange, dendrogram, ColorMap, Order};
+use crate::heatmap::{arrange, column_name_extent, column_name_style, dendrogram, ColorMap, Order};
 use crate::text;
 
 /// How values are turned into colours.
@@ -230,7 +230,7 @@ impl Data {
 }
 
 /// A number as short text: `0.1`, `2`, `0.005`.
-fn text_number(value: f64) -> String {
+pub(crate) fn text_number(value: f64) -> String {
     let text = format!("{value}");
     if text.len() > 8 {
         format_significant(value, 3)
@@ -303,6 +303,9 @@ pub struct Options {
     pub truncate_labels: Option<usize>,
     /// Size of the names of the features and groups, in points.
     pub label_font_size: f64,
+    /// Angle of the names beneath the columns, in degrees from level (0)
+    /// to upright (90); `None` writes them upright.
+    pub label_angle: Option<f64>,
 }
 
 impl Default for Options {
@@ -331,6 +334,7 @@ impl Default for Options {
             show_color_scale: true,
             truncate_labels: Some(50),
             label_font_size: NOTE_SIZE,
+            label_angle: None,
         }
     }
 }
@@ -570,10 +574,12 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             .map(|l| text::width(l, size))
             .fold(0.0, f64::max)
     };
-    let (row_label_width, column_label_height) = (
-        widest(&row_labels, label_size),
-        widest(&column_labels, label_size),
-    );
+    let row_label_width = widest(&row_labels, label_size);
+    let name_extent = |name: &str| column_name_extent(name, label_size, options.label_angle);
+    let column_label_height = column_labels
+        .iter()
+        .map(|name| name_extent(name).0)
+        .fold(0.0, f64::max);
 
     // Categories of the groups, in column order, and their colours.
     let categories: Option<(&str, Vec<&str>)> = data.categories.as_ref().map(|k| {
@@ -620,12 +626,19 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     let dendrogram_space = options.dendrogram_size * INCH;
     let strip = 7.0;
     let category_label_height = label_size * 1.25;
-    let left = margin
+    let mut left = margin
         + if row_tree.is_some() {
             dendrogram_space
         } else {
             0.0
         };
+    // A first name written at an angle would reach past the left edge.
+    if let Some(name) = column_labels
+        .first()
+        .filter(|_| options.label_angle.is_some())
+    {
+        left = left.max(margin + name_extent(name).1);
+    }
     let mut top = margin
         + if column_tree.is_some() {
             dendrogram_space
@@ -761,7 +774,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 left + cell_w * (c as f64 + 0.5),
                 bottom + 4.0,
                 label.clone(),
-                style.align(HAlign::Right, VAlign::Middle).rotated(90.0),
+                column_name_style(label_size, options.label_angle),
             );
         }
     }
@@ -1158,6 +1171,39 @@ mod tests {
         empty.features.clear();
         empty.values.clear();
         assert!(texts(&plot(&empty, &Options::default()))[0].contains("No features"));
+    }
+
+    #[test]
+    fn group_names_at_an_angle() {
+        let plot_at = |label_angle| {
+            plot(
+                &data(),
+                &Options {
+                    label_angle,
+                    show_row_dendrogram: false,
+                    ..Options::default()
+                },
+            )
+        };
+        let rotations = |figure: &Figure| -> Vec<f64> {
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Text { text, style, .. } if text.starts_with('G') => {
+                        Some(style.rotation)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let (upright, slanted) = (plot_at(None), plot_at(Some(40.0)));
+        assert_eq!(rotations(&upright), [90.0; 4]);
+        assert_eq!(rotations(&slanted), [40.0; 4]);
+        // Slanted names need less room beneath the cells, and room to the
+        // left of the first column that upright names do not.
+        assert!(slanted.height < upright.height);
+        assert!(slanted.regions[0].x > upright.regions[0].x);
     }
 
     #[test]

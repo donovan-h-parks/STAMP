@@ -312,6 +312,24 @@ pub struct PlotArgs {
     /// Show uncorrected p-values in the plot
     #[arg(long)]
     pub plot_uncorrected_p_values: bool,
+    /// Volcano plot: draw the p-values up the y axis as -log10 values, or
+    /// as p-values on a linear axis (smallest at the top)
+    #[arg(long, value_enum, default_value_t = VolcanoScaleArg::NegLog10)]
+    pub volcano_y_scale: VolcanoScaleArg,
+    /// Volcano plot: name this many of the most significant features beside
+    /// their points
+    #[arg(long, default_value_t = 0, value_name = "N")]
+    pub volcano_label_top: usize,
+    /// A title written above the plot
+    #[arg(long, value_name = "TEXT")]
+    pub plot_title: Option<String>,
+    /// Font size of the plot's title, in points
+    #[arg(long, default_value_t = 11.0, value_name = "POINTS")]
+    pub plot_title_font_size: f64,
+    /// Draw pale grid lines across the plot at the numbered ticks of its
+    /// axes
+    #[arg(long)]
+    pub plot_grid: bool,
     /// Font size of the plot's tick labels, in points
     #[arg(long, default_value_t = 8.0, value_name = "POINTS")]
     pub tick_font_size: f64,
@@ -528,6 +546,21 @@ pub enum PlotSortArg {
     PValues,
     EffectSizes,
     FeatureLabels,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum VolcanoScaleArg {
+    NegLog10,
+    Linear,
+}
+
+impl VolcanoScaleArg {
+    pub fn scale(self) -> stamp_plot::volcano::YScale {
+        match self {
+            VolcanoScaleArg::NegLog10 => stamp_plot::volcano::YScale::NegLog10,
+            VolcanoScaleArg::Linear => stamp_plot::volcano::YScale::Linear,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -1024,6 +1057,18 @@ pub struct OrdinationArgs {
     /// Ordination plot: opacity of the markers, from 0 to 1
     #[arg(long, default_value_t = 1.0, value_name = "OPACITY")]
     pub opacity: f64,
+    /// Ordination plot: outline the samples of each group with an ellipse
+    /// (that of their covariance, drawn to hold 95% of a normal
+    /// distribution) or with their convex hull
+    #[arg(long, value_enum, default_value_t = GroupOutlineArg::None)]
+    pub group_outline: GroupOutlineArg,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
+pub enum GroupOutlineArg {
+    None,
+    Ellipses,
+    Hulls,
 }
 
 /// Options of the map of sample locations (`--plot-type map`). Markers are
@@ -1191,38 +1236,10 @@ pub struct BoxArgs {
     /// Bar plot: what the names beneath the bars name
     #[arg(long, value_enum, default_value_t = LabelsArg::Samples)]
     pub bar_labels: LabelsArg,
-    /// Bar plot: error bar drawn on the average of each group
-    #[arg(long, value_enum, default_value_t = BarErrorArg::None)]
-    pub bar_error: BarErrorArg,
     /// Bar plot: width of each bar, as a percentage of the column given to
     /// its sample (100: no space between bars)
     #[arg(long, default_value_t = 45.0, value_name = "PERCENT")]
     pub bar_width: f64,
-}
-
-/// The error bar on the average of each group of the bar plot.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
-pub enum BarErrorArg {
-    /// No error bar
-    None,
-    /// Standard deviation of the group's samples
-    StdDev,
-    /// Standard error of the mean
-    StdError,
-    /// 95% confidence interval of the mean
-    Ci95,
-}
-
-impl From<BarErrorArg> for stamp_plot::feature_plots::AverageError {
-    fn from(error: BarErrorArg) -> Self {
-        use stamp_plot::feature_plots::AverageError;
-        match error {
-            BarErrorArg::None => AverageError::None,
-            BarErrorArg::StdDev => AverageError::StdDev,
-            BarErrorArg::StdError => AverageError::StdError,
-            BarErrorArg::Ci95 => AverageError::Ci95,
-        }
-    }
 }
 
 /// What the names beneath the bars or columns of a plot name.

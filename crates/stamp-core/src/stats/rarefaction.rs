@@ -87,6 +87,67 @@ pub fn expected_richness(counts: &[u64], total: u64, depths: &[u64]) -> Vec<f64>
         .collect()
 }
 
+/// Standard error of the number of features seen in a random subsample of
+/// a sample, drawn without replacement, at each of `depths` sequences: the
+/// square root of the variance of Heck, van Belle and Simberloff (1975),
+/// which `rarefy(se = TRUE)` of the R package vegan also gives.
+///
+/// `counts` and `total` are as for [`expected_richness`]. With `q(c)` the
+/// probability that a subsample misses a feature of `c` sequences, the
+/// variance is the sum of `q(c)(1 - q(c))` over the features plus twice
+/// the sum, over the pairs of features, of `q(c1 + c2) - q(c1)q(c2)`: two
+/// features are both missed more often than if they were drawn
+/// independently. Nothing is uncertain when no sequence or every sequence
+/// is drawn, so the error is zero there.
+pub fn richness_standard_error(counts: &[u64], total: u64, depths: &[u64]) -> Vec<f64> {
+    let total = total.max(counts.iter().sum());
+    // Features with the same count behave alike, as in `expected_richness`:
+    // the pairs are counted by the pairs of distinct counts.
+    let mut distinct: Vec<u64> = counts.iter().copied().filter(|&c| c > 0).collect();
+    distinct.sort_unstable();
+    let mut weighted: Vec<(u64, f64)> = Vec::new();
+    for count in distinct {
+        match weighted.last_mut() {
+            Some((last, features)) if *last == count => *features += 1.0,
+            _ => weighted.push((count, 1.0)),
+        }
+    }
+    depths
+        .iter()
+        .map(|&depth| {
+            if depth == 0 || depth >= total {
+                return 0.0;
+            }
+            let missed: Vec<f64> = weighted
+                .iter()
+                .map(|&(count, _)| miss_probability(total, count, depth))
+                .collect();
+            let mut variance = 0.0;
+            for (a, &(count_a, features_a)) in weighted.iter().enumerate() {
+                variance += features_a * missed[a] * (1.0 - missed[a]);
+                // Pairs of features with this same count.
+                if features_a > 1.0 {
+                    let both = if 2 * count_a <= total {
+                        miss_probability(total, 2 * count_a, depth)
+                    } else {
+                        0.0
+                    };
+                    variance += features_a * (features_a - 1.0) * (both - missed[a] * missed[a]);
+                }
+                for (b, &(count_b, features_b)) in weighted.iter().enumerate().skip(a + 1) {
+                    let both = if count_a + count_b <= total {
+                        miss_probability(total, count_a + count_b, depth)
+                    } else {
+                        0.0
+                    };
+                    variance += 2.0 * features_a * features_b * (both - missed[a] * missed[b]);
+                }
+            }
+            variance.max(0.0).sqrt()
+        })
+        .collect()
+}
+
 /// Probability that a feature with `count` of a sample's `total` sequences
 /// is not seen when the sample is rarefied to `depth` sequences. At the
 /// sample's full depth, or beyond it, this is simply whether the feature
@@ -316,6 +377,47 @@ mod tests {
     ///   Otherwise this crate keeps the bias-corrected form,
     ///   S + ((m - 1) / m) Q1 (Q1 - 1) / (2 (Q2 + 1)) (Chao 1987; the
     ///   EstimateS user's guide), checked by hand in `absence_and_chao2`.
+    ///
+    /// `rarefy(x, depth, se = TRUE)[2, 1]` of vegan 2.7.5 (R 4.5.3).
+    #[test]
+    fn the_standard_error_of_the_richness_matches_vegan() {
+        let counts = [120, 64, 33, 20, 9, 5, 3, 2, 1, 1, 1];
+        let total: u64 = counts.iter().sum();
+        let depths = [1, 2, 5, 10, 50, 100, 200, 258];
+        let vegan = [
+            0.0,
+            0.456948943257482,
+            0.809899877597445,
+            0.950203593236118,
+            1.11455854442102,
+            1.08710035467095,
+            0.762476158503384,
+            0.106999277687653,
+        ];
+        for (got, expected) in richness_standard_error(&counts, total, &depths)
+            .iter()
+            .zip(vegan)
+        {
+            assert!((got - expected).abs() < 1e-9, "{got} {expected}");
+        }
+        // One dominant feature among millions of sequences.
+        let counts = [5_000_000, 3, 2, 1, 1, 1, 1];
+        let total: u64 = counts.iter().sum();
+        let vegan = [0.0, 0.0134160736817659, 0.133851140056723, 1.05842027784297];
+        for (got, expected) in richness_standard_error(&counts, total, &[1, 100, 10_000, 1_000_000])
+            .iter()
+            .zip(vegan)
+        {
+            assert!((got - expected).abs() < 1e-7, "{got} {expected}");
+        }
+        // Nothing is uncertain with no sequence drawn, or all of them, and
+        // sequences that count towards no feature make no difference to
+        // that.
+        assert_eq!(richness_standard_error(&[3, 2, 1], 6, &[0, 6, 9]), [0.0; 3]);
+        assert_eq!(richness_standard_error(&[3, 2, 1], 10, &[10]), [0.0]);
+        assert!(richness_standard_error(&[3, 2, 1], 10, &[6])[0] > 0.0);
+    }
+
     #[test]
     fn richness_estimates_match_vegan() {
         let counts = [500, 300, 120, 50, 20, 5, 3, 1, 1];

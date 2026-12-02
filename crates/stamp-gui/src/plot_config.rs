@@ -11,10 +11,13 @@ use stamp_core::stats::group_summary::GroupStatistic;
 use stamp_core::stats::prevalence::MeanOver;
 use stamp_plot::axes::LegendPosition;
 use stamp_plot::co_occurrence_plot::View;
-use stamp_plot::community_plots::OrdinationMethod;
+use stamp_plot::community_plots::{DistanceBoxes, OrdinationMethod};
 use stamp_plot::composition;
+use stamp_plot::correlation_plot;
 use stamp_plot::extended_error_bar::{self, SortBy};
-use stamp_plot::feature_plots::{BoxLayout, BoxStyle, Field, GroupOrder as BoxGroupOrder};
+use stamp_plot::feature_plots::{
+    BarOrder, BoxLayout, BoxOptions, BoxStyle, Field, GroupOrder as BoxGroupOrder,
+};
 use stamp_plot::group_heatmap::{ColumnOrder as GroupOrder, NumberFormat, Scale};
 use stamp_plot::heatmap::{ColorMap, Order};
 use stamp_plot::histogram::Inset;
@@ -22,9 +25,10 @@ use stamp_plot::ordination_plot;
 use stamp_plot::prevalence_plot::View as PrevalenceView;
 use stamp_plot::rank_abundance;
 use stamp_plot::rarefaction;
-use stamp_plot::sample_plots::BarField;
+use stamp_plot::sample_plots::{BarField, ProfileOrder};
 use stamp_plot::scatter::Spread;
 use stamp_plot::shared_features;
+use stamp_plot::volcano;
 
 use crate::app::choose;
 use crate::plots::{BoxFeatures, PlotKind, PlotSettings};
@@ -43,6 +47,14 @@ fn label_choices() -> Vec<(composition::Labels, &'static str)> {
     composition::Labels::ALL
         .iter()
         .map(|&labels| (labels, labels.name()))
+        .collect()
+}
+
+/// Where a legend beside or beneath a plot (composition, map) can go.
+fn legend_sides() -> Vec<(composition::Legend, &'static str)> {
+    composition::Legend::ALL
+        .iter()
+        .map(|&side| (side, side.name()))
         .collect()
 }
 
@@ -220,21 +232,167 @@ impl Rows<'_> {
         speed: f64,
         range: std::ops::RangeInclusive<f64>,
     ) {
+        self.optional_or(label, value, default, speed, range, "automatic");
+    }
+
+    /// A value that is set by hand or left out, `off` saying what is done
+    /// without it.
+    fn optional_or(
+        &mut self,
+        label: &str,
+        value: &mut Option<f64>,
+        default: f64,
+        speed: f64,
+        range: std::ops::RangeInclusive<f64>,
+        off: &str,
+    ) {
         let mut set = value.is_some();
-        if self.ui.checkbox(&mut set, label).changed() {
+        let tick = egui::Checkbox::new(&mut set, label);
+        if self.ui.add_enabled(!self.disabled, tick).changed() {
             *value = set.then_some(default);
             self.changed = true;
         }
         match value {
             Some(number) => {
                 let drag = egui::DragValue::new(number).speed(speed).range(range);
-                self.changed |= self.ui.add(drag).changed();
+                self.changed |= self.put(drag);
             }
             None => {
-                self.ui.weak("automatic");
+                self.ui.weak(off);
             }
         }
         self.ui.end_row();
+    }
+
+    /// A whole number that is set by hand or left out, `off` saying what
+    /// is done without it.
+    fn optional_count(
+        &mut self,
+        label: &str,
+        value: &mut Option<usize>,
+        default: usize,
+        range: std::ops::RangeInclusive<usize>,
+        off: &str,
+    ) {
+        let mut set = value.is_some();
+        let tick = egui::Checkbox::new(&mut set, label);
+        if self.ui.add_enabled(!self.disabled, tick).changed() {
+            *value = set.then_some(default);
+            self.changed = true;
+        }
+        match value {
+            Some(number) => {
+                self.changed |= self.put(egui::DragValue::new(number).range(range));
+            }
+            None => {
+                self.ui.weak(off);
+            }
+        }
+        self.ui.end_row();
+    }
+
+    /// The angle of names beneath bars or columns, in degrees from level,
+    /// or `off` (how they are written without one).
+    fn angle(&mut self, value: &mut Option<f64>, off: &str) {
+        self.optional_or("Label angle:", value, 45.0, 1.0, 0.0..=90.0, off);
+    }
+
+    /// The opacity of markers, from nearly clear to solid.
+    fn opacity(&mut self, value: &mut f64) {
+        self.number("Opacity:", value, 0.01, 0.02..=1.0);
+    }
+
+    /// The area of markers, in square points.
+    fn marker_size(&mut self, value: &mut f64) {
+        self.number("Marker size:", value, 1.0, 1.0..=500.0);
+    }
+
+    /// Naming of the features that matter most: the highlighted ones, and
+    /// the first few by `top` (what puts them first).
+    fn feature_names(&mut self, highlighted: &mut bool, top: &mut usize, top_label: &str) {
+        self.check("Name highlighted features", highlighted);
+        self.count(top_label, top, 0..=100);
+    }
+
+    /// How the samples of each group of a box plot are drawn. `pairs` is
+    /// whether the samples of two groups can be joined (`None`: the plot
+    /// has no pairs to join).
+    fn box_samples(&mut self, o: &mut BoxOptions, pairs: Option<bool>) {
+        self.choice("Plot style:", &mut o.style, &BOX_STYLES);
+        // A swarm is every sample as a point already.
+        self.check_if(
+            o.style != BoxStyle::Swarm,
+            "Show every sample as a point",
+            &mut o.show_points,
+        );
+        if let Some(paired) = pairs {
+            // Two paired groups ("Samples paired by", under Design).
+            self.check_if(paired, "Join paired samples", &mut o.show_pairs);
+        }
+        let boxes = o.style == BoxStyle::Box;
+        self.check_if(
+            boxes && !o.show_points,
+            "Show outliers",
+            &mut o.show_outliers,
+        );
+        self.check_if(boxes, "Notched boxes", &mut o.notches);
+        let markers = o.show_points || o.show_pairs || o.style == BoxStyle::Swarm;
+        self.when(markers, |rows| rows.marker_size(&mut o.marker_size));
+    }
+
+    /// The order of the groups of a box plot that has no metadata field to
+    /// order them by, and whether their sizes are written.
+    fn box_groups(&mut self, o: &mut BoxOptions) {
+        self.choice(
+            "Order:",
+            &mut o.group_order,
+            &[
+                (BoxGroupOrder::AsGiven, "As in the analysis"),
+                (BoxGroupOrder::Alphabetical, "Alphabetical"),
+                (BoxGroupOrder::Median, "Highest median first"),
+            ],
+        );
+        self.check("Show number of samples", &mut o.show_counts);
+        self.check("Horizontal boxes", &mut o.horizontal);
+    }
+
+    /// The fitted line of a plot of one value against another, and what is
+    /// written about it; `statistics` names what is written, and `band`
+    /// says whether the line can be given its confidence band.
+    fn fitted_line(&mut self, o: &mut correlation_plot::Options, statistics: &str, band: bool) {
+        self.check("Show fitted line (least squares)", &mut o.show_line);
+        if band {
+            self.check_if(o.show_line, "Show confidence band", &mut o.show_band);
+            let mut percent = o.band_coverage * 100.0;
+            self.number_if(
+                o.show_line && o.show_band,
+                "Band coverage (%):",
+                &mut percent,
+                0.5,
+                50.0..=99.9,
+            );
+            // Only when it was changed, so that going to a percentage
+            // and back never alters the value by a rounding error.
+            if (percent - o.band_coverage * 100.0).abs() > 1e-9 {
+                o.band_coverage = percent / 100.0;
+            }
+        }
+        self.check(statistics, &mut o.show_statistics);
+    }
+
+    /// The axes of a plot of one value against another.
+    fn value_axes(&mut self, o: &mut correlation_plot::Options) {
+        self.check("Logarithmic x-axis (log10)", &mut o.log_x);
+        self.check("Logarithmic y-axis (log10)", &mut o.log_y);
+        self.limits("Custom x-axis limits:", &mut o.x_limits, (0.0, 100.0));
+        self.limits("Custom y-axis limits:", &mut o.y_limits, (0.0, 100.0));
+    }
+
+    /// A choice of a metadata field, or none.
+    fn metadata_field(&mut self, label: &str, value: &mut Option<String>, context: &Context) {
+        let mut fields: Vec<(Option<String>, &str)> = vec![(None, "None")];
+        fields.extend(context.fields.iter().map(|f| (Some(f.clone()), f.as_str())));
+        self.choice(label, value, &fields);
     }
 
     /// Lower and upper limits of an axis, or automatic limits.
@@ -266,12 +424,13 @@ impl Rows<'_> {
 
     /// Shortening of long feature names.
     fn truncate(&mut self, value: &mut Option<usize>) {
+        self.truncate_as("Truncate feature names to:", value);
+    }
+
+    /// Shortening of long names, under a label that says which.
+    fn truncate_as(&mut self, label: &str, value: &mut Option<usize>) {
         let mut set = value.is_some();
-        if self
-            .ui
-            .checkbox(&mut set, "Truncate feature names to:")
-            .changed()
-        {
+        if self.ui.checkbox(&mut set, label).changed() {
             *value = set.then_some(50);
             self.changed = true;
         }
@@ -343,9 +502,6 @@ impl Dialog<'_> {
     fn grid(&mut self, ui_id: &str, framed: bool, add: impl FnOnce(&mut Rows)) {
         let changed = &mut self.changed;
         let contents = |ui: &mut egui::Ui| {
-            if framed {
-                ui.strong(ui_id);
-            }
             egui::Grid::new(format!("plot-config-{ui_id}"))
                 .num_columns(2)
                 .spacing([12.0, 6.0])
@@ -361,10 +517,7 @@ impl Dialog<'_> {
                 });
         };
         if framed {
-            egui::Frame::group(self.ui.style()).show(self.ui, |ui| {
-                ui.set_width(GROUP_WIDTH);
-                contents(ui);
-            });
+            titled_group(self.ui, ui_id, contents);
         } else {
             contents(self.ui);
         }
@@ -380,13 +533,15 @@ impl Dialog<'_> {
     }
 
     /// The settings of a plot of samples on the axes of an ordination by
-    /// `method`. `extra` adds the groups of the data and tests, after the
-    /// plots to show.
+    /// `method`. `method_groups` adds the groups that choose the method,
+    /// after the figure size; `extra` those of the data and tests, after
+    /// the plots to show.
     fn ordination(
         &mut self,
         o: &mut ordination_plot::Options,
         method: OrdinationMethod,
         context: &Context,
+        method_groups: impl FnOnce(&mut Dialog),
         extra: impl FnOnce(&mut Dialog),
     ) {
         // NMDS has two axes; the axes of db-RDA and CCA are named by what
@@ -407,6 +562,7 @@ impl Dialog<'_> {
             // The height follows from the width while the scale is fixed.
             rows.inches_if(!o.fixed_scale, "Height:", &mut o.height, 2.0..=40.0);
         });
+        method_groups(self);
         self.group("Plots to show", |rows| {
             // The main panel is always drawn.
             rows.check_if(false, &format!("{axis}1 vs. {axis}2"), &mut true);
@@ -436,10 +592,28 @@ impl Dialog<'_> {
                 "Explanatory variables:",
                 &mut o.variable_font_size,
             );
+            rows.font_if(o.label_samples, "Sample names:", &mut o.label_font_size);
         });
         self.group(OTHER_OPTIONS, |rows| {
-            rows.number("Marker size:", &mut o.marker_size, 1.0, 1.0..=500.0);
-            rows.number("Opacity:", &mut o.opacity, 0.01, 0.05..=1.0);
+            rows.marker_size(&mut o.marker_size);
+            rows.opacity(&mut o.opacity);
+            let outlines: Vec<(ordination_plot::GroupOutline, &str)> =
+                ordination_plot::GroupOutline::ALL
+                    .iter()
+                    .map(|&outline| (outline, outline.name()))
+                    .collect();
+            rows.choice("Around each group:", &mut o.group_outline, &outlines);
+            rows.number_if(
+                o.group_outline == ordination_plot::GroupOutline::Ellipse,
+                "Ellipse coverage:",
+                &mut o.ellipse_coverage,
+                0.01,
+                0.5..=0.99,
+            );
+            rows.check("Name the samples", &mut o.label_samples);
+            rows.when(o.label_samples, |rows| {
+                rows.truncate_as("Truncate sample names to:", &mut o.truncate_labels)
+            });
             rows.check("Assign unique shapes", &mut o.unique_shapes);
             rows.check_if(
                 panels && o.show_pc3_vs_pc2,
@@ -454,9 +628,7 @@ impl Dialog<'_> {
     /// groups.
     fn explanatory_variables(&mut self, chosen: &mut Vec<String>, context: &Context) {
         let changed = &mut self.changed;
-        egui::Frame::group(self.ui.style()).show(self.ui, |ui| {
-            ui.set_width(GROUP_WIDTH);
-            ui.strong("Explanatory variables");
+        titled_group(self.ui, "Explanatory variables", |ui| {
             if context.fields.is_empty() {
                 ui.weak("Load metadata to choose its fields.");
                 return;
@@ -689,23 +861,6 @@ impl Dialog<'_> {
             rows.check("Outline countries and coasts", &mut o.borders);
             rows.check("Lines of longitude and latitude", &mut o.graticule);
         });
-        let site_value = &mut o.site_value;
-        self.styles(
-            Styles {
-                color_by: &mut o.color_by,
-                shape_by: &mut o.shape_by,
-                color_map: &mut o.color_map,
-                color_scale: &mut o.color_scale,
-                draw_order: &mut o.draw_order,
-            },
-            "None (circles)",
-            context,
-            |rows, scale| {
-                let values: Vec<(SiteValue, &str)> =
-                    SiteValue::ALL.iter().map(|&v| (v, v.name())).collect();
-                rows.choice_if(scale, "Value of a site:", site_value, &values);
-            },
-        );
         self.group("Markers", |rows| {
             rows.check("One marker per site", &mut o.aggregate);
             let mut precision = (o.site_precision > 0.0).then_some(o.site_precision);
@@ -767,10 +922,27 @@ impl Dialog<'_> {
                 1.0..=5000.0,
             );
             rows.check_if(sized, "Logarithmic sizes", &mut o.size_log);
-            rows.number("Opacity:", &mut o.opacity, 0.01, 0.05..=1.0);
+            rows.opacity(&mut o.opacity);
         });
-        self.group(OTHER_OPTIONS, |rows| {
-            rows.check("Show legend", &mut o.legend);
+        let site_value = &mut o.site_value;
+        self.styles(
+            Styles {
+                color_by: &mut o.color_by,
+                shape_by: &mut o.shape_by,
+                color_map: &mut o.color_map,
+                color_scale: &mut o.color_scale,
+                draw_order: &mut o.draw_order,
+            },
+            "None (circles)",
+            context,
+            |rows, scale| {
+                let values: Vec<(SiteValue, &str)> =
+                    SiteValue::ALL.iter().map(|&v| (v, v.name())).collect();
+                rows.choice_if(scale, "Value of a site:", site_value, &values);
+            },
+        );
+        self.group("Legend position", |rows| {
+            rows.choice("Position:", &mut o.legend_position, &legend_sides());
         });
         self.group(FONT_SIZES, |rows| {
             rows.font("Notes above the map:", &mut o.note_font_size);
@@ -789,6 +961,30 @@ impl Dialog<'_> {
     ) {
         let groups = mode != Mode::TwoSamples;
         let post_hoc = only_significant.is_some();
+        self.group("Figure size", |rows| {
+            rows.inches("Width:", &mut options.width, 2.0..=40.0);
+            rows.inches("Row height:", &mut options.row_height, 0.05..=2.0);
+        });
+        if !post_hoc {
+            self.group(VALUES, |rows| {
+                rows.choice(
+                    "p-values to show:",
+                    &mut options.show_corrected_p_values,
+                    &[(false, "p-values"), (true, "p-values (corrected)")],
+                );
+            });
+        }
+        if let Some((only_significant, coverage)) = only_significant {
+            self.group("Filter", |rows| {
+                let level = coverage.map_or("1 - post-hoc coverage".to_string(), |coverage| {
+                    stamp_plot::post_hoc::level_text(coverage)
+                });
+                rows.check(
+                    &format!("Show only pairs of groups that differ (p \u{2264} {level})"),
+                    only_significant,
+                );
+            });
+        }
         self.group("Sorting", |rows| {
             let labels = if post_hoc {
                 "Group labels"
@@ -796,7 +992,7 @@ impl Dialog<'_> {
                 "Feature labels"
             };
             rows.choice(
-                "Field:",
+                "Sort by:",
                 &mut options.sort_by,
                 &[
                     (SortBy::PValues, "p-values"),
@@ -804,25 +1000,17 @@ impl Dialog<'_> {
                     (SortBy::FeatureLabels, labels),
                 ],
             );
-        });
-        if !post_hoc {
-            self.group("Multiple comparisons", |rows| {
-                rows.check(
-                    "Show corrected p-values",
-                    &mut options.show_corrected_p_values,
+            if !post_hoc {
+                // Those with the largest effects when sorted by effect
+                // size, and otherwise those with the smallest p-values.
+                rows.optional_count(
+                    "Maximum number of features:",
+                    &mut options.max_features,
+                    25,
+                    1..=10_000,
+                    "all features",
                 );
-            });
-        }
-        self.group("Figure size", |rows| {
-            rows.inches("Width:", &mut options.width, 2.0..=40.0);
-            rows.inches("Row height:", &mut options.row_height, 0.05..=2.0);
-        });
-        self.group("Error bar x-axis limits", |rows| {
-            rows.limits(
-                "Use custom limits:",
-                &mut options.effect_limits,
-                (-10.0, 10.0),
-            );
+            }
         });
         self.group("Figure elements", |rows| {
             rows.check("Show bar subplot", &mut options.show_bars);
@@ -846,20 +1034,13 @@ impl Dialog<'_> {
                     0.0..=20.0,
                 );
             }
-            rows.check("Show p-value labels", &mut options.show_p_values);
-            rows.number("Marker size:", &mut options.marker_size, 1.0, 1.0..=500.0);
+            rows.check("Show p-values", &mut options.show_p_values);
+            rows.marker_size(&mut options.marker_size);
         });
-        if let Some((only_significant, coverage)) = only_significant {
-            self.group("Filter", |rows| {
-                let level = coverage.map_or("1 - post-hoc coverage".to_string(), |coverage| {
-                    stamp_plot::post_hoc::level_text(coverage)
-                });
-                rows.check(
-                    &format!("Show only pairs of groups that differ (p \u{2264} {level})"),
-                    only_significant,
-                );
-            });
-        } else {
+        self.group("Error bar x-axis limits", |rows| {
+            rows.limits("Custom limits:", &mut options.effect_limits, (-10.0, 10.0));
+        });
+        if !post_hoc {
             self.group("Legend position", |rows| {
                 rows.choice(
                     "Position:",
@@ -891,8 +1072,16 @@ impl Dialog<'_> {
     }
 }
 
-/// Title of the frame, placed last, for the options that belong to no
-/// other group.
+/// The order of the groups of every plot: the figure size; what is
+/// plotted (the values, the features, the method); how it is arranged
+/// (sorting, layout); what is drawn (elements, markers, limits); the
+/// colours; the legend; the font sizes; the other options; and, for every
+/// plot alike, its title and grid lines.
+///
+/// Title of the frame, after the figure size, for which values are plotted.
+const VALUES: &str = "Values";
+/// Title of the frame, the last of those particular to a plot, for the
+/// options that belong to no other group.
 const OTHER_OPTIONS: &str = "Other options";
 /// Title of the frame of the font sizes particular to a plot. Those of tick
 /// labels, axis labels and legends are in the preferences.
@@ -900,6 +1089,34 @@ const FONT_SIZES: &str = "Font sizes";
 
 /// Width of the frames around groups of options, so that they line up.
 const GROUP_WIDTH: f32 = 350.0;
+
+/// A frame around related options with its title on the top line, near
+/// the left corner, as the group boxes of STAMP v2 have it.
+fn titled_group(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let color = ui.visuals().strong_text_color();
+    let galley = ui.painter().layout_no_wrap(title.to_string(), font, color);
+    let half = galley.size().y / 2.0;
+    // Room for the half of the title that is above the line, and inside
+    // the frame for the half below it.
+    ui.add_space(half);
+    let mut frame = egui::Frame::group(ui.style());
+    frame.inner_margin.top = (half + 3.0).round() as i8;
+    let line = frame.stroke.width;
+    let rect = frame
+        .show(ui, |ui| {
+            ui.set_width(GROUP_WIDTH);
+            add(ui);
+        })
+        .response
+        .rect;
+    // The title covers the piece of the line it is written over.
+    let at = egui::pos2(rect.left() + 8.0, rect.top() + line / 2.0 - half);
+    let behind = egui::Rect::from_min_size(at, galley.size()).expand2(egui::vec2(3.0, 0.0));
+    ui.painter()
+        .rect_filled(behind, 0.0, ui.visuals().panel_fill);
+    ui.painter().galley(at, galley, color);
+}
 
 /// What the settings of some plots offer to choose from: the fields of the
 /// metadata (and which of them hold numbers) and the groups of the
@@ -961,8 +1178,7 @@ pub fn show(
                 rows.inches("Width:", &mut o.width, 2.0..=40.0);
                 rows.inches("Row height:", &mut o.row_height, 0.05..=2.0);
             });
-            dialog.legend(&mut o.legend);
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(VALUES, |rows| {
                 rows.choice(
                     "Field to plot:",
                     &mut o.field,
@@ -971,10 +1187,13 @@ pub fn show(
                         (BarField::Sequences, "Raw values"),
                         (BarField::ParentSequences, "Number of parent sequences"),
                         (BarField::PValues, "p-values"),
-                        (BarField::CorrectedPValues, "Corrected p-values"),
+                        (BarField::CorrectedPValues, "p-values (corrected)"),
                         (BarField::EffectSize, "Effect size"),
                     ],
                 );
+            });
+            dialog.legend(&mut o.legend);
+            dialog.group(OTHER_OPTIONS, |rows| {
                 rows.check("Sort values", &mut o.sort);
                 rows.truncate(&mut o.truncate_labels);
             });
@@ -987,25 +1206,28 @@ pub fn show(
                 rows.inches("Column width:", &mut o.column_width, 0.05..=2.0);
                 rows.number("Bar width (%):", &mut o.bar_width_percent, 1.0, 5.0..=100.0);
             });
+            dialog.group(VALUES, |rows| {
+                rows.field(field);
+                rows.check("Logarithmic axis (log10)", &mut o.log_scale);
+                rows.limits("Custom axis limits:", &mut o.value_limits, (0.0, 100.0));
+            });
+            dialog.group("Samples", |rows| {
+                let orders: Vec<(BarOrder, &str)> = BarOrder::ALL
+                    .iter()
+                    .map(|&order| (order, order.name()))
+                    .collect();
+                rows.choice("Sort samples by:", &mut o.sample_order, &orders);
+                rows.choice("Labels for:", &mut o.labels, &label_choices());
+                rows.when(o.labels != composition::Labels::None, |rows| {
+                    rows.angle(&mut o.label_angle, "automatic");
+                });
+            });
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Title and p-value:", &mut o.title_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
-                rows.field(field);
-                rows.choice("Labels for:", &mut o.labels, &label_choices());
-                rows.check("Logarithmic axis (log10)", &mut o.log_scale);
                 rows.check("Show average of each group", &mut o.show_averages);
-                let errors: Vec<_> = stamp_plot::feature_plots::AverageError::ALL
-                    .iter()
-                    .map(|e| (*e, e.name()))
-                    .collect();
-                rows.choice_if(
-                    o.show_averages,
-                    "Error bar on average:",
-                    &mut o.average_error,
-                    &errors,
-                );
                 rows.check("Show p-value", &mut o.show_p_value);
                 rows.truncate(&mut o.truncate_labels);
             });
@@ -1017,17 +1239,16 @@ pub fn show(
             let count = &mut settings.box_feature_count;
             let list = &mut settings.box_feature_list;
             let order_field = &mut settings.box_category_field;
+            dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
+            dialog.group(VALUES, |rows| rows.field(field));
             dialog.group("Features", |rows| {
                 rows.choice(
                     "Show:",
                     which,
                     &[
-                        (BoxFeatures::Selected, "The selected feature"),
-                        (
-                            BoxFeatures::MostSignificant,
-                            "The most significant features",
-                        ),
-                        (BoxFeatures::Listed, "The features listed below"),
+                        (BoxFeatures::Selected, "Selected feature"),
+                        (BoxFeatures::MostSignificant, "Most significant features"),
+                        (BoxFeatures::Listed, "Features listed below"),
                     ],
                 );
                 let listed = *which == BoxFeatures::Listed;
@@ -1068,6 +1289,7 @@ pub fn show(
                 );
                 rows.check("Horizontal boxes", &mut o.horizontal);
                 rows.check("Logarithmic axis (log10)", &mut o.log_scale);
+                rows.limits("Custom axis limits:", &mut o.value_limits, (0.0, 100.0));
             });
             dialog.group("Groups", |rows| {
                 rows.choice(
@@ -1091,37 +1313,26 @@ pub fn show(
                 rows.check("Show number of samples", &mut o.show_counts);
             });
             dialog.group("Samples", |rows| {
-                rows.choice("Plot style:", &mut o.style, &BOX_STYLES);
-                // A swarm is every sample as a point already.
-                rows.check_if(
-                    o.style != BoxStyle::Swarm,
-                    "Show every sample as a point",
-                    &mut o.show_points,
-                );
-                rows.check_if(
-                    mode == Mode::TwoGroups,
-                    "Join paired samples",
-                    &mut o.show_pairs,
-                );
-                rows.number_if(
-                    o.show_points || o.show_pairs || o.style == BoxStyle::Swarm,
-                    "Point size:",
-                    &mut o.point_size,
-                    0.1,
-                    0.5..=10.0,
-                );
+                rows.box_samples(o, Some(mode == Mode::TwoGroups));
             });
-            dialog.group("Figure size", |rows| {
-                rows.inches("Height:", &mut o.height, 2.0..=40.0);
-                rows.inches("Width:", &mut o.width, 2.0..=40.0);
+            dialog.group("Significance", |rows| {
+                rows.check("Show p-value", &mut o.show_p_value);
+                // Between pairs of groups: the test of two groups, the
+                // post-hoc test of several.
+                rows.check("Show brackets between groups", &mut o.show_brackets);
+                rows.number_if(
+                    o.show_brackets,
+                    "Brackets for p-values \u{2264}",
+                    &mut o.bracket_level,
+                    0.005,
+                    0.0..=1.0,
+                );
             });
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Titles and p-values:", &mut o.title_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
-                rows.field(field);
                 rows.check("Show average of each group", &mut o.show_averages);
-                rows.check("Show p-value", &mut o.show_p_value);
                 rows.truncate(&mut o.truncate_labels);
             });
         }
@@ -1134,7 +1345,7 @@ pub fn show(
             dialog.group("Figure size", |rows| {
                 rows.size(&mut o.width, &mut o.height);
             });
-            dialog.group("Values", |rows| {
+            dialog.group(VALUES, |rows| {
                 rows.number(
                     "Present at or above (%):",
                     min_abundance,
@@ -1176,9 +1387,9 @@ pub fn show(
                 rows.lines("Also highlight (one per line):", listed);
                 rows.check("Name highlighted features", &mut o.label_highlighted);
             });
-            dialog.group("Points", |rows| {
-                rows.number("Point size:", &mut o.point_size, 0.1, 0.5..=20.0);
-                rows.number("Opacity:", &mut o.opacity, 0.01, 0.02..=1.0);
+            dialog.group("Markers", |rows| {
+                rows.marker_size(&mut o.marker_size);
+                rows.opacity(&mut o.opacity);
             });
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
@@ -1202,6 +1413,27 @@ pub fn show(
                     10.0..=100.0,
                 );
             });
+            dialog.group(VALUES, |rows| {
+                rows.choice(
+                    "Field to plot:",
+                    &mut o.sequence_counts,
+                    &[(false, "Proportions (%)"), (true, "Raw values")],
+                );
+                rows.count(
+                    "Maximum number of features:",
+                    &mut o.features_to_show,
+                    1..=1000,
+                );
+                rows.check("Show only active features", only_active);
+                rows.check("Logarithmic axis (log10)", &mut o.log_scale);
+            });
+            dialog.group("Sorting", |rows| {
+                let orders: Vec<(ProfileOrder, &str)> = ProfileOrder::ALL
+                    .iter()
+                    .map(|&order| (order, order.name()))
+                    .collect();
+                rows.choice("Sort features by:", &mut o.order, &orders);
+            });
             dialog.group("Confidence intervals", |rows| {
                 rows.check("Show confidence intervals", &mut o.show_cis);
                 rows.number_if(
@@ -1213,7 +1445,10 @@ pub fn show(
                 );
             });
             dialog.group("Mark significant features", |rows| {
-                rows.check("Mark features with a p-value <=", &mut o.show_p_values);
+                rows.check(
+                    "Mark features with a p-value \u{2264}",
+                    &mut o.show_p_values,
+                );
                 rows.number_if(
                     o.show_p_values,
                     "p-value:",
@@ -1224,24 +1459,20 @@ pub fn show(
             });
             dialog.legend(&mut o.legend);
             dialog.group(OTHER_OPTIONS, |rows| {
-                rows.choice(
-                    "Field to plot:",
-                    &mut o.sequence_counts,
-                    &[(false, "Proportions (%)"), (true, "Raw values")],
-                );
-                rows.count(
-                    "Maximum # features to show:",
-                    &mut o.features_to_show,
-                    1..=1000,
-                );
-                rows.check("Show only active features", only_active);
+                rows.angle(&mut o.label_angle, "upright");
                 rows.truncate(&mut o.truncate_labels);
             });
         }
         PlotKind::Scatter => {
             let o = &mut settings.scatter;
             let spread = &mut settings.group_spread;
+            let only_active = &mut settings.scatter_only_active;
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
+            dialog.group(VALUES, |rows| {
+                rows.check("Show only active features", only_active);
+                rows.check("Logarithmic axes (log10)", &mut o.log_scale);
+                rows.limits("Custom axis limits:", &mut o.limits, (0.0, 100.0));
+            });
             dialog.group("Histogram", |rows| {
                 rows.check("Show histograms", &mut o.show_histograms);
                 rows.count_if(o.show_histograms, "Bins:", &mut o.bins, 2..=500);
@@ -1252,8 +1483,17 @@ pub fn show(
                     0.1..=5.0,
                 );
             });
+            dialog.group("Feature names", |rows| {
+                rows.feature_names(
+                    &mut o.label_highlighted,
+                    &mut o.label_top,
+                    "Most different features to name:",
+                );
+                rows.truncate(&mut o.truncate_labels);
+            });
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("R\u{b2} value:", &mut o.note_font_size);
+                rows.font("Feature names:", &mut o.label_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
                 if mode == Mode::TwoSamples {
@@ -1274,31 +1514,49 @@ pub fn show(
                         ],
                     );
                 }
-                rows.number("Marker size:", &mut o.marker_size, 1.0, 1.0..=500.0);
+                rows.marker_size(&mut o.marker_size);
+                rows.opacity(&mut o.opacity);
+                rows.optional_or(
+                    "Fold-change lines at:",
+                    &mut o.fold_lines,
+                    2.0,
+                    0.1,
+                    1.01..=1000.0,
+                    "none",
+                );
                 rows.check("Show R\u{b2} value", &mut o.show_r2);
             });
         }
         PlotKind::SequenceHistogram => {
             let o = &mut settings.sequence_histogram;
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
-            dialog.group("Histogram properties", |rows| {
+            dialog.group("Histogram", |rows| {
                 rows.optional("Custom bin width:", &mut o.bin_width, 10.0, 1.0, 1.0..=1e9);
                 rows.check("Logarithmic y-axis (log10)", &mut o.log_scale);
             });
-            dialog.group("X-axis properties", |rows| {
-                rows.limits("Custom x-axis extents:", &mut o.x_limits, (0.0, 1000.0));
+            dialog.group("X-axis limits", |rows| {
+                rows.limits("Custom limits:", &mut o.x_limits, (0.0, 1000.0));
             });
             dialog.legend(&mut o.legend);
         }
         PlotKind::PValueHistogram => {
             let o = &mut settings.p_value_histogram;
             let corrected = &mut settings.p_value_histogram_corrected;
-            dialog.group("Main figure size", |rows| {
-                rows.size(&mut o.width, &mut o.height)
+            dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
+            dialog.group(VALUES, |rows| {
+                rows.choice(
+                    "Field to plot:",
+                    corrected,
+                    &[(false, "p-values"), (true, "p-values (corrected)")],
+                );
             });
-            dialog.group("Main histogram properties", |rows| {
+            dialog.group("Histogram", |rows| {
                 rows.number("Bin width:", &mut o.bin_width, 0.001, 0.001..=0.5);
                 rows.check("Logarithmic y-axis (log10)", &mut o.log_scale);
+                rows.check(
+                    "Show the counts expected if no feature differed",
+                    &mut o.show_uniform,
+                );
             });
             // The inset keeps its settings while it is switched off.
             let mut shown = o.inset.is_some();
@@ -1315,7 +1573,7 @@ pub fn show(
                     })
             };
             let mut inset = o.inset.clone().unwrap_or_else(defaults);
-            dialog.group("Inset figure size", |rows| {
+            dialog.group("Inset size", |rows| {
                 rows.check("Show inset", &mut shown);
                 rows.number_if(
                     shown,
@@ -1332,7 +1590,7 @@ pub fn show(
                     10.0..=90.0,
                 );
             });
-            dialog.group("Inset histogram properties", |rows| {
+            dialog.group("Inset histogram", |rows| {
                 rows.number_if(
                     shown,
                     "Bin width:",
@@ -1342,7 +1600,7 @@ pub fn show(
                 );
                 rows.number_if(
                     shown,
-                    "x-axis limit:",
+                    "X-axis limit:",
                     &mut inset.x_limit,
                     0.005,
                     0.001..=1.0,
@@ -1350,33 +1608,25 @@ pub fn show(
                 rows.check_if(shown, "Logarithmic y-axis (log10)", &mut inset.log_scale);
             });
             o.inset = shown.then_some(inset);
-            dialog.group(OTHER_OPTIONS, |rows| {
-                rows.choice(
-                    "Field to plot:",
-                    corrected,
-                    &[(false, "p-values"), (true, "p-values (corrected)")],
-                );
-            });
         }
         PlotKind::MultipleComparison => {
             let o = &mut settings.multiple_comparison;
-            dialog.group("Main figure size", |rows| {
-                rows.size(&mut o.width, &mut o.height)
-            });
+            dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
             dialog.group("Histogram", |rows| {
                 rows.number("Bin width:", &mut o.bin_width, 0.001, 0.001..=0.5);
-                rows.number("x-axis limit:", &mut o.histogram_limit, 0.01, 0.01..=1.0);
+                rows.number("X-axis limit:", &mut o.histogram_limit, 0.01, 0.01..=1.0);
                 rows.check("Logarithmic y-axis (log10)", &mut o.log_scale);
             });
             dialog.group("Correction plot", |rows| {
-                rows.number("x-axis limit:", &mut o.correction_limit, 0.01, 0.01..=1.0);
+                rows.number("X-axis limit:", &mut o.correction_limit, 0.01, 0.01..=1.0);
             });
             dialog.group("Significant features plot", |rows| {
-                rows.number("x-axis limit:", &mut o.significant_limit, 0.01, 0.01..=1.0);
+                rows.number("X-axis limit:", &mut o.significant_limit, 0.01, 0.01..=1.0);
             });
         }
         PlotKind::Volcano => {
             let o = &mut settings.volcano;
+            let only_active = &mut settings.volcano_only_active;
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
             dialog.group("Significant features", |rows| {
                 rows.choice(
@@ -1384,6 +1634,11 @@ pub fn show(
                     &mut o.corrected,
                     &[(false, "p-values"), (true, "p-values (corrected)")],
                 );
+                let scales: Vec<(volcano::YScale, &str)> = volcano::YScale::ALL
+                    .iter()
+                    .map(|scale| (*scale, scale.name()))
+                    .collect();
+                rows.choice("Y-axis scale:", &mut o.y_scale, &scales);
                 rows.optional(
                     "Significance level:",
                     &mut o.significance,
@@ -1398,29 +1653,47 @@ pub fn show(
                     0.05,
                     0.0..=f64::MAX,
                 );
+                rows.check("Show only active features", only_active);
+            });
+            dialog.group("Axis limits", |rows| {
+                rows.limits("Custom x-axis limits:", &mut o.x_limits, (-10.0, 10.0));
+                rows.limits("Custom y-axis limits:", &mut o.y_limits, (0.0, 10.0));
+            });
+            dialog.group("Feature names", |rows| {
+                rows.feature_names(
+                    &mut o.label_highlighted,
+                    &mut o.label_top,
+                    "Most significant features to name:",
+                );
+                rows.truncate(&mut o.truncate_labels);
             });
             // Several groups have no two sides to name.
             if mode != Mode::MultipleGroups {
                 dialog.legend(&mut o.legend);
             }
+            dialog.group(FONT_SIZES, |rows| {
+                rows.font("Feature names:", &mut o.label_font_size);
+            });
             dialog.group(OTHER_OPTIONS, |rows| {
-                rows.number("Marker size:", &mut o.marker_size, 1.0, 1.0..=500.0);
+                rows.marker_size(&mut o.marker_size);
+                rows.opacity(&mut o.opacity);
             });
         }
         PlotKind::CorrelationScatter => {
             let o = &mut settings.correlation;
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
             dialog.group("Correlation", |rows| {
-                rows.check("Show fitted line (least squares)", &mut o.show_line);
-                rows.check("Show correlation and p-value", &mut o.show_statistics);
+                rows.fitted_line(o, "Show correlation and p-value", true);
             });
+            dialog.group("Axes", |rows| rows.value_axes(o));
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Title:", &mut o.title_font_size);
                 rows.font("Correlation and p-value:", &mut o.note_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
-                rows.number("Marker size:", &mut o.marker_size, 1.0, 1.0..=500.0);
+                rows.marker_size(&mut o.marker_size);
+                rows.opacity(&mut o.opacity);
                 rows.check("Assign unique shapes", &mut o.unique_shapes);
             });
         }
@@ -1434,22 +1707,30 @@ pub fn show(
                 rows.choice("Measure:", metric, &metrics);
             });
             dialog.group("Correlation", |rows| {
-                rows.check("Show fitted line (least squares)", &mut o.show_line);
-                rows.check("Show correlation and p-value", &mut o.show_statistics);
+                rows.fitted_line(o, "Show correlation and p-value", true);
             });
+            dialog.group("Axes", |rows| rows.value_axes(o));
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Title:", &mut o.title_font_size);
                 rows.font("Correlation and p-value:", &mut o.note_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
-                rows.number("Marker size:", &mut o.marker_size, 1.0, 1.0..=500.0);
+                rows.marker_size(&mut o.marker_size);
+                rows.opacity(&mut o.opacity);
                 rows.check("Assign unique shapes", &mut o.unique_shapes);
             });
         }
         PlotKind::Composition => {
             let o = &mut settings.composition;
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
+            dialog.group(VALUES, |rows| {
+                rows.choice(
+                    "Field to plot:",
+                    &mut o.raw_values,
+                    &[(false, "Proportions (%)"), (true, "Raw values")],
+                );
+            });
             dialog.group("Bars", |rows| {
                 // Two samples have no groups to average over.
                 if mode != Mode::TwoSamples {
@@ -1462,7 +1743,7 @@ pub fn show(
                         ],
                     );
                 }
-                rows.count("Features to show:", &mut o.features_to_show, 1..=50);
+                rows.count("Number of features:", &mut o.features_to_show, 1..=50);
                 rows.check("Show Other", &mut o.show_other);
                 rows.check("Show Unclassified", &mut o.show_unclassified);
                 // How the bars of each sample are arranged within their
@@ -1495,19 +1776,25 @@ pub fn show(
                     0.5,
                     0.0..=72.0,
                 );
+                rows.check("Horizontal bars", &mut o.horizontal);
                 rows.choice("Labels for:", &mut o.labels, &label_choices());
-                rows.when(o.labels != composition::Labels::None, |rows| {
-                    rows.optional(
-                        "Label angle (°):",
-                        &mut o.label_angle,
-                        30.0,
-                        1.0,
-                        0.0..=90.0,
-                    );
-                });
+                // Names beside bars on their sides are always level.
+                rows.when(
+                    o.labels != composition::Labels::None && !o.horizontal,
+                    |rows| rows.angle(&mut o.label_angle, "automatic"),
+                );
+            });
+            dialog.group("Colours", |rows| {
+                let palettes: Vec<(composition::Palette, &str)> = composition::Palette::ALL
+                    .iter()
+                    .map(|&palette| (palette, palette.name()))
+                    .collect();
+                rows.choice("Palette:", &mut o.palette, &palettes);
+            });
+            dialog.group("Legend position", |rows| {
+                rows.choice("Position:", &mut o.legend, &legend_sides());
             });
             dialog.group(OTHER_OPTIONS, |rows| {
-                rows.check("Show legend", &mut o.show_legend);
                 rows.truncate(&mut o.truncate_labels);
             });
         }
@@ -1531,6 +1818,19 @@ pub fn show(
                     &mut o.truncate_to_smallest,
                 );
                 rows.check("Show Chao estimates", &mut o.show_chao1);
+                // Of curves against the number of sequences drawn.
+                rows.check_if(!by_samples, "Logarithmic x-axis (log10)", &mut o.log_depth);
+                rows.check_if(!by_samples, "Show standard error band", &mut o.show_band);
+                rows.when(!by_samples, |rows| {
+                    rows.optional_or(
+                        "Mark a number of sequences:",
+                        &mut o.depth_line,
+                        1000.0,
+                        10.0,
+                        1.0..=1e12,
+                        "none",
+                    );
+                });
             });
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
@@ -1538,6 +1838,7 @@ pub fn show(
             });
             dialog.group(OTHER_OPTIONS, |rows| {
                 rows.check("Label curves", &mut o.label_samples);
+                rows.number("Line width:", &mut o.line_width, 0.1, 0.25..=10.0);
             });
         }
         PlotKind::Map => dialog.map(settings, context),
@@ -1554,22 +1855,32 @@ pub fn show(
                 .map(|&m| (m, m.long_name()))
                 .collect();
             let variables = &mut settings.ordination_variables;
-            dialog.group("Method", |rows| {
-                rows.choice("Method:", &mut settings.ordination_method, &methods);
-            });
-            if method.constrained().is_some() {
-                dialog.explanatory_variables(variables, context);
-            }
+            let chosen = &mut settings.ordination_method;
             let show_tests = &mut settings.ordination_show_tests;
-            dialog.ordination(&mut settings.ordination, method, context, |dialog| {
-                dialog.group("Distances between samples", |rows| {
-                    let tests = match method {
-                        OrdinationMethod::Pcoa | OrdinationMethod::Nmds => "Show community tests",
-                        _ => "Show permutation tests",
-                    };
-                    rows.check(tests, show_tests);
-                });
-            });
+            dialog.ordination(
+                &mut settings.ordination,
+                method,
+                context,
+                |dialog| {
+                    dialog.group("Method", |rows| {
+                        rows.choice("Method:", chosen, &methods);
+                    });
+                    if method.constrained().is_some() {
+                        dialog.explanatory_variables(variables, context);
+                    }
+                },
+                |dialog| {
+                    dialog.group("Distances between samples", |rows| {
+                        let tests = match method {
+                            OrdinationMethod::Pcoa | OrdinationMethod::Nmds => {
+                                "Show community tests"
+                            }
+                            _ => "Show permutation tests",
+                        };
+                        rows.check(tests, show_tests);
+                    });
+                },
+            );
         }
         PlotKind::Mantel => {
             let o = &mut settings.mantel;
@@ -1579,20 +1890,31 @@ pub fn show(
                 rows.font("Mantel test:", &mut o.note_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
-                rows.check("Show fitted line (least squares)", &mut o.show_line);
-                rows.check("Show Mantel test", &mut o.show_statistics);
-                rows.number("Marker size:", &mut o.marker_size, 1.0, 1.0..=500.0);
+                rows.fitted_line(o, "Show Mantel test", false);
+                rows.marker_size(&mut o.marker_size);
+                rows.opacity(&mut o.opacity);
             });
         }
         PlotKind::Ancom => {
             let o = &mut settings.ancom;
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
+            dialog.group("Feature names", |rows| {
+                rows.feature_names(
+                    &mut o.label_highlighted,
+                    &mut o.label_top,
+                    "Features of highest W to name:",
+                );
+                rows.truncate(&mut o.truncate_labels);
+            });
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Summary:", &mut o.note_font_size);
+                rows.font("Feature names:", &mut o.label_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
-                rows.number("Marker size:", &mut o.marker_size, 1.0, 1.0..=500.0);
+                rows.check("Show the line at the W threshold", &mut o.show_cutoff);
+                rows.marker_size(&mut o.marker_size);
+                rows.opacity(&mut o.opacity);
             });
         }
         PlotKind::SharedFeatures => {
@@ -1676,26 +1998,9 @@ pub fn show(
                     AlphaMetric::ALL.iter().map(|&m| (m, m.name())).collect();
                 rows.choice("Measure:", metric, &metrics);
             });
+            dialog.group("Groups", |rows| rows.box_groups(o));
             dialog.group("Samples", |rows| {
-                rows.choice("Plot style:", &mut o.style, &BOX_STYLES);
-                rows.check_if(
-                    o.style != BoxStyle::Swarm,
-                    "Show every sample as a point",
-                    &mut o.show_points,
-                );
-                // Two paired groups ("Samples paired by", under Design).
-                rows.check_if(
-                    mode == Mode::TwoGroups,
-                    "Join paired samples",
-                    &mut o.show_pairs,
-                );
-                rows.number_if(
-                    o.show_points || o.show_pairs || o.style == BoxStyle::Swarm,
-                    "Point size:",
-                    &mut o.point_size,
-                    0.1,
-                    0.5..=10.0,
-                );
+                rows.box_samples(o, Some(mode == Mode::TwoGroups));
             });
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Title and p-value:", &mut o.title_font_size);
@@ -1707,12 +2012,23 @@ pub fn show(
         }
         PlotKind::DistanceBox => {
             let o = &mut settings.distance_box;
+            let show = &mut settings.distance_box_show;
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
+            dialog.group("Distances", |rows| {
+                let which: Vec<(DistanceBoxes, &str)> = DistanceBoxes::ALL
+                    .iter()
+                    .map(|&boxes| (boxes, boxes.name()))
+                    .collect();
+                rows.choice("Show:", show, &which);
+            });
+            dialog.group("Groups", |rows| rows.box_groups(o));
+            dialog.group("Samples", |rows| rows.box_samples(o, None));
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Title:", &mut o.title_font_size);
+                rows.font("Title and p-value:", &mut o.title_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
                 rows.check("Show average of each group", &mut o.show_averages);
+                rows.check("Show p-value", &mut o.show_p_value);
             });
         }
         PlotKind::GroupHeatmap => {
@@ -1732,7 +2048,7 @@ pub fn show(
                 rows.inches_if(!o.fit_to_cells, "Width:", &mut o.width, 2.0..=40.0);
                 rows.inches_if(!o.fit_to_cells, "Height:", &mut o.height, 2.0..=40.0);
             });
-            dialog.group("Values", |rows| {
+            dialog.group(VALUES, |rows| {
                 let statistics: Vec<(GroupStatistic, &str)> = vec![
                     (GroupStatistic::Mean, "Mean proportion (%)"),
                     (GroupStatistic::Median, "Median proportion (%)"),
@@ -1770,30 +2086,8 @@ pub fn show(
                 }
                 rows.ui.end_row();
             });
-            dialog.group("Colours", |rows| {
-                rows.choice(
-                    "Scale:",
-                    &mut o.scale,
-                    &[
-                        (Scale::Linear, "Linear"),
-                        (Scale::Log10, "Logarithmic (log10)"),
-                    ],
-                );
-                rows.number_if(
-                    o.scale == Scale::Log10,
-                    "Smallest value shown:",
-                    &mut o.log_floor,
-                    0.0001,
-                    0.000001..=10.0,
-                );
-                let maps: Vec<(ColorMap, &str)> =
-                    ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
-                rows.choice("Colour map:", &mut o.color_map, &maps);
-                rows.check("Show zeros in grey", &mut o.grey_zeros);
-                rows.check("Show colour scale", &mut o.show_color_scale);
-            });
             dialog.group("Sort rows", |rows| {
-                rows.order("Method:", &mut o.row_order);
+                rows.order("Order:", &mut o.row_order);
                 let clustered = matches!(o.row_order, Order::Cluster(_));
                 rows.check_if(clustered, "Show dendrogram", &mut o.show_row_dendrogram);
             });
@@ -1802,7 +2096,7 @@ pub fn show(
                 fields.extend(context.fields.iter().map(|f| (Some(f.clone()), f.as_str())));
                 rows.choice("Label groups by field:", field, &fields);
                 rows.choice(
-                    "Method:",
+                    "Order:",
                     &mut o.column_order,
                     &[
                         (
@@ -1848,10 +2142,33 @@ pub fn show(
                 rows.count_if(o.show_values, "Digits:", &mut o.digits, 0..=6);
                 rows.font_if(o.show_values, "Font size:", &mut o.value_font_size);
             });
+            dialog.group("Colours", |rows| {
+                rows.choice(
+                    "Colour scale:",
+                    &mut o.scale,
+                    &[
+                        (Scale::Linear, "Linear"),
+                        (Scale::Log10, "Logarithmic (log10)"),
+                    ],
+                );
+                rows.number_if(
+                    o.scale == Scale::Log10,
+                    "Smallest value shown:",
+                    &mut o.log_floor,
+                    0.0001,
+                    0.000001..=10.0,
+                );
+                let maps: Vec<(ColorMap, &str)> =
+                    ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
+                rows.choice("Colour map:", &mut o.color_map, &maps);
+                rows.check("Show zeros in grey", &mut o.grey_zeros);
+                rows.check("Show colour scale", &mut o.show_color_scale);
+            });
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Feature and group names:", &mut o.label_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
+                rows.angle(&mut o.label_angle, "upright");
                 rows.truncate(&mut o.truncate_labels);
             });
         }
@@ -1861,16 +2178,23 @@ pub fn show(
             let features = &mut settings.co_occurrence_features;
             let group = &mut settings.co_occurrence_group;
             let pair = &mut settings.co_occurrence_pair;
+            let only_active = &mut settings.co_occurrence_only_active;
+            dialog.group("Figure size", |rows| {
+                rows.check("Fit the figure to its cells", &mut o.fit_to_cells);
+                rows.inches_if(o.fit_to_cells, "Cell size:", &mut o.cell_size, 0.02..=2.0);
+                rows.inches_if(!o.fit_to_cells, "Width:", &mut o.width, 2.0..=40.0);
+                rows.inches_if(!o.fit_to_cells, "Height:", &mut o.height, 2.0..=40.0);
+            });
             dialog.group("Correlation", |rows| {
                 rows.choice(
                     "Show:",
                     &mut co.view,
                     &[
                         (View::Matrix, "Every pair of features"),
-                        (View::OneFeature, "The selected feature against all others"),
+                        (View::OneFeature, "Selected feature against all others"),
                         (
                             View::Pair,
-                            "The selected feature against one other (scatter plot)",
+                            "Selected feature against one other (scatter plot)",
                         ),
                     ],
                 );
@@ -1910,10 +2234,13 @@ pub fn show(
                     rows.lines("Always include (one per line):", features)
                 });
                 rows.when(co.view == View::Pair, |rows| {
-                    rows.lines(
-                        "Against (a feature's name; empty for the most strongly correlated):",
-                        pair,
-                    )
+                    rows.lines("Against:", pair);
+                    rows.text("");
+                    // Short lines, so that the group stays as wide as
+                    // the others.
+                    let hint = "Name of a feature;\nempty for the most\nstrongly correlated.";
+                    rows.put(egui::Label::new(egui::RichText::new(hint).weak()));
+                    rows.ui.end_row();
                 });
                 rows.count_if(
                     co.view == View::OneFeature,
@@ -1926,6 +2253,29 @@ pub fn show(
                     &mut co.min_prevalence,
                     0.5,
                     0.0..=100.0,
+                );
+                rows.check("Show only active features", only_active);
+            });
+            dialog.group("Sorting", |rows| {
+                let matrix = co.view == View::Matrix;
+                rows.choice_if(
+                    matrix,
+                    "Order:",
+                    &mut o.order,
+                    &[
+                        (Order::Cluster(Linkage::Average), "Cluster: average (UPGMA)"),
+                        (
+                            Order::Cluster(Linkage::Furthest),
+                            "Cluster: furthest neighbour",
+                        ),
+                        (Order::Cluster(Linkage::Ward), "Cluster: Ward"),
+                        (Order::Original, "As chosen"),
+                    ],
+                );
+                rows.check_if(
+                    matrix && matches!(o.order, Order::Cluster(_)),
+                    "Show dendrogram",
+                    &mut o.show_dendrogram,
                 );
             });
             dialog.group("Significance", |rows| {
@@ -1947,38 +2297,22 @@ pub fn show(
                     0.01,
                     0.0..=1.0,
                 );
-            });
-            dialog.group("Figure", |rows| {
-                rows.check("Fit the figure to its cells", &mut o.fit_to_cells);
-                rows.inches_if(o.fit_to_cells, "Cell size:", &mut o.cell_size, 0.02..=2.0);
-                rows.inches_if(!o.fit_to_cells, "Width:", &mut o.width, 2.0..=40.0);
-                rows.inches_if(!o.fit_to_cells, "Height:", &mut o.height, 2.0..=40.0);
-                let matrix = co.view == View::Matrix;
-                rows.choice_if(
-                    matrix,
-                    "Order:",
-                    &mut o.order,
-                    &[
-                        (Order::Cluster(Linkage::Average), "Cluster: average (UPGMA)"),
-                        (
-                            Order::Cluster(Linkage::Furthest),
-                            "Cluster: furthest neighbour",
-                        ),
-                        (Order::Cluster(Linkage::Ward), "Cluster: Ward"),
-                        (Order::Original, "As chosen"),
-                    ],
-                );
                 rows.check_if(
-                    matrix && matches!(o.order, Order::Cluster(_)),
-                    "Show dendrogram",
-                    &mut o.show_dendrogram,
+                    co.view == View::Matrix,
+                    "Show values in the cells",
+                    &mut o.show_values,
                 );
-                rows.check_if(matrix, "Show values in the cells", &mut o.show_values);
+            });
+            dialog.group("Colours", |rows| {
                 let maps: Vec<(ColorMap, &str)> =
                     ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
                 rows.choice("Colour map:", &mut o.color_map, &maps);
                 rows.check("Reverse colours (red for positive)", &mut o.reverse_colors);
-                rows.check_if(matrix, "Show colour scale", &mut o.show_color_scale);
+                rows.check_if(
+                    co.view == View::Matrix,
+                    "Show colour scale",
+                    &mut o.show_color_scale,
+                );
             });
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Feature names:", &mut o.label_font_size);
@@ -1996,15 +2330,43 @@ pub fn show(
             let o = &mut settings.heatmap;
             let counts = &mut settings.heatmap_sequence_counts;
             let only_active = &mut settings.heatmap_only_active;
-            dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
+            let annotation = &mut settings.heatmap_annotation_field;
+            dialog.group("Figure size", |rows| {
+                rows.check("Fit the figure to its cells", &mut o.fit_to_cells);
+                rows.inches_if(o.fit_to_cells, "Cell width:", &mut o.cell_width, 0.02..=2.0);
+                rows.inches_if(
+                    o.fit_to_cells,
+                    "Cell height:",
+                    &mut o.cell_height,
+                    0.02..=2.0,
+                );
+                rows.inches_if(!o.fit_to_cells, "Width:", &mut o.width, 2.0..=40.0);
+                rows.inches_if(!o.fit_to_cells, "Height:", &mut o.height, 2.0..=40.0);
+            });
+            dialog.group(VALUES, |rows| {
+                rows.choice(
+                    "Field to plot:",
+                    counts,
+                    &[(false, "Proportions (%)"), (true, "Raw values")],
+                );
+                rows.check("Show only active features", only_active);
+                rows.optional_count(
+                    "Most abundant features:",
+                    &mut o.max_features,
+                    50,
+                    1..=5000,
+                    "all",
+                );
+                rows.check("Standardise each feature (z-scores)", &mut o.standardise);
+            });
             dialog.group("Sort rows", |rows| {
-                rows.order("Method:", &mut o.row_order);
+                rows.order("Order:", &mut o.row_order);
                 let clustered = matches!(o.row_order, Order::Cluster(_));
                 rows.check_if(clustered, "Show dendrogram", &mut o.show_row_dendrogram);
                 let tree = clustered && o.show_row_dendrogram;
                 rows.inches_if(
                     tree,
-                    "Width (inches):",
+                    "Dendrogram width:",
                     &mut o.row_dendrogram_width,
                     0.1..=10.0,
                 );
@@ -2018,35 +2380,93 @@ pub fn show(
                 );
             });
             dialog.group("Sort columns", |rows| {
-                rows.order("Method:", &mut o.column_order);
+                rows.order("Order:", &mut o.column_order);
                 let clustered = matches!(o.column_order, Order::Cluster(_));
                 rows.check_if(clustered, "Show dendrogram", &mut o.show_column_dendrogram);
                 rows.inches_if(
                     clustered && o.show_column_dendrogram,
-                    "Height (inches):",
+                    "Dendrogram height:",
                     &mut o.column_dendrogram_height,
                     0.1..=10.0,
                 );
+                // A second strip above the columns, beneath that of the
+                // groups.
+                rows.metadata_field("Second colour bar:", annotation, context);
+            });
+            dialog.group("Values in the cells", |rows| {
+                rows.check("Show values", &mut o.show_values);
+                rows.choice_if(
+                    o.show_values,
+                    "Format:",
+                    &mut o.number_format,
+                    &[
+                        (NumberFormat::Decimals, "Decimal places"),
+                        (NumberFormat::Significant, "Significant digits"),
+                    ],
+                );
+                rows.count_if(o.show_values, "Digits:", &mut o.digits, 0..=6);
+                rows.font_if(o.show_values, "Font size:", &mut o.value_font_size);
+            });
+            dialog.group("Colours", |rows| {
+                // Standardised values are neither logged nor zero.
+                let plain = !o.standardise;
+                rows.choice_if(
+                    plain,
+                    "Colour scale:",
+                    &mut o.scale,
+                    &[
+                        (Scale::Linear, "Linear"),
+                        (Scale::Log10, "Logarithmic (log10)"),
+                    ],
+                );
+                rows.number_if(
+                    plain && o.scale == Scale::Log10,
+                    "Smallest value shown:",
+                    &mut o.log_floor,
+                    0.0001,
+                    0.000001..=10.0,
+                );
+                let maps: Vec<(ColorMap, &str)> =
+                    ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
+                rows.choice("Colour map:", &mut o.color_map, &maps);
+                rows.check_if(plain, "Show zeros in grey", &mut o.grey_zeros);
+                rows.check("Show colour scale", &mut o.show_color_scale);
             });
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Feature and sample names:", &mut o.label_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
-                rows.choice(
-                    "Field to plot:",
-                    counts,
-                    &[(false, "Proportions (%)"), (true, "Raw values")],
-                );
-                rows.check("Show only active features", only_active);
-                let maps: Vec<(ColorMap, &str)> =
-                    ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
-                rows.choice("Colour map:", &mut o.color_map, &maps);
-                rows.check("Show colour scale", &mut o.show_color_scale);
                 rows.choice("Labels for:", &mut o.labels, &label_choices());
+                rows.when(o.labels != composition::Labels::None, |rows| {
+                    rows.angle(&mut o.label_angle, "upright");
+                });
                 rows.truncate(&mut o.truncate_labels);
             });
         }
+    }
+    // What any plot can be given: a title above it and, where it has axes
+    // of numbers, grid lines.
+    if kind != PlotKind::Custom {
+        let mut decoration = settings.decoration(kind);
+        let grid = PlotSettings::has_grid(kind);
+        let title = if grid {
+            "Title and grid lines"
+        } else {
+            "Title"
+        };
+        dialog.group(title, |rows| {
+            rows.line("Title:", &mut decoration.title);
+            rows.font_if(
+                !decoration.title.trim().is_empty(),
+                "Title font size:",
+                &mut decoration.title_font_size,
+            );
+            if grid {
+                rows.check("Show grid lines", &mut decoration.grid);
+            }
+        });
+        settings.set_decoration(kind, decoration);
     }
     dialog.changed
 }

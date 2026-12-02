@@ -527,12 +527,23 @@ features left after the filters.
    Leave the page of the plot clear instead of white: a PNG image is then
    transparent wherever nothing is drawn, and an SVG or PDF has no
    background.
+``--plot-title TEXT``, ``--plot-title-font-size POINTS``
+   A title written above the plot, and its size (default 11 points).
+``--plot-grid``
+   Draw pale grid lines across the plot at the numbered ticks of its axes.
 ``--plot-sort-by``
    ``p-values``, ``effect-sizes`` or ``feature-labels``.
 ``--plot-legend``
    Where to put the legend of the extended error bar plot.
 ``--plot-uncorrected-p-values``
    Show uncorrected p-values.
+``--volcano-y-scale``
+   The y axis of the volcano plot: ``neg-log10`` (default), −log\ :sub:`10`
+   of the p-values, or ``linear``, the p-values themselves with the
+   smallest at the top.
+``--volcano-label-top N``
+   Name the N most significant features of the volcano plot beside their
+   points (default 0: none).
 ``--font``, ``--tick-font-size``, ``--axis-label-font-size``, ``--legend-font-size``
    Font (``arial``, ``times-new-roman``, ``courier-new``, ``dejavu-sans``)
    and sizes in points.
@@ -636,6 +647,11 @@ abundance of Acidobacteriaceae on a log scale and shaped by reach::
 ``--marker-size``, ``--opacity``
    Marker area in square points (default 30) and opacity from 0 to 1
    (default 1).
+``--group-outline``
+   ``none`` (default), ``ellipses`` or ``hulls``: outline the samples of
+   each group of the ordination plot with the ellipse of their covariance
+   (drawn to hold 95% of a normal distribution, as vegan's
+   ``ordiellipse(kind = "sd", conf = 0.95)``) or with their convex hull.
 
 .. _cli-box-plots:
 
@@ -690,10 +706,6 @@ axis, with every sample as a point, the groups ordered by their median::
 ``--bar-labels {samples,groups,none}``
    The names beneath the bars of the bar plot: each sample (default), each
    group (once, beneath its bars) or none.
-``--bar-error {none,std-dev,std-error,ci95}``
-   The error bar drawn on each group's average in the bar plot: the standard
-   deviation of the group's samples, the standard error of the mean or the
-   95% confidence interval of the mean (default none).
 ``--bar-width PERCENT``
    The width of each bar of the bar plot, as a percentage of its sample's
    column (default 45; 100 leaves no space between bars).

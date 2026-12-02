@@ -5,12 +5,13 @@ use stamp_core::stats::wilson::wilson_interval;
 use stamp_core::{GroupProfile, SampleProfile};
 
 use crate::axes::{
-    group_color, scaled_ticks, tick_style, x_axis, y_axis, y_axis_width, Frame, LabelRotation,
-    AXES_COLOR, INCH, NOTE_SIZE,
+    clip_segment, group_color, point_labels, tick_style, x_axis, y_axis, Frame, LabelRotation,
+    PointLabel, AXES_COLOR, HIGHLIGHT_LABEL_COLOR, INCH, NOTE_SIZE, POINT_LABEL_COLOR, TICK_PAD,
 };
 use crate::axis::{LinearScale, Ticks};
 use crate::figure::TextStyle;
 use crate::figure::{Color, Figure, HAlign, Stroke, VAlign};
+use crate::multi_box::ValueAxis;
 use crate::p_values::{tooltip_lines, PValueKind};
 
 /// One feature.
@@ -231,6 +232,22 @@ pub struct Options {
     pub note_font_size: f64,
     /// Features outlined in red.
     pub highlighted: Vec<String>,
+    /// Opacity of the markers, from 0 to 1.
+    pub opacity: f64,
+    /// Both axes on a logarithmic scale.
+    pub log_scale: bool,
+    /// Limits of both axes; `None` fits them to the features. Features
+    /// outside the limits are not drawn.
+    pub limits: Option<(f64, f64)>,
+    /// Dashed lines where one side is this many times the other.
+    pub fold_lines: Option<f64>,
+    /// Name highlighted features beside their points.
+    pub label_highlighted: bool,
+    /// Name this many of the features that differ most between the sides.
+    pub label_top: usize,
+    /// Size of the names, in points, and the length they are shortened to.
+    pub label_font_size: f64,
+    pub truncate_labels: Option<usize>,
 }
 
 impl Default for Options {
@@ -246,6 +263,14 @@ impl Default for Options {
             show_r2: true,
             note_font_size: NOTE_SIZE,
             highlighted: Vec::new(),
+            opacity: 1.0,
+            log_scale: false,
+            limits: None,
+            fold_lines: None,
+            label_highlighted: true,
+            label_top: 0,
+            label_font_size: NOTE_SIZE,
+            truncate_labels: Some(40),
         }
     }
 }
@@ -269,12 +294,13 @@ pub fn r_squared(points: &[Point]) -> Option<f64> {
     (sxx > 0.0 && syy > 0.0).then(|| sxy * sxy / (sxx * syy))
 }
 
-/// Counts of values in `bins` equal bins spanning 0 to `max`.
-fn bin_counts(values: impl Iterator<Item = f64>, max: f64, bins: usize) -> Vec<usize> {
+/// Counts of values in `bins` equal bins spanning `min` to `max`; values
+/// outside are not counted.
+fn bin_counts(values: impl Iterator<Item = f64>, min: f64, max: f64, bins: usize) -> Vec<usize> {
     let mut counts = vec![0usize; bins];
     for value in values {
-        if value.is_finite() && value >= 0.0 && max > 0.0 {
-            let index = ((value / max * bins as f64) as usize).min(bins - 1);
+        if value.is_finite() && value >= min && value <= max && max > min {
+            let index = (((value - min) / (max - min) * bins as f64) as usize).min(bins - 1);
             counts[index] += 1;
         }
     }
@@ -293,8 +319,22 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             "Nothing to plot: no feature passes the filters, or the values do not vary.",
         );
     }
-    let limit = largest * 1.05;
-    let ticks = Ticks::inside(0.0, limit);
+    // Both axes are the same: linear from zero to just beyond the largest
+    // value, unless limits or a logarithmic scale are chosen.
+    let values = || data.points.iter().flat_map(|p| [p.x, p.y]);
+    let axis = if options.log_scale {
+        ValueAxis::with_limits(values(), true, options.limits)
+    } else {
+        match options.limits.filter(|(low, high)| high > low) {
+            Some(limits) => ValueAxis::with_limits(values(), false, Some(limits)),
+            None => Some(ValueAxis::from_ticks(&Ticks::inside(0.0, largest * 1.05))),
+        }
+    };
+    let Some(axis) = axis else {
+        return Figure::message(
+            "Nothing to plot: no feature passes the filters, or the values do not vary.",
+        );
+    };
 
     let mut figure = Figure::with_size_inches(options.width, options.height);
     let padding = 0.25 * INCH;
@@ -303,8 +343,12 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     } else {
         0.0
     };
+    let label_room = TICK_PAD
+        + axis.label_width()
+        + 4.0
+        + crate::axes::line_height(crate::axes::fonts().axis_label);
     let frame = Frame {
-        left: padding + y_axis_width(&ticks, true),
+        left: padding + label_room,
         top: padding + histogram,
         right: figure.width - padding - histogram,
         bottom: figure.height - padding - 0.35 * INCH,
@@ -312,22 +356,56 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     if frame.width() < INCH || frame.height() < INCH {
         return Figure::message("The figure is too small for a scatter plot");
     }
-    let (x, y) = (frame.x_scale(0.0, limit), frame.y_scale(0.0, limit));
+    let axis = axis.fitted(frame.width());
+    let (x, y) = (
+        frame.x_scale(axis.min, axis.max),
+        frame.y_scale(axis.min, axis.max),
+    );
     let grey = Stroke::solid(AXES_COLOR, 1.0);
 
     // Line of equal abundance.
     figure.line(
-        &[(x.map(0.0), y.map(0.0)), (x.map(limit), y.map(limit))],
+        &[
+            (x.map(axis.min), y.map(axis.min)),
+            (x.map(axis.max), y.map(axis.max)),
+        ],
         Stroke::dashed(AXES_COLOR, 1.0, 5.0, 4.0),
     );
+    // Lines where one side is `fold` times the other: through the origin
+    // on linear axes, parallel to the line of equal abundance on
+    // logarithmic ones.
+    if let Some(fold) = options.fold_lines.filter(|f| f.is_finite() && *f > 1.0) {
+        let faint = Stroke::dashed(AXES_COLOR, 0.75, 2.0, 3.0);
+        // Where the line starts and ends, in axis units, leaving out the
+        // zeros of a logarithmic axis.
+        let (from, to) = (if axis.log { axis.ticks_min() } else { axis.min }, axis.max);
+        for factor in [fold, 1.0 / fold] {
+            let along = |u: f64| {
+                if axis.log {
+                    u + factor.log10()
+                } else {
+                    u * factor
+                }
+            };
+            let ends = clip_segment(
+                (x.map(from), y.map(along(from))),
+                (x.map(to), y.map(along(to))),
+                &frame,
+            );
+            if let Some(ends) = ends {
+                figure.line(&ends, faint);
+            }
+        }
+    }
 
+    let drawn = |p: &Point| axis.contains(p.x) && axis.contains(p.y);
     if options.show_spread {
-        for p in &data.points {
+        for p in data.points.iter().filter(|p| drawn(p)) {
             if let Some((low, high)) = p.x_spread {
                 figure.line(
                     &[
-                        (x.map(low.min(limit)), y.map(p.y)),
-                        (x.map(high.min(limit)), y.map(p.y)),
+                        (x.map(axis.clamped(low)), y.map(axis.coord(p.y))),
+                        (x.map(axis.clamped(high)), y.map(axis.coord(p.y))),
                     ],
                     grey,
                 );
@@ -335,8 +413,8 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             if let Some((low, high)) = p.y_spread {
                 figure.line(
                     &[
-                        (x.map(p.x), y.map(low.min(limit))),
-                        (x.map(p.x), y.map(high.min(limit))),
+                        (x.map(axis.coord(p.x)), y.map(axis.clamped(low))),
+                        (x.map(axis.coord(p.x)), y.map(axis.clamped(high))),
                     ],
                     grey,
                 );
@@ -344,9 +422,14 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         }
     }
 
+    // The features that differ most, which are named.
+    let mut top: Vec<&Point> = data.points.iter().filter(|p| drawn(p)).collect();
+    top.sort_by(|a, b| (b.x - b.y).abs().total_cmp(&(a.x - a.y).abs()));
+    top.truncate(options.label_top);
+    let mut labels: Vec<PointLabel> = Vec::new();
     let radius = options.marker_size.max(0.0).sqrt() / 2.0;
     for p in &data.points {
-        if !(p.x.is_finite() && p.y.is_finite()) {
+        if !drawn(p) {
             continue;
         }
         let color = if p.y > p.x {
@@ -354,13 +437,31 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         } else {
             data.x_color
         };
-        let (cx, cy) = (x.map(p.x), y.map(p.y));
-        let edge = if options.highlighted.contains(&p.feature) {
-            Stroke::solid(Color::RED, 2.0)
+        let (cx, cy) = (x.map(axis.coord(p.x)), y.map(axis.coord(p.y)));
+        let highlighted = options.highlighted.contains(&p.feature);
+        let (fill, edge) = if highlighted {
+            (color, Stroke::solid(Color::RED, 2.0))
         } else {
-            Stroke::solid(Color::BLACK, 0.75)
+            (
+                color.with_opacity(options.opacity),
+                Stroke::solid(Color::BLACK.with_opacity(options.opacity), 0.75),
+            )
         };
-        figure.circle(cx, cy, radius, Some(color), Some(edge));
+        figure.circle(cx, cy, radius, Some(fill), Some(edge));
+        let named_as_highlighted = highlighted && options.label_highlighted;
+        if named_as_highlighted || top.iter().any(|t| std::ptr::eq(*t, p)) {
+            labels.push(PointLabel {
+                x: cx,
+                y: cy,
+                radius,
+                text: crate::feature_plots::shorten(&p.feature, options.truncate_labels),
+                color: if named_as_highlighted {
+                    HIGHLIGHT_LABEL_COLOR
+                } else {
+                    POINT_LABEL_COLOR
+                },
+            });
+        }
         figure.region(
             cx - radius - 1.0,
             cy - radius - 1.0,
@@ -382,22 +483,25 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             },
         );
     }
+    point_labels(&mut figure, &frame, &labels, options.label_font_size);
 
     x_axis(
         &mut figure,
         &frame,
-        &scaled_ticks(&ticks, &x),
-        Some(&data.x_label),
+        &axis.scaled(&x),
+        Some(&crate::axes::scale_label(&data.x_label, axis.log)),
         LabelRotation::Horizontal,
         AXES_COLOR,
     );
     y_axis(
         &mut figure,
         &frame,
-        &scaled_ticks(&ticks, &y),
-        Some(&data.y_label),
+        &axis.scaled(&y),
+        Some(&crate::axes::scale_label(&data.y_label, axis.log)),
         AXES_COLOR,
     );
+    axis.draw_break(&mut figure, &frame, &x, true);
+    axis.draw_break(&mut figure, &frame, &y, false);
 
     if options.show_r2 {
         if let Some(r2) = r_squared(&data.points) {
@@ -415,7 +519,15 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         // The histograms' counts are labelled like ticks.
         let style = tick_style();
         // Top: distribution of the x values.
-        let counts = bin_counts(data.points.iter().map(|p| p.x), limit, options.bins);
+        let counts = bin_counts(
+            data.points
+                .iter()
+                .filter(|p| drawn(p))
+                .map(|p| axis.coord(p.x)),
+            axis.min,
+            axis.max,
+            options.bins,
+        );
         let most = counts.iter().copied().max().unwrap_or(0).max(1) as f64;
         let top = Frame {
             left: frame.left,
@@ -453,7 +565,15 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         );
 
         // Right: distribution of the y values.
-        let counts = bin_counts(data.points.iter().map(|p| p.y), limit, options.bins);
+        let counts = bin_counts(
+            data.points
+                .iter()
+                .filter(|p| drawn(p))
+                .map(|p| axis.coord(p.y)),
+            axis.min,
+            axis.max,
+            options.bins,
+        );
         let most = counts.iter().copied().max().unwrap_or(0).max(1) as f64;
         let right = Frame {
             left: frame.right + 6.0,
@@ -635,6 +755,163 @@ mod tests {
             spread_of(&[150.0, 160.0], Spread::MinimumAndMaximum),
             Some((150.0, 100.0))
         );
+    }
+
+    fn texts(figure: &Figure) -> Vec<String> {
+        figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn bare() -> Options {
+        Options {
+            show_spread: false,
+            show_histograms: false,
+            show_r2: false,
+            ..Options::default()
+        }
+    }
+
+    #[test]
+    fn logarithmic_axes_and_limits() {
+        let mut with_zero = data();
+        with_zero.points.push(point("zero", 0.0, 0.05));
+        let log = Options {
+            log_scale: true,
+            ..bare()
+        };
+        let figure = plot(&with_zero, &log);
+        let all = texts(&figure);
+        // Powers of ten, a zero line, and axes named as logarithmic.
+        for expected in ["0", "0.01", "0.1", "1", "10", "Australia (%) (log scale)"] {
+            assert!(all.iter().any(|t| t == expected), "missing {expected}");
+        }
+        // Every feature is drawn, the one at zero included; equal ratios
+        // are equal distances apart.
+        assert_eq!(figure.regions.len(), 5);
+        let centre = |name: &str| {
+            let r = figure.regions.iter().find(|r| r.item == name).unwrap();
+            (r.x + r.width / 2.0, r.y + r.height / 2.0)
+        };
+        // "a" is at x = 1 and "d" at x = 4; "c" at 0.5: 1 to 4 is twice
+        // as far as 0.5 to 1.
+        let (a, c, d) = (centre("a").0, centre("c").0, centre("d").0);
+        assert!(((d - a) - 2.0 * (a - c)).abs() < 1e-6);
+
+        // Limits leave out what is beyond them.
+        let limited = Options {
+            limits: Some((0.0, 3.5)),
+            ..bare()
+        };
+        let figure = plot(&data(), &limited);
+        let drawn: Vec<&str> = figure.regions.iter().map(|r| r.item.as_str()).collect();
+        assert_eq!(drawn, ["a", "b", "c"]);
+        assert!(texts(&figure).iter().any(|t| t == "3.5"));
+        // On a logarithmic scale they are widened to powers of ten.
+        let limited_log = Options {
+            limits: Some((0.3, 3.5)),
+            log_scale: true,
+            ..bare()
+        };
+        let all = texts(&plot(&data(), &limited_log));
+        assert!(all.iter().any(|t| t == "0.1") && all.iter().any(|t| t == "10"));
+    }
+
+    #[test]
+    fn fold_lines_names_and_opacity() {
+        let dashed = |figure: &Figure| {
+            figure
+                .shapes
+                .iter()
+                .filter(|s| matches!(s, Shape::Line { stroke, .. } if stroke.dash.is_some()))
+                .count()
+        };
+        assert_eq!(dashed(&plot(&data(), &bare())), 1);
+        let fold = Options {
+            fold_lines: Some(2.0),
+            ..bare()
+        };
+        let figure = plot(&data(), &fold);
+        assert_eq!(dashed(&figure), 3);
+        // On linear axes the lines leave the origin and end on the frame:
+        // y = 2x reaches the top half-way along.
+        let lines: Vec<&Vec<(f64, f64)>> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Line { points, stroke } if stroke.dash == Some((2.0, 3.0)) => Some(points),
+                _ => None,
+            })
+            .collect();
+        let diagonal = figure
+            .shapes
+            .iter()
+            .find_map(|s| match s {
+                Shape::Line { points, stroke } if stroke.dash == Some((5.0, 4.0)) => Some(points),
+                _ => None,
+            })
+            .unwrap();
+        let (left, right) = (diagonal[0].0, diagonal[1].0);
+        assert!((lines[0][0].0 - left).abs() < 1e-6);
+        assert!((lines[0][1].0 - (left + right) / 2.0).abs() < 1e-6);
+        assert!((lines[1][1].0 - right).abs() < 1e-6);
+        // They are parallel to the diagonal on logarithmic axes.
+        let figure = plot(
+            &data(),
+            &Options {
+                log_scale: true,
+                ..fold.clone()
+            },
+        );
+        assert_eq!(dashed(&figure), 3);
+        // A factor of one or less draws nothing.
+        let none = Options {
+            fold_lines: Some(1.0),
+            ..bare()
+        };
+        assert_eq!(dashed(&plot(&data(), &none)), 1);
+
+        // The features that differ most are named: "a" (1.0) then "b" (0.5).
+        let named = |options: &Options| -> Vec<String> {
+            let all = texts(&plot(&data(), options));
+            ["a", "b", "c", "d"]
+                .into_iter()
+                .filter(|name| all.iter().any(|t| t == name))
+                .map(str::to_string)
+                .collect()
+        };
+        assert!(named(&bare()).is_empty());
+        let top = Options {
+            label_top: 2,
+            ..bare()
+        };
+        assert_eq!(named(&top), ["a", "b"]);
+        let highlighted = Options {
+            highlighted: vec!["c".to_string()],
+            ..bare()
+        };
+        assert_eq!(named(&highlighted), ["c"]);
+        let unnamed = Options {
+            label_highlighted: false,
+            ..highlighted.clone()
+        };
+        assert!(named(&unnamed).is_empty());
+
+        // See-through markers; a highlighted one stays solid.
+        let faint = Options {
+            opacity: 0.25,
+            ..highlighted
+        };
+        let alphas: Vec<u8> = circles(&plot(&data(), &faint))
+            .iter()
+            .map(|c| c.a)
+            .collect();
+        assert_eq!(alphas, [64, 64, 255, 64]);
     }
 
     #[test]

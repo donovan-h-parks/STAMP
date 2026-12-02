@@ -52,7 +52,18 @@ const COVERAGES: [f64; 5] = [0.90, 0.95, 0.98, 0.99, 0.999];
 const FIGURE_CACHE_SIZE: usize = 6;
 /// Plots with more shapes than this (large heatmaps) are not kept.
 const FIGURE_CACHE_SHAPES: usize = 200_000;
-const DEFAULT_ZOOM: f32 = 1.15;
+/// The zoom of the plot when STAMP first starts, and that Reset returns to.
+const DEFAULT_ZOOM: f32 = 1.0;
+
+/// The zoom that was the default before [`ZOOM_VERSION`] 1.
+const OLD_DEFAULT_ZOOM: f32 = 1.15;
+
+/// Identifies the default zoom. A remembered zoom that was the default of
+/// an earlier version, saved under a smaller number, is replaced by the
+/// current default.
+///
+/// 1: 100% (was 115%).
+pub const ZOOM_VERSION: u32 = 1;
 /// Seconds a slow plot computes before its progress is shown, so that
 /// quick ones do not make the window flicker.
 const PROGRESS_DELAY: f64 = 0.3;
@@ -1124,6 +1135,9 @@ pub struct Saved {
     /// The [`SCHEME_VERSION`] the colour scheme was saved under; zero for
     /// one saved before there was one.
     pub scheme_version: u32,
+    /// The [`ZOOM_VERSION`] the zoom was saved under; zero for one saved
+    /// before there was one.
+    pub zoom_version: u32,
     pub show_profile_panel: bool,
     pub show_properties_panel: bool,
     pub show_feature_table: bool,
@@ -1169,7 +1183,9 @@ pub struct Saved {
 /// 3: composition plot: samples sorted by composition (clustered) within
 ///    their groups, the groups named beneath their bars and set apart by 6
 ///    points.
-pub const DEFAULTS_VERSION: u32 = 3;
+/// 4: marker sizes are areas in square points on every plot (the box,
+///    prevalence and diversity plots had "point sizes" in other units).
+pub const DEFAULTS_VERSION: u32 = 4;
 
 /// Identifies the default colour scheme. A remembered scheme that was the
 /// default of an earlier version, saved under a smaller number, is replaced
@@ -1199,6 +1215,10 @@ impl Saved {
             }
         }
         self.scheme_version = SCHEME_VERSION;
+        if self.zoom_version < 1 && self.zoom == OLD_DEFAULT_ZOOM {
+            self.zoom = DEFAULT_ZOOM;
+        }
+        self.zoom_version = ZOOM_VERSION;
         self
     }
 }
@@ -1210,6 +1230,7 @@ impl Default for Saved {
             dark_mode: ColorScheme::default().is_dark(),
             color_scheme: None,
             scheme_version: 0,
+            zoom_version: 0,
             show_profile_panel: true,
             show_properties_panel: true,
             show_feature_table: true,
@@ -2645,6 +2666,7 @@ impl StampApp {
             dark_mode: self.color_scheme.is_dark(),
             color_scheme: Some(self.color_scheme),
             scheme_version: SCHEME_VERSION,
+            zoom_version: ZOOM_VERSION,
             show_profile_panel: self.show_profile_panel,
             show_properties_panel: self.show_properties_panel,
             show_feature_table: self.show_feature_table,
@@ -2887,6 +2909,8 @@ impl StampApp {
         }
         // What the metadata file had to say was said when it was loaded.
         self.notice = None;
+        // A session is not a new data file: the panels stay as they are.
+        self.front_wanted = None;
 
         let state = file.state;
         self.restore(ctx, state.saved);
@@ -3870,6 +3894,7 @@ impl StampApp {
                 self.profile_table_search.clear();
                 self.mode = Mode::TwoSamples;
                 self.apply_filters();
+                self.bring_profile_panel_forward();
             }
             Err(message) => self.notice = Some(format!("Could not load {name}:\n{message}")),
         }
@@ -3897,7 +3922,8 @@ impl StampApp {
         self.assistant_undo.clear();
         self.history = History::default();
         self.wizard_before = None;
-        self.mode = Mode::TwoGroups;
+        self.mode = Mode::MultipleGroups;
+        self.bring_profile_panel_forward();
         if !self.session.warnings.is_empty() {
             self.notice = Some(self.session.warnings.join("\n\n"));
         }
@@ -3940,8 +3966,10 @@ impl StampApp {
         }
     }
 
-    /// Settings the glacier-fed stream example starts with: the comparison
-    /// the two reaches of each stream were sampled for. Families, the
+    /// Settings the glacier-fed stream example starts with. It opens in the
+    /// Multiple groups analysis, as every example does, with the samples
+    /// grouped by reach; the Two groups analysis is set up for the
+    /// comparison the two reaches of each stream were sampled for. Families, the
     /// samples grouped by reach, downstream against upstream with the
     /// Mann-Whitney U test, and the Benjamini-Hochberg correction for the
     /// 1,392 named families. Like any data, it starts unpaired: choosing
@@ -3961,8 +3989,16 @@ impl StampApp {
         session.correlation.field = Some("pH".to_string());
         session.invalidate_all();
         self.apply_filters();
-        self.mode = Mode::TwoGroups;
+        self.mode = Mode::MultipleGroups;
         self.view_dirty = true;
+    }
+
+    /// Bring the Profile and groups panel to the front of its tabs, as
+    /// loading a profile or metadata does, if it is shown.
+    fn bring_profile_panel_forward(&mut self) {
+        if self.frame_shown(Frame::Profile) {
+            self.front_wanted = Some(Frame::Profile);
+        }
     }
 
     /// Hand the application the outcome of a file request, as the file
@@ -4598,6 +4634,9 @@ impl StampApp {
     /// hidden, bring it to the front if it is shown but behind another tab,
     /// and hide it if it is in view.
     pub fn toggle_frame(&mut self, frame: Frame) {
+        // What the user asks for now wins over a frame waiting to be
+        // brought forward (as loading a file asks for Profile and groups).
+        self.front_wanted = None;
         if !self.frame_shown(frame) {
             self.show_frame(frame, true);
         } else if layout::is_in_front(&self.layout, frame) {

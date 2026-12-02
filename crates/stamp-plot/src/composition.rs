@@ -5,8 +5,8 @@ use stamp_core::stats::cluster::{cluster, Linkage};
 use stamp_core::Profile;
 
 use crate::axes::{
-    fonts, group_color, legend_style, scaled_ticks, tick_style, y_axis, y_axis_width, Frame,
-    AXES_COLOR, INCH,
+    fonts, group_color, legend_style, scaled_ticks, tick_style, x_axis, y_axis, y_axis_width,
+    Frame, LabelRotation, AXES_COLOR, INCH,
 };
 use crate::axis::Ticks;
 use crate::figure::{Color, Figure, HAlign, Stroke, VAlign};
@@ -31,6 +31,9 @@ pub struct Data {
     /// calculating feature proportions"); empty if there are none. The
     /// plot adds features named unclassified to it.
     pub unclassified: Vec<f64>,
+    /// The total of each sample, which turns its percentages back into
+    /// raw values ([`Options::raw_values`]); empty if it is not known.
+    pub totals: Vec<f64>,
 }
 
 impl Data {
@@ -73,6 +76,31 @@ impl Data {
             group_colors: Vec::new(),
             sort_keys: Vec::new(),
             unclassified,
+            totals,
+        }
+    }
+
+    /// The data as raw values rather than percentages of each sample.
+    fn in_counts(&self) -> Data {
+        let total = |sample: usize| self.totals.get(sample).copied().unwrap_or(0.0);
+        Data {
+            values: self
+                .values
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .enumerate()
+                        .map(|(sample, value)| value * total(sample) / 100.0)
+                        .collect()
+                })
+                .collect(),
+            unclassified: self
+                .unclassified
+                .iter()
+                .enumerate()
+                .map(|(sample, value)| value * total(sample) / 100.0)
+                .collect(),
+            ..self.clone()
         }
     }
 
@@ -127,7 +155,96 @@ impl Data {
             groups: self.groups.clone(),
             group_colors: self.group_colors.clone(),
             sort_keys: Vec::new(),
+            totals: if self.totals.len() == self.samples.len() {
+                kept.iter()
+                    .map(|&g| {
+                        members[g].iter().map(|&s| self.totals[s]).sum::<f64>()
+                            / members[g].len() as f64
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
         }
+    }
+}
+
+/// Where the list of the features goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum Legend {
+    #[default]
+    Right,
+    Left,
+    /// Beneath the plot, in as many columns as fit.
+    Below,
+    None,
+}
+
+impl Legend {
+    pub const ALL: [Legend; 4] = [Legend::Right, Legend::Left, Legend::Below, Legend::None];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Legend::Right => "Right",
+            Legend::Left => "Left",
+            Legend::Below => "Below",
+            Legend::None => "None",
+        }
+    }
+}
+
+/// The colours of the features.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum Palette {
+    /// Nine strong colours, then a pale shade of each.
+    #[default]
+    Standard,
+    /// Paul Tol's "muted" scheme, which people with the common forms of
+    /// colour blindness can tell apart.
+    ColourBlindSafe,
+    /// ColorBrewer's "Set3" without its grey.
+    Pastel,
+    /// ColorBrewer's "Set1" without its grey.
+    Vivid,
+    /// Steps along viridis, from the most abundant feature (dark) to the
+    /// least (light).
+    Viridis,
+}
+
+impl Palette {
+    pub const ALL: [Palette; 5] = [
+        Palette::Standard,
+        Palette::ColourBlindSafe,
+        Palette::Pastel,
+        Palette::Vivid,
+        Palette::Viridis,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Palette::Standard => "Standard",
+            Palette::ColourBlindSafe => "Colour-blind safe",
+            Palette::Pastel => "Pastel",
+            Palette::Vivid => "Vivid",
+            Palette::Viridis => "Viridis",
+        }
+    }
+
+    /// The colour of the feature of `rank` (0 is the most abundant) among
+    /// the `shown` drawn in their own colour. The lists are used in turn
+    /// if there are more features than colours.
+    pub fn color(self, rank: usize, shown: usize) -> Color {
+        let list: &[Color] = match self {
+            Palette::Standard => &FEATURE_COLORS,
+            Palette::ColourBlindSafe => &MUTED_COLORS,
+            Palette::Pastel => &PASTEL_COLORS,
+            Palette::Vivid => &VIVID_COLORS,
+            Palette::Viridis => {
+                let steps = shown.saturating_sub(1).max(1) as f64;
+                return crate::heatmap::ColorMap::Viridis.color(rank.min(shown) as f64 / steps);
+            }
+        };
+        list[rank % list.len()]
     }
 }
 
@@ -234,10 +351,19 @@ pub struct Options {
     /// Space between the bars of one group and those of the next, in
     /// points, when there is a bar for each sample.
     pub group_space: f64,
-    /// Name the features beside the plot.
-    pub show_legend: bool,
+    /// Where the features are named.
+    pub legend: Legend,
     /// Shorten feature names to this many characters.
     pub truncate_labels: Option<usize>,
+    /// Bars lying on their sides, one beneath another, with the names to
+    /// their left (written across, whatever [`Options::label_angle`]).
+    pub horizontal: bool,
+    /// Stack the raw values of each sample rather than their percentages,
+    /// so that bars differ in length with the size of the samples. With a
+    /// bar for each group, the mean raw values of its samples.
+    pub raw_values: bool,
+    /// The colours of the features.
+    pub palette: Palette,
 }
 
 impl Default for Options {
@@ -255,8 +381,11 @@ impl Default for Options {
             labels: Labels::Groups,
             label_angle: None,
             group_space: 6.0,
-            show_legend: true,
+            legend: Legend::Right,
             truncate_labels: Some(40),
+            horizontal: false,
+            raw_values: false,
+            palette: Palette::Standard,
         }
     }
 }
@@ -284,6 +413,43 @@ const FEATURE_COLORS: [Color; 18] = [
     Color::rgb(247, 182, 210),
     Color::rgb(219, 219, 141),
     Color::rgb(158, 218, 229),
+];
+/// Paul Tol's "muted" qualitative scheme.
+const MUTED_COLORS: [Color; 9] = [
+    Color::rgb(51, 34, 136),
+    Color::rgb(136, 204, 238),
+    Color::rgb(68, 170, 153),
+    Color::rgb(17, 119, 51),
+    Color::rgb(153, 153, 51),
+    Color::rgb(221, 204, 119),
+    Color::rgb(204, 102, 119),
+    Color::rgb(136, 34, 85),
+    Color::rgb(170, 68, 153),
+];
+/// ColorBrewer's "Set3" without its grey.
+const PASTEL_COLORS: [Color; 11] = [
+    Color::rgb(141, 211, 199),
+    Color::rgb(255, 255, 179),
+    Color::rgb(190, 186, 218),
+    Color::rgb(251, 128, 114),
+    Color::rgb(128, 177, 211),
+    Color::rgb(253, 180, 98),
+    Color::rgb(179, 222, 105),
+    Color::rgb(252, 205, 229),
+    Color::rgb(188, 128, 189),
+    Color::rgb(204, 235, 197),
+    Color::rgb(255, 237, 111),
+];
+/// ColorBrewer's "Set1" without its grey.
+const VIVID_COLORS: [Color; 8] = [
+    Color::rgb(228, 26, 28),
+    Color::rgb(55, 126, 184),
+    Color::rgb(77, 175, 74),
+    Color::rgb(152, 78, 163),
+    Color::rgb(255, 127, 0),
+    Color::rgb(255, 255, 51),
+    Color::rgb(166, 86, 40),
+    Color::rgb(247, 129, 191),
 ];
 const OTHER_COLOR: Color = Color::rgb(164, 164, 164);
 /// Name of the features that are not drawn on their own.
@@ -393,6 +559,55 @@ fn reordered(data: &Data, bars: &[usize]) -> Data {
         group_colors: data.group_colors.clone(),
         sort_keys: Vec::new(),
         unclassified: bars.iter().map(|&s| data.set_aside(s)).collect(),
+        totals: if data.totals.len() == data.samples.len() {
+            bars.iter().map(|&s| data.totals[s]).collect()
+        } else {
+            Vec::new()
+        },
+    }
+}
+
+/// A raw value as text: whole, or to one decimal place when it is a mean.
+fn count_text(value: f64) -> String {
+    if (value - value.round()).abs() < 1e-6 {
+        format!("{value:.0}")
+    } else {
+        format!("{value:.1}")
+    }
+}
+
+/// The list of the features, from the top of the stack down, as the eye
+/// meets them: in `columns` of `column_width`, row by row, from (`x`,
+/// `top`) and no lower than `bottom`.
+fn draw_legend(
+    figure: &mut Figure,
+    entries: &[(String, Color)],
+    (x, top, bottom): (f64, f64, f64),
+    columns: usize,
+    column_width: f64,
+) {
+    let line = fonts().legend + 3.0;
+    for (i, (name, color)) in entries.iter().rev().enumerate() {
+        let (row, column) = (i / columns.max(1), i % columns.max(1));
+        let centre = top + line * (row as f64 + 0.5);
+        if centre + line / 2.0 > bottom {
+            break;
+        }
+        let x = x + column_width * column as f64;
+        figure.rect(
+            x,
+            centre - 3.0,
+            14.0,
+            6.0,
+            Some(*color),
+            Some(Stroke::solid(Color::BLACK, 0.5)),
+        );
+        figure.text(
+            x + 19.0,
+            centre,
+            name.clone(),
+            legend_style().align(HAlign::Left, VAlign::Middle),
+        );
     }
 }
 
@@ -423,6 +638,16 @@ pub(crate) fn slanted(angle: f64) -> crate::figure::TextStyle {
 }
 
 pub fn plot(data: &Data, options: &Options) -> Figure {
+    // Raw values are the percentages times the totals of the samples; the
+    // order of the samples is that of their proportions either way.
+    let raw = options.raw_values && data.totals.len() == data.samples.len();
+    let counts;
+    let source = if raw {
+        counts = data.in_counts();
+        &counts
+    } else {
+        data
+    };
     let arranged;
     let data = match options.bars {
         Bars::Samples => {
@@ -435,11 +660,11 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                     "Nothing to plot: no feature passes the filters, or the values do not vary.",
                 );
             }
-            arranged = reordered(data, &sample_order(data, options.sample_order));
+            arranged = reordered(source, &sample_order(data, options.sample_order));
             &arranged
         }
         Bars::Groups => {
-            arranged = data.by_group();
+            arranged = source.by_group();
             &arranged
         }
     };
@@ -497,7 +722,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         .map(|(rank, &f)| {
             (
                 shorten(&data.features[f]),
-                FEATURE_COLORS[rank % FEATURE_COLORS.len()],
+                options.palette.color(rank, shown),
             )
         })
         .collect();
@@ -527,33 +752,90 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     let tallest = (0..bars).map(stacked).fold(0.0, f64::max);
     let y_ticks = Ticks::covering(
         0.0,
-        if tallest > 0.0 {
-            tallest.min(100.0)
-        } else {
-            100.0
+        match (tallest > 0.0, raw) {
+            (true, true) => tallest,
+            (true, false) => tallest.min(100.0),
+            (false, true) => 1.0,
+            (false, false) => 100.0,
         },
     );
+    let axis_label = if raw { "Raw values" } else { "Proportions (%)" };
+    let amount = |value: f64| {
+        if raw {
+            count_text(value)
+        } else {
+            format!("{value:.2}%")
+        }
+    };
+    // The parts of a bar, from the bottom of its stack to the top.
+    let segments = |bar: usize| {
+        top.iter()
+            .enumerate()
+            .map(move |(rank, &f)| {
+                (
+                    data.features[f].as_str(),
+                    data.values[f][bar],
+                    options.palette.color(rank, shown),
+                )
+            })
+            .chain(has_other.then_some((OTHER, other[bar], OTHER_COLOR)))
+            .chain(has_unclassified.then_some((
+                UNCLASSIFIED,
+                unclassified[bar],
+                options.unclassified_color,
+            )))
+            // Nothing to draw for a feature that is absent (or not a
+            // number).
+            .filter(|&(_, value, _)| value.is_finite() && value > 0.0)
+    };
 
     let mut figure = Figure::with_size_inches(options.width, options.height);
     let padding = 0.2 * INCH;
-    let strip = 6.0; // group colour beneath each bar
-                     // The names beneath the bars are sized as tick labels, the list of
-                     // features beside the plot as a legend.
+    // The colour of its group, beside each bar.
+    let strip = 6.0;
+    // The names beside the bars are sized as tick labels, the list of
+    // features as a legend.
     let sizes = fonts();
     let line = sizes.tick + 3.0;
     let legend_line = sizes.legend + 3.0;
-    let legend_width = if options.show_legend {
-        12.0 + 14.0
-            + 5.0
-            + entries
-                .iter()
-                .map(|(name, _)| text::width(name, sizes.legend))
-                .fold(0.0, f64::max)
+    let entry_width = 14.0
+        + 5.0
+        + entries
+            .iter()
+            .map(|(name, _)| text::width(name, sizes.legend))
+            .fold(0.0, f64::max);
+    // Beneath the plot the features are listed in as many columns as fit.
+    let column_width = entry_width + 16.0;
+    let columns = (((figure.width - 2.0 * padding + 16.0) / column_width).floor() as usize)
+        .clamp(1, entries.len().max(1));
+    // The room the list takes to the left, to the right and below.
+    let (legend_left, legend_right, legend_below) = match options.legend {
+        Legend::Right => (0.0, 12.0 + entry_width, 0.0),
+        Legend::Left => (entry_width + 12.0, 0.0, 0.0),
+        Legend::Below => (
+            0.0,
+            0.0,
+            entries.len().div_ceil(columns) as f64 * legend_line + 8.0,
+        ),
+        Legend::None => (0.0, 0.0, 0.0),
+    };
+    let legend_at = |frame: &Frame, figure: &Figure| match options.legend {
+        Legend::Right => Some((frame.right + 12.0, frame.top, figure.height - padding)),
+        Legend::Left => Some((padding, frame.top, figure.height - padding)),
+        Legend::Below => Some((
+            padding,
+            figure.height - padding - legend_below + 8.0,
+            figure.height - padding + 1.0,
+        )),
+        Legend::None => None,
+    };
+    let legend_columns = if options.legend == Legend::Below {
+        columns
     } else {
-        0.0
+        1
     };
     // With a bar for each sample, the groups are runs of bars, named once
-    // each, tilted, beneath the middle of their run.
+    // each beside the middle of their run.
     let runs: Vec<(usize, usize, usize)> = {
         let mut runs: Vec<(usize, usize, usize)> = Vec::new();
         for (bar, &group) in data.sample_groups.iter().enumerate() {
@@ -579,19 +861,120 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         0.0
     };
     let spaces = space * runs.len().saturating_sub(1) as f64;
-    // Where a bar starts, or a run's middle lies, from the left of the bars.
+    // Where a bar starts, or a run's middle lies, from the first bar.
     let at = |cell: f64, position: f64, run: usize| cell * position + space * run as f64;
+    let group_name = |group: usize| data.groups.get(group).cloned().unwrap_or_default();
+    let stroke = Stroke::solid(AXES_COLOR, 1.0);
+    let too_small =
+        || Figure::message("The figure is too small for this plot; widen it or shorten the names");
+
+    if options.horizontal {
+        // Names are written across, to the left of the bars.
+        let named_bars = !group_labels && options.labels != Labels::None;
+        let name_width = if group_labels {
+            runs.iter()
+                .map(|&(group, _, _)| text::width(&group_name(group), sizes.tick))
+                .fold(0.0, f64::max)
+        } else if named_bars {
+            data.samples
+                .iter()
+                .map(|name| text::width(name, sizes.tick))
+                .fold(0.0, f64::max)
+        } else {
+            0.0
+        };
+        let frame = Frame {
+            left: padding
+                + legend_left
+                + name_width
+                + if name_width > 0.0 { 3.0 } else { 0.0 }
+                + strip
+                + 3.0,
+            top: padding,
+            right: figure.width - padding - legend_right,
+            bottom: figure.height - legend_below - crate::axes::x_axis_room(),
+        };
+        if frame.width() < INCH || frame.height() < INCH {
+            return too_small();
+        }
+        let x = frame.x_scale(y_ticks.min, y_ticks.max);
+        let cell = (frame.height() - spaces) / bars as f64;
+        let gap = (cell * 0.1).min(3.0);
+        // Each bar is named where the bars are deep enough to tell the
+        // names apart.
+        let named_bars = named_bars && cell >= sizes.tick * 0.9;
+        let names_end = frame.left - 3.0 - strip - 3.0;
+        let name_style = tick_style().align(HAlign::Right, VAlign::Middle);
+        for (bar, &run) in run_of.iter().enumerate().take(bars) {
+            let y0 = frame.top + at(cell, bar as f64, run) + gap / 2.0;
+            let height = cell - gap;
+            let mut base = 0.0;
+            for (name, value, color) in segments(bar) {
+                let (from, to) = (x.map(base), x.map(base + value));
+                figure.rect(from, y0, to - from, height, Some(color), None);
+                figure.region(
+                    from,
+                    y0,
+                    to - from,
+                    height,
+                    name,
+                    format!("{name}\n{}\n{}", data.samples[bar], amount(value)),
+                );
+                base += value;
+            }
+            // The group the bar belongs to.
+            let group = data.sample_groups.get(bar).copied().unwrap_or(0);
+            figure.rect(
+                frame.left - 3.0 - strip,
+                y0,
+                strip,
+                height,
+                Some(data.group_color(group)),
+                None,
+            );
+            if named_bars {
+                figure.text(
+                    names_end,
+                    y0 + height / 2.0,
+                    data.samples[bar].clone(),
+                    name_style,
+                );
+            }
+        }
+        if group_labels {
+            for (run, &(group, start, end)) in runs.iter().enumerate() {
+                let centre = frame.top + at(cell, (start + end) as f64 / 2.0, run);
+                figure.text(names_end, centre, group_name(group), name_style);
+            }
+        }
+        figure.line(
+            &[(frame.left, frame.top), (frame.left, frame.bottom)],
+            stroke,
+        );
+        x_axis(
+            &mut figure,
+            &frame,
+            &scaled_ticks(&y_ticks, &x),
+            Some(axis_label),
+            LabelRotation::Horizontal,
+            AXES_COLOR,
+        );
+        if let Some(place) = legend_at(&frame, &figure) {
+            draw_legend(&mut figure, &entries, place, legend_columns, column_width);
+        }
+        return figure;
+    }
+
     // The angle of the names, if not chosen from the room there is.
     let angle = options
         .label_angle
         .filter(|a| a.is_finite())
         .map(|a| a.clamp(0.0, 90.0));
     let group_angle = angle.unwrap_or(GROUP_LABEL_ANGLE);
-    let group_name = |group: usize| data.groups.get(group).cloned().unwrap_or_default();
-    let mut left = padding + y_axis_width(&y_ticks, true);
-    let right = figure.width - padding - legend_width;
+    let mut left = padding + legend_left + y_axis_width(&y_ticks, true);
+    let right = figure.width - padding - legend_right;
     // A long first name, written at an angle, would reach past the left
-    // edge.
+    // edge, or into the list of features there.
     let first = if group_labels {
         runs.first().map(|&(group, start, end)| {
             (group_name(group), group_angle, (start + end) as f64 / 2.0)
@@ -607,7 +990,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         let cell = (right - left - spaces) / bars as f64;
         let centre = left + at(cell, position, 0);
         let reach = text::width(&name, sizes.tick) * angle.to_radians().cos();
-        left += (padding - (centre - reach)).max(0.0);
+        left += (padding + legend_left - (centre - reach)).max(0.0);
     }
     let cell = (right - left - spaces) / bars as f64;
     let slanted_height = |name: &str, angle: f64| name_height(name, angle, sizes.tick);
@@ -641,41 +1024,19 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         left,
         top: padding,
         right,
-        bottom: figure.height - padding - strip - 3.0 - label_height,
+        bottom: figure.height - padding - legend_below - strip - 3.0 - label_height,
     };
     if frame.width() < INCH || frame.height() < INCH {
-        return Figure::message(
-            "The figure is too small for this plot; widen it or shorten the names",
-        );
+        return too_small();
     }
     let y = frame.y_scale(y_ticks.min, y_ticks.max);
 
     let gap = (cell * 0.1).min(3.0);
-    for (bar, (&other_value, &unclassified_value)) in other.iter().zip(&unclassified).enumerate() {
-        let x0 = frame.left + at(cell, bar as f64, run_of[bar]) + gap / 2.0;
+    for (bar, &run) in run_of.iter().enumerate().take(bars) {
+        let x0 = frame.left + at(cell, bar as f64, run) + gap / 2.0;
         let width = cell - gap;
         let mut base = 0.0;
-        let segments = top
-            .iter()
-            .enumerate()
-            .map(|(rank, &f)| {
-                (
-                    data.features[f].as_str(),
-                    data.values[f][bar],
-                    FEATURE_COLORS[rank % FEATURE_COLORS.len()],
-                )
-            })
-            .chain(has_other.then_some((OTHER, other_value, OTHER_COLOR)))
-            .chain(has_unclassified.then_some((
-                UNCLASSIFIED,
-                unclassified_value,
-                options.unclassified_color,
-            )));
-        for (name, value, color) in segments {
-            // Nothing to draw for a feature that is absent (or not a number).
-            if value.is_nan() || value <= 0.0 {
-                continue;
-            }
+        for (name, value, color) in segments(bar) {
             let (bottom, top_edge) = (y.map(base), y.map(base + value));
             figure.rect(x0, top_edge, width, bottom - top_edge, Some(color), None);
             figure.region(
@@ -684,7 +1045,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 width,
                 bottom - top_edge,
                 name,
-                format!("{name}\n{}\n{value:.2}%", data.samples[bar]),
+                format!("{name}\n{}\n{}", data.samples[bar], amount(value)),
             );
             base += value;
         }
@@ -714,7 +1075,6 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         }
     }
 
-    let stroke = Stroke::solid(AXES_COLOR, 1.0);
     figure.line(
         &[(frame.left, frame.bottom), (frame.right, frame.bottom)],
         stroke,
@@ -723,33 +1083,11 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         &mut figure,
         &frame,
         &scaled_ticks(&y_ticks, &y),
-        Some("Proportions (%)"),
+        Some(axis_label),
         AXES_COLOR,
     );
-
-    if options.show_legend {
-        // Listed from the top of the stack down, as the eye meets them.
-        let x = frame.right + 12.0;
-        for (i, (name, color)) in entries.iter().rev().enumerate() {
-            let centre = frame.top + legend_line * (i as f64 + 0.5);
-            if centre + legend_line / 2.0 > figure.height - padding {
-                break;
-            }
-            figure.rect(
-                x,
-                centre - 3.0,
-                14.0,
-                6.0,
-                Some(*color),
-                Some(Stroke::solid(Color::BLACK, 0.5)),
-            );
-            figure.text(
-                x + 19.0,
-                centre,
-                name.clone(),
-                legend_style().align(HAlign::Left, VAlign::Middle),
-            );
-        }
+    if let Some(place) = legend_at(&frame, &figure) {
+        draw_legend(&mut figure, &entries, place, legend_columns, column_width);
     }
     figure
 }
@@ -779,6 +1117,7 @@ mod tests {
             group_colors: Vec::new(),
             sort_keys: Vec::new(),
             unclassified: Vec::new(),
+            totals: Vec::new(),
         }
     }
 
@@ -1056,13 +1395,223 @@ mod tests {
         }
     }
 
+    fn rects(figure: &Figure) -> Vec<(f64, f64, f64, f64, Color)> {
+        figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Rect {
+                    x,
+                    y,
+                    width,
+                    height,
+                    fill: Some(fill),
+                    ..
+                } => Some((*x, *y, *width, *height, *fill)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_list_of_features_can_be_left_right_or_below() {
+        let at = |legend| {
+            let figure = plot(
+                &data(),
+                &Options {
+                    legend,
+                    ..Options::default()
+                },
+            );
+            // The swatches of the list are 14 by 6 points and outlined.
+            let swatches: Vec<(f64, f64)> = figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Rect {
+                        x,
+                        y,
+                        width,
+                        stroke: Some(_),
+                        ..
+                    } if *width == 14.0 => Some((*x, *y)),
+                    _ => None,
+                })
+                .collect();
+            let bars_left = figure
+                .regions
+                .iter()
+                .map(|r| r.x)
+                .fold(f64::INFINITY, f64::min);
+            let bars_bottom = figure
+                .regions
+                .iter()
+                .map(|r| r.y + r.height)
+                .fold(0.0, f64::max);
+            (swatches, bars_left, bars_bottom, figure)
+        };
+        let (right, right_left, right_bottom, figure) = at(Legend::Right);
+        assert_eq!(right.len(), 4);
+        assert!(right.iter().all(|&(x, _)| x > figure.width / 2.0));
+        let (left, left_left, _, _) = at(Legend::Left);
+        assert_eq!(left.len(), 4);
+        assert!(left.iter().all(|&(x, _)| x + 14.0 < left_left));
+        assert!(left_left > right_left);
+        // Below, the four names fit on one line, under the names of the
+        // groups, and the bars are shorter for it.
+        let (below, _, below_bottom, figure) = at(Legend::Below);
+        assert_eq!(below.len(), 4);
+        assert!(below.iter().all(|&(_, y)| y > below_bottom));
+        assert!(below.iter().all(|&(_, y)| y == below[0].1));
+        assert!(below.iter().all(|&(_, y)| y + 6.0 < figure.height));
+        assert!(below_bottom < right_bottom);
+        assert!(at(Legend::None).0.is_empty());
+    }
+
+    #[test]
+    fn bars_can_lie_on_their_sides() {
+        let options = Options {
+            horizontal: true,
+            labels: Labels::Samples,
+            sample_order: SampleOrder::Name,
+            ..Options::default()
+        };
+        let figure = plot(&data(), &options);
+        // The same parts as the upright plot, of the same values.
+        let upright = plot(
+            &data(),
+            &Options {
+                horizontal: false,
+                ..options.clone()
+            },
+        );
+        assert_eq!(figure.regions.len(), upright.regions.len());
+        for (a, b) in figure.regions.iter().zip(&upright.regions) {
+            assert_eq!(a.tooltip, b.tooltip);
+        }
+        // The samples run down the page and their stacks to the right, the
+        // most abundant feature first.
+        let part = |feature: &str, sample: &str| {
+            figure
+                .regions
+                .iter()
+                .find(|r| r.item == feature && r.tooltip.contains(&format!("\n{sample}\n")))
+                .unwrap()
+        };
+        assert!(part("common", "a1").y < part("common", "a2").y);
+        assert!(part("common", "a2").y < part("common", "b1").y);
+        assert!(part("common", "a1").x < part("middling", "a1").x);
+        assert!(
+            (part("common", "a1").width / part("middling", "a1").width - 2.0).abs() < 1e-6,
+            "60% is twice as long as 30%"
+        );
+        // Names are written across, to the left of the bars.
+        let names: Vec<(f64, f64)> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Text { text, x, style, .. }
+                    if ["a1", "a2", "b1"].contains(&text.as_str()) =>
+                {
+                    Some((*x, style.rotation))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names.len(), 3);
+        assert!(names
+            .iter()
+            .all(|&(x, rotation)| rotation == 0.0 && x < part("common", "a1").x));
+        assert!(texts(&figure).contains(&"Proportions (%)".to_string()));
+        // One name for each group, with the bars of the samples.
+        let grouped = plot(
+            &data(),
+            &Options {
+                labels: Labels::Groups,
+                ..options
+            },
+        );
+        let texts = texts(&grouped);
+        assert!(texts.contains(&"A".to_string()) && texts.contains(&"B".to_string()));
+        assert!(!texts.contains(&"a1".to_string()));
+    }
+
+    #[test]
+    fn raw_values_and_palettes() {
+        let mut counted = data();
+        counted.totals = vec![1000.0, 200.0, 50.0];
+        let options = Options {
+            raw_values: true,
+            labels: Labels::Samples,
+            ..Options::default()
+        };
+        let figure = plot(&counted, &options);
+        let tooltip = |figure: &Figure, feature: &str, sample: &str| {
+            figure
+                .regions
+                .iter()
+                .find(|r| r.item == feature && r.tooltip.contains(&format!("\n{sample}\n")))
+                .map(|r| r.tooltip.clone())
+                .unwrap()
+        };
+        assert_eq!(tooltip(&figure, "common", "a1"), "common\na1\n600");
+        assert_eq!(tooltip(&figure, "middling", "b1"), "middling\nb1\n35");
+        assert!(texts(&figure).contains(&"Raw values".to_string()));
+        assert_eq!(axis_top(&figure), 1000.0);
+        // The mean raw values of a group's samples.
+        let groups = plot(
+            &counted,
+            &Options {
+                bars: Bars::Groups,
+                ..options.clone()
+            },
+        );
+        assert_eq!(tooltip(&groups, "common", "A"), "common\nA\n370");
+        // Without the totals, the percentages are drawn.
+        let unknown = plot(&data(), &options);
+        assert!(texts(&unknown).contains(&"Proportions (%)".to_string()));
+
+        // Each palette gives the features colours of its own.
+        let colors = |palette| -> Vec<Color> {
+            let figure = plot(
+                &data(),
+                &Options {
+                    palette,
+                    features_to_show: 3,
+                    labels: Labels::None,
+                    legend: Legend::None,
+                    ..Options::default()
+                },
+            );
+            let mut colors: Vec<Color> = rects(&figure)
+                .into_iter()
+                .filter(|r| r.3 != 6.0)
+                .map(|r| r.4)
+                .collect();
+            colors.dedup();
+            colors.truncate(3);
+            colors
+        };
+        assert_eq!(colors(Palette::Standard)[0], Color::rgb(31, 119, 180));
+        assert_eq!(colors(Palette::ColourBlindSafe)[0], Color::rgb(51, 34, 136));
+        assert_eq!(colors(Palette::Pastel)[1], Color::rgb(255, 255, 179));
+        assert_eq!(colors(Palette::Vivid)[2], Color::rgb(77, 175, 74));
+        let viridis = colors(Palette::Viridis);
+        assert_eq!(viridis[0], Color::rgb(68, 1, 84));
+        assert_eq!(viridis[2], Color::rgb(253, 231, 37));
+        assert_eq!(
+            Palette::Standard.color(18, 30),
+            Palette::Standard.color(0, 30)
+        );
+    }
+
     #[test]
     fn options_and_degenerate_data() {
         let bare = plot(
             &data(),
             &Options {
                 labels: Labels::None,
-                show_legend: false,
+                legend: Legend::None,
                 ..Options::default()
             },
         );
@@ -1110,6 +1659,7 @@ mod tests {
             group_colors: Vec::new(),
             sort_keys: Vec::new(),
             unclassified: Vec::new(),
+            totals: Vec::new(),
         }
     }
 

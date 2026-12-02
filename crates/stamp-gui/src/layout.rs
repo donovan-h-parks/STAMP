@@ -27,7 +27,9 @@ use egui_tiles::{Container, Tile, TileId, Tiles, Tree};
 /// 6: the ANCOM table added, as a tab along the bottom.
 /// 7: the tabs along the bottom in the order Metadata, Profile, Results,
 ///    Community, ANCOM (the Profile table was after the Results table).
-pub const LAYOUT_VERSION: u32 = 7;
+/// 8: the tables along the bottom a third less tall (147 of 780 points,
+///    were 220), so that the plot has more room.
+pub const LAYOUT_VERSION: u32 = 8;
 
 /// The gap between frames, in points.
 const GAP: f32 = 2.0;
@@ -143,7 +145,7 @@ pub fn default_tree() -> Tree<Frame> {
         ],
     );
     let root = tiles.insert_vertical_tile(vec![top, bottom]);
-    set_shares(&mut tiles, root, &[(top, 560.0), (bottom, 220.0)]);
+    set_shares(&mut tiles, root, &[(top, 633.0), (bottom, 147.0)]);
     Tree::new(egui::Id::unique("stamp-layout"), root, tiles)
 }
 
@@ -405,10 +407,18 @@ pub fn is_in_front(tree: &Tree<Frame>, frame: Frame) -> bool {
     }
 }
 
-/// Open the tab of `frame`.
+/// Open the tab of `frame`, and those of the tabs that hold it, leaving
+/// the open tab of every other set of tabs as it is (egui_tiles'
+/// `make_active` can change those too).
 pub fn bring_to_front(tree: &mut Tree<Frame>, frame: Frame) {
-    if let Some(tile) = tile_of(tree, frame) {
-        tree.make_active(|id, _| id == tile);
+    let Some(mut tile) = tile_of(tree, frame) else {
+        return;
+    };
+    while let Some(parent) = tree.tiles.parent_of(tile) {
+        if let Some(Tile::Container(Container::Tabs(tabs))) = tree.tiles.get_mut(parent) {
+            tabs.active = Some(tile);
+        }
+        tile = parent;
     }
 }
 

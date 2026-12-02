@@ -2,7 +2,8 @@
 //! show against the number of its sequences read.
 
 use stamp_core::stats::rarefaction::{
-    absence_probability, accumulation, chao1, chao2, expected_richness, whole_counts,
+    absence_probability, accumulation, chao1, chao2, expected_richness, richness_standard_error,
+    whole_counts,
 };
 use stamp_core::{Profile, ProfileTree, Unclassified};
 
@@ -13,6 +14,7 @@ use crate::axes::{
 use crate::axis::LinearScale;
 use crate::axis::Ticks;
 use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
+use crate::multi_box::ValueAxis;
 use crate::text;
 
 /// One sample: the sequences assigned to each feature that counts towards
@@ -204,6 +206,19 @@ pub struct Options {
     /// Size of the names at the ends of the curves, in points.
     pub label_font_size: f64,
     pub legend: LegendPosition,
+    /// Width of the curves, in points.
+    pub line_width: f64,
+    /// A logarithmic axis for the number of sequences, which spreads out
+    /// the start of the curves. Curves against the number of samples keep
+    /// their linear axis.
+    pub log_depth: bool,
+    /// Shade one standard error of the expected number of features either
+    /// side of each curve against sequences (Heck et al. 1975): how much
+    /// the number found would vary from one subsample to another.
+    pub show_band: bool,
+    /// A vertical line at this number of sequences: the depth samples are
+    /// to be rarefied to, say. For curves against sequences.
+    pub depth_line: Option<f64>,
 }
 
 impl Default for Options {
@@ -218,8 +233,36 @@ impl Default for Options {
             label_samples: true,
             label_font_size: NOTE_SIZE,
             legend: LegendPosition::Best,
+            line_width: 1.25,
+            log_depth: false,
+            show_band: false,
+            depth_line: None,
         }
     }
+}
+
+/// The most depths at which the standard error of a curve is computed for
+/// its band: the work grows with the square of the number of different
+/// counts in a sample, and a band needs fewer points than a curve.
+const BAND_POINTS: usize = 40;
+
+/// The depths at which a curve that ends at `end` is computed on a
+/// logarithmic axis: `points` of them from one sequence, evenly spread
+/// along the axis, always including the end.
+fn log_depths(end: u64, points: usize) -> Vec<u64> {
+    if end < 2 {
+        return (1..=end).collect();
+    }
+    let points = points.max(2);
+    let top = (end as f64).ln();
+    let mut depths: Vec<u64> = (0..points)
+        .map(|i| ((top * i as f64 / (points - 1) as f64).exp().round() as u64).clamp(1, end))
+        .collect();
+    if let Some(last) = depths.last_mut() {
+        *last = end;
+    }
+    depths.dedup();
+    depths
 }
 
 /// The depths at which a curve that ends at `end` is computed: `points` of
@@ -303,6 +346,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
 
 /// Curves of expected features against the number of samples of a group.
 fn plot_by_samples(data: &Data, options: &Options) -> Figure {
+    let line_width = options.line_width.clamp(0.1, 10.0);
     let sampled: Vec<&Sample> = data.samples.iter().filter(|s| s.total > 0).collect();
     let smallest = sampled.iter().map(|s| s.total).min().unwrap_or(0);
 
@@ -402,7 +446,7 @@ fn plot_by_samples(data: &Data, options: &Options) -> Figure {
             .enumerate()
             .map(|(k, &richness)| (x.map(k as f64), y.map(richness)))
             .collect();
-        figure.line(&points, Stroke::solid(color, 1.25));
+        figure.line(&points, Stroke::solid(color, line_width));
         if options.show_chao1 {
             let level = y.map(curve.chao2);
             let end = points.last().map_or(frame.right, |p| p.0);
@@ -464,6 +508,7 @@ fn plot_by_samples(data: &Data, options: &Options) -> Figure {
 
 /// Curves of expected features against the number of sequences read.
 fn plot_by_sequences(data: &Data, options: &Options) -> Figure {
+    let line_width = options.line_width.clamp(0.1, 10.0);
     let sampled: Vec<&Sample> = data.samples.iter().filter(|s| s.total > 0).collect();
     if sampled.is_empty() {
         return Figure::message("No sample has any sequences to rarefy");
@@ -482,15 +527,39 @@ fn plot_by_sequences(data: &Data, options: &Options) -> Figure {
         sample: &'a Sample,
         depths: Vec<u64>,
         richness: Vec<f64>,
+        /// Some of the depths, with the expected features and their
+        /// standard error there, if the band is drawn.
+        band: Vec<(u64, f64, f64)>,
         observed: usize,
         chao1: f64,
     }
     let curves: Vec<Curve<'_>> = sampled
         .iter()
         .map(|&sample| {
-            let depths = depths(end_of(sample), options.points);
+            let depths = if options.log_depth {
+                log_depths(end_of(sample), options.points)
+            } else {
+                depths(end_of(sample), options.points)
+            };
+            let richness = expected_richness(&sample.counts, sample.total, &depths);
+            let band = if options.show_band {
+                let step = depths.len().div_ceil(BAND_POINTS).max(1);
+                let mut at: Vec<usize> = (0..depths.len()).step_by(step).collect();
+                if at.last() != Some(&(depths.len() - 1)) {
+                    at.push(depths.len() - 1);
+                }
+                let chosen: Vec<u64> = at.iter().map(|&i| depths[i]).collect();
+                let errors = richness_standard_error(&sample.counts, sample.total, &chosen);
+                at.iter()
+                    .zip(errors)
+                    .map(|(&i, error)| (depths[i], richness[i], error))
+                    .collect()
+            } else {
+                Vec::new()
+            };
             Curve {
-                richness: expected_richness(&sample.counts, sample.total, &depths),
+                richness,
+                band,
                 depths,
                 observed: sample.counts.iter().filter(|&&c| c > 0).count(),
                 chao1: chao1(&sample.counts),
@@ -512,7 +581,17 @@ fn plot_by_sequences(data: &Data, options: &Options) -> Figure {
     if options.show_chao1 {
         highest = curves.iter().map(|c| c.chao1).fold(highest, f64::max);
     }
-    let x_ticks = Ticks::covering(0.0, deepest as f64);
+    highest = curves
+        .iter()
+        .flat_map(|c| c.band.iter().map(|&(_, richness, error)| richness + error))
+        .fold(highest, f64::max);
+    // The axis of the number of sequences: from zero, or logarithmic from
+    // one sequence.
+    let x_axis_values = options
+        .log_depth
+        .then(|| ValueAxis::new([1.0, deepest as f64], true))
+        .flatten()
+        .unwrap_or_else(|| ValueAxis::from_ticks(&Ticks::covering(0.0, deepest as f64)));
     let y_ticks = Ticks::covering(0.0, highest);
 
     let mut figure = Figure::with_size_inches(options.width, options.height);
@@ -534,10 +613,53 @@ fn plot_by_sequences(data: &Data, options: &Options) -> Figure {
     if frame.width() < INCH || frame.height() < INCH {
         return Figure::message("The figure is too small for the rarefaction curves");
     }
-    let (x, y) = (
-        frame.x_scale(x_ticks.min, x_ticks.max),
+    let (x_scale, y) = (
+        frame.x_scale(x_axis_values.min, x_axis_values.max),
         frame.y_scale(y_ticks.min, y_ticks.max),
     );
+    let x = |depth: f64| x_scale.map(x_axis_values.coord(depth));
+
+    // The depth chosen, behind the curves.
+    if let Some(depth) = options
+        .depth_line
+        .filter(|&d| d.is_finite() && d > 0.0 && x_axis_values.contains(d))
+    {
+        let px = x(depth);
+        figure.line(
+            &[(px, frame.top), (px, frame.bottom)],
+            Stroke::dashed(Color::rgb(90, 90, 90), 0.75, 4.0, 3.0),
+        );
+        // Named beside the top of the line, on the side with more room.
+        let name = grouped(depth.round() as u64);
+        let on_left = px + 4.0 + text::width(&name, options.label_font_size) > frame.right;
+        figure.text(
+            if on_left { px - 4.0 } else { px + 4.0 },
+            frame.top + 2.0,
+            name,
+            TextStyle::new(options.label_font_size)
+                .color(Color::rgb(90, 90, 90))
+                .align(
+                    if on_left { HAlign::Right } else { HAlign::Left },
+                    VAlign::Top,
+                ),
+        );
+    }
+    // One standard error either side of each curve, beneath all of them.
+    for curve in curves.iter().filter(|c| c.band.len() > 1) {
+        let upper = curve
+            .band
+            .iter()
+            .map(|&(depth, richness, error)| (x(depth as f64), y.map(richness + error)));
+        let lower =
+            curve.band.iter().rev().map(|&(depth, richness, error)| {
+                (x(depth as f64), y.map((richness - error).max(0.0)))
+            });
+        figure.shapes.push(crate::figure::Shape::Polygon {
+            points: upper.chain(lower).collect(),
+            fill: Some(data.group_color(curve.sample.group).with_opacity(0.2)),
+            stroke: None,
+        });
+    }
 
     for curve in &curves {
         let color = data.group_color(curve.sample.group);
@@ -545,9 +667,9 @@ fn plot_by_sequences(data: &Data, options: &Options) -> Figure {
             .depths
             .iter()
             .zip(&curve.richness)
-            .map(|(&depth, &richness)| (x.map(depth as f64), y.map(richness)))
+            .map(|(&depth, &richness)| (x(depth as f64), y.map(richness)))
             .collect();
-        figure.line(&points, Stroke::solid(color, 1.25));
+        figure.line(&points, Stroke::solid(color, line_width));
         if options.show_chao1 {
             let level = y.map(curve.chao1);
             let end = points.last().map_or(frame.right, |p| p.0);
@@ -597,7 +719,7 @@ fn plot_by_sequences(data: &Data, options: &Options) -> Figure {
                 let depth = *curve.depths.last()?;
                 let richness = *curve.richness.last()?;
                 Some((
-                    x.map(depth as f64) + 4.0,
+                    x(depth as f64) + 4.0,
                     y.map(richness),
                     curve.sample.name.clone(),
                     data.group_color(curve.sample.group),
@@ -610,8 +732,11 @@ fn plot_by_sequences(data: &Data, options: &Options) -> Figure {
     x_axis(
         &mut figure,
         &frame,
-        &scaled_ticks(&x_ticks, &x),
-        Some("Number of sequences"),
+        &x_axis_values.scaled(&x_scale),
+        Some(&crate::axes::scale_label(
+            "Number of sequences",
+            x_axis_values.log,
+        )),
         LabelRotation::Horizontal,
         AXES_COLOR,
     );
@@ -782,6 +907,146 @@ mod tests {
         assert_eq!((many[0], many[49]), (0, 1_000_000));
         assert_eq!(grouped(1234567), "1,234,567");
         assert_eq!(grouped(999), "999");
+    }
+
+    #[test]
+    fn line_width_logarithmic_depths_band_and_chosen_depth() {
+        let plain = plot(&data(), &Options::default());
+        let widths = |figure: &Figure| -> Vec<f64> {
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Line { points, stroke } if points.len() > 2 => Some(stroke.width),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(widths(&plain), [1.25; 3]);
+        let thick = plot(
+            &data(),
+            &Options {
+                line_width: 3.0,
+                ..Options::default()
+            },
+        );
+        assert_eq!(widths(&thick), [3.0; 3]);
+
+        // A logarithmic axis starts at one sequence, at powers of ten, and
+        // gives the first sequences of a curve most of its width.
+        assert_eq!(log_depths(1000, 4), [1, 10, 100, 1000]);
+        assert_eq!(log_depths(1, 10), [1]);
+        assert_eq!(log_depths(0, 10), Vec::<u64>::new());
+        assert_eq!(log_depths(5, 50), [1, 2, 3, 4, 5]);
+        let log = plot(
+            &data(),
+            &Options {
+                log_depth: true,
+                ..Options::default()
+            },
+        );
+        let log_texts = texts(&log);
+        assert!(log_texts.contains(&"Number of sequences (log scale)".to_string()));
+        assert!(log_texts.contains(&"1".to_string()) && log_texts.contains(&"100".to_string()));
+        assert_eq!(curves(&log).len(), 3);
+        // Ten of the 140 sequences of A1 lie halfway along its curve
+        // rather than at its start.
+        let (first, last) = (curves(&log)[0][0].0, curves(&log)[0].last().unwrap().0);
+        let ten = log
+            .regions
+            .iter()
+            .find(|r| r.item == "A1" && r.tooltip.contains("At 10 sequences"))
+            .map(|r| r.x + 3.0)
+            .expect("a point at ten sequences");
+        let along = (ten - first) / (last - first);
+        assert!((along - 10f64.ln() / 140f64.ln()).abs() < 0.01, "{along}");
+
+        // The band of each curve: shaded, in the colour of its group, and
+        // around the curve.
+        let bands = |figure: &Figure| -> Vec<Vec<(f64, f64)>> {
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Polygon {
+                        points,
+                        fill: Some(fill),
+                        stroke: None,
+                    } if fill.a < 255 => Some(points.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(bands(&plain).is_empty());
+        let banded = plot(
+            &data(),
+            &Options {
+                show_band: true,
+                ..Options::default()
+            },
+        );
+        let drawn = bands(&banded);
+        assert_eq!(drawn.len(), 3);
+        // Halfway along the first curve the band is one standard error
+        // above and below it, and it closes at the end, where every
+        // sequence is drawn.
+        let a1 = &data().samples[0];
+        let error = richness_standard_error(&a1.counts, a1.total, &[70])[0];
+        let expected = expected_richness(&a1.counts, a1.total, &[70])[0];
+        assert!(error > 0.3 && error < expected);
+        let half = drawn[0].len() / 2;
+        let (top_edge, bottom_edge) = (&drawn[0][..half], &drawn[0][half..]);
+        let widest = top_edge
+            .iter()
+            .zip(bottom_edge.iter().rev())
+            .map(|(up, down)| {
+                assert!((up.0 - down.0).abs() < 1e-9 && down.1 >= up.1);
+                down.1 - up.1
+            })
+            .fold(0.0, f64::max);
+        assert!(widest > 0.0);
+        let end = (top_edge.last().unwrap(), bottom_edge.first().unwrap());
+        assert!((end.0 .1 - end.1 .1).abs() < 1e-9);
+
+        // A line at the depth chosen, named with it; none beyond the axis.
+        let dashed = |figure: &Figure| -> Vec<Vec<(f64, f64)>> {
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Line { points, stroke }
+                        if stroke.dash.is_some()
+                            && points.len() == 2
+                            && points[0].0 == points[1].0 =>
+                    {
+                        Some(points.clone())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(dashed(&plain).is_empty());
+        let marked = plot(
+            &data(),
+            &Options {
+                depth_line: Some(15.0),
+                ..Options::default()
+            },
+        );
+        let lines = dashed(&marked);
+        assert_eq!(lines.len(), 1);
+        // At the end of the shallowest sample's curve (15 sequences).
+        let a2_end = curves(&marked)[1].last().unwrap().0;
+        assert!((lines[0][0].0 - a2_end).abs() < 1e-6);
+        assert!(texts(&marked).contains(&"15".to_string()));
+        let beyond = plot(
+            &data(),
+            &Options {
+                depth_line: Some(1e9),
+                ..Options::default()
+            },
+        );
+        assert!(dashed(&beyond).is_empty());
     }
 
     #[test]

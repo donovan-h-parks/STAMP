@@ -343,18 +343,8 @@ impl PlotKind {
         }
     }
 
-    /// True for the plots that check the tests themselves rather than show
-    /// their results; they are listed last in their group.
-    pub fn checks_the_tests(self) -> bool {
-        matches!(
-            self,
-            PlotKind::PValueHistogram | PlotKind::MultipleComparison
-        )
-    }
-
     /// The plots offered in a mode, by group in the order of
-    /// [`PlotGroup::ALL`]; within a group they keep the order of
-    /// [`PlotKind::available`], with the checks on the tests last.
+    /// [`PlotGroup::ALL`] and by name within a group.
     pub fn grouped(mode: Mode) -> Vec<(PlotGroup, Vec<PlotKind>)> {
         PlotGroup::ALL
             .into_iter()
@@ -364,7 +354,7 @@ impl PlotKind {
                     .copied()
                     .filter(|kind| kind.group(mode) == group)
                     .collect();
-                kinds.sort_by_key(|kind| kind.checks_the_tests());
+                kinds.sort_by_key(|kind| kind.name().to_lowercase());
                 (group, kinds)
             })
             .filter(|(_, kinds)| !kinds.is_empty())
@@ -389,6 +379,7 @@ impl PlotKind {
                 PlotKind::RankAbundance,
             ],
             Mode::TwoGroups => &[
+                PlotKind::Composition,
                 PlotKind::ExtendedErrorBar,
                 PlotKind::Bar,
                 PlotKind::Box,
@@ -400,7 +391,6 @@ impl PlotKind {
                 PlotKind::Rarefaction,
                 PlotKind::Volcano,
                 PlotKind::PValueHistogram,
-                PlotKind::Composition,
                 PlotKind::AlphaDiversity,
                 PlotKind::Ordination,
                 PlotKind::DistanceBox,
@@ -424,6 +414,7 @@ impl PlotKind {
                 PlotKind::Map,
             ],
             Mode::MultipleGroups => &[
+                PlotKind::Composition,
                 PlotKind::Ordination,
                 PlotKind::Heatmap,
                 PlotKind::GroupHeatmap,
@@ -435,7 +426,6 @@ impl PlotKind {
                 PlotKind::Rarefaction,
                 PlotKind::Volcano,
                 PlotKind::PValueHistogram,
-                PlotKind::Composition,
                 PlotKind::AlphaDiversity,
                 PlotKind::DistanceBox,
                 PlotKind::Ancom,
@@ -496,11 +486,11 @@ pub enum PlotGroup {
 
 impl PlotGroup {
     pub const ALL: [PlotGroup; 5] = [
-        PlotGroup::AllFeatures,
         PlotGroup::OneFeature,
+        PlotGroup::AllFeatures,
+        PlotGroup::Other,
         PlotGroup::Community,
         PlotGroup::Samples,
-        PlotGroup::Other,
     ];
 
     pub fn name(self) -> &'static str {
@@ -592,6 +582,18 @@ pub struct PlotSettings {
     /// How the ANCOM plot looks; its test and significance level are the
     /// session's ([`Session::ancom`]).
     pub ancom: ancom_plot::Options,
+    /// Draw only the features that pass the filters in the volcano plot,
+    /// in the scatter plot, and in the co-occurrence heatmap.
+    pub volcano_only_active: bool,
+    pub scatter_only_active: bool,
+    pub co_occurrence_only_active: bool,
+    /// Which distances the box plot of distances shows.
+    pub distance_box_show: community_plots::DistanceBoxes,
+    /// A metadata field drawn as a second strip above the heatmap.
+    pub heatmap_annotation_field: Option<String>,
+    /// The title and grid lines of the plots given either, by the name of
+    /// the plot ([`PlotSettings::decoration`]).
+    pub decorations: std::collections::BTreeMap<String, Decoration>,
     /// Draw only the features that pass the filters in the heatmap.
     pub heatmap_only_active: bool,
     /// Show sequence counts instead of proportions in the heatmap.
@@ -644,7 +646,61 @@ pub struct PlotSettings {
     pub fonts: stamp_plot::axes::Fonts,
 }
 
+/// What can be added to any plot: a title above it and grid lines behind it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Decoration {
+    /// Written above the plot; nothing if empty.
+    pub title: String,
+    /// In points.
+    pub title_font_size: f64,
+    /// Pale lines across the plot at the numbered ticks of its axes.
+    pub grid: bool,
+}
+
+impl Default for Decoration {
+    fn default() -> Self {
+        Decoration {
+            title: String::new(),
+            title_font_size: 11.0,
+            grid: false,
+        }
+    }
+}
+
 impl PlotSettings {
+    /// The title and grid lines of a plot.
+    pub fn decoration(&self, kind: PlotKind) -> Decoration {
+        self.decorations
+            .get(&format!("{kind:?}"))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Set the title and grid lines of a plot. Only what differs from the
+    /// default is kept, so that settings never touched stay as they were.
+    pub fn set_decoration(&mut self, kind: PlotKind, decoration: Decoration) {
+        let key = format!("{kind:?}");
+        if decoration == Decoration::default() {
+            self.decorations.remove(&key);
+        } else {
+            self.decorations.insert(key, decoration);
+        }
+    }
+
+    /// True if the plot `kind` has axes of numbers, across which grid lines
+    /// can be drawn.
+    pub fn has_grid(kind: PlotKind) -> bool {
+        !matches!(
+            kind,
+            PlotKind::Heatmap
+                | PlotKind::GroupHeatmap
+                | PlotKind::CoOccurrence
+                | PlotKind::Map
+                | PlotKind::Custom
+        )
+    }
+
     /// True if the plot `kind` colours samples by the abundance of the
     /// selected feature, so that it changes with the selection.
     pub fn colors_by_selected_feature(&self, kind: PlotKind) -> bool {
@@ -745,6 +801,12 @@ impl Default for PlotSettings {
             shared: shared_features::Options::default(),
             rank_abundance: rank_abundance::Options::default(),
             ancom: ancom_plot::Options::default(),
+            volcano_only_active: false,
+            scatter_only_active: false,
+            co_occurrence_only_active: false,
+            distance_box_show: community_plots::DistanceBoxes::Both,
+            heatmap_annotation_field: None,
+            decorations: std::collections::BTreeMap::new(),
             heatmap_only_active: false,
             heatmap_sequence_counts: false,
             group_heatmap: group_heatmap::Options::default(),
@@ -778,6 +840,7 @@ impl PlotSettings {
     /// Return the settings of one plot to their defaults.
     pub fn reset(&mut self, mode: Mode, kind: PlotKind) {
         let defaults = PlotSettings::default();
+        self.decorations.remove(&format!("{kind:?}"));
         match kind {
             PlotKind::ExtendedErrorBar => {
                 self.error_bar = defaults.error_bar;
@@ -807,6 +870,7 @@ impl PlotSettings {
             PlotKind::Scatter => {
                 self.scatter = defaults.scatter;
                 self.group_spread = defaults.group_spread;
+                self.scatter_only_active = defaults.scatter_only_active;
             }
             PlotKind::SequenceHistogram => self.sequence_histogram = defaults.sequence_histogram,
             PlotKind::PValueHistogram => {
@@ -815,7 +879,10 @@ impl PlotSettings {
             }
             PlotKind::MultipleComparison => self.multiple_comparison = defaults.multiple_comparison,
             PlotKind::Rarefaction => self.rarefaction = defaults.rarefaction,
-            PlotKind::Volcano => self.volcano = defaults.volcano,
+            PlotKind::Volcano => {
+                self.volcano = defaults.volcano;
+                self.volcano_only_active = defaults.volcano_only_active;
+            }
             PlotKind::CorrelationScatter => self.correlation = defaults.correlation,
             PlotKind::AlphaScatter => {
                 self.correlation = defaults.correlation;
@@ -840,12 +907,16 @@ impl PlotSettings {
                     self.ordination_show_tests = defaults.ordination_show_tests;
                     self.ordination_variables = defaults.ordination_variables;
                 }
-                _ => self.distance_box = defaults.distance_box,
+                _ => {
+                    self.distance_box = defaults.distance_box;
+                    self.distance_box_show = defaults.distance_box_show;
+                }
             },
             PlotKind::Heatmap => {
                 self.heatmap = defaults.heatmap;
                 self.heatmap_only_active = defaults.heatmap_only_active;
                 self.heatmap_sequence_counts = defaults.heatmap_sequence_counts;
+                self.heatmap_annotation_field = defaults.heatmap_annotation_field;
             }
             PlotKind::GroupHeatmap => {
                 self.group_heatmap = defaults.group_heatmap;
@@ -871,6 +942,7 @@ impl PlotSettings {
                 self.co_occurrence_features = defaults.co_occurrence_features;
                 self.co_occurrence_group = defaults.co_occurrence_group;
                 self.co_occurrence_pair = defaults.co_occurrence_pair;
+                self.co_occurrence_only_active = defaults.co_occurrence_only_active;
             }
             // Its look is in its description.
             PlotKind::Custom => {}
@@ -940,12 +1012,14 @@ pub fn typed_features(text: &str) -> Vec<String> {
 }
 
 /// The co-occurrence heatmap (or the correlations of the selected feature)
-/// of a profile, within one group if the settings name one of `groups`.
+/// of a profile, within one group if the settings name one of `groups`;
+/// `active` are the features that pass the filters.
 fn co_occurrence_figure(
     session: &Session,
     profile: &stamp_core::Profile,
     sample_groups: &[usize],
     groups: &[String],
+    active: &[String],
     settings: &PlotSettings,
 ) -> Figure {
     let columns: Option<Vec<usize>> = settings
@@ -959,6 +1033,7 @@ fn co_occurrence_figure(
         });
     let co = co_occurrence_plot::Settings {
         forced: typed_features(&settings.co_occurrence_features),
+        only: settings.co_occurrence_only_active.then(|| active.to_vec()),
         ..settings.co_occurrence.clone()
     };
     let options = &settings.co_occurrence_options;
@@ -1309,8 +1384,18 @@ fn typed_cell(text: &str) -> stamp_plot::custom::Cell {
 
 /// Build the figure for the current results of `mode`.
 pub fn build(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSettings) -> Figure {
+    let decoration = settings.decoration(kind);
     let mut figure = stamp_plot::axes::with_fonts(settings.fonts, || {
-        build_plain(session, mode, kind, settings)
+        let figure =
+            stamp_plot::axes::with_grid(decoration.grid && PlotSettings::has_grid(kind), || {
+                build_plain(session, mode, kind, settings)
+            });
+        // A message in place of a plot has no title.
+        if figure.is_message() || kind == PlotKind::Custom {
+            figure
+        } else {
+            figure.with_title(&decoration.title, decoration.title_font_size)
+        }
     });
     // The colours chosen in the preferences replace the built-in ones: the
     // grey of axes wherever it draws lines or text, and, for two samples,
@@ -1601,6 +1686,7 @@ fn community_plot(
                     distance,
                     &matrix,
                     permdisp,
+                    settings.distance_box_show,
                     &settings.distance_box,
                 )
             }
@@ -1932,6 +2018,74 @@ fn p_value_figure(
     )
 }
 
+/// Leave only the points of the features named in `active`.
+fn keep_active<'a, P>(
+    points: &mut Vec<P>,
+    active: impl Iterator<Item = &'a str>,
+    feature: impl Fn(&P) -> &str,
+) {
+    let active: std::collections::HashSet<&str> = active.collect();
+    points.retain(|point| active.contains(feature(point)));
+}
+
+/// The second strip of the heatmap: the values, for its samples, of the
+/// metadata field chosen in the settings.
+fn heatmap_annotation(
+    session: &Session,
+    settings: &PlotSettings,
+    samples: &[String],
+) -> Option<heatmap::Annotation> {
+    let field = settings.heatmap_annotation_field.as_ref()?;
+    let metadata = session.metadata.as_ref()?;
+    metadata
+        .fields()
+        .iter()
+        .any(|f| f == field)
+        .then(|| heatmap::Annotation {
+            field: field.clone(),
+            values: samples
+                .iter()
+                .map(|sample| metadata.value(sample, field).unwrap_or("").to_string())
+                .collect(),
+        })
+}
+
+/// The post-hoc comparisons of the groups of one feature, for the brackets
+/// of the box plot: those of the session's post-hoc test.
+fn post_hoc_comparisons(
+    session: &Session,
+    profile: &stamp_core::MultiGroupProfile,
+    feature: &str,
+    min_p_exponent: i32,
+) -> Vec<feature_plots::PairComparison> {
+    let Ok(result) = stamp_core::stats::results::run_post_hoc(
+        profile,
+        feature,
+        session.multi.post_hoc_test,
+        session.multi.post_hoc_coverage,
+    ) else {
+        return Vec::new();
+    };
+    let names = &profile.group_names;
+    let mut found = Vec::new();
+    for first in 0..names.len() {
+        for second in first + 1..names.len() {
+            let label = format!("{} : {}", names[first], names[second]);
+            let Some(comparison) = result.comparisons.iter().find(|c| c.label == label) else {
+                continue;
+            };
+            let stamp_core::stats::post_hoc::PostHocP::Value(p_value) = comparison.p_value;
+            found.push(feature_plots::PairComparison {
+                first,
+                second,
+                p_value,
+                text: format_p_value(p_value, min_p_exponent),
+            });
+        }
+    }
+    found
+}
+
 fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSettings) -> Figure {
     if kind == PlotKind::Custom {
         return match session.custom_plot() {
@@ -2010,6 +2164,13 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                 ),
                 PlotKind::Scatter => {
                     let mut data = scatter::Data::from_sample_profile(profile);
+                    if settings.scatter_only_active {
+                        keep_active(
+                            &mut data.points,
+                            rows.iter().map(|r| r.feature.as_str()),
+                            |p| &p.feature,
+                        );
+                    }
                     // Looked up by name: a search of the rows for each point
                     // took features x features comparisons.
                     let by_name: std::collections::HashMap<&str, _> = results
@@ -2053,10 +2214,17 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                         &settings,
                     )
                 }
-                PlotKind::Volcano => volcano::plot(
-                    &volcano::Data::from_sample_results(profile, results),
-                    &volcano_options,
-                ),
+                PlotKind::Volcano => {
+                    let mut data = volcano::Data::from_sample_results(profile, results);
+                    if settings.volcano_only_active {
+                        keep_active(
+                            &mut data.points,
+                            rows.iter().map(|r| r.feature.as_str()),
+                            |p| &p.feature,
+                        );
+                    }
+                    volcano::plot(&data, &volcano_options)
+                }
                 PlotKind::Composition | PlotKind::SharedFeatures | PlotKind::RankAbundance => {
                     let mut data = composition::Data::from_profile(
                         &profile.profile,
@@ -2098,12 +2266,20 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     feature_plots::FeatureData::from_group_profile(profile, name, field)?;
                 data.groups[0].color = color1;
                 data.groups[1].color = color2;
-                data.p_value = results
-                    .rows
-                    .iter()
-                    .find(|r| r.feature == name)
-                    .map(|r| format_p_value(r.p_value_corrected, settings.min_p_exponent));
+                let row = results.rows.iter().find(|r| r.feature == name);
+                data.p_value =
+                    row.map(|r| format_p_value(r.p_value_corrected, settings.min_p_exponent));
                 data.p_value_kind = Some(PValueKind::of(results.correction.method));
+                // The one pair of groups, for a bracket above their boxes.
+                data.comparisons = row
+                    .map(|r| feature_plots::PairComparison {
+                        first: 0,
+                        second: 1,
+                        p_value: r.p_value_corrected,
+                        text: format_p_value(r.p_value_corrected, settings.min_p_exponent),
+                    })
+                    .into_iter()
+                    .collect();
                 // A paired test's profile holds the samples pair by pair.
                 data.paired = results.analysis.test.is_paired();
                 Some(data)
@@ -2147,6 +2323,13 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                         y_color: color2,
                         ..scatter::Data::from_group_profile(profile, settings.group_spread)
                     };
+                    if settings.scatter_only_active {
+                        keep_active(
+                            &mut data.points,
+                            rows.iter().map(|r| r.feature.as_str()),
+                            |p| &p.feature,
+                        );
+                    }
                     // Looked up by name: a search of the rows for each point
                     // took features x features comparisons.
                     let by_name: std::collections::HashMap<&str, _> = results
@@ -2170,17 +2353,14 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                 ),
                 PlotKind::Heatmap => {
                     let names: Vec<String> = rows.iter().map(|r| r.feature.clone()).collect();
-                    heatmap::plot(
-                        &heatmap::Data {
-                            group_colors: vec![color1, color2],
-                            ..heatmap::Data::from_group_profile_field(
-                                profile,
-                                settings.heatmap_only_active.then_some(names.as_slice()),
-                                settings.heatmap_sequence_counts,
-                            )
-                        },
-                        &settings.heatmap,
-                    )
+                    let mut data = heatmap::Data::from_group_profile_field(
+                        profile,
+                        settings.heatmap_only_active.then_some(names.as_slice()),
+                        settings.heatmap_sequence_counts,
+                    );
+                    data.group_colors = vec![color1, color2];
+                    data.annotation = heatmap_annotation(session, settings, &data.samples);
+                    heatmap::plot(&data, &settings.heatmap)
                 }
                 PlotKind::GroupHeatmap | PlotKind::CoOccurrence => {
                     let first = profile.samples_in_group1().len();
@@ -2188,8 +2368,8 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                         .map(|i| usize::from(i >= first))
                         .collect();
                     let groups = [profile.group_name1.clone(), profile.group_name2.clone()];
+                    let names: Vec<String> = rows.iter().map(|r| r.feature.clone()).collect();
                     if kind == PlotKind::GroupHeatmap {
-                        let names: Vec<String> = rows.iter().map(|r| r.feature.clone()).collect();
                         group_heatmap_figure(
                             session,
                             &profile.profile,
@@ -2204,6 +2384,7 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                             &profile.profile,
                             &sample_groups,
                             &groups,
+                            &names,
                             settings,
                         )
                     }
@@ -2232,6 +2413,13 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                 ),
                 PlotKind::Volcano => {
                     let mut data = volcano::Data::from_group_results(profile, results);
+                    if settings.volcano_only_active {
+                        keep_active(
+                            &mut data.points,
+                            rows.iter().map(|r| r.feature.as_str()),
+                            |p| &p.feature,
+                        );
+                    }
                     data.sides = Some([
                         (profile.group_name1.clone(), color1),
                         (profile.group_name2.clone(), color2),
@@ -2337,10 +2525,20 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                             });
                     correlation_plot::plot(&data, &settings.correlation)
                 }
-                PlotKind::Volcano => volcano::plot(
-                    &volcano::Data::from_correlation_results(results, &profile.field),
-                    &volcano_options,
-                ),
+                PlotKind::Volcano => {
+                    let mut data = volcano::Data::from_correlation_results(results, &profile.field);
+                    if settings.volcano_only_active {
+                        keep_active(
+                            &mut data.points,
+                            session
+                                .correlation_rows()
+                                .iter()
+                                .map(|r| r.feature.as_str()),
+                            |p| &p.feature,
+                        );
+                    }
+                    volcano::plot(&data, &volcano_options)
+                }
                 PlotKind::PValueHistogram => p_value_figure(
                     results
                         .rows
@@ -2459,6 +2657,7 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     }
                     data.group_colors =
                         data.groups.iter().map(|g| session.group_color(g)).collect();
+                    data.annotation = heatmap_annotation(session, settings, &data.samples);
                     heatmap::plot(&data, &settings.heatmap)
                 }
                 PlotKind::Rarefaction => {
@@ -2481,13 +2680,21 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                         settings,
                     )
                 }
-                PlotKind::CoOccurrence => co_occurrence_figure(
-                    session,
-                    &profile.profile,
-                    &vec![0; profile.profile.sample_names.len()],
-                    &[],
-                    settings,
-                ),
+                PlotKind::CoOccurrence => {
+                    let active: Vec<String> = session
+                        .correlation_rows()
+                        .iter()
+                        .map(|r| r.feature.clone())
+                        .collect();
+                    co_occurrence_figure(
+                        session,
+                        &profile.profile,
+                        &vec![0; profile.profile.sample_names.len()],
+                        &[],
+                        &active,
+                        settings,
+                    )
+                }
                 _ => Figure::message("This plot is not available for correlations"),
             }
         }
@@ -2520,6 +2727,11 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     .find(|r| r.feature == name)
                     .map(|r| format_p_value(r.p_value_corrected, settings.min_p_exponent));
                 data.p_value_kind = Some(PValueKind::of(results.correction.method));
+                // Every pair of groups, for brackets above their boxes.
+                if kind == PlotKind::Box && settings.box_plot.show_brackets {
+                    data.comparisons =
+                        post_hoc_comparisons(session, profile, name, settings.min_p_exponent);
+                }
                 Some(data)
             };
             let feature_data = || data_of(feature?);
@@ -2543,17 +2755,14 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                 }
                 PlotKind::Heatmap => {
                     let names: Vec<String> = rows.iter().map(|r| r.feature.clone()).collect();
-                    heatmap::plot(
-                        &heatmap::Data {
-                            group_colors: colors.clone(),
-                            ..heatmap::Data::from_multi_group_profile_field(
-                                profile,
-                                settings.heatmap_only_active.then_some(names.as_slice()),
-                                settings.heatmap_sequence_counts,
-                            )
-                        },
-                        &settings.heatmap,
-                    )
+                    let mut data = heatmap::Data::from_multi_group_profile_field(
+                        profile,
+                        settings.heatmap_only_active.then_some(names.as_slice()),
+                        settings.heatmap_sequence_counts,
+                    );
+                    data.group_colors = colors.clone();
+                    data.annotation = heatmap_annotation(session, settings, &data.samples);
+                    heatmap::plot(&data, &settings.heatmap)
                 }
                 PlotKind::GroupHeatmap | PlotKind::CoOccurrence => {
                     let sample_groups: Vec<usize> = profile
@@ -2562,8 +2771,8 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                         .enumerate()
                         .flat_map(|(group, members)| std::iter::repeat_n(group, members.len()))
                         .collect();
+                    let names: Vec<String> = rows.iter().map(|r| r.feature.clone()).collect();
                     if kind == PlotKind::GroupHeatmap {
-                        let names: Vec<String> = rows.iter().map(|r| r.feature.clone()).collect();
                         group_heatmap_figure(
                             session,
                             &profile.profile,
@@ -2578,6 +2787,7 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                             &profile.profile,
                             &sample_groups,
                             &profile.group_names,
+                            &names,
                             settings,
                         )
                     }
@@ -2648,10 +2858,17 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     results.correction.method,
                     settings,
                 ),
-                PlotKind::Volcano => volcano::plot(
-                    &volcano::Data::from_multi_group_results(results),
-                    &volcano_options,
-                ),
+                PlotKind::Volcano => {
+                    let mut data = volcano::Data::from_multi_group_results(results);
+                    if settings.volcano_only_active {
+                        keep_active(
+                            &mut data.points,
+                            rows.iter().map(|r| r.feature.as_str()),
+                            |p| &p.feature,
+                        );
+                    }
+                    volcano::plot(&data, &volcano_options)
+                }
                 PlotKind::Composition | PlotKind::SharedFeatures | PlotKind::RankAbundance => {
                     let mut data = composition::Data::from_profile(
                         &profile.profile,
@@ -2904,11 +3121,9 @@ mod tests {
             }
             for (group, kinds) in &grouped {
                 assert!(kinds.iter().all(|k| k.group(mode) == *group));
-                // Checks on the tests come last in their group.
-                let first_check = kinds.iter().position(|k| k.checks_the_tests());
-                if let Some(at) = first_check {
-                    assert!(kinds[at..].iter().all(|k| k.checks_the_tests()));
-                }
+                // Plots are in alphabetical order within their group.
+                let names: Vec<String> = kinds.iter().map(|k| k.name().to_lowercase()).collect();
+                assert!(names.windows(2).all(|w| w[0] < w[1]), "{mode:?} {names:?}");
             }
             // Groups appear in their fixed order.
             let order: Vec<usize> = grouped
@@ -2926,16 +3141,17 @@ mod tests {
         assert!(!two_samples.contains(&PlotGroup::OneFeature));
         // The two-sample bar plot shows every feature, as the scatter plot
         // does: both are with the results of the tests.
-        let differences = &PlotKind::grouped(Mode::TwoSamples)[0].1;
+        let differences = &PlotKind::grouped(Mode::TwoSamples)[0];
+        assert_eq!(differences.0, PlotGroup::AllFeatures);
         assert_eq!(
-            differences,
+            differences.1,
             &[
-                PlotKind::ExtendedErrorBar,
                 PlotKind::Bar,
+                PlotKind::ExtendedErrorBar,
+                PlotKind::MultipleComparison,
+                PlotKind::PValueHistogram,
                 PlotKind::Scatter,
                 PlotKind::Volcano,
-                PlotKind::PValueHistogram,
-                PlotKind::MultipleComparison
             ]
         );
         // ANCOM and the correlations between features test for themselves.
@@ -2945,6 +3161,18 @@ mod tests {
             .find(|(g, _)| *g == PlotGroup::Other)
             .unwrap()
             .1;
-        assert_eq!(other, &[PlotKind::CoOccurrence, PlotKind::Ancom]);
+        assert_eq!(other, &[PlotKind::Ancom, PlotKind::CoOccurrence]);
+        // The groups of the feature tests come first.
+        let order: Vec<PlotGroup> = groups.iter().map(|(g, _)| *g).collect();
+        assert_eq!(
+            order,
+            [
+                PlotGroup::OneFeature,
+                PlotGroup::AllFeatures,
+                PlotGroup::Other,
+                PlotGroup::Community,
+                PlotGroup::Samples,
+            ]
+        );
     }
 }

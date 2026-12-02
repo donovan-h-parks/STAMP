@@ -98,6 +98,86 @@ impl ValueAxis {
         })
     }
 
+    /// A linear axis with the limits and ticks of `ticks`.
+    pub fn from_ticks(ticks: &Ticks) -> ValueAxis {
+        ValueAxis {
+            min: ticks.min,
+            max: ticks.max,
+            log: false,
+            zero: None,
+            break_at: None,
+            ticks: ticks
+                .positions
+                .iter()
+                .copied()
+                .zip(ticks.labels())
+                .collect(),
+        }
+    }
+
+    /// An axis covering `values`, or from the lower to the upper of
+    /// `limits` if they are given (and the right way round). A logarithmic
+    /// axis runs between the powers of ten that enclose the limits; a
+    /// lower limit of zero or less leaves its lower end to the values.
+    pub fn with_limits(
+        values: impl IntoIterator<Item = f64>,
+        log: bool,
+        limits: Option<(f64, f64)>,
+    ) -> Option<ValueAxis> {
+        let Some((lower, upper)) = limits.filter(|(low, high)| high > low) else {
+            return ValueAxis::new(values, log);
+        };
+        if !log {
+            return Some(ValueAxis::from_ticks(&Ticks::inside(lower, upper)));
+        }
+        if upper <= 0.0 {
+            return ValueAxis::new(values, log);
+        }
+        let high = (upper.log10() - 1e-9).ceil() as i32;
+        if lower > 0.0 {
+            let low = ((lower.log10() + 1e-9).floor() as i32).min(high - 1);
+            return Some(ValueAxis {
+                min: low as f64,
+                max: high as f64,
+                log: true,
+                zero: None,
+                break_at: None,
+                ticks: axis::log_ticks(low, high),
+            });
+        }
+        // The lower end, and the zeros, as the values have them.
+        let kept: Vec<f64> = values
+            .into_iter()
+            .filter(|v| v.is_finite() && *v <= upper)
+            .collect();
+        let fitted = ValueAxis::new(kept, true)?;
+        let low = (fitted.ticks_min().round() as i32).min(high - 1);
+        let mut ticks = axis::log_ticks(low, high);
+        if let Some(zero) = fitted.zero {
+            ticks.insert(0, (zero, "0".to_string()));
+        }
+        Some(ValueAxis {
+            max: high as f64,
+            ticks,
+            ..fitted
+        })
+    }
+
+    /// True if a value lies within the axis.
+    pub fn contains(&self, value: f64) -> bool {
+        if !value.is_finite() || (self.log && value <= 0.0 && self.zero.is_none()) {
+            return false;
+        }
+        let at = self.coord(value);
+        let slack = 1e-9 * (self.max - self.min).abs().max(1.0);
+        at >= self.min - slack && at <= self.max + slack
+    }
+
+    /// Where a value goes, in axis units, kept within the axis.
+    pub fn clamped(&self, value: f64) -> f64 {
+        self.coord(value).clamp(self.min, self.max)
+    }
+
     /// The same axis with labels thinned out so that they fit, side by
     /// side, along `length` points (a logarithmic axis only).
     pub fn fitted(&self, length: f64) -> ValueAxis {
@@ -139,12 +219,35 @@ impl ValueAxis {
         }
     }
 
+    /// Where a value goes, in axis units, however far beyond the axis: on
+    /// a logarithmic axis a value of zero or less goes far below it.
+    pub fn coord_unclamped(&self, value: f64) -> f64 {
+        if !self.log {
+            value
+        } else if value > 0.0 {
+            value.log10()
+        } else {
+            self.min - 1e6
+        }
+    }
+
     /// Widest tick label, in points.
     pub fn label_width(&self) -> f64 {
         self.ticks
             .iter()
             .map(|(_, label)| text::width(label, fonts().tick))
             .fold(0.0, f64::max)
+    }
+
+    /// Width needed left of a frame for the tick labels of this axis and,
+    /// if it has one, its name.
+    pub fn room(&self, has_label: bool) -> f64 {
+        let label = if has_label {
+            4.0 + crate::axes::line_height(fonts().axis_label)
+        } else {
+            0.0
+        };
+        crate::axes::TICK_PAD + self.label_width() + label
     }
 
     /// The ticks placed by `scale`.
@@ -363,14 +466,22 @@ fn panels(
     };
     let rows = n.div_ceil(columns);
     let axes: Vec<ValueAxis> = if options.shared_axis || !multi {
-        match ValueAxis::new(features.iter().flat_map(drawn_values), options.log_scale) {
+        match ValueAxis::with_limits(
+            features.iter().flat_map(drawn_values),
+            options.log_scale,
+            options.value_limits,
+        ) {
             Some(axis) => vec![axis; n],
             None => return Figure::message(NOTHING),
         }
     } else {
         let mut axes = Vec::new();
         for feature in features {
-            match ValueAxis::new(drawn_values(feature), options.log_scale) {
+            match ValueAxis::with_limits(
+                drawn_values(feature),
+                options.log_scale,
+                options.value_limits,
+            ) {
                 Some(axis) => axes.push(axis),
                 None => return Figure::message(NOTHING),
             }
@@ -473,10 +584,13 @@ fn panels(
         };
         let categories =
             LinearScale::new(0.5, order.len() as f64 + 0.5, category_start, category_end);
+        // Brackets take room beyond the top of the value axis.
+        let brackets = bracket_rows(feature, order, options);
+        let bracket_room = bracket_room(&brackets);
         let values = if options.horizontal {
-            frame.x_scale(axis.min, axis.max)
+            LinearScale::new(axis.min, axis.max, frame.left, frame.right - bracket_room)
         } else {
-            frame.y_scale(axis.min, axis.max)
+            LinearScale::new(axis.min, axis.max, frame.bottom, frame.top + bracket_room)
         };
         let fitted = if options.horizontal {
             axis.fitted(frame.width())
@@ -532,6 +646,13 @@ fn panels(
                 options,
             );
         }
+        draw_brackets(
+            &mut figure,
+            frame,
+            &brackets,
+            &|position: usize| categories.map(position as f64 + 1.0),
+            options.horizontal,
+        );
         // Upright panels in several rows share one name for their value
         // axes, centred down the figure, drawn below.
         let one_name = multi && !options.horizontal && rows > 1;
@@ -607,7 +728,7 @@ fn grouped(
     options: &BoxOptions,
 ) -> Figure {
     let all = features.iter().flat_map(drawn_values);
-    let Some(axis) = ValueAxis::new(all, options.log_scale) else {
+    let Some(axis) = ValueAxis::with_limits(all, options.log_scale, options.value_limits) else {
         return Figure::message(NOTHING);
     };
     let sizes = fonts();
@@ -817,6 +938,118 @@ fn grouped(
     figure
 }
 
+/// A bracket over two boxes: their positions along the category axis
+/// (the first to the left), the row it is drawn in (0 nearest the boxes),
+/// and its p-value as written.
+#[derive(Debug, Clone, PartialEq)]
+struct Bracket {
+    from: usize,
+    to: usize,
+    row: usize,
+    text: String,
+}
+
+/// Height of a row of brackets, in points.
+fn bracket_row_height() -> f64 {
+    fonts().tick * 1.2 + 7.0
+}
+
+/// Room the brackets take beyond the value axis.
+fn bracket_room(brackets: &[Bracket]) -> f64 {
+    match brackets.iter().map(|b| b.row).max() {
+        Some(last) => (last + 1) as f64 * bracket_row_height() + 4.0,
+        None => 0.0,
+    }
+}
+
+/// The brackets of a feature whose groups are drawn in `order`: its
+/// comparisons with a p-value at or below the level asked for, the
+/// narrowest nearest the boxes, each in the lowest row where it is clear of
+/// those already placed.
+fn bracket_rows(feature: &FeatureData, order: &[usize], options: &BoxOptions) -> Vec<Bracket> {
+    if !options.show_brackets {
+        return Vec::new();
+    }
+    let position = |group: usize| order.iter().position(|&g| g == group);
+    let mut spans: Vec<(usize, usize, &str)> = feature
+        .comparisons
+        .iter()
+        .filter(|c| c.p_value.is_finite() && c.p_value <= options.bracket_level)
+        .filter_map(|c| {
+            let (a, b) = (position(c.first)?, position(c.second)?);
+            (a != b).then_some((a.min(b), a.max(b), c.text.as_str()))
+        })
+        .collect();
+    spans.sort_by_key(|&(from, to, _)| (to - from, from));
+    let mut placed: Vec<Bracket> = Vec::new();
+    for (from, to, text) in spans {
+        // Brackets that meet end to end share a row.
+        let row = (0..)
+            .find(|&row| {
+                placed
+                    .iter()
+                    .filter(|b| b.row == row)
+                    .all(|b| to <= b.from || from >= b.to)
+            })
+            .unwrap_or(0);
+        placed.push(Bracket {
+            from,
+            to,
+            row,
+            text: text.to_string(),
+        });
+    }
+    placed
+}
+
+/// Draw brackets in the room kept for them at the far end of the value
+/// axis of `frame`; `centre` gives where a position of the category axis
+/// is drawn.
+fn draw_brackets(
+    figure: &mut Figure,
+    frame: &Frame,
+    brackets: &[Bracket],
+    centre: &dyn Fn(usize) -> f64,
+    horizontal: bool,
+) {
+    let stroke = Stroke::solid(Color::BLACK, 0.75);
+    let (row_height, foot, inset) = (bracket_row_height(), 3.0, 3.0);
+    let style = crate::axes::tick_style();
+    let room = bracket_room(brackets);
+    for bracket in brackets {
+        let (from, to) = (centre(bracket.from) + inset, centre(bracket.to) - inset);
+        let middle = (from + to) / 2.0;
+        // How far the line of the bracket is from the boxes' end of the
+        // room.
+        let out = 4.0 + bracket.row as f64 * row_height + foot;
+        if horizontal {
+            let x = frame.right - room + out;
+            figure.line(
+                &[(x - foot, from), (x, from), (x, to), (x - foot, to)],
+                stroke,
+            );
+            figure.text(
+                x + 2.0,
+                middle,
+                bracket.text.clone(),
+                style.align(HAlign::Center, VAlign::Top).rotated(90.0),
+            );
+        } else {
+            let y = frame.top + room - out;
+            figure.line(
+                &[(from, y + foot), (from, y), (to, y), (to, y + foot)],
+                stroke,
+            );
+            figure.text(
+                middle,
+                y - 2.0,
+                bracket.text.clone(),
+                style.align(HAlign::Center, VAlign::Baseline),
+            );
+        }
+    }
+}
+
 /// First lines of a box's tooltip: the feature (with several) and group.
 fn tooltip_title(feature: Option<&String>, group: &str) -> String {
     match feature {
@@ -837,14 +1070,20 @@ struct BoxPlace<'a> {
 
 impl BoxPlace<'_> {
     /// The figure point of a position along the category axis and a value.
+    /// A value beyond the axis is drawn at its end.
     fn point(&self, category: f64, value: f64, horizontal: bool) -> (f64, f64) {
-        let v = self.scale.map(self.axis.coord(value));
+        let v = self.scale.map(self.axis.clamped(value));
         if horizontal {
             (v, category)
         } else {
             (category, v)
         }
     }
+}
+
+/// Radius of the points of samples: their area is the marker size.
+fn point_radius(options: &BoxOptions) -> f64 {
+    options.marker_size.max(0.25).sqrt() / 2.0
 }
 
 /// A number from 0 to 1 for the `k`th sample of a box: a low-discrepancy
@@ -871,7 +1110,7 @@ fn draw_pairs(
     let inset = place.half + (place.half * 0.3).clamp(2.0, 8.0);
     let (from, to) = (place.centre + inset, second_centre - inset);
     let faded = |color: Color| Color { a: 215, ..color };
-    let radius = options.point_size.max(0.5) / 2.0;
+    let radius = point_radius(options);
     let dot = Color {
         a: 190,
         ..Color::rgb(40, 40, 40)
@@ -880,6 +1119,9 @@ fn draw_pairs(
     let mut ends = Vec::new();
     for (&a, &b) in first.values.iter().zip(&second.values) {
         if !a.is_finite() || !b.is_finite() {
+            continue;
+        }
+        if !(place.axis.contains(a) && place.axis.contains(b)) {
             continue;
         }
         let color = if a > b {
@@ -955,8 +1197,11 @@ fn draw_points(
         a: (opacity * 255.0).round() as u8,
         ..Color::rgb(40, 40, 40)
     };
-    let radius = options.point_size.max(0.5) / 2.0;
+    let radius = point_radius(options);
     for (k, &value) in values.iter().filter(|v| v.is_finite()).enumerate() {
+        if !place.axis.contains(value) {
+            continue;
+        }
         let (x, y) = place.point(
             place.centre + jitter(seed, k) * spread,
             value,
@@ -1061,6 +1306,9 @@ pub(crate) fn swarm_offsets(positions: &[f64], radius: f64, limit: f64) -> Vec<f
     offsets
 }
 
+/// Width of a notched box at its median, as a share of its full width.
+const NOTCH_WAIST: f64 = 0.5;
+
 /// One box (or violin, or swarm of points: `options.style`), with its
 /// median, mean and tooltip.
 fn draw_box(
@@ -1095,7 +1343,18 @@ fn draw_box(
         }
     };
     let along = |value: f64| place.scale.map(place.axis.coord(value));
-    let shown: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
+    // The samples drawn one by one: those within the axis.
+    let shown: Vec<f64> = values
+        .iter()
+        .copied()
+        .filter(|&v| place.axis.contains(v))
+        .collect();
+    let notch = options
+        .notches
+        .then(|| crate::feature_plots::notch(values))
+        .flatten()
+        // Kept within the box.
+        .map(|(low, high)| (low.max(s.q1), high.min(s.q3)));
     // Half the length of the line at the median.
     let mut median_half = half;
 
@@ -1110,18 +1369,49 @@ fn draw_box(
                     black,
                 );
             }
+            // The outline of a notched box: in at the median, by half the
+            // box's width.
+            let notched: Option<Vec<(f64, f64)>> = notch.map(|(low, high)| {
+                let waist = half * NOTCH_WAIST;
+                vec![
+                    point(c - half, s.q1),
+                    point(c - half, low),
+                    point(c - waist, s.median),
+                    point(c - half, high),
+                    point(c - half, s.q3),
+                    point(c + half, s.q3),
+                    point(c + half, high),
+                    point(c + waist, s.median),
+                    point(c + half, low),
+                    point(c + half, s.q1),
+                ]
+            });
+            let outline =
+                |figure: &mut Figure, fill: Option<Color>, stroke: Option<Stroke>| match &notched {
+                    Some(points) => figure.shapes.push(crate::figure::Shape::Polygon {
+                        points: points.clone(),
+                        fill,
+                        stroke,
+                    }),
+                    None => figure.rect(bx, by, bw, bh, fill, stroke),
+                };
+            if notched.is_some() {
+                median_half = half * NOTCH_WAIST;
+            }
             if options.show_points {
                 // The fill under the points, the outline over them.
-                figure.rect(bx, by, bw, bh, Some(color), None);
+                outline(figure, Some(color), None);
                 draw_points(figure, place, values, half * 0.8, seed, options);
-                figure.rect(bx, by, bw, bh, None, Some(black));
+                outline(figure, None, Some(black));
             } else {
-                figure.rect(bx, by, bw, bh, Some(color), Some(black));
-                for &outlier in &s.outliers {
-                    let (px, py) = point(c, outlier);
-                    let arm = 3.0;
-                    figure.line(&[(px - arm, py), (px + arm, py)], black);
-                    figure.line(&[(px, py - arm), (px, py + arm)], black);
+                outline(figure, Some(color), Some(black));
+                if options.show_outliers {
+                    for &outlier in s.outliers.iter().filter(|&&v| place.axis.contains(v)) {
+                        let (px, py) = point(c, outlier);
+                        let arm = 3.0;
+                        figure.line(&[(px - arm, py), (px + arm, py)], black);
+                        figure.line(&[(px, py - arm), (px, py + arm)], black);
+                    }
                 }
             }
         }
@@ -1155,7 +1445,7 @@ fn draw_box(
             median_half = inner;
         }
         BoxStyle::Swarm => {
-            let radius = options.point_size.max(0.5) / 2.0 + 0.5;
+            let radius = point_radius(options) + 0.5;
             let positions: Vec<f64> = shown.iter().map(|&v| along(v)).collect();
             let offsets = swarm_offsets(&positions, radius, (half - radius).max(radius));
             let outline = Stroke::solid(Color::rgb(60, 60, 60), 0.4);
@@ -1178,7 +1468,8 @@ fn draw_box(
     );
     let finite: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
     let mean = finite.iter().sum::<f64>() / finite.len() as f64;
-    let off_axis = place.axis.log && mean > 0.0 && mean.log10() < place.axis.ticks_min();
+    let off_axis = (place.axis.log && mean > 0.0 && mean.log10() < place.axis.ticks_min())
+        || !place.axis.contains(mean);
     if options.show_averages && !off_axis {
         let (x, y) = point(c, mean);
         star(figure, x, y, 4.5f64.min(half * 0.9).max(2.0));
@@ -1194,6 +1485,9 @@ fn draw_box(
     );
     if options.log_scale && zeros > 0 {
         tooltip.push_str(&format!("\nZeros: {zeros}"));
+    }
+    if let (true, Some((low, high))) = (options.notches, crate::feature_plots::notch(values)) {
+        tooltip.push_str(&format!("\nNotch: {} to {}", number(low), number(high)));
     }
     let frame = place.frame;
     let item = title.lines().last().unwrap_or(title);
@@ -1222,7 +1516,7 @@ fn draw_box(
 mod tests {
     use super::*;
     use crate::axes::group_color;
-    use crate::feature_plots::{Field, Group};
+    use crate::feature_plots::{Field, Group, PairComparison};
     use crate::figure::Shape;
     use crate::p_values::PValueKind;
 
@@ -1266,7 +1560,238 @@ mod tests {
             p_value_kind: None,
             value_label: None,
             paired: false,
+            comparisons: Vec::new(),
         }
+    }
+
+    /// A feature whose groups have enough samples for boxes with
+    /// whiskers, one with a sample far beyond them.
+    fn boxes() -> FeatureData {
+        let group = |name: &str, index: usize, values: &[f64]| Group {
+            name: name.to_string(),
+            color: group_color(index),
+            samples: (0..values.len()).map(|i| format!("{name}{i}")).collect(),
+            values: values.to_vec(),
+        };
+        FeatureData {
+            feature: "Bacteroides".to_string(),
+            field: Field::Proportion,
+            groups: vec![
+                group("A", 0, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 30.0]),
+                group("B", 1, &[11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0]),
+                group("C", 2, &[2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]),
+            ],
+            p_value: None,
+            p_value_kind: None,
+            value_label: None,
+            paired: false,
+            comparisons: vec![
+                PairComparison {
+                    first: 0,
+                    second: 1,
+                    p_value: 0.001,
+                    text: "0.001".to_string(),
+                },
+                PairComparison {
+                    first: 0,
+                    second: 2,
+                    p_value: 0.6,
+                    text: "0.600".to_string(),
+                },
+                PairComparison {
+                    first: 1,
+                    second: 2,
+                    p_value: 0.02,
+                    text: "0.020".to_string(),
+                },
+            ],
+        }
+    }
+
+    /// The crosses of samples beyond the whiskers: two short lines each.
+    fn crosses(figure: &Figure) -> usize {
+        figure
+            .shapes
+            .iter()
+            .filter(|s| {
+                matches!(s, Shape::Line { points, .. }
+                    if points.len() == 2
+                        && ((points[0].0 - points[1].0).abs() - 6.0).abs() < 1e-9
+                        && points[0].1 == points[1].1)
+            })
+            .count()
+    }
+
+    #[test]
+    fn outliers_can_be_hidden_and_boxes_notched() {
+        let data = [boxes()];
+        let figure = plot(&data, None, &BoxOptions::default());
+        assert_eq!(crosses(&figure), 1);
+        let hidden = BoxOptions {
+            show_outliers: false,
+            ..BoxOptions::default()
+        };
+        assert_eq!(crosses(&plot(&data, None, &hidden)), 0);
+
+        // A notched box is a polygon of ten corners, in by half its width
+        // at the median, and its tooltip gives the notch.
+        let notched = BoxOptions {
+            notches: true,
+            // (The star at the mean is a polygon of ten corners too.)
+            show_averages: false,
+            ..BoxOptions::default()
+        };
+        let figure = plot(&data, None, &notched);
+        let polygons: Vec<&Vec<(f64, f64)>> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Polygon { points, .. } if points.len() == 10 => Some(points),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(polygons.len(), 3);
+        let (full, waist) = (
+            polygons[0][5].0 - polygons[0][0].0,
+            polygons[0][7].0 - polygons[0][2].0,
+        );
+        assert!((waist - full * NOTCH_WAIST).abs() < 1e-9);
+        assert!(figure.regions[1].tooltip.contains("Notch: "));
+        // Group B: median 14.5, quartiles 12.75 and 16.25, eight samples.
+        let (low, high) = crate::feature_plots::notch(&data[0].groups[1].values).unwrap();
+        let half = 1.57 * 3.5 / 8f64.sqrt();
+        assert!((low - (14.5 - half)).abs() < 1e-12 && (high - (14.5 + half)).abs() < 1e-12);
+        assert!(!plot(&data, None, &BoxOptions::default()).regions[1]
+            .tooltip
+            .contains("Notch"));
+    }
+
+    #[test]
+    fn limits_of_the_value_axis_cut_off_what_is_beyond() {
+        let data = [boxes()];
+        let limited = BoxOptions {
+            value_limits: Some((0.0, 20.0)),
+            ..BoxOptions::default()
+        };
+        let figure = plot(&data, None, &limited);
+        let all = texts(&figure);
+        assert!(all.contains(&"20".to_string()) && !all.contains(&"30".to_string()));
+        // The sample at 30 is beyond the axis: no cross for it.
+        assert_eq!(crosses(&figure), 0);
+        // Nothing is drawn above the frame.
+        let top = figure.regions[0].y;
+        for shape in &figure.shapes {
+            if let Shape::Line { points, .. } = shape {
+                assert!(points.iter().all(|p| p.1 >= top - 1e-9), "{points:?}");
+            }
+        }
+        // Limits the wrong way round are ignored.
+        let wrong = BoxOptions {
+            value_limits: Some((20.0, 0.0)),
+            ..BoxOptions::default()
+        };
+        assert_eq!(
+            plot(&data, None, &wrong),
+            plot(&data, None, &BoxOptions::default())
+        );
+    }
+
+    #[test]
+    fn brackets_join_groups_that_differ() {
+        let data = [boxes()];
+        let plain = plot(&data, None, &BoxOptions::default());
+        let bracketed = BoxOptions {
+            show_brackets: true,
+            ..BoxOptions::default()
+        };
+        let figure = plot(&data, None, &bracketed);
+        // A and B (0.001) and B and C (0.02) differ at 0.05; they meet end
+        // to end, so share a row. A and C (0.6) get no bracket.
+        let brackets: Vec<&Vec<(f64, f64)>> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Line { points, .. } if points.len() == 4 => Some(points),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(brackets.len(), 2);
+        assert_eq!(brackets[0][1].1, brackets[1][1].1);
+        let all = texts(&figure);
+        assert!(all.contains(&"0.001".to_string()) && all.contains(&"0.020".to_string()));
+        assert!(!all.contains(&"0.600".to_string()));
+        // The boxes move down to make room: the brackets are above them.
+        let median = |figure: &Figure| -> f64 {
+            figure
+                .shapes
+                .iter()
+                .find_map(|s| match s {
+                    Shape::Rect {
+                        y, fill: Some(_), ..
+                    } => Some(*y),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert!(median(&figure) > median(&plain));
+        assert!(brackets[0][1].1 < median(&figure));
+
+        // Every pair: a third bracket, in a row of its own above.
+        let every = BoxOptions {
+            bracket_level: 1.0,
+            ..bracketed.clone()
+        };
+        let figure = plot(&data, None, &every);
+        let rows: Vec<f64> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Line { points, .. } if points.len() == 4 => Some(points[1].1),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rows.len(), 3);
+        assert!(rows[2] < rows[0]);
+        // Lying boxes have their brackets to the right.
+        let lying = BoxOptions {
+            horizontal: true,
+            ..bracketed
+        };
+        let figure = plot(&data, None, &lying);
+        assert_eq!(
+            figure
+                .shapes
+                .iter()
+                .filter(|s| matches!(s, Shape::Line { points, .. } if points.len() == 4))
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn the_marker_size_is_the_area_of_the_points() {
+        let data = [boxes()];
+        let radius = |marker_size: f64| -> f64 {
+            let options = BoxOptions {
+                show_points: true,
+                marker_size,
+                ..BoxOptions::default()
+            };
+            plot(&data, None, &options)
+                .shapes
+                .iter()
+                .find_map(|s| match s {
+                    Shape::Circle {
+                        radius,
+                        stroke: None,
+                        ..
+                    } => Some(*radius),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert!((radius(16.0) - 2.0).abs() < 1e-12);
+        assert!((radius(36.0) - 3.0).abs() < 1e-12);
     }
 
     fn texts(figure: &Figure) -> Vec<String> {
@@ -1664,6 +2189,7 @@ mod tests {
             p_value_kind: None,
             value_label: None,
             paired: true,
+            comparisons: Vec::new(),
         };
         let options = BoxOptions {
             show_pairs: true,

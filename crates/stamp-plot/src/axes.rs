@@ -62,6 +62,51 @@ pub fn with_fonts<R>(fonts: Fonts, build: impl FnOnce() -> R) -> R {
     build()
 }
 
+thread_local! {
+    static GRID: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Colour of grid lines.
+pub const GRID_COLOR: Color = Color::rgb(0xe4, 0xe4, 0xe4);
+
+/// True if axes are drawing grid lines ([`with_grid`]).
+pub fn grid() -> bool {
+    GRID.with(std::cell::Cell::get)
+}
+
+/// Build something, a figure, with or without grid lines: pale lines across
+/// the plot at the numbered ticks of its axes, beneath everything else. What
+/// was in force before is restored afterwards, even if building panics.
+pub fn with_grid<R>(on: bool, build: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            GRID.with(|g| g.set(self.0));
+        }
+    }
+    let _restore = Restore(GRID.with(|g| g.replace(on)));
+    build()
+}
+
+/// True if a tick label is a number, so that its axis is one of values
+/// rather than of names.
+fn is_number(label: &str) -> bool {
+    let plain = label.trim().replace('\u{2212}', "-").replace(',', "");
+    let plain = plain.strip_suffix('%').unwrap_or(&plain);
+    !plain.is_empty() && plain.parse::<f64>().is_ok()
+}
+
+/// A grid line, beneath everything drawn so far.
+fn grid_line(figure: &mut Figure, from: (f64, f64), to: (f64, f64)) {
+    figure.shapes.insert(
+        0,
+        crate::figure::Shape::Line {
+            points: vec![from, to],
+            stroke: Stroke::solid(GRID_COLOR, 0.5),
+        },
+    );
+}
+
 /// Text at the ticks of an axis.
 pub fn tick_style() -> TextStyle {
     TextStyle::new(fonts().tick)
@@ -204,6 +249,10 @@ pub fn x_axis(
         if tick_label.is_empty() {
             continue;
         }
+        // Not over the line of the y axis.
+        if grid() && is_number(tick_label) && (*x - frame.left).abs() > 0.5 {
+            grid_line(figure, (*x, frame.top), (*x, frame.bottom));
+        }
         let width = text::width(tick_label, sizes.tick);
         match rotation {
             LabelRotation::Horizontal => {
@@ -275,6 +324,10 @@ pub fn y_axis(
     let sizes = fonts();
     let mut widest: f64 = 0.0;
     for (y, tick_label) in ticks {
+        // Not over the line of the x axis.
+        if grid() && is_number(tick_label) && (*y - frame.bottom).abs() > 0.5 {
+            grid_line(figure, (frame.left, *y), (frame.right, *y));
+        }
         figure.line(&[(frame.left, *y), (frame.left + TICK_LENGTH, *y)], stroke);
         figure.text(
             frame.left - TICK_PAD,
@@ -362,6 +415,58 @@ pub fn corner_note(figure: &mut Figure, frame: &Frame, text: &str, size: f64) {
         text,
         TextStyle::new(size).align(HAlign::Right, VAlign::Baseline),
     );
+}
+
+/// Colour of the names written beside points, and beside those that are
+/// highlighted.
+pub const POINT_LABEL_COLOR: Color = Color::rgb(60, 60, 60);
+pub const HIGHLIGHT_LABEL_COLOR: Color = Color::rgb(170, 0, 0);
+
+/// The name of a point, to be written beside it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PointLabel {
+    /// Centre and radius of the point.
+    pub x: f64,
+    pub y: f64,
+    pub radius: f64,
+    pub text: String,
+    pub color: Color,
+}
+
+/// Names beside points of a frame. A name goes to the right of its point,
+/// or to the left where there is no room, and moves down a line at a time
+/// to keep clear of the names already written.
+pub fn point_labels(figure: &mut Figure, frame: &Frame, labels: &[PointLabel], size: f64) {
+    let line = size * 1.2;
+    let mut placed: Vec<(f64, f64, f64, f64)> = Vec::new();
+    for label in labels {
+        let width = text::width(&label.text, size);
+        let reach = label.radius + 2.0;
+        let x0 = if label.x + reach + width <= frame.right {
+            label.x + reach
+        } else {
+            label.x - reach - width
+        };
+        let mut y0 = label.y - line / 2.0;
+        for _ in 0..8 {
+            let clash = placed
+                .iter()
+                .any(|&(a, b, w, h)| x0 < a + w && a < x0 + width && y0 < b + h && b < y0 + line);
+            if !clash {
+                break;
+            }
+            y0 += line;
+        }
+        placed.push((x0, y0, width, line));
+        figure.text(
+            x0,
+            y0 + line / 2.0,
+            label.text.clone(),
+            TextStyle::new(size)
+                .align(HAlign::Left, VAlign::Middle)
+                .color(label.color),
+        );
+    }
 }
 
 /// Where a legend goes within a frame.
@@ -466,6 +571,34 @@ fn segment_meets_box(
     t0 <= t1
 }
 
+/// The part of the segment from `a` to `b` that lies within a frame, if
+/// any does.
+pub fn clip_segment(a: (f64, f64), b: (f64, f64), frame: &Frame) -> Option<[(f64, f64); 2]> {
+    // Liang-Barsky clipping.
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+    for (p, q) in [
+        (-dx, a.0 - frame.left),
+        (dx, frame.right - a.0),
+        (-dy, a.1 - frame.top),
+        (dy, frame.bottom - a.1),
+    ] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return None;
+            }
+        } else if p < 0.0 {
+            t0 = t0.max(q / p);
+        } else {
+            t1 = t1.min(q / p);
+        }
+    }
+    (t0 < t1).then_some([
+        (a.0 + t0 * dx, a.1 + t0 * dy),
+        (a.0 + t1 * dx, a.1 + t1 * dy),
+    ])
+}
+
 /// How much of what is already drawn a box would cover: the number of
 /// shapes it touches. Text is ignored, as are shapes that fill the frame,
 /// such as its background.
@@ -480,6 +613,8 @@ fn clutter(figure: &Figure, frame: &Frame, x: f64, y: f64, width: f64, height: f
         .shapes
         .iter()
         .filter(|shape| match shape {
+            // Grid lines are behind everything, and may be covered.
+            Shape::Line { stroke, .. } if stroke.color == GRID_COLOR => false,
             Shape::Line { points, .. } => points
                 .windows(2)
                 .any(|pair| segment_meets_box(pair[0], pair[1], left, top, right, bottom)),

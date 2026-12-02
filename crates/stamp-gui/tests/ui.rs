@@ -52,6 +52,11 @@ impl Harness {
         // features; the treatment STAMP starts with has a test of its own.
         harness.app.session.unclassified = stamp_core::Unclassified::Retain;
         harness.app.session.invalidate_all();
+        // And most were written for the two-group analysis and its extended
+        // error bar plot; what loading opens has a test of its own
+        // (`built_in_example_and_opened_files_are_loaded`).
+        harness.app.set_mode(Mode::TwoGroups);
+        harness.app.set_plot_kind(PlotKind::ExtendedErrorBar);
         harness
     }
 
@@ -364,7 +369,7 @@ fn data_opened_while_a_profile_is_read_is_not_lost() {
         harness.app.session.metadata_name,
         "Enterotypes.metadata.tsv"
     );
-    assert_eq!(harness.app.mode, Mode::TwoGroups);
+    assert_eq!(harness.app.mode, Mode::MultipleGroups);
 
     // Example data chosen while a profile is read wins over it.
     harness
@@ -393,9 +398,29 @@ fn built_in_example_and_opened_files_are_loaded() {
         harness.app.session.unclassified,
         stamp_core::Unclassified::ProportionsOnly
     );
-    assert_eq!(harness.app.session.feature_counts(Mode::TwoGroups).0, 16);
-    let (_, results) = harness.app.session.groups.output.as_ref().unwrap();
+    assert_eq!(
+        harness.app.session.feature_counts(Mode::MultipleGroups).0,
+        16
+    );
+    let (_, results) = harness.app.session.multi.output.as_ref().unwrap();
     assert!(results.rows.iter().all(|r| r.feature != "Unclassified"));
+    // Data open in the multiple-group analysis, on the composition bar plot.
+    assert_eq!(harness.app.mode, Mode::MultipleGroups);
+    assert_eq!(harness.app.plot_kind(), PlotKind::Composition);
+    harness.app.set_mode(Mode::TwoGroups);
+    assert_eq!(harness.app.plot_kind(), PlotKind::Composition);
+    harness.app.set_mode(Mode::TwoSamples);
+    assert_eq!(harness.app.plot_kind(), PlotKind::ExtendedErrorBar);
+
+    // Loading a file brings Profile and groups to the front of its tabs.
+    use stamp_gui::layout::{is_in_front, Frame};
+    harness.app.toggle_frame(Frame::Statistics);
+    harness.settle();
+    assert!(is_in_front(harness.app.layout(), Frame::Statistics));
+    harness.app.load_example();
+    harness.settle();
+    assert!(is_in_front(harness.app.layout(), Frame::Profile));
+    assert_eq!(harness.app.mode, Mode::MultipleGroups);
 
     // Files arrive from the file dialogs as events.
     let file = |name: &str, text: &str| OpenedFile {
@@ -480,11 +505,12 @@ fn plot_is_centred_in_its_space() {
         "{plot:?} in {space:?}"
     );
 
-    // The reset returns to the starting zoom, and the centred layout.
-    let start = Harness::enterotypes().app.zoom();
+    // The reset returns to 100%, the zoom STAMP starts with, and the
+    // centred layout.
+    assert_eq!(Harness::enterotypes().app.zoom(), 1.0);
     harness.app.reset_zoom();
     harness.settle();
-    assert_eq!(harness.app.zoom(), start);
+    assert_eq!(harness.app.zoom(), 1.0);
     let (plot, space) = harness.app.plot_placement.unwrap();
     assert!((plot.center().x - space.center().x).abs() <= 1.0);
     harness.screenshot("after_reset");
@@ -1315,6 +1341,7 @@ fn starts_with_the_p_value_filter_on() {
     // Written with unclassified categories as features.
     harness.app.session.unclassified = stamp_core::Unclassified::Retain;
     harness.app.session.invalidate_all();
+    harness.app.set_mode(Mode::TwoGroups);
     harness.settle();
     // One feature of the example differs at the 0.05 level.
     assert_eq!(harness.app.session.feature_counts(Mode::TwoGroups), (17, 1));
@@ -2523,7 +2550,8 @@ fn glacier_example_loads_with_its_own_settings() {
     // unadjusted.
     assert_eq!(session.profile_level, "Family");
     assert_eq!(session.group_field.as_deref(), Some("Reach"));
-    assert_eq!(harness.app.mode, Mode::TwoGroups);
+    // It opens in the multiple-group analysis, as every example does.
+    assert_eq!(harness.app.mode, Mode::MultipleGroups);
     assert_eq!(session.groups.group1, "Downstream");
     assert_eq!(session.groups.group2.as_deref(), Some("Upstream"));
     assert_eq!(session.groups.analysis.test, GroupTest::MannWhitney);
@@ -2537,6 +2565,9 @@ fn glacier_example_loads_with_its_own_settings() {
     }
     assert_eq!(session.correlation.field.as_deref(), Some("pH"));
     assert!(session.error(Mode::TwoGroups).is_none());
+    // The comparison of the reaches is in the two-group analysis.
+    harness.app.set_mode(Mode::TwoGroups);
+    harness.settle();
     harness.screenshot("glacier_unpaired");
     // Samples paired by Glacier: the test takes its paired form.
     harness.app.set_pair_field(Mode::TwoGroups, Some("Glacier"));
@@ -2712,6 +2743,17 @@ fn remembered_plot_settings_do_not_outlive_their_defaults() {
     assert_eq!(current.plots.ordination.legend, LegendPosition::Best);
     assert_eq!(current.plots.bar.legend, LegendPosition::Best);
     assert_eq!(current.zoom, 2.5);
+    // The zoom that was the default (115%) becomes the current one, 100%,
+    // once; a zoom chosen since is kept.
+    let mut stored: serde_json::Value = serde_json::to_value(harness.app.saved()).unwrap();
+    stored["zoom"] = serde_json::json!(1.15);
+    stored.as_object_mut().unwrap().remove("zoom_version");
+    let read: Saved = serde_json::from_value(stored).unwrap();
+    let current = read.up_to_date();
+    assert_eq!(current.zoom, 1.0);
+    let mut chosen = current.clone();
+    chosen.zoom = 1.15;
+    assert_eq!(chosen.up_to_date().zoom, 1.15);
 
     // Settings saved by this version are restored as they are.
     let mut chosen = harness.app.saved();
@@ -3573,8 +3615,8 @@ fn the_plot_selector_lists_plots_by_group() {
         (0..closed.pixels.len()).any(|i| closed.pixels[i] != open.pixels[i]),
         "the selector did not open"
     );
-    // The default plot is still the first offered: the ordination plot.
-    assert_eq!(harness.app.plot_kind(), PlotKind::Ordination);
+    // The default plot is still shown: the composition bar plot.
+    assert_eq!(harness.app.plot_kind(), PlotKind::Composition);
 }
 
 #[test]
@@ -6355,7 +6397,6 @@ fn a_saved_session_is_loaded_as_it_was() {
     harness.app.session.set_group_color(&last, pink);
     harness.app.set_plot_kind(PlotKind::Box);
     let mut settings = harness.app.plot_settings().clone();
-    settings.bar.average_error = stamp_plot::feature_plots::AverageError::Ci95;
     settings.bar.height = 4.5;
     harness.app.set_plot_settings(settings.clone());
     harness.app.set_feature_search("bact");
@@ -6612,7 +6653,7 @@ fn a_feature_clicked_in_one_table_is_shown_in_the_others() {
 
     // Clicked in the Results table: the Feature table goes to it.
     let results = frame_rect(&harness, Frame::Results);
-    let row = egui::pos2(results.min.x + 40.0, results.min.y + 140.0);
+    let row = egui::pos2(results.min.x + 40.0, results.min.y + 100.0);
     let app = &mut harness.app;
     harness.renderer.click(row, |ui| app.draw(ui));
     let in_results_table = selected(&harness).expect("a row was clicked");
@@ -6990,4 +7031,178 @@ fn diversity_tests_are_named_as_they_run() {
             test.test
         );
     }
+}
+
+/// The options every plot has (a title, grid lines) and those that reach a
+/// plot through the session: only the active features, the second colour
+/// bar of the heatmap, the brackets of the box plot, the boxes of the
+/// distances.
+#[test]
+fn titles_grid_lines_and_options_that_use_the_session() {
+    use stamp_gui::plots::Decoration;
+    use stamp_plot::community_plots::DistanceBoxes;
+    let texts = |figure: &stamp_plot::Figure| -> Vec<String> {
+        figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                stamp_plot::Shape::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let grid_lines = |figure: &stamp_plot::Figure| {
+        figure
+            .shapes
+            .iter()
+            .filter(|s| {
+                matches!(s, stamp_plot::Shape::Line { stroke, .. }
+                if stroke.color == stamp_plot::axes::GRID_COLOR)
+            })
+            .count()
+    };
+    let has = |figure: &stamp_plot::Figure, text: &str| texts(figure).iter().any(|t| t == text);
+
+    let mut harness = Harness::enterotypes();
+    harness.app.set_p_value_filter(Some(0.4));
+    harness.app.set_plot_kind(PlotKind::Volcano);
+    harness.settle();
+    let (all, height) = {
+        let figure = harness.app.figure();
+        assert_eq!(grid_lines(figure), 0);
+        (figure.regions.len(), figure.height)
+    };
+    let names = texts(harness.app.figure()).len();
+
+    // A title, grid lines and the name of the most significant feature
+    // (only features that are significant are named).
+    let mut settings = harness.app.plot_settings().clone();
+    settings.set_decoration(
+        PlotKind::Volcano,
+        Decoration {
+            title: "Enterotypes compared".to_string(),
+            grid: true,
+            ..Default::default()
+        },
+    );
+    settings.volcano.label_top = 1;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    {
+        let figure = harness.app.figure();
+        assert!(has(figure, "Enterotypes compared"));
+        assert!(figure.height > height, "the title takes room of its own");
+        assert!(grid_lines(figure) > 2);
+        assert_eq!(figure.regions.len(), all);
+        assert_eq!(texts(figure).len(), names + 2, "a title and a name");
+    }
+    harness.screenshot("volcano_title_grid_names");
+    let mut settings = harness.app.plot_settings().clone();
+    settings.volcano_only_active = true;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    {
+        let figure = harness.app.figure();
+        assert!(
+            figure.regions.len() < all,
+            "{} of {all}",
+            figure.regions.len()
+        );
+        assert!(has(figure, "Enterotypes compared"));
+    }
+
+    // The title is the volcano plot's alone; the scatter plot can leave
+    // out the features that fail the filters too.
+    harness.app.set_plot_kind(PlotKind::Scatter);
+    harness.settle();
+    assert!(!has(harness.app.figure(), "Enterotypes compared"));
+    assert_eq!(grid_lines(harness.app.figure()), 0);
+    let points = harness.app.figure().regions.len();
+    let mut settings = harness.app.plot_settings().clone();
+    settings.scatter_only_active = true;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert!(harness.app.figure().regions.len() < points);
+
+    // Resetting a plot takes its title and grid lines away.
+    let mut settings = harness.app.plot_settings().clone();
+    settings.reset(Mode::TwoGroups, PlotKind::Volcano);
+    assert_eq!(
+        settings.decoration(PlotKind::Volcano),
+        Decoration::default()
+    );
+    assert!(!settings.volcano_only_active);
+    harness.app.set_plot_settings(settings);
+
+    // Heatmap: a second colour bar, of a metadata field.
+    harness.app.set_plot_kind(PlotKind::Heatmap);
+    harness.settle();
+    assert!(!texts(harness.app.figure())
+        .iter()
+        .any(|t| t.starts_with("Gender: ")));
+    let mut settings = harness.app.plot_settings().clone();
+    settings.heatmap_annotation_field = Some("Gender".to_string());
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert!(texts(harness.app.figure())
+        .iter()
+        .any(|t| t.starts_with("Gender: ")));
+    harness.screenshot("heatmap_second_colour_bar");
+
+    // Box plot of two groups: one bracket, with the p-value of the test.
+    harness.app.set_plot_kind(PlotKind::Box);
+    harness.app.select_feature("Bacteroidetes");
+    harness.settle();
+    let plain = texts(harness.app.figure()).len();
+    let mut settings = harness.app.plot_settings().clone();
+    settings.box_plot.show_brackets = true;
+    settings.box_plot.bracket_level = 1.0;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert_eq!(texts(harness.app.figure()).len(), plain + 1);
+
+    // Of several groups: a bracket for each pair the post-hoc test compares.
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Box);
+    harness.app.select_feature("Bacteroidetes");
+    harness.settle();
+    let with_brackets = texts(harness.app.figure()).len();
+    harness.screenshot("box_brackets");
+    let mut settings = harness.app.plot_settings().clone();
+    settings.box_plot.show_brackets = false;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    let without = texts(harness.app.figure()).len();
+    assert!(
+        with_brackets >= without + 3,
+        "{with_brackets} texts with brackets, {without} without"
+    );
+
+    // Co-occurrence: only the features that pass the filters.
+    harness.app.set_p_value_filter(Some(0.01));
+    harness.app.set_plot_kind(PlotKind::CoOccurrence);
+    harness.settle();
+    let cells = harness.app.figure().regions.len();
+    let mut settings = harness.app.plot_settings().clone();
+    settings.co_occurrence_only_active = true;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert!(harness.app.figure().regions.len() < cells);
+
+    // The distances within groups, between them, or both.
+    harness.app.set_plot_kind(PlotKind::DistanceBox);
+    harness.settle();
+    assert!(has(harness.app.figure(), "Between groups"));
+    let both = harness.app.figure().regions.len();
+    let mut settings = harness.app.plot_settings().clone();
+    settings.distance_box_show = DistanceBoxes::Within;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert!(!has(harness.app.figure(), "Between groups"));
+    assert_eq!(harness.app.figure().regions.len(), both - 1);
+    let mut settings = harness.app.plot_settings().clone();
+    settings.distance_box_show = DistanceBoxes::Between;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert_eq!(harness.app.figure().regions.len(), 1);
 }

@@ -502,8 +502,11 @@ RF <- list(
   violated_beyond_the_sample = list("violated", c(5, 3, 1, 1), c(5, 10, 11, 20, 1000)), violated_even = list("violated", rep(200, 50), c(1, 50, 500, 5000, 9999)),
   outlier_dominant = list("outlier", c(5000000, 3, 2, 1, 1, 1, 1), c(1, 100, 10000, 1000000, 5000008)), outlier_two_dominant = list("outlier", c(900000, 850000, 12, 5, 1, 1), c(2, 65, 66, 5000, 800000)))
 for (name in names(RF)) { w <- RF[[name]]
-  case("expected_richness", w[[1]], name, "rarefy(x, sample = depths); sum(1 - prod((N - depth - j) / (N - j), j = 0 .. count - 1))", list(counts = v(w[[2]]), depths = v(w[[3]])),
-       list(richness = v(suppressWarnings(rarefy(w[[2]], w[[3]]))), richness_definition = v(sapply(w[[3]], function(depth) hurlbert(w[[2]], depth)))))
+  case("expected_richness", w[[1]], name, "rarefy(x, sample = depths); sum(1 - prod((N - depth - j) / (N - j), j = 0 .. count - 1)); rarefy(x, depth, se = TRUE)", list(counts = v(w[[2]]), depths = v(w[[3]])),
+       list(richness = v(suppressWarnings(rarefy(w[[2]], w[[3]]))), richness_definition = v(sapply(w[[3]], function(depth) hurlbert(w[[2]], depth))),
+            # The standard error of that number (Heck et al. 1975); nothing is
+            # uncertain when no sequence or every sequence is drawn.
+            richness_se = v(sapply(w[[3]], function(depth) if (depth <= 0 || depth >= sum(w[[2]])) 0 else suppressWarnings(rarefy(w[[2]], depth, se = TRUE))[2, 1]))))
 }
 # Features expected in k of the samples (every choice of k), and the Chao2
 # estimate of how many there are. vegan's specpool uses the classic form of

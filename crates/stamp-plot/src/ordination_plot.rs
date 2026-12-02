@@ -130,6 +130,142 @@ pub struct Options {
     pub show_variables: bool,
     /// Size of the names of the explanatory variables, in points.
     pub variable_font_size: f64,
+    /// What is drawn around the samples of each group.
+    pub group_outline: GroupOutline,
+    /// The share of a group's samples its ellipse is expected to hold, if
+    /// they are spread as a normal distribution: 0.95, say.
+    pub ellipse_coverage: f64,
+    /// Write each sample's name beside its marker.
+    pub label_samples: bool,
+    /// Size of the names of the samples, in points.
+    pub label_font_size: f64,
+    /// Shorten the names of the samples to this many characters.
+    pub truncate_labels: Option<usize>,
+}
+
+/// What is drawn around the samples of each group, in each panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum GroupOutline {
+    #[default]
+    None,
+    /// The ellipse of the group's covariance about its centroid, scaled
+    /// to hold a share of a normal distribution
+    /// ([`Options::ellipse_coverage`]); for groups of three samples or more.
+    Ellipse,
+    /// The convex hull: the smallest outline without dents that holds
+    /// every sample of the group.
+    Hull,
+}
+
+impl GroupOutline {
+    pub const ALL: [GroupOutline; 3] = [
+        GroupOutline::None,
+        GroupOutline::Ellipse,
+        GroupOutline::Hull,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            GroupOutline::None => "None",
+            GroupOutline::Ellipse => "Ellipses",
+            GroupOutline::Hull => "Convex hulls",
+        }
+    }
+}
+
+/// A point of a plot: its x and y.
+pub type Point = (f64, f64);
+
+/// The ellipse of the covariance of `points` about their centroid, scaled
+/// to hold `coverage` of a normal distribution with that covariance: the
+/// points at a squared Mahalanobis distance of the chi-squared quantile
+/// with two degrees of freedom, `-2 ln(1 - coverage)` (as `ordiellipse(kind
+/// = "sd", conf = coverage)` of the R package vegan draws). Returns the
+/// centroid, and the outline as `steps` points; `None` for fewer than
+/// three points, or points on one line.
+pub fn covariance_ellipse(
+    points: &[(f64, f64)],
+    coverage: f64,
+    steps: usize,
+) -> Option<(Point, Vec<Point>)> {
+    let n = points.len() as f64;
+    if points.len() < 3 {
+        return None;
+    }
+    let (mx, my) = (
+        points.iter().map(|p| p.0).sum::<f64>() / n,
+        points.iter().map(|p| p.1).sum::<f64>() / n,
+    );
+    let (mut sxx, mut sxy, mut syy) = (0.0, 0.0, 0.0);
+    for &(x, y) in points {
+        sxx += (x - mx) * (x - mx);
+        sxy += (x - mx) * (y - my);
+        syy += (y - my) * (y - my);
+    }
+    let (sxx, sxy, syy) = (sxx / (n - 1.0), sxy / (n - 1.0), syy / (n - 1.0));
+    // The Cholesky factor of the covariance turns a circle into the
+    // ellipse.
+    let l11 = sxx.sqrt();
+    // Also refuses a variance that is not a number.
+    if l11.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+        return None;
+    }
+    let l21 = sxy / l11;
+    let rest = syy - l21 * l21;
+    if rest.partial_cmp(&(syy * 1e-12)) != Some(std::cmp::Ordering::Greater) {
+        return None;
+    }
+    let l22 = rest.sqrt();
+    let radius = (-2.0 * (1.0 - coverage.clamp(0.01, 0.999)).ln()).sqrt();
+    let outline = (0..steps.max(8))
+        .map(|i| {
+            let (sin, cos) = (std::f64::consts::TAU * i as f64 / steps.max(8) as f64).sin_cos();
+            (
+                mx + radius * l11 * cos,
+                my + radius * (l21 * cos + l22 * sin),
+            )
+        })
+        .collect();
+    Some(((mx, my), outline))
+}
+
+/// The convex hull of `points`, in order around it (Andrew's monotone
+/// chain). Fewer than three different points, or points on one line, give
+/// the points at its ends.
+pub fn convex_hull(points: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut sorted: Vec<(f64, f64)> = points
+        .iter()
+        .copied()
+        .filter(|p| p.0.is_finite() && p.1.is_finite())
+        .collect();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    sorted.dedup();
+    if sorted.len() < 3 {
+        return sorted;
+    }
+    let cross = |o: (f64, f64), a: (f64, f64), b: (f64, f64)| {
+        (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0)
+    };
+    let mut hull: Vec<(f64, f64)> = Vec::new();
+    for pass in 0..2 {
+        let start = hull.len();
+        let points: Box<dyn Iterator<Item = &(f64, f64)>> = if pass == 0 {
+            Box::new(sorted.iter())
+        } else {
+            Box::new(sorted.iter().rev())
+        };
+        for &point in points {
+            while hull.len() >= start + 2
+                && cross(hull[hull.len() - 2], hull[hull.len() - 1], point) <= 0.0
+            {
+                hull.pop();
+            }
+            hull.push(point);
+        }
+        // The last point of each half starts the other.
+        hull.pop();
+    }
+    hull
 }
 
 impl Default for Options {
@@ -153,6 +289,11 @@ impl Default for Options {
             opacity: 1.0,
             show_variables: true,
             variable_font_size: 9.0,
+            group_outline: GroupOutline::None,
+            ellipse_coverage: 0.95,
+            label_samples: false,
+            label_font_size: crate::axes::NOTE_SIZE,
+            truncate_labels: Some(20),
         }
     }
 }
@@ -403,9 +544,42 @@ pub fn plot_ordination(
     } else {
         &Biplot::default()
     };
+    // The samples of each group, for what is drawn around them.
+    let members: Vec<Vec<usize>> = if options.group_outline == GroupOutline::None {
+        Vec::new()
+    } else {
+        (0..data.groups.len())
+            .map(|group| {
+                (0..data.samples.len())
+                    .filter(|&s| data.samples[s].group == group)
+                    .collect()
+            })
+            .collect()
+    };
     let ticks_for = |component: usize| {
         let values = (0..data.samples.len()).map(|s| coordinate(s, component));
-        let (low, high) = values.fold((0.0f64, 0.0f64), |(lo, hi), v| (lo.min(v), hi.max(v)));
+        let (mut low, mut high) =
+            values.fold((0.0f64, 0.0f64), |(lo, hi), v| (lo.min(v), hi.max(v)));
+        // An ellipse reaches, along an axis, the radius of the ellipse
+        // times the group's standard deviation there from its mean,
+        // whatever the other axis of the panel: the axis makes room.
+        if options.group_outline == GroupOutline::Ellipse {
+            let radius = (-2.0 * (1.0 - options.ellipse_coverage.clamp(0.01, 0.999)).ln()).sqrt();
+            for group in members.iter().filter(|m| m.len() >= 3) {
+                let n = group.len() as f64;
+                let mean = group.iter().map(|&s| coordinate(s, component)).sum::<f64>() / n;
+                let sd = (group
+                    .iter()
+                    .map(|&s| (coordinate(s, component) - mean).powi(2))
+                    .sum::<f64>()
+                    / (n - 1.0))
+                    .sqrt();
+                if sd.is_finite() {
+                    low = low.min(mean - radius * sd);
+                    high = high.max(mean + radius * sd);
+                }
+            }
+        }
         let pad = (high - low) * 0.05;
         Ticks::inside(low - pad, high + pad)
     };
@@ -529,10 +703,61 @@ pub fn plot_ordination(
                 dashed,
             );
         }
+        // What surrounds each group, beneath its samples.
+        for (group, members) in members.iter().enumerate() {
+            let color = data.group_color(group);
+            let outline: Vec<(f64, f64)> = match options.group_outline {
+                GroupOutline::None => Vec::new(),
+                GroupOutline::Ellipse => {
+                    let points: Vec<(f64, f64)> = members
+                        .iter()
+                        .map(|&s| (coordinate(s, cx), coordinate(s, cy)))
+                        .collect();
+                    covariance_ellipse(&points, options.ellipse_coverage, 72)
+                        .map(|(_, outline)| {
+                            outline
+                                .into_iter()
+                                .map(|(vx, vy)| (x.map(vx), y.map(vy)))
+                                .collect()
+                        })
+                        .unwrap_or_default()
+                }
+                GroupOutline::Hull => convex_hull(
+                    &members
+                        .iter()
+                        .map(|&s| (x.map(coordinate(s, cx)), y.map(coordinate(s, cy))))
+                        .collect::<Vec<_>>(),
+                ),
+            };
+            match outline.len() {
+                0 | 1 => {}
+                2 => figure.line(&outline, Stroke::solid(color, 1.0)),
+                _ => figure.shapes.push(crate::figure::Shape::Polygon {
+                    points: outline,
+                    fill: Some(color.with_opacity(0.12)),
+                    stroke: Some(Stroke::solid(color, 1.0)),
+                }),
+            }
+        }
         for &index in &order {
             let look = &looks[index];
             let (px, py) = (x.map(coordinate(index, cx)), y.map(coordinate(index, cy)));
             marker_styled(figure, look.shape, px, py, look.area, look.fill, look.edge);
+        }
+        if options.label_samples {
+            let names: Vec<crate::axes::PointLabel> = data
+                .samples
+                .iter()
+                .enumerate()
+                .map(|(index, sample)| crate::axes::PointLabel {
+                    x: x.map(coordinate(index, cx)),
+                    y: y.map(coordinate(index, cy)),
+                    radius: looks[index].area.max(0.0).sqrt() / 2.0,
+                    text: crate::feature_plots::shorten(&sample.name, options.truncate_labels),
+                    color: crate::axes::POINT_LABEL_COLOR,
+                })
+                .collect();
+            crate::axes::point_labels(figure, &frame, &names, options.label_font_size);
         }
         draw_biplot(figure, biplot, &frame, (&x, &y), (cx, cy), options);
         // Tooltips in the order of the samples.
@@ -1359,6 +1584,156 @@ mod tests {
         };
         let texts = texts(&plot(&data, &two_panels()));
         assert!(texts.iter().any(|t| t.contains("22 values but 20 colours")));
+    }
+
+    /// The ellipse against `vegan:::veganCovEllipse(cov(x), colMeans(x),
+    /// sqrt(qchisq(0.95, 2)))` (vegan 2.7.5, R 4.5.3), which `ordiellipse(kind
+    /// = "sd", conf = 0.95)` draws: vegan's points lie on this outline.
+    #[test]
+    fn the_ellipse_of_a_group_is_that_of_vegan() {
+        let points = [(1.0, 2.0), (2.0, 1.0), (4.0, 5.0), (7.0, 4.0), (8.0, 9.0)];
+        let (centre, outline) = covariance_ellipse(&points, 0.95, 72).unwrap();
+        assert!((centre.0 - 4.4).abs() < 1e-12 && (centre.1 - 4.2).abs() < 1e-12);
+        // Squared Mahalanobis distance from the centroid, with cov(x) of R:
+        // variances 9.3 and 9.7, covariance 7.9.
+        let (sxx, sxy, syy) = (9.3, 7.9, 9.7);
+        let distance = |(x, y): (f64, f64)| {
+            let (dx, dy) = (x - 4.4, y - 4.2);
+            (syy * dx * dx - 2.0 * sxy * dx * dy + sxx * dy * dy) / (sxx * syy - sxy * sxy)
+        };
+        // qchisq(0.95, 2)
+        let quantile = 5.99146454710798;
+        assert_eq!(outline.len(), 72);
+        for &point in &outline {
+            assert!((distance(point) - quantile).abs() < 1e-9, "{point:?}");
+        }
+        for vegan in [
+            (10.60880072408869, 11.82346418021016),
+            (10.25965142173085, 6.55577998769362),
+            (1.81266301676762, -1.96751207779870),
+            (-3.05871361771808, -1.96751207779870),
+            (2.37759845513092, 6.55577998769362),
+        ] {
+            assert!((distance(vegan) - quantile).abs() < 1e-9, "{vegan:?}");
+        }
+        // It reaches the radius times the standard deviation along each axis.
+        let right = outline.iter().map(|p| p.0).fold(f64::MIN, f64::max);
+        assert!((right - (4.4 + (quantile * sxx).sqrt())).abs() < 1e-9);
+        // Too few points, or points on a line, have no ellipse.
+        assert!(covariance_ellipse(&points[..2], 0.95, 72).is_none());
+        assert!(covariance_ellipse(&[(0.0, 0.0), (1.0, 1.0), (2.0, 2.0)], 0.95, 72).is_none());
+    }
+
+    #[test]
+    fn convex_hulls() {
+        // A square with a point inside and one on an edge.
+        let hull = convex_hull(&[
+            (0.0, 0.0),
+            (2.0, 2.0),
+            (1.0, 1.0),
+            (2.0, 0.0),
+            (1.0, 0.0),
+            (0.0, 2.0),
+            (0.0, 0.0),
+        ]);
+        assert_eq!(hull, [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)]);
+        assert_eq!(
+            convex_hull(&[(1.0, 1.0), (0.0, 0.0)]),
+            [(0.0, 0.0), (1.0, 1.0)]
+        );
+        assert_eq!(
+            convex_hull(&[(0.0, 0.0), (1.0, 1.0), (2.0, 2.0)]),
+            [(0.0, 0.0), (2.0, 2.0)]
+        );
+        assert!(convex_hull(&[]).is_empty());
+    }
+
+    #[test]
+    fn groups_are_outlined_and_samples_named() {
+        let data = data();
+        let positions = positions(&data);
+        let draw = |options: Options| {
+            plot_ordination(
+                &data,
+                &positions,
+                &[0.5, 0.3, 0.2],
+                &numbered_axes("PC", 3),
+                &[],
+                &Biplot::default(),
+                &options,
+            )
+        };
+        let outlines = |figure: &Figure| -> Vec<(usize, Color)> {
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Polygon {
+                        points,
+                        fill: Some(fill),
+                        stroke: Some(stroke),
+                    } if fill.a < 255 => Some((points.len(), stroke.color)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let plain = draw(Options::default());
+        assert!(outlines(&plain).is_empty());
+        // Group A has three samples and B two: an ellipse for A in each of
+        // the three panels, and none for B.
+        let ellipses = draw(Options {
+            group_outline: GroupOutline::Ellipse,
+            ..Options::default()
+        });
+        assert_eq!(outlines(&ellipses), [(72, data.group_color(0)); 3]);
+        // Every ellipse is inside the figure: the axes made room for it.
+        for shape in &ellipses.shapes {
+            if let Shape::Polygon {
+                points,
+                fill: Some(fill),
+                ..
+            } = shape
+            {
+                if fill.a < 255 {
+                    assert!(points.iter().all(|&(x, y)| x >= 0.0
+                        && x <= ellipses.width
+                        && y >= 0.0
+                        && y <= ellipses.height));
+                }
+            }
+        }
+        // The hull of A is a triangle; that of B a line between its two
+        // samples.
+        let hulls = draw(Options {
+            group_outline: GroupOutline::Hull,
+            ..Options::default()
+        });
+        assert_eq!(outlines(&hulls), [(3, data.group_color(0)); 3]);
+        let lines = |figure: &Figure| {
+            figure
+                .shapes
+                .iter()
+                .filter(|s| matches!(s, Shape::Line { stroke, .. } if stroke.color == data.group_color(1)))
+                .count()
+        };
+        assert_eq!(lines(&hulls), lines(&plain) + 3);
+
+        let named = draw(Options {
+            label_samples: true,
+            truncate_labels: None,
+            ..Options::default()
+        });
+        let names = |figure: &Figure, name: &str| {
+            figure
+                .shapes
+                .iter()
+                .filter(|s| matches!(s, Shape::Text { text, .. } if text == name))
+                .count()
+        };
+        assert_eq!(names(&plain, "a1"), 0);
+        // Once in each panel.
+        assert_eq!(names(&named, "a1"), 3);
+        assert_eq!(names(&named, "b2"), 3);
     }
 
     #[test]

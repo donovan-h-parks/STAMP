@@ -6,7 +6,121 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-02).** Committed and pushed: the plot group "Other analyses"
+**Idle (2026-12-02).** Everything below is DONE, checked (fmt, clippy,
+every test suite, Sphinx) and NOT committed; the Windows package is not
+rebuilt.
+
+- **"All of A and B": the same settings on every plot, and new ones**
+  (the user's answer to the review of Configure plot). DONE in the plot
+  library, the window, the command line, the guide and the records.
+  - *Shared names*: "Marker size" (area, square points; `marker_size`
+    replaces `point_size` in `BoxOptions` and `prevalence_plot::Options`),
+    Opacity, Custom axis limits, Logarithmic axes, Label angle, "Show only
+    active features" (`volcano_only_active`, `scatter_only_active`,
+    `co_occurrence_only_active` in `PlotSettings`;
+    `co_occurrence_plot::Settings.only`), feature names beside points
+    (`axes::point_labels`), Legend position for the composition plot and
+    the map (`composition::Legend`). `DEFAULTS_VERSION` is 4.
+  - *Every plot*: title and grid lines (`PlotSettings.decorations`, a map
+    by plot id of `plots::Decoration`; `axes::with_grid`,
+    `Figure::with_title`; `build()` in plots.rs applies them; CLI
+    `--plot-title`, `--plot-title-font-size`, `--plot-grid`). The assistant
+    sets them through the shared option `decorations`.
+  - *New per plot*: box brackets (`FeatureData.comparisons`,
+    `post_hoc_comparisons` in plots.rs), notches (`feature_plots::notch`),
+    outliers; alpha and distance box options (`DistanceBoxes`,
+    `distance_box_show`); ordination ellipses/hulls and sample names
+    (`GroupOutline`, `--group-outline`); heatmap z-scores, log scale, grey
+    zeros, cap, values, fit to cells, second colour bar
+    (`heatmap::Annotation`, `heatmap_annotation_field`); composition
+    horizontal bars, raw values, palettes; rarefaction line width, log
+    axis, standard error band (`rarefaction::richness_standard_error`),
+    depth line; confidence band of the fitted line
+    (`correlation::FittedLine`); scatter fold lines; p-value histogram
+    uniform line; extended error bar maximum number of features; sorting
+    of the profile bar (`ProfileOrder`) and bar (`BarOrder`) plots;
+    `--volcano-label-top`.
+  - *Reference values*: `least_squares_band` (features.json.gz),
+    `richness_se` (community.json.gz), notches (python_plot.json.gz;
+    `cases_python.py` now writes its gzip files with a fixed time stamp,
+    which it failed to do before).
+  - *Decisions made without asking* (reported to the user): brackets only
+    where groups lie along the axis (one feature, or panels); the
+    rarefaction band, log axis and depth line only for curves against
+    sequences; z-scores ignore the log scale and grey zeros; "Show only
+    active features" not added to the composition, shared features and
+    rank-abundance plots (they describe whole samples); the ANCOM
+    threshold line existed, so it became a switch.
+  - *Guide*: plots.rst has a new section "Settings the plots share" and a
+    paragraph per plot; figures `tg_volcano_names.png` (enterotypes 1
+    against 3, Genera, `--plot-uncorrected-p-values --plot-title ...
+    --plot-grid --volcano-label-top 5 --plot-dpi 110`) and
+    `mg_pcoa_ellipses.png` (coal, `--field Environment --profile-level
+    Genus --unclassified remove --plot-type ordination --group-outline
+    ellipses --plot-dpi 100`). NEW_FEATURES; CHANGES #97;
+    tests/reference/README.md.
+  - *Noticed, not changed*: the test renderer (`headless.rs`, feathering
+    off) can drop a hairline that falls exactly between two rows of pixels
+    (seen for one row of brackets in a screenshot); the figure, the SVG
+    and a real window draw it.
+
+- **Volcano plot y axis**: it reached at least 1 and the significance line
+  (1.30), so large p-values were drawn in the lowest part of the plot. It
+  now reaches only as high as the features (`volcano.rs`); the dashed
+  significance line is drawn only inside the axis. New `volcano::YScale`
+  (-log10, Linear: the p-value itself, largest at the bottom, 0 at the
+  top); "Y-axis scale:" in Configure plot; `--volcano-y-scale`.
+- **p-value histogram inset**: it was left out when no p-value was at or
+  below its x limit (common for corrected p-values); now drawn empty with
+  "No corrected p-value <= 0.05" (`histogram.rs`; CHANGES #95).
+- **Zoom**: starts at 100% and Reset returns to 100% (`DEFAULT_ZOOM`; a
+  remembered 115% becomes 100% once, `ZOOM_VERSION`, `Saved::zoom_version`).
+- **Bar plot "Error bar on average" removed** (`AverageError`, the row in
+  Configure plot, `--bar-error`, its tests and docs; the hunks of 11f992a
+  reversed).
+- **Configure plot: one order of groups, titles on the frame line** (user
+  approved the proposal): Figure size; Values ("Field to plot") and other
+  data groups; arrangement; what is drawn; Colours; Legend position; Font
+  sizes; Other options. Changed panels: extended error bar, post-hoc,
+  ordination (`method_groups` closure of `Dialog::ordination`), map, group
+  heatmap, co-occurrence (Figure split into Figure size, Sorting, Colours),
+  heatmap (Values, Colours), bar (both), box, profile bar, p-value
+  histogram, multiple comparison. `titled_group`, `VALUES` in
+  plot_config.rs. NEW_FEATURES, CHANGES #96. Noticed, not changed: the
+  co-occurrence Features group is wider than the panel (its long "Against
+  (...)" label).
+- **Configure plot vocabulary** (labels only, plot_config.rs): "p-values
+  (corrected)" in the two-sample bar plot; "Dendrogram width/height";
+  "X-axis limit"; "Custom limits" (group "X-axis limits"); "Sort by"
+  (error bar) and "Order" (heatmaps); "Number of features" (composition),
+  "Maximum number of features" (profile bar); "Colour scale" (group
+  heatmap); groups "Histogram", "Inset size", "Inset histogram"; "Show
+  p-values"; "Selected feature against ..." (co-occurrence). A list of
+  proposed new settings was given to the user; none is implemented.
+- **Box plot Configure plot**: Show choices are "Selected feature", "Most
+  significant features", "Features listed below"; Figure size is the top
+  group.
+
+NOT committed, DONE: loading metadata or an example opens Multiple groups
+(was Two groups); default plots: two samples extended error bar, two and
+multiple groups composition bar plot (`PlotKind::available`); loading a
+profile or metadata file brings Profile and groups forward
+(`bring_profile_panel_forward`; not on a session load; `toggle_frame`
+cancels a pending one); `layout::bring_to_front` now opens only the tabs
+holding the frame (egui_tiles `make_active` changed other tabs). Test
+harnesses set Two groups + extended error bar explicitly. Docs:
+quick_start, main_window, example_glacier_streams; CHANGES #94.
+
+NOT committed: the plot selector's groups are in
+the order Feature tests: one feature, all features, other methods;
+Community tests; Exploratory plots (`PlotGroup::ALL`), and the plots in
+each group are alphabetical (`PlotKind::grouped`; the rule putting the
+p-value histogram and multiple comparison plots last is gone, with
+`checks_the_tests`). plots.rst sections reordered to match; main_window.rst,
+NEW_FEATURES. Also NOT committed: the bottom tables are a third less
+tall by default (147 of 780 points, were 220; `LAYOUT_VERSION` 8, so a
+remembered arrangement is reset once). Before that, committed and pushed:
+the plot group "Other analyses"
 is "Feature tests: other methods". Before that, committed and pushed:
 terminology review. Group A
 (panels, group list, parent, undo label, Running/Drawing, log-ratio,

@@ -7,8 +7,9 @@ use stamp_core::stats::results::{
 use stamp_core::{GroupProfile, SampleProfile};
 
 use crate::axes::{
-    group_color, legend, scaled_ticks, x_axis, y_axis, y_axis_width, Frame, LabelRotation,
-    LegendPosition, AXES_COLOR, INCH,
+    group_color, legend, point_labels, scaled_ticks, x_axis, y_axis, y_axis_width, Frame,
+    LabelRotation, LegendPosition, PointLabel, AXES_COLOR, HIGHLIGHT_LABEL_COLOR, INCH, NOTE_SIZE,
+    POINT_LABEL_COLOR,
 };
 use crate::axis::Ticks;
 use crate::extended_error_bar::{SAMPLE1_COLOR, SAMPLE2_COLOR};
@@ -203,6 +204,46 @@ pub struct Options {
     /// p-values below ten to this power are drawn at it, and shown as a
     /// bound.
     pub min_p_value_exponent: i32,
+    /// How the p-values are drawn up the y axis.
+    pub y_scale: YScale,
+    /// Opacity of the markers, from 0 to 1.
+    pub opacity: f64,
+    /// Limits of the effect-size axis and of the y axis (in what it shows:
+    /// -log10 of the p-value, or the p-value); `None` fits them to the
+    /// features. Features outside the limits are not drawn.
+    pub x_limits: Option<(f64, f64)>,
+    pub y_limits: Option<(f64, f64)>,
+    /// Name highlighted features beside their points.
+    pub label_highlighted: bool,
+    /// Name this many of the most significant features beside their points.
+    pub label_top: usize,
+    /// Size of the names, in points, and the length they are shortened to.
+    pub label_font_size: f64,
+    pub truncate_labels: Option<usize>,
+}
+
+/// The scale of the y axis of the volcano plot. Either way the most
+/// significant features are at the top.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum YScale {
+    /// -log10 of the p-value, from zero (p = 1) upwards: the usual volcano
+    /// plot, which spreads out the smallest p-values.
+    #[default]
+    NegLog10,
+    /// The p-value itself, from the largest at the bottom to zero at the
+    /// top.
+    Linear,
+}
+
+impl YScale {
+    pub const ALL: [YScale; 2] = [YScale::NegLog10, YScale::Linear];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            YScale::NegLog10 => "\u{2212}log10",
+            YScale::Linear => "Linear",
+        }
+    }
 }
 
 impl Default for Options {
@@ -217,6 +258,14 @@ impl Default for Options {
             legend: LegendPosition::Best,
             highlighted: Vec::new(),
             min_p_value_exponent: -15,
+            y_scale: YScale::NegLog10,
+            opacity: 1.0,
+            x_limits: None,
+            y_limits: None,
+            label_highlighted: true,
+            label_top: 0,
+            label_font_size: NOTE_SIZE,
+            truncate_labels: Some(40),
         }
     }
 }
@@ -238,8 +287,16 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             point.p_value
         }
     };
-    // Height of a feature: -log10 of its p-value, which cannot be zero.
-    let height_of = |p: f64| -p.max(floor).log10();
+    // Height of a feature: -log10 of its p-value, which cannot be zero, or
+    // the p-value itself on a linear scale (whose axis runs downwards).
+    let linear = options.y_scale == YScale::Linear;
+    let height_of = |p: f64| {
+        if linear {
+            p.clamp(0.0, 1.0)
+        } else {
+            -p.max(floor).log10()
+        }
+    };
     let points: Vec<&Point> = data
         .points
         .iter()
@@ -259,7 +316,10 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
             (lo.min(v), hi.max(v))
         });
-    let x_ticks = if data.sides.is_some() {
+    let chosen = |limits: Option<(f64, f64)>| limits.filter(|(low, high)| high > low);
+    let x_ticks = if let Some((low, high)) = chosen(options.x_limits) {
+        Ticks::inside(low, high)
+    } else if data.sides.is_some() {
         let reach = (high - data.no_effect)
             .abs()
             .max((low - data.no_effect).abs())
@@ -270,12 +330,20 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     } else {
         Ticks::covering(low.min(data.no_effect), high.max(data.no_effect))
     };
+    // The y axis reaches as far as the features do, and no further: the
+    // significance level is not stretched to (a line above the axis would
+    // only squeeze every feature against its bottom), nor is a minimum
+    // height (it did both before, so p-values that are all large were
+    // drawn in the lowest part of the plot).
     let tallest = points
         .iter()
         .map(|p| height_of(p_of(p)))
-        .chain(options.significance.map(height_of))
-        .fold(1.0, f64::max);
-    let y_ticks = Ticks::covering(0.0, tallest * 1.05);
+        .fold(0.0, f64::max);
+    let reach = if tallest > 0.0 { tallest * 1.05 } else { 0.1 };
+    let y_ticks = match chosen(options.y_limits) {
+        Some((low, high)) => Ticks::inside(low.max(0.0), high),
+        None => Ticks::covering(0.0, if linear { reach.min(1.0) } else { reach }),
+    };
 
     let mut figure = Figure::with_size_inches(options.width, options.height);
     let padding = 0.2 * INCH;
@@ -290,14 +358,24 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     }
     let (x, y) = (
         frame.x_scale(x_ticks.min, x_ticks.max),
-        frame.y_scale(y_ticks.min, y_ticks.max),
+        // A linear axis of p-values runs downwards, so that the smallest
+        // p-values are at the top as on the -log10 axis.
+        if linear {
+            frame.y_scale(y_ticks.max, y_ticks.min)
+        } else {
+            frame.y_scale(y_ticks.min, y_ticks.max)
+        },
     );
 
     // The thresholds, drawn first so that the points lie on top of them.
     let dashed = Stroke::dashed(AXES_COLOR, 1.0, 5.0, 4.0);
+    // The significance level, if it is within the axis.
     if let Some(level) = options.significance {
-        let at = y.map(height_of(level));
-        figure.line(&[(frame.left, at), (frame.right, at)], dashed);
+        let height = height_of(level);
+        if (y_ticks.min..=y_ticks.max).contains(&height) {
+            let at = y.map(height);
+            figure.line(&[(frame.left, at), (frame.right, at)], dashed);
+        }
     }
     let effect_lines: Vec<f64> = match (options.min_effect, data.sides.is_some()) {
         (Some(minimum), true) => vec![data.no_effect - minimum, data.no_effect + minimum],
@@ -331,6 +409,24 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     // on top where they crowd together.
     let mut ordered = points.clone();
     ordered.sort_by_key(|p| significant(p));
+    // Features outside chosen limits are left out.
+    let inside = |point: &Point| {
+        (x_ticks.min..=x_ticks.max).contains(&point.effect_size)
+            && (y_ticks.min..=y_ticks.max).contains(&height_of(p_of(point)))
+    };
+    ordered.retain(|p| inside(p));
+    // The most significant features, which are named: the smallest
+    // p-values first, the larger effect first among equal ones.
+    let mut top: Vec<&Point> = ordered.iter().copied().filter(|p| significant(p)).collect();
+    top.sort_by(|a, b| {
+        p_of(a).total_cmp(&p_of(b)).then(
+            (b.effect_size - data.no_effect)
+                .abs()
+                .total_cmp(&(a.effect_size - data.no_effect).abs()),
+        )
+    });
+    top.truncate(options.label_top);
+    let mut labels: Vec<PointLabel> = Vec::new();
     for point in ordered {
         let color = if !significant(point) {
             MUTED
@@ -346,13 +442,33 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 None => UNDIRECTED,
             }
         };
-        let edge = if options.highlighted.contains(&point.feature) {
+        let highlighted = options.highlighted.contains(&point.feature);
+        let edge = if highlighted {
             Stroke::solid(Color::RED, 2.0)
         } else {
-            Stroke::solid(Color::BLACK, 0.5)
+            Stroke::solid(Color::BLACK.with_opacity(options.opacity), 0.5)
         };
         let (cx, cy) = (x.map(point.effect_size), y.map(height_of(p_of(point))));
-        figure.circle(cx, cy, radius, Some(color), Some(edge));
+        let fill = if highlighted {
+            color
+        } else {
+            color.with_opacity(options.opacity)
+        };
+        figure.circle(cx, cy, radius, Some(fill), Some(edge));
+        let named_as_highlighted = highlighted && options.label_highlighted;
+        if named_as_highlighted || top.iter().any(|p| std::ptr::eq(*p, point)) {
+            labels.push(PointLabel {
+                x: cx,
+                y: cy,
+                radius,
+                text: crate::feature_plots::shorten(&point.feature, options.truncate_labels),
+                color: if named_as_highlighted {
+                    HIGHLIGHT_LABEL_COLOR
+                } else {
+                    POINT_LABEL_COLOR
+                },
+            });
+        }
         figure.region(
             cx - radius - 1.0,
             cy - radius - 1.0,
@@ -380,6 +496,8 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         );
     }
 
+    point_labels(&mut figure, &frame, &labels, options.label_font_size);
+
     x_axis(
         &mut figure,
         &frame,
@@ -392,7 +510,11 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         &mut figure,
         &frame,
         &scaled_ticks(&y_ticks, &y),
-        Some(&format!("\u{2212}log10({p_name})")),
+        Some(&if linear {
+            p_name.to_string()
+        } else {
+            format!("\u{2212}log10({p_name})")
+        }),
         AXES_COLOR,
     );
     if let Some(sides) = &data.sides {
@@ -652,5 +774,160 @@ mod tests {
             ..data()
         };
         assert_eq!(plot(&empty, &Options::default()).shapes.len(), 1);
+    }
+
+    /// Large p-values only: the axis reaches as high as they do, not to
+    /// the significance level or to 1, so they are not squeezed against
+    /// its bottom; the line of the level, above the axis, is left out.
+    #[test]
+    fn the_y_axis_reaches_only_as_high_as_the_features() {
+        let large = Data {
+            points: vec![
+                point("a", 1.0, 0.6, 0.6),
+                point("b", -1.0, 0.9, 0.9),
+                point("c", 0.5, 1.0, 1.0),
+            ],
+            ..data()
+        };
+        let figure = plot(&large, &Options::default());
+        let (_, top) = position(&figure, "a");
+        let (_, bottom) = position(&figure, "c");
+        // -log10(0.6) = 0.22 is the top of the features; the axis ends just
+        // above it, so "a" is high in the plot and "c" (p = 1) at its foot.
+        assert!(top < figure.height * 0.25, "{top} of {}", figure.height);
+        assert!(bottom > figure.height * 0.7);
+        let horizontal_dashed = figure.shapes.iter().any(|s| {
+            matches!(s, Shape::Line { points, stroke, .. }
+                if stroke.dash.is_some() && points[0].1 == points[1].1)
+        });
+        assert!(!horizontal_dashed, "the 0.05 line is above the axis");
+
+        // With features beyond it, the level is drawn.
+        let figure = plot(&data(), &Options::default());
+        assert!(figure.shapes.iter().any(|s| {
+            matches!(s, Shape::Line { points, stroke, .. }
+                if stroke.dash.is_some() && points[0].1 == points[1].1)
+        }));
+    }
+
+    fn texts(figure: &Figure) -> Vec<String> {
+        figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The most significant features, and highlighted ones, are named.
+    #[test]
+    fn features_are_named() {
+        let named = |options: &Options| -> Vec<String> {
+            let all = texts(&plot(&data(), options));
+            ["up", "down", "small", "unsure", "certain"]
+                .into_iter()
+                .filter(|name| all.iter().any(|t| t == name))
+                .map(str::to_string)
+                .collect()
+        };
+        assert!(named(&Options::default()).is_empty());
+        // The two smallest corrected p-values: "certain" (0) and "up".
+        let top = Options {
+            label_top: 2,
+            ..Options::default()
+        };
+        assert_eq!(named(&top), ["up", "certain"]);
+        // Only significant features are named, however many are asked for.
+        let all = Options {
+            label_top: 10,
+            ..Options::default()
+        };
+        assert_eq!(named(&all), ["up", "down", "small", "certain"]);
+        // A highlighted feature is named unless that is switched off.
+        let highlighted = Options {
+            highlighted: vec!["unsure".to_string()],
+            ..Options::default()
+        };
+        assert_eq!(named(&highlighted), ["unsure"]);
+        let unnamed = Options {
+            label_highlighted: false,
+            ..highlighted
+        };
+        assert!(named(&unnamed).is_empty());
+        // Long names are shortened.
+        let mut long = data();
+        long.points[0].feature = "a very long name of a feature".to_string();
+        let short = Options {
+            label_top: 5,
+            truncate_labels: Some(10),
+            ..Options::default()
+        };
+        assert!(texts(&plot(&long, &short))
+            .iter()
+            .any(|t| t == "a very lon..."));
+    }
+
+    /// Chosen limits set the axes, and leave out what lies beyond them;
+    /// the markers can be see-through.
+    #[test]
+    fn limits_and_opacity() {
+        let limited = Options {
+            x_limits: Some((0.0, 5.0)),
+            y_limits: Some((0.0, 2.5)),
+            ..Options::default()
+        };
+        let figure = plot(&data(), &limited);
+        // "down" (-3) is left of the axis; "up" (-log10 0.001 = 3) and
+        // "certain" (p = 0) are above it.
+        let drawn: Vec<&str> = figure.regions.iter().map(|r| r.item.as_str()).collect();
+        assert_eq!(drawn.len(), 2);
+        assert!(drawn.contains(&"small") && drawn.contains(&"unsure"));
+        let all = texts(&figure);
+        assert!(all.iter().any(|t| t == "5") && !all.iter().any(|t| t == "\u{2212}4"));
+        // Limits the wrong way round are ignored.
+        let wrong = Options {
+            x_limits: Some((5.0, 0.0)),
+            ..Options::default()
+        };
+        assert_eq!(plot(&data(), &wrong), plot(&data(), &Options::default()));
+
+        let faint = Options {
+            opacity: 0.5,
+            highlighted: vec!["up".to_string()],
+            ..Options::default()
+        };
+        let figure = plot(&data(), &faint);
+        assert_eq!(colour_of(&figure, "down").a, 128);
+        // A highlighted feature stays solid.
+        assert_eq!(colour_of(&figure, "up").a, 255);
+    }
+
+    /// On the linear scale the p-values themselves are drawn, the smallest
+    /// at the top, and the axis is named for them.
+    #[test]
+    fn the_y_axis_can_be_linear() {
+        let options = Options {
+            y_scale: YScale::Linear,
+            ..Options::default()
+        };
+        let figure = plot(&data(), &options);
+        let height = |name| position(&figure, name).1;
+        // Corrected p-values: certain 0, up 0.001, small 0.004, down 0.01,
+        // unsure 0.2; the largest is at the bottom, and equal steps of p are
+        // equal distances.
+        assert!(height("certain") < height("up"));
+        assert!(height("down") < height("unsure"));
+        let per_p = (height("unsure") - height("certain")) / 0.2;
+        assert!((height("down") - height("certain") - 0.01 * per_p).abs() < 0.5);
+        assert!(figure
+            .shapes
+            .iter()
+            .any(|s| matches!(s, Shape::Text { text, .. } if text == "Corrected p-value")));
+        assert!(!figure
+            .shapes
+            .iter()
+            .any(|s| matches!(s, Shape::Text { text, .. } if text.contains("log10"))));
     }
 }

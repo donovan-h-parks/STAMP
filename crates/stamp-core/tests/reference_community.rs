@@ -39,7 +39,9 @@ use stamp_core::stats::diversity::{
 };
 use stamp_core::stats::pca::pca;
 use stamp_core::stats::permanova::{permanova_model, Term};
-use stamp_core::stats::rarefaction::{accumulation, chao1, chao2, expected_richness};
+use stamp_core::stats::rarefaction::{
+    accumulation, chao1, chao2, expected_richness, richness_standard_error,
+};
 use stamp_core::stats::results::{Control, Step};
 use stamp_core::stats::rng_from_seed;
 use stamp_core::{ProfileTree, Unclassified};
@@ -1387,6 +1389,26 @@ fn rarefaction() {
             &ours,
             &vegan,
             Tol::new(1e-9, 1e-12),
+        );
+        // The standard error of that number, from vegan's rarefy(se =
+        // TRUE), compared as its square, the variance. The variance is a
+        // sum of small differences of probabilities, which vegan takes
+        // through log-factorials: the two agree to six digits or so where
+        // one feature dominates millions of sequences, and far more
+        // closely elsewhere. Where nothing varies (one sequence drawn,
+        // which is always one feature; a sample of singletons, every one
+        // of which is a new feature) the sum is zero but for rounding of
+        // the order of 1e-13 in either program, which a square root
+        // would turn into 1e-7; hence the absolute tolerance of 1e-11 on
+        // the variance.
+        let square = |values: &[f64]| -> Vec<f64> { values.iter().map(|v| v * v).collect() };
+        let error = richness_standard_error(&counts, counts.iter().sum(), &depths);
+        suite.close_all(
+            case,
+            "variance of the expected features (rarefy, se squared)",
+            &square(&error),
+            &square(&case.expected_vec("richness_se")),
+            Tol::new(1e-6, 1e-11),
         );
     });
     suite.each("accumulation", |suite, case| {

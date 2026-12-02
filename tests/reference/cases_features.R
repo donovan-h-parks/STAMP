@@ -234,6 +234,14 @@ for (name in names(C)) { g <- C[[name]]; x <- g[[2]]; y <- g[[3]]; input <- list
   case("spearman", g[[1]], name, "cor.test(x, y, method = 'spearman', exact = FALSE) (the t approximation); cor.test(x, y, method = 'spearman') for R's own choice", input,
        { r <- cor.test(x, y, method = "spearman", exact = FALSE); list(rho = num(r$estimate), p = r$p.value, p_default = suppressWarnings(cor.test(x, y, method = "spearman")$p.value)) })
   case("least_squares", g[[1]], name, "coef(lm(y ~ x))", input, { r <- coef(lm(y ~ x)); list(intercept = num(r[1]), slope = num(r[2])) })
+  # The confidence band of the fitted line (the correlation scatter plots
+  # shade it): at the smallest x, the mean of x, and beyond the largest.
+  at <- c(min(x), mean(x), max(x) + (max(x) - min(x)) / 4)
+  case("least_squares_band", g[[1]], name, "predict(lm(y ~ x), data.frame(x = at), interval = 'confidence', level = 0.95) (and level = 0.8)",
+       c(input, list(at = v(at))), { m <- lm(y ~ x)
+         p95 <- suppressWarnings(predict(m, data.frame(x = at), interval = "confidence", level = 0.95))
+         p80 <- suppressWarnings(predict(m, data.frame(x = at), interval = "confidence", level = 0.8))
+         list(lower_95 = v(p95[, "lwr"]), upper_95 = v(p95[, "upr"]), lower_80 = v(p80[, "lwr"]), upper_80 = v(p80[, "upr"])) })
 }
 
 # ---------------------------------------------------------------- two samples

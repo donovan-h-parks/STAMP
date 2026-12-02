@@ -82,9 +82,14 @@ def write_cases(path, packages, extra=None):
     source.update(extra or {})
     doc = {"generated_by": "tests/reference/cases_python.py", "source": source, "cases": _cases}
     # Compressed, as the R scripts write theirs; the tests read the .json.gz.
-    with __import__("gzip").open(path + ".gz", "wt", mtime=0) as out:
-        json.dump(doc, out, indent=1, allow_nan=False)
-        out.write("\n")
+    # No time stamp, so that unchanged values give an unchanged file.
+    import gzip
+    import io
+
+    with gzip.GzipFile(path + ".gz", "wb", mtime=0) as packed:
+        with io.TextIOWrapper(packed, encoding="utf-8", newline="\n") as out:
+            json.dump(doc, out, indent=1, allow_nan=False)
+            out.write("\n")
     print(len(_cases), "cases written to", path + ".gz")
     _cases = []
 
@@ -776,8 +781,12 @@ def box_cases():
     for category, name, values in plot_value_sets():
         def compute():
             s = cbook.boxplot_stats(values)[0]
+            # cilo and cihi are the ends of the notch: the median give or take
+            # 1.57 interquartile ranges over the square root of the number of
+            # values (McGill, Tukey and Larsen 1978).
             return {"q1": s["q1"], "median": s["med"], "q3": s["q3"], "whisker_low": s["whislo"],
-                    "whisker_high": s["whishi"], "outliers": np.sort(s["fliers"])}
+                    "whisker_high": s["whishi"], "outliers": np.sort(s["fliers"]),
+                    "notch_low": s["cilo"], "notch_high": s["cihi"]}
 
         case("box_stats", category, name, "matplotlib.cbook.boxplot_stats(values)[0] (whis=1.5)", {"values": values}, compute)
 

@@ -57,6 +57,20 @@ pub struct FeatureData {
     /// belongs with sample `i` of the second (as in the profile of a paired
     /// test). Set by the caller.
     pub paired: bool,
+    /// p-values of pairs of the groups, which the box plot can draw as
+    /// brackets above their boxes. Set by the caller.
+    pub comparisons: Vec<PairComparison>,
+}
+
+/// The p-value of a comparison of two groups of a [`FeatureData`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct PairComparison {
+    /// Indices of the two groups.
+    pub first: usize,
+    pub second: usize,
+    pub p_value: f64,
+    /// The p-value as it is written.
+    pub text: String,
 }
 
 impl FeatureData {
@@ -107,6 +121,7 @@ impl FeatureData {
             p_value_kind: None,
             value_label: None,
             paired: false,
+            comparisons: Vec::new(),
         })
     }
 
@@ -142,6 +157,7 @@ impl FeatureData {
             p_value_kind: None,
             value_label: None,
             paired: false,
+            comparisons: Vec::new(),
         })
     }
 
@@ -157,58 +173,6 @@ impl FeatureData {
     }
 }
 
-/// What the error bar on the average of a group spans, either side of the
-/// average.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub enum AverageError {
-    /// No error bar.
-    #[default]
-    None,
-    /// The standard deviation of the group's samples: how much they vary.
-    StdDev,
-    /// The standard error of the mean: how well the average is known.
-    StdError,
-    /// The 95% confidence interval of the mean (Student's t).
-    Ci95,
-}
-
-impl AverageError {
-    pub const ALL: [AverageError; 4] = [
-        AverageError::None,
-        AverageError::StdDev,
-        AverageError::StdError,
-        AverageError::Ci95,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            AverageError::None => "None",
-            AverageError::StdDev => "Standard deviation",
-            AverageError::StdError => "Standard error of the mean",
-            AverageError::Ci95 => "95% confidence interval",
-        }
-    }
-
-    /// How far the bar reaches either side of the mean of `values`; none
-    /// for fewer than two values, which have no spread.
-    pub fn half_width(self, values: &[f64]) -> Option<f64> {
-        let n = values.len() as f64;
-        if self == AverageError::None || values.len() < 2 {
-            return None;
-        }
-        let mean = values.iter().sum::<f64>() / n;
-        let variance = values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0);
-        let std_dev = variance.sqrt();
-        let std_error = std_dev / n.sqrt();
-        Some(match self {
-            AverageError::None => return None,
-            AverageError::StdDev => std_dev,
-            AverageError::StdError => std_error,
-            AverageError::Ci95 => stamp_core::stats::dist::t_isf(0.025, n - 1.0) * std_error,
-        })
-    }
-}
-
 /// Appearance of the bar plot. Lengths are in inches.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -218,9 +182,6 @@ pub struct BarOptions {
     pub height: f64,
     /// Draw a line at the mean of each group.
     pub show_averages: bool,
-    /// The error bar drawn on each group's average, when averages are
-    /// shown.
-    pub average_error: AverageError,
     pub show_p_value: bool,
     pub legend: LegendPosition,
     pub truncate_labels: Option<usize>,
@@ -235,6 +196,47 @@ pub struct BarOptions {
     /// Width of each bar, as a percentage of the column given to its
     /// sample; the rest is the space between bars.
     pub bar_width_percent: f64,
+    /// Limits of the value axis; `None` fits it to the values. Bars end
+    /// at the limits.
+    pub value_limits: Option<(f64, f64)>,
+    /// Angle of the names beneath the bars, in degrees from level (0) to
+    /// upright (90); `None` writes sample names upright and group names
+    /// level where they fit.
+    pub label_angle: Option<f64>,
+    /// The order of the samples within each group.
+    pub sample_order: BarOrder,
+}
+
+/// The order of the bars of a group in the bar plot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum BarOrder {
+    /// As in the profile.
+    #[default]
+    AsGiven,
+    /// The largest value first.
+    Descending,
+    /// The smallest value first.
+    Ascending,
+    /// By the name of the sample.
+    Name,
+}
+
+impl BarOrder {
+    pub const ALL: [BarOrder; 4] = [
+        BarOrder::AsGiven,
+        BarOrder::Descending,
+        BarOrder::Ascending,
+        BarOrder::Name,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            BarOrder::AsGiven => "As in the profile",
+            BarOrder::Descending => "Largest value first",
+            BarOrder::Ascending => "Smallest value first",
+            BarOrder::Name => "Sample name",
+        }
+    }
 }
 
 impl Default for BarOptions {
@@ -243,7 +245,6 @@ impl Default for BarOptions {
             column_width: 0.2,
             height: 6.0,
             show_averages: true,
-            average_error: AverageError::None,
             show_p_value: true,
             legend: LegendPosition::None,
             truncate_labels: Some(50),
@@ -251,6 +252,9 @@ impl Default for BarOptions {
             log_scale: false,
             labels: Labels::Samples,
             bar_width_percent: 45.0,
+            value_limits: None,
+            label_angle: None,
+            sample_order: BarOrder::AsGiven,
         }
     }
 }
@@ -270,6 +274,29 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
     if data.is_empty() {
         return Figure::message(NOTHING);
     }
+    // The samples of each group in the order asked for.
+    let sorted;
+    let data = if options.sample_order == BarOrder::AsGiven {
+        data
+    } else {
+        let mut copy = data.clone();
+        for group in &mut copy.groups {
+            let mut order: Vec<usize> = (0..group.values.len().min(group.samples.len())).collect();
+            match options.sample_order {
+                BarOrder::Descending => {
+                    order.sort_by(|&a, &b| group.values[b].total_cmp(&group.values[a]))
+                }
+                BarOrder::Ascending => {
+                    order.sort_by(|&a, &b| group.values[a].total_cmp(&group.values[b]))
+                }
+                _ => order.sort_by_key(|&i| group.samples[i].to_lowercase()),
+            }
+            group.samples = order.iter().map(|&i| group.samples[i].clone()).collect();
+            group.values = order.iter().map(|&i| group.values[i]).collect();
+        }
+        sorted = copy;
+        &sorted
+    };
     let sample_labels: Vec<String> = data
         .groups
         .iter()
@@ -281,37 +308,18 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
         .collect();
     let num_samples = sample_labels.len() as f64;
 
-    // The mean of each group and how far its error bar reaches either
-    // side, where one is drawn.
-    let errors: Vec<Option<(f64, f64)>> = data
-        .groups
-        .iter()
-        .map(|g| {
-            let shown = options.show_averages && !g.values.is_empty();
-            let half = options
-                .average_error
-                .half_width(&g.values)
-                .filter(|_| shown)?;
-            let mean = g.values.iter().sum::<f64>() / g.values.len() as f64;
-            Some((mean, half))
-        })
-        .collect();
-    // The axis reaches the top of the highest error bar.
-    let error_tops = errors.iter().flatten().map(|(mean, half)| mean + half);
-    let axis = if options.log_scale {
-        crate::multi_box::ValueAxis::new(
-            data.groups
-                .iter()
-                .flat_map(|g| g.values.iter().copied())
-                .chain(error_tops.clone()),
-            true,
+    let limited = options.value_limits.filter(|(low, high)| high > low);
+    let axis = if options.log_scale || limited.is_some() {
+        crate::multi_box::ValueAxis::with_limits(
+            data.groups.iter().flat_map(|g| g.values.iter().copied()),
+            options.log_scale,
+            limited,
         )
     } else {
         None
     };
     let axis = axis.unwrap_or_else(|| {
-        let highest = error_tops.clone().fold(data.max_value(), f64::max);
-        let ticks = Ticks::covering(0.0, highest.max(f64::MIN_POSITIVE));
+        let ticks = Ticks::covering(0.0, data.max_value().max(f64::MIN_POSITIVE));
         crate::multi_box::ValueAxis {
             min: ticks.min,
             max: ticks.max,
@@ -344,7 +352,13 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
             })
             .collect()
     };
-    let group_angle = if data
+    let chosen_angle = options
+        .label_angle
+        .filter(|a| a.is_finite())
+        .map(|a| a.clamp(0.0, 90.0));
+    let group_angle = if let Some(angle) = chosen_angle {
+        angle
+    } else if data
         .groups
         .iter()
         .zip(&group_names)
@@ -354,10 +368,15 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
     } else {
         GROUP_LABEL_ANGLE
     };
+    // Sample names are upright unless an angle is chosen.
+    let sample_angle = chosen_angle.filter(|&a| a < 90.0);
     let label_height = match options.labels {
         Labels::Samples => sample_labels
             .iter()
-            .map(|l| text::width(l, fonts().tick))
+            .map(|l| match sample_angle {
+                Some(angle) => name_height(l, angle, fonts().tick),
+                None => text::width(l, fonts().tick),
+            })
             .fold(0.0, f64::max),
         Labels::Groups => group_names
             .iter()
@@ -401,35 +420,25 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
     let outline = Stroke::solid(Color::BLACK, 1.0);
     let mut x_ticks = Vec::new();
     let mut column_index = 0usize;
-    // The error bars are drawn over the bars, once those are down.
-    let mut error_bars: Vec<(f64, f64, f64)> = Vec::new();
-    for (group, error) in data.groups.iter().zip(&errors) {
+    for group in &data.groups {
         let group_left = frame.left + column * column_index as f64;
-        if let Some((mean, half)) = error {
-            let middle = group_left + column * group.values.len() as f64 / 2.0;
-            // A bar cannot go below zero, nor below a logarithmic axis.
-            let low = mean - half;
-            let bottom = if low <= 0.0 || (axis.log && low < axis.min) {
-                frame.bottom
-            } else {
-                y.map(axis.coord(low))
-            };
-            error_bars.push((middle, y.map(axis.coord(mean + half)), bottom));
-        }
         if options.show_averages {
             let mean = group.values.iter().sum::<f64>() / group.values.len() as f64;
             let right = group_left + column * group.values.len() as f64;
-            let at = y.map(axis.coord(mean));
-            figure.line(
-                &[(group_left, at), (right, at)],
-                Stroke::solid(group.color, 1.0),
-            );
+            // A mean beyond chosen limits is not drawn.
+            if axis.contains(mean) {
+                let at = y.map(axis.coord(mean));
+                figure.line(
+                    &[(group_left, at), (right, at)],
+                    Stroke::solid(group.color, 1.0),
+                );
+            }
         }
         for (sample, &value) in group.samples.iter().zip(&group.values) {
             let x = frame.left + column * column_index as f64 + (column - bar_width) / 2.0;
             // On a logarithmic axis a sample without the feature has no bar.
             if !(axis.log && value <= 0.0) {
-                let top = y.map(axis.coord(value.max(0.0)));
+                let top = y.map(axis.clamped(value.max(0.0)));
                 figure.rect(
                     x,
                     top,
@@ -458,24 +467,38 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
             column_index += 1;
         }
     }
-    let cap = (bar_width / 2.0).clamp(2.0, 5.0);
-    for (x, top, bottom) in error_bars {
-        let stroke = Stroke::solid(Color::BLACK, 1.0);
-        figure.line(&[(x, top), (x, bottom)], stroke);
-        figure.line(&[(x - cap, top), (x + cap, top)], stroke);
-        if bottom < frame.bottom {
-            figure.line(&[(x - cap, bottom), (x + cap, bottom)], stroke);
+
+    match sample_angle {
+        // Names at an angle are written here; the axis draws its line.
+        Some(angle) => {
+            x_axis(
+                &mut figure,
+                &frame,
+                &[],
+                None,
+                LabelRotation::Vertical,
+                AXES_COLOR,
+            );
+            for (centre, name) in &x_ticks {
+                figure.text(
+                    *centre,
+                    frame.bottom + axes::TICK_PAD,
+                    name.clone(),
+                    slanted(angle),
+                );
+            }
+        }
+        None => {
+            x_axis(
+                &mut figure,
+                &frame,
+                &x_ticks,
+                None,
+                LabelRotation::Vertical,
+                AXES_COLOR,
+            );
         }
     }
-
-    x_axis(
-        &mut figure,
-        &frame,
-        &x_ticks,
-        None,
-        LabelRotation::Vertical,
-        AXES_COLOR,
-    );
     y_axis(
         &mut figure,
         &frame,
@@ -595,8 +618,9 @@ pub struct BoxOptions {
     /// Draw every sample as a small, semi-transparent point spread across
     /// its box (which replaces the crosses of samples beyond the whiskers).
     pub show_points: bool,
-    /// Diameter of those points, in points.
-    pub point_size: f64,
+    /// Area of those points, in square points, as of the markers of other
+    /// plots.
+    pub marker_size: f64,
     /// Write the number of samples of each group after its name.
     pub show_counts: bool,
     /// Boxes lying along a horizontal value axis.
@@ -611,6 +635,21 @@ pub struct BoxOptions {
     /// the group in which the value is higher. Several features are then
     /// drawn one panel each.
     pub show_pairs: bool,
+    /// Limits of the value axis; `None` fits it to the values. What lies
+    /// beyond the limits is cut off at them, and samples there are not
+    /// drawn.
+    pub value_limits: Option<(f64, f64)>,
+    /// Draw the samples beyond the whiskers of a box (as crosses).
+    pub show_outliers: bool,
+    /// Notch each box about its median ([`notch`]): roughly, two groups
+    /// whose notches do not overlap have different medians.
+    pub notches: bool,
+    /// Draw brackets, each with its p-value, above pairs of groups whose
+    /// p-value ([`FeatureData::comparisons`]) is at or below
+    /// `bracket_level` (1 for every pair). Only where the groups lie along
+    /// the category axis: one feature, or one panel per feature.
+    pub show_brackets: bool,
+    pub bracket_level: f64,
 }
 
 impl Default for BoxOptions {
@@ -625,15 +664,31 @@ impl Default for BoxOptions {
             title_font_size: TITLE_SIZE,
             log_scale: false,
             show_points: false,
-            point_size: 2.5,
+            marker_size: 6.0,
             show_counts: false,
             horizontal: false,
             layout: BoxLayout::Grouped,
             shared_axis: true,
             group_order: GroupOrder::AsGiven,
             show_pairs: false,
+            value_limits: None,
+            show_outliers: true,
+            notches: false,
+            show_brackets: false,
+            bracket_level: 0.05,
         }
     }
+}
+
+/// The notch of a box: the median give or take 1.57 times the
+/// interquartile range over the square root of the number of values
+/// (McGill, Tukey and Larsen 1978, as Matplotlib and R draw it). `None`
+/// without any finite value.
+pub fn notch(values: &[f64]) -> Option<(f64, f64)> {
+    let stats = box_stats(values)?;
+    let n = values.iter().filter(|v| v.is_finite()).count() as f64;
+    let half = 1.57 * (stats.q3 - stats.q1) / n.sqrt();
+    Some((stats.median - half, stats.median + half))
 }
 
 /// Five-number summary of a group, with the points beyond the whiskers.
@@ -740,70 +795,8 @@ mod tests {
             p_value_kind: None,
             value_label: None,
             paired: false,
+            comparisons: Vec::new(),
         }
-    }
-
-    /// The error bar on a group's average, against R: for 1, 2, 4, 7, 11,
-    /// `sd(x)` is 4.062019, `sd(x)/sqrt(5)` 1.816590 and
-    /// `qt(0.975, 4) * sd(x)/sqrt(5)` 5.043663.
-    #[test]
-    fn average_error_bars_have_the_standard_lengths() {
-        let values = [1.0, 2.0, 4.0, 7.0, 11.0];
-        let close = |error: AverageError, want: f64| {
-            let got = error.half_width(&values).unwrap();
-            assert!((got - want).abs() < 1e-6, "{error:?}: {got} for {want}");
-        };
-        close(AverageError::StdDev, 4.062019);
-        close(AverageError::StdError, 1.816590);
-        close(AverageError::Ci95, 5.043663);
-        assert_eq!(AverageError::None.half_width(&values), None);
-        // One sample has no spread.
-        assert_eq!(AverageError::StdDev.half_width(&[3.0]), None);
-    }
-
-    #[test]
-    fn bar_plot_draws_an_error_bar_on_each_average() {
-        let lines = |figure: &Figure| {
-            figure
-                .shapes
-                .iter()
-                .filter(|s| matches!(s, Shape::Line { stroke, .. } if stroke.color == Color::BLACK && stroke.width == 1.0))
-                .count()
-        };
-        let plain = bar_plot(&data(), &BarOptions::default());
-        let options = BarOptions {
-            average_error: AverageError::Ci95,
-            ..BarOptions::default()
-        };
-        let with_bars = bar_plot(&data(), &options);
-        // A stem and two caps for each of the two groups.
-        assert_eq!(lines(&with_bars), lines(&plain) + 6);
-        // No average, no error bar.
-        let hidden = BarOptions {
-            show_averages: false,
-            ..options.clone()
-        };
-        assert_eq!(lines(&bar_plot(&data(), &hidden)), lines(&plain));
-        // The axis grows to hold the highest bar: the Obese samples are 30
-        // and 34, and the 95% interval of their mean reaches 57.4.
-        assert!(
-            texts(&with_bars).iter().any(|t| t == "60"),
-            "{:?}",
-            texts(&with_bars)
-        );
-        assert!(!texts(&plain).iter().any(|t| t == "60"));
-        // A logarithmic axis takes them too; a bar that would pass below
-        // the axis stops there, without its lower cap.
-        let plain_log = BarOptions {
-            log_scale: true,
-            ..BarOptions::default()
-        };
-        let log = BarOptions {
-            log_scale: true,
-            ..options
-        };
-        let added = lines(&bar_plot(&data(), &log)) - lines(&bar_plot(&data(), &plain_log));
-        assert!((4..=6).contains(&added), "{added}");
     }
 
     fn texts(figure: &Figure) -> Vec<String> {
@@ -913,6 +906,98 @@ mod tests {
             bar_plot(&data(), &BarOptions::default()).shapes.len(),
             figure.shapes.len() + 3
         );
+    }
+
+    #[test]
+    fn bar_plot_order_limits_and_slanted_names() {
+        let order = |sample_order: BarOrder| -> Vec<String> {
+            bar_plot(
+                &data(),
+                &BarOptions {
+                    sample_order,
+                    ..BarOptions::default()
+                },
+            )
+            .regions
+            .iter()
+            .map(|r| r.item.clone())
+            .collect()
+        };
+        // Within each group; the groups stay where they are.
+        assert_eq!(order(BarOrder::AsGiven), ["L1", "L2", "L3", "O1", "O2"]);
+        assert_eq!(order(BarOrder::Descending), ["L3", "L2", "L1", "O2", "O1"]);
+        assert_eq!(order(BarOrder::Ascending), ["L1", "L2", "L3", "O1", "O2"]);
+        let mut unsorted = data();
+        unsorted.groups[0].samples = vec!["c".into(), "a".into(), "b".into()];
+        let named = bar_plot(
+            &unsorted,
+            &BarOptions {
+                sample_order: BarOrder::Name,
+                ..BarOptions::default()
+            },
+        );
+        let names: Vec<&str> = named.regions.iter().map(|r| r.item.as_str()).collect();
+        assert_eq!(names, ["a", "b", "c", "O1", "O2"]);
+        // The values went with their samples.
+        assert!(named.regions[0].tooltip.contains("12"));
+
+        // Limits of the value axis: its ticks end there, and a bar that
+        // would pass the top stops at it.
+        let limited = bar_plot(
+            &data(),
+            &BarOptions {
+                value_limits: Some((0.0, 20.0)),
+                show_averages: false,
+                ..BarOptions::default()
+            },
+        );
+        let numbers: Vec<f64> = texts(&limited)
+            .iter()
+            .filter_map(|t| t.parse().ok())
+            .collect();
+        assert_eq!(numbers.iter().copied().fold(0.0, f64::max), 20.0);
+        let tops = |figure: &Figure, color: Color| -> Vec<f64> {
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Rect {
+                        y, fill: Some(c), ..
+                    } if *c == color => Some(*y),
+                    _ => None,
+                })
+                .collect()
+        };
+        let obese = tops(&limited, group_color(1));
+        assert_eq!(obese.len(), 2);
+        assert!(
+            (obese[0] - obese[1]).abs() < 1e-9,
+            "30 and 34 both end at 20"
+        );
+        let lean = tops(&limited, group_color(0));
+        assert!(lean.iter().all(|&top| top > obese[0]));
+
+        // Names at an angle.
+        let rotations = |label_angle: Option<f64>| -> Vec<f64> {
+            bar_plot(
+                &data(),
+                &BarOptions {
+                    label_angle,
+                    ..BarOptions::default()
+                },
+            )
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Text { text, style, .. } if ["L1", "O2"].contains(&text.as_str()) => {
+                    Some(style.rotation)
+                }
+                _ => None,
+            })
+            .collect()
+        };
+        assert_eq!(rotations(Some(45.0)), [45.0; 2]);
+        assert_eq!(rotations(Some(0.0)), [0.0; 2]);
     }
 
     #[test]

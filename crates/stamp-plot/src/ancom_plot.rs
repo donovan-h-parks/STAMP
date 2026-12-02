@@ -5,8 +5,8 @@
 use stamp_core::stats::ancom::AncomResult;
 
 use crate::axes::{
-    legend, scaled_ticks, x_axis, y_axis, y_axis_width, Frame, LabelRotation, LegendPosition,
-    AXES_COLOR, INCH,
+    legend, point_labels, scaled_ticks, x_axis, y_axis, y_axis_width, Frame, LabelRotation,
+    LegendPosition, PointLabel, AXES_COLOR, HIGHLIGHT_LABEL_COLOR, INCH, POINT_LABEL_COLOR,
 };
 use crate::axis::Ticks;
 use crate::figure::{Color, Figure, HAlign, Stroke, VAlign};
@@ -24,6 +24,19 @@ pub struct Options {
     pub note_font_size: f64,
     /// Features outlined in red.
     pub highlighted: Vec<String>,
+    /// Opacity of the markers, from 0 to 1.
+    pub opacity: f64,
+    /// Draw the dashed line at the W above which features are called
+    /// different.
+    pub show_cutoff: bool,
+    /// Name highlighted features beside their points.
+    pub label_highlighted: bool,
+    /// Name this many of the features called different, those with the
+    /// largest W first.
+    pub label_top: usize,
+    /// Size of the names, in points, and the length they are shortened to.
+    pub label_font_size: f64,
+    pub truncate_labels: Option<usize>,
 }
 
 impl Default for Options {
@@ -35,6 +48,12 @@ impl Default for Options {
             legend: LegendPosition::Best,
             note_font_size: crate::axes::NOTE_SIZE,
             highlighted: Vec::new(),
+            opacity: 1.0,
+            show_cutoff: true,
+            label_highlighted: true,
+            label_top: 0,
+            label_font_size: crate::axes::NOTE_SIZE,
+            truncate_labels: Some(40),
         }
     }
 }
@@ -92,7 +111,7 @@ pub fn plot(
         frame.y_scale(y_ticks.min, y_ticks.max),
     );
     let dashed = Stroke::dashed(AXES_COLOR, 1.0, 5.0, 4.0);
-    if let Some(cutoff) = result.cutoff {
+    if let (true, Some(cutoff)) = (options.show_cutoff, result.cutoff) {
         let at = y.map(cutoff);
         figure.line(&[(frame.left, at), (frame.right, at)], dashed);
     }
@@ -105,19 +124,49 @@ pub fn plot(
     // Features called different are drawn last, on top.
     let mut order: Vec<usize> = (0..features.len()).collect();
     order.sort_by_key(|&i| result.rows[i].reject);
+    // The features called different with the largest W, which are named:
+    // the larger difference first among equal ones.
+    let mut top: Vec<usize> = (0..features.len())
+        .filter(|&i| result.rows[i].reject && result.rows[i].clr_effect.is_finite())
+        .collect();
+    top.sort_by(|&a, &b| {
+        let (a, b) = (&result.rows[a], &result.rows[b]);
+        b.w.cmp(&a.w)
+            .then(b.clr_effect.abs().total_cmp(&a.clr_effect.abs()))
+    });
+    top.truncate(options.label_top);
+    let mut labels: Vec<PointLabel> = Vec::new();
     for i in order {
         let row = &result.rows[i];
         if !row.clr_effect.is_finite() {
             continue;
         }
         let (cx, cy) = (x.map(row.clr_effect), y.map(row.w as f64));
-        let edge = if options.highlighted.contains(&features[i]) {
-            Stroke::solid(Color::RED, 2.0)
+        let highlighted = options.highlighted.contains(&features[i]);
+        let colour = if row.reject { DIFFERENT } else { SAME };
+        let (fill, edge) = if highlighted {
+            (colour, Stroke::solid(Color::RED, 2.0))
         } else {
-            Stroke::solid(Color::BLACK, 0.5)
+            (
+                colour.with_opacity(options.opacity),
+                Stroke::solid(Color::BLACK.with_opacity(options.opacity), 0.5),
+            )
         };
-        let fill = if row.reject { DIFFERENT } else { SAME };
         figure.circle(cx, cy, radius, Some(fill), Some(edge));
+        let named_as_highlighted = highlighted && options.label_highlighted;
+        if named_as_highlighted || top.contains(&i) {
+            labels.push(PointLabel {
+                x: cx,
+                y: cy,
+                radius,
+                text: crate::feature_plots::shorten(&features[i], options.truncate_labels),
+                color: if named_as_highlighted {
+                    HIGHLIGHT_LABEL_COLOR
+                } else {
+                    POINT_LABEL_COLOR
+                },
+            });
+        }
         figure.region(
             cx - radius - 1.0,
             cy - radius - 1.0,
@@ -134,6 +183,8 @@ pub fn plot(
             ),
         );
     }
+
+    point_labels(&mut figure, &frame, &labels, options.label_font_size);
 
     x_axis(
         &mut figure,
@@ -211,5 +262,64 @@ mod tests {
         assert!(plot(&result, &features[..2], &groups, &Options::default())
             .regions
             .is_empty());
+
+        // The line of the W threshold can be left out.
+        let dashed = |figure: &Figure| {
+            figure
+                .shapes
+                .iter()
+                .filter(|s| matches!(s, Shape::Line { stroke, .. } if stroke.dash.is_some()))
+                .count()
+        };
+        let cutoff = usize::from(result.cutoff.is_some());
+        assert_eq!(dashed(&figure), 1 + cutoff);
+        let without = Options {
+            show_cutoff: false,
+            ..Options::default()
+        };
+        assert_eq!(dashed(&plot(&result, &features, &groups, &without)), 1);
+
+        // Features called different, and highlighted ones, can be named.
+        let names = |options: &Options| -> Vec<String> {
+            plot(&result, &features, &groups, options)
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Text { text, .. } if features.contains(text) => Some(text.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(names(&Options::default()).is_empty());
+        let different: Vec<String> = features
+            .iter()
+            .zip(&result.rows)
+            .filter(|(_, row)| row.reject)
+            .map(|(name, _)| name.clone())
+            .collect();
+        let top = Options {
+            label_top: 10,
+            ..Options::default()
+        };
+        let mut named = names(&top);
+        named.sort();
+        assert_eq!(named, different);
+        let highlighted = Options {
+            highlighted: vec!["c".to_string()],
+            opacity: 0.5,
+            ..Options::default()
+        };
+        assert_eq!(names(&highlighted), ["c"]);
+        // See-through markers, but for the highlighted feature.
+        let alphas: Vec<u8> = plot(&result, &features, &groups, &highlighted)
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Circle { fill: Some(f), .. } => Some(f.a),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(alphas.iter().filter(|&&a| a == 128).count(), 3);
+        assert_eq!(alphas.iter().filter(|&&a| a == 255).count(), 1);
     }
 }

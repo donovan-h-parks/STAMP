@@ -511,10 +511,6 @@ Add an entry here whenever a feature is added that v2 did not have.
   recomputed, identically, from the saved seed. `session_file.rs`;
   `StampApp::session_bytes`, `load_session`. Column widths of the tables
   now start afresh with each profile loaded.
-- **Error bars on the group averages of the bar plot**: *Error bar on
-  average* in Configure plot (`--bar-error`) draws the standard deviation,
-  the standard error of the mean or the 95% confidence interval of the mean
-  on each group's average line (`feature_plots::AverageError`).
 - **The groups can be put in any order.** Each row of the group list has
   a handle to drag it by; a line shows where it will go. The
   multiple-group analysis, its tables and every plot list the groups in
@@ -608,9 +604,17 @@ Add an entry here whenever a feature is added that v2 did not have.
 - **Hover tooltips on plots**, where v2 showed a message box on a click.
 - **Zoom** of the plot on screen, independent of the size it is saved at,
   shown as a percentage beside the slider that can be clicked to type a
-  zoom.
+  zoom. It starts at 100%, and Reset returns to 100% (both were 115% until
+  2026-12-02; a remembered 115% becomes 100% once, `ZOOM_VERSION`).
 - **Live plot settings.** Changes in "Configure plot" show at once, and each
   plot's settings can be returned to their defaults [32].
+- **One order for the groups of Configure plot** (2026-12-02): every plot
+  lists Figure size first, then what is plotted (a *Values* group holds
+  "Field to plot" wherever a plot has one, with the features or method),
+  how it is arranged (sorting, layout), what is drawn (elements, markers,
+  limits), Colours, Legend position, Font sizes and Other options last.
+  The title of each group is written on the top line of its frame, as on
+  v2's group boxes (`plot_config::titled_group`).
 - **Menu icons** (Phosphor Icons) [49].
 - **Font sizes of plots.** Settings > Preferences sets the size of the
   tick labels, axis labels and legend text of every plot (8, 9 and 9
@@ -632,17 +636,62 @@ Add an entry here whenever a feature is added that v2 did not have.
   rarefaction) is shown, is immediate.
 - **Plots listed by group.** The plot selector beneath the plot lists the
   plots of an analysis under five headings, by the analysis whose results
-  they show: "Feature tests: all features" (with the p-value histogram and
-  multiple comparison plots, which check the tests, after a divider),
-  "Feature tests: one feature", "Community tests" (alpha diversity,
-  ordination, distance box, Mantel), "Exploratory plots" (first called "Describing the samples"; plots with
-  no test behind them: composition, heatmaps, rarefaction, map, ...) and
-  "Other analyses" (ANCOM, co-occurrence; since 2026-12-02 "Feature tests: other methods"). Each analysis still opens on
-  the same plot.
+  they show: "Feature tests: one feature", "Feature tests: all features",
+  "Feature tests: other methods" (ANCOM, co-occurrence; first called
+  "Other analyses"), "Community tests" (alpha diversity, ordination,
+  distance box, Mantel) and "Exploratory plots" (first called "Describing
+  the samples"; plots with no test behind them: composition, heatmaps,
+  rarefaction, map, ...). Within a heading the plots are in alphabetical
+  order (since 2026-12-02; before, the feature tests came first for all
+  features, and the plots were in an order of their own with the p-value
+  histogram and multiple comparison plots last). Each analysis still opens
+  on the same plot.
 - **A "Correlation" tab** beside the three kinds of analysis of v2, with
   its own statistics, filters, feature table, results table and plots.
 
 ## Plots
+
+- **The same settings on every plot, and many more of them** (2026-12-02).
+  Settings that some plots had and similar plots lacked are now on all of
+  them, under one name each:
+  - *Every plot*: a **title** above the plot and **grid lines** behind it
+    (`--plot-title`, `--plot-title-font-size`, `--plot-grid`).
+  - **Marker size** (area in square points) and **Opacity** on every plot
+    with markers: scatter, volcano, correlation and alpha diversity
+    scatter, Mantel, ANCOM, prevalence-abundance, box, ordination and map.
+  - **Custom axis limits** for the volcano, scatter and correlation scatter
+    plots and the value axis of the bar and box plots; **logarithmic axes**
+    for the scatter, correlation scatter and profile bar plots.
+  - **Label angle** for the bar, profile bar, heatmap and group heatmap
+    plots; **Show only active features** for the volcano, scatter and
+    co-occurrence plots; **feature names** beside the points of the
+    volcano, scatter and ANCOM plots (highlighted features, and the first
+    few by significance, difference or W; `--volcano-label-top`).
+  - *Box plots* (features, alpha diversity, distances): **brackets with
+    p-values between groups** (the test of two groups; the post-hoc test of
+    several), **notched boxes**, outliers on or off; the alpha diversity
+    and distance box plots gain the order of the groups, the number of
+    samples, horizontal boxes, and (distances) violins, swarms, every
+    distance as a point and a choice of the boxes: within groups, between
+    groups or both.
+  - *Ordination*: an **ellipse** (95% of a normal distribution with the
+    group's covariance, as vegan's `ordiellipse`) or **convex hull** around
+    each group (`--group-outline`), and sample names beside the markers.
+  - *Heatmap*: **z-scores** of each feature, a logarithmic colour scale,
+    zeros in grey, the most abundant features only, values in the cells,
+    a figure fitted to cells of a chosen size, and a **second colour bar**
+    for any metadata field.
+  - *Composition*: horizontal bars, raw values, a choice of palette, and
+    the legend on the right, the left or below. *Map*: the same legend
+    positions.
+  - *Rarefaction*: line width, a logarithmic x-axis, a **standard error
+    band** (Heck et al. 1975, as vegan's `rarefy(se = TRUE)`) and a line at
+    a chosen number of sequences.
+  - *Correlation and alpha diversity scatter*: the **confidence band** of
+    the fitted line. *Scatter*: fold-change lines. *p-value histogram*: the
+    counts expected if no feature differed. *Extended error bar*: a maximum
+    number of features. *Profile bar* and *bar*: sorting of the features or
+    samples. *ANCOM*: the W threshold line can be hidden.
 
 - **Plots of the samples of a correlation.** The correlation analysis
   gains the ordination plot (the samples coloured by the numeric field on
@@ -763,7 +812,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   line: `stamp-cli co-occurrence`, which writes the pairs (coefficient,
   p-value, q-value) as a table.
 - **Feature against feature scatter plot**: a third view of the
-  co-occurrence heatmap ("The selected feature against one other"), a point
+  co-occurrence heatmap ("Selected feature against one other"), a point
   for each sample with the selected feature's proportion against another's
   (named, or the most strongly correlated), coloured by group, with the
   fitted line, the correlation and its p-value. Command line:
@@ -782,7 +831,11 @@ Add an entry here whenever a feature is added that v2 did not have.
   by the sample or group they are more abundant in; the rest are grey.
   Dashed lines mark the thresholds. Corrected or uncorrected p-values can
   be plotted, features can be highlighted, and clicking a point selects
-  the feature. On the command line: `--plot-type volcano`.
+  the feature. On the command line: `--plot-type volcano`. The y axis
+  reaches only as high as the features (since 2026-12-02; it used to reach
+  at least 1 and the significance line, squeezing large p-values against
+  its bottom), and can be linear in the p-value instead of -log10, the
+  smallest at the top ("Y-axis scale", `--volcano-y-scale linear`).
 - **Correlation scatter plot** (Correlation tab): the proportion of the
   selected feature against the numeric field, one point per sample
   coloured by the group field, with the least-squares line and the

@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use stamp_core::{Metadata, Profile};
 
 use crate::axes::{fonts, group_color, marker_styled, tick_style, Marker, INCH};
+pub use crate::composition::Legend;
 use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
 use crate::geo::{self, Layer, LonLat, Projection, Rect, Resolution, Vertex};
 use crate::heatmap::ColorMap;
@@ -432,7 +433,9 @@ pub struct Options {
     /// Outline the countries (borders and coasts) and lakes; without, the
     /// land is only filled.
     pub borders: bool,
-    pub legend: bool,
+    /// Where the legend of the markers goes: beside the map, or beneath
+    /// it at the left.
+    pub legend_position: Legend,
     /// Size of the notes above the map, in points.
     pub note_font_size: f64,
 }
@@ -461,7 +464,7 @@ impl Default for Options {
             ocean: true,
             graticule: true,
             borders: true,
-            legend: true,
+            legend_position: Legend::Right,
             note_font_size: crate::axes::NOTE_SIZE,
         }
     }
@@ -716,9 +719,14 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             if outside == 1 { " is" } else { "s are" }
         ));
     }
-    let items = if options.legend { items } else { Vec::new() };
+    let items = if options.legend_position == Legend::None {
+        Vec::new()
+    } else {
+        items
+    };
 
-    // Layout: notes above, graticule labels left and below, legend right.
+    // Layout: notes above, graticule labels left and below, and the
+    // legend to one side or beneath.
     let padding = 0.2 * INCH;
     let note_line = options.note_font_size + 3.0;
     let tick = fonts().tick;
@@ -730,10 +738,12 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     };
     let lon_label_room = if labelled { tick + 6.0 } else { 0.0 };
     let (legend_width, legend_height) = legend_size(&items);
-    let legend_room = if items.is_empty() {
-        0.0
-    } else {
+    let beside = !items.is_empty() && options.legend_position != Legend::Below;
+    let beneath = !items.is_empty() && options.legend_position == Legend::Below;
+    let legend_room = if beside {
         legend_width + 0.2 * INCH
+    } else {
+        0.0
     };
     let width = options.width * INCH;
     let top = padding + note_line * notes.len() as f64;
@@ -747,8 +757,19 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         map_w = max_height / aspect;
     }
     let map_h = map_w * aspect;
-    let left = padding + lat_label_room;
-    let height = (top + map_h + lon_label_room + padding).max(top + legend_height + padding);
+    let left = padding
+        + lat_label_room
+        + if options.legend_position == Legend::Left {
+            legend_room
+        } else {
+            0.0
+        };
+    let legend_top = top + map_h + lon_label_room + 0.1 * INCH;
+    let height = if beneath {
+        legend_top + legend_height + padding
+    } else {
+        (top + map_h + lon_label_room + padding).max(top + legend_height + padding)
+    };
     let mut figure = Figure::new(width, height);
     let place = Placement {
         projection,
@@ -862,13 +883,12 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         }
     }
     if !items.is_empty() {
-        draw_legend(
-            &mut figure,
-            &items,
-            width - padding - legend_width,
-            top,
-            options.marker_size.max(30.0),
-        );
+        let (x, y) = match options.legend_position {
+            Legend::Left => (padding, top),
+            Legend::Below => (padding + lat_label_room, legend_top),
+            Legend::Right | Legend::None => (width - padding - legend_width, top),
+        };
+        draw_legend(&mut figure, &items, x, y, options.marker_size.max(30.0));
     }
     figure
 }
@@ -1847,13 +1867,47 @@ mod tests {
             &data,
             &Options {
                 extent: Extent::World,
-                legend: false,
+                legend_position: Legend::None,
                 graticule: false,
                 ..Options::default()
             },
         );
         let ratio = (world.width - 0.4 * INCH) / (world.height - 0.4 * INCH - 2.0 * 11.0);
         assert!((ratio - 2.05).abs() < 0.1, "{ratio}");
+    }
+
+    #[test]
+    fn the_legend_goes_beside_or_beneath_the_map() {
+        let data = data();
+        let at = |legend_position| {
+            let figure = plot(
+                &data,
+                &Options {
+                    legend_position,
+                    ..Options::default()
+                },
+            );
+            // The legend is headed by the name of what colours the markers.
+            let heading = figure.shapes.iter().find_map(|s| match s {
+                Shape::Text { text, x, y, .. } if text == "Group" => Some((*x, *y)),
+                _ => None,
+            });
+            let markers = figure
+                .regions
+                .iter()
+                .map(|r| (r.x, r.y + r.height))
+                .fold((f64::INFINITY, 0.0f64), |a, b| (a.0.min(b.0), a.1.max(b.1)));
+            (heading, markers, figure)
+        };
+        let (right, (leftmost, _), figure) = at(Legend::Right);
+        let right = right.expect("a legend headed by the group");
+        assert!(right.0 > leftmost && right.0 > figure.width / 2.0);
+        let (left, (leftmost, _), _) = at(Legend::Left);
+        assert!(left.unwrap().0 < leftmost);
+        let (below, (_, lowest), taller) = at(Legend::Below);
+        assert!(below.unwrap().1 > lowest);
+        assert!(taller.height > figure.height * 0.9);
+        assert!(at(Legend::None).0.is_none());
     }
 
     #[test]

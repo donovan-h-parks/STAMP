@@ -33,7 +33,8 @@ the source repository, with a ``readme.txt`` that says how they were made:
    nutrients, chlorophyll *a* of the sediment).
 
 In the window, **File > Open example data > Glacier-fed streams** opens
-them in the *Two groups* analysis at the Family level, set up for the
+them at the Family level, grouped by reach, in the *Multiple groups*
+analysis, as any data open. The *Two groups* analysis is set up for the
 comparison of the reaches made below: downstream against upstream with the
 Mann-Whitney U test and the Benjamini-Hochberg correction. Like any data,
 they open unpaired (*Samples paired by: Not paired*) and unadjusted
@@ -150,9 +151,9 @@ belong together::
        --output reach.tsv --plot reach.png --plot-legend lower-right
 
 STAMP reports ``Paired by Glacier: 73 pairs; 12 samples without a partner
-left out``. In the window, choose *Glacier* in **Samples paired by** (the
-Design section of the Statistics panel): the Mann-Whitney U test the
-example opens with becomes the Wilcoxon signed-rank test, and the test
+left out``. In the window, click the *Two groups* tab and choose *Glacier*
+in **Samples paired by** (the Design section of the Statistics panel): the
+Mann-Whitney U test the example is set up with becomes the Wilcoxon signed-rank test, and the test
 list then offers the paired tests.
 
 .. figure:: images/glacier_reach_families.png

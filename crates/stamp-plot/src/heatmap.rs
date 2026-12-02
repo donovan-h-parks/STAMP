@@ -9,6 +9,10 @@ use crate::axes::{
 };
 pub use crate::composition::Labels;
 use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
+use crate::group_heatmap::{
+    format_significant, format_value, text_color_on, text_number, ZERO_COLOR,
+};
+pub use crate::group_heatmap::{NumberFormat, Scale};
 use crate::text;
 
 /// Colour scales for the cells, from low to high values: the fourteen of
@@ -298,6 +302,144 @@ pub struct Data {
     pub value_label: String,
     /// Colour of each group; groups beyond the list use the default palette.
     pub group_colors: Vec<Color>,
+    /// Another field of the metadata, shown as a second strip of colour
+    /// above the columns.
+    pub annotation: Option<Annotation>,
+}
+
+/// The value of each sample in a field of the metadata.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Annotation {
+    pub field: String,
+    /// The value of each sample, in the order of [`Data::samples`]; empty
+    /// where the metadata has none.
+    pub values: Vec<String>,
+}
+
+/// Colour of samples without a value in the annotation strip.
+const NO_ANNOTATION: Color = Color::rgb(0xd0, 0xd0, 0xd0);
+
+impl Annotation {
+    /// The colour of each sample and the entries that explain them in the
+    /// legend. A field of numbers with more than six different values is
+    /// coloured along viridis; any other by category.
+    fn colors(&self) -> (Vec<Color>, Vec<(String, Color)>) {
+        let values: Vec<&str> = self.values.iter().map(|v| v.trim()).collect();
+        let mut names: Vec<&str> = values.iter().copied().filter(|v| !v.is_empty()).collect();
+        names.sort_unstable();
+        names.dedup();
+        let numbers: Option<Vec<f64>> = names
+            .iter()
+            .map(|v| v.parse::<f64>().ok().filter(|x| x.is_finite()))
+            .collect();
+        let missing = values.iter().any(|v| v.is_empty());
+        let mut entries: Vec<(String, Color)> = Vec::new();
+        let colors: Vec<Color> = match numbers.filter(|n| n.len() > 6) {
+            Some(numbers) => {
+                let (low, high) = numbers
+                    .iter()
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| {
+                        (lo.min(v), hi.max(v))
+                    });
+                let span = if high > low { high - low } else { 1.0 };
+                for (value, end) in [(low, 0.0), (high, 1.0)] {
+                    entries.push((
+                        format!("{}: {}", self.field, text_number(value)),
+                        ColorMap::Viridis.color(end),
+                    ));
+                }
+                values
+                    .iter()
+                    .map(|v| match v.parse::<f64>() {
+                        Ok(x) if !v.is_empty() => ColorMap::Viridis.color((x - low) / span),
+                        _ => NO_ANNOTATION,
+                    })
+                    .collect()
+            }
+            None => {
+                let color = |name: &str| {
+                    let index = names.iter().position(|n| *n == name).unwrap_or(0);
+                    crate::composition::Palette::ColourBlindSafe.color(index, names.len())
+                };
+                entries.extend(
+                    names
+                        .iter()
+                        .map(|name| (format!("{}: {name}", self.field), color(name))),
+                );
+                values
+                    .iter()
+                    .map(|v| {
+                        if v.is_empty() {
+                            NO_ANNOTATION
+                        } else {
+                            color(v)
+                        }
+                    })
+                    .collect()
+            }
+        };
+        if missing {
+            entries.push((format!("{}: (none)", self.field), NO_ANNOTATION));
+        }
+        (colors, entries)
+    }
+}
+
+/// Each value of a row as the number of standard deviations it lies from
+/// the mean of the row; zeros for a row that does not vary.
+pub fn z_scores(row: &[f64]) -> Vec<f64> {
+    let finite: Vec<f64> = row.iter().copied().filter(|v| v.is_finite()).collect();
+    let n = finite.len() as f64;
+    let mean = finite.iter().sum::<f64>() / n.max(1.0);
+    let sd = if finite.len() > 1 {
+        (finite.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt()
+    } else {
+        0.0
+    };
+    row.iter()
+        .map(|&v| {
+            if !v.is_finite() {
+                v
+            } else if sd > 0.0 {
+                (v - mean) / sd
+            } else {
+                0.0
+            }
+        })
+        .collect()
+}
+
+/// The angle of the names beneath the columns, if they are not upright.
+fn column_angle(angle: Option<f64>) -> Option<f64> {
+    angle
+        .filter(|a| a.is_finite())
+        .map(|a| a.clamp(0.0, 90.0))
+        .filter(|&a| a < 90.0)
+}
+
+/// The style of a name beneath a column, written at `angle` degrees from
+/// level and ending beneath the column, or upright if there is no angle.
+pub(crate) fn column_name_style(size: f64, angle: Option<f64>) -> TextStyle {
+    let style = TextStyle::new(size);
+    match column_angle(angle) {
+        None => style.align(HAlign::Right, VAlign::Middle).rotated(90.0),
+        Some(angle) if angle <= 0.0 => style.align(HAlign::Center, VAlign::Top),
+        Some(angle) => style.align(HAlign::Right, VAlign::Top).rotated(angle),
+    }
+}
+
+/// The height such a name takes, and how far it reaches to the left of
+/// the middle of its column.
+pub(crate) fn column_name_extent(name: &str, size: f64, angle: Option<f64>) -> (f64, f64) {
+    let width = text::width(name, size);
+    match column_angle(angle) {
+        None => (width, size / 2.0),
+        Some(angle) if angle <= 0.0 => (size * 1.2, width / 2.0),
+        Some(angle) => {
+            let (sin, cos) = angle.to_radians().sin_cos();
+            (width * sin + size * 1.2 * cos, width * cos)
+        }
+    }
 }
 
 impl Data {
@@ -347,6 +489,7 @@ impl Data {
             }
             .to_string(),
             group_colors: Vec::new(),
+            annotation: None,
         }
     }
 
@@ -436,6 +579,32 @@ pub struct Options {
     /// What the names beneath the columns name: each sample, each group
     /// (once beneath each run of its columns) or nothing.
     pub labels: Labels,
+    /// Angle of the names beneath the columns, in degrees from level (0)
+    /// to upright (90); `None` writes them upright.
+    pub label_angle: Option<f64>,
+    /// Size the figure to give every cell `cell_width` by `cell_height`
+    /// rather than fitting the cells to `width` and `height`.
+    pub fit_to_cells: bool,
+    pub cell_width: f64,
+    pub cell_height: f64,
+    /// Colours from the values or from their logarithms.
+    pub scale: Scale,
+    /// Smallest value on a logarithmic scale; smaller values are drawn as
+    /// it.
+    pub log_floor: f64,
+    /// Draw cells whose value is zero in grey, apart from the colour scale.
+    pub grey_zeros: bool,
+    /// Show only this many features, those of highest mean value.
+    pub max_features: Option<usize>,
+    /// Colour each feature by how far each sample lies from the feature's
+    /// mean, in standard deviations (z-scores), on a scale centred on
+    /// zero. The scale is then linear and zeros are not set apart.
+    pub standardise: bool,
+    /// Write each cell's value in it.
+    pub show_values: bool,
+    pub number_format: NumberFormat,
+    pub digits: usize,
+    pub value_font_size: f64,
 }
 
 impl Default for Options {
@@ -457,6 +626,19 @@ impl Default for Options {
             truncate_labels: Some(50),
             label_font_size: NOTE_SIZE,
             labels: Labels::Samples,
+            label_angle: None,
+            fit_to_cells: false,
+            cell_width: 0.22,
+            cell_height: 0.16,
+            scale: Scale::Linear,
+            log_floor: 0.001,
+            grey_zeros: false,
+            max_features: None,
+            standardise: false,
+            show_values: false,
+            number_format: NumberFormat::Decimals,
+            digits: 1,
+            value_font_size: 6.0,
         }
     }
 }
@@ -587,10 +769,10 @@ pub(crate) fn dendrogram(
 }
 
 pub fn plot(data: &Data, options: &Options) -> Figure {
-    let (rows, columns) = (data.features.len(), data.samples.len());
-    if rows < 2
+    let (all_rows, columns) = (data.features.len(), data.samples.len());
+    if all_rows < 2
         || columns < 2
-        || data.values.len() != rows
+        || data.values.len() != all_rows
         || data.values.iter().any(|r| r.len() != columns)
     {
         return Figure::message("A heatmap needs at least two features and two samples");
@@ -602,18 +784,103 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
              or keep fewer samples with a sample filter."
         ));
     }
+    // The features of highest mean value, in their own order, if their
+    // number is limited.
+    let mean = |row: &[f64]| {
+        let (sum, n) = row
+            .iter()
+            .filter(|v| v.is_finite())
+            .fold((0.0, 0usize), |(sum, n), v| (sum + v, n + 1));
+        sum / n.max(1) as f64
+    };
+    let mut kept: Vec<usize> = (0..all_rows).collect();
+    let cap = options.max_features.map(|n| n.max(2));
+    if let Some(cap) = cap.filter(|&cap| cap < all_rows) {
+        kept.sort_by(|&a, &b| {
+            mean(&data.values[b])
+                .total_cmp(&mean(&data.values[a]))
+                .then(a.cmp(&b))
+        });
+        kept.truncate(cap);
+        kept.sort_unstable();
+    }
+    let rows = kept.len();
     if rows > MAX_ITEMS {
         return Figure::message(&format!(
             "Heatmap plots are limited to {MAX_ITEMS} features, and there are {rows}. \
              Filter the features first."
         ));
     }
+    let note = (rows < all_rows)
+        .then(|| format!("The {rows} features of highest mean value, of {all_rows}"));
+    let features: Vec<String> = kept.iter().map(|&r| data.features[r].clone()).collect();
+    let original: Vec<Vec<f64>> = kept.iter().map(|&r| data.values[r].clone()).collect();
 
-    let column_vectors: Vec<Vec<f64>> = (0..columns)
-        .map(|c| data.values.iter().map(|r| r[c]).collect())
+    // What colours the cells: the values, their logarithms, or how far
+    // each lies from the mean of its feature.
+    let standardised = options.standardise;
+    let log = options.scale == Scale::Log10 && !standardised;
+    let floor = options.log_floor.max(1e-12);
+    let is_zero = |v: f64| v == 0.0 && options.grey_zeros && !standardised;
+    let scaled: Vec<Vec<f64>> = original
+        .iter()
+        .map(|row| {
+            if standardised {
+                z_scores(row)
+            } else if log {
+                row.iter()
+                    .map(|&v| {
+                        if v.is_finite() {
+                            v.max(floor).log10()
+                        } else {
+                            v
+                        }
+                    })
+                    .collect()
+            } else {
+                row.clone()
+            }
+        })
         .collect();
-    let (row_order, row_tree) = arrange(&data.values, &data.features, options.row_order);
-    let (column_order, column_tree) = arrange(&column_vectors, &data.samples, options.column_order);
+    let (mut low, mut high) = original
+        .iter()
+        .flatten()
+        .zip(scaled.iter().flatten())
+        .filter(|&(&v, s)| s.is_finite() && !is_zero(v))
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), (_, &s)| {
+            (lo.min(s), hi.max(s))
+        });
+    if standardised {
+        // Centred on the mean of each feature.
+        let furthest = low.abs().max(high.abs());
+        (low, high) = (-furthest, furthest);
+    } else if options.grey_zeros && !log {
+        // Apart from the zeros, the scale still starts at zero.
+        low = low.min(0.0);
+    }
+    if !low.is_finite() || !high.is_finite() {
+        (low, high) = (0.0, 1.0);
+    }
+    let span = if high > low { high - low } else { 1.0 };
+    let any_zero = original.iter().flatten().any(|&v| is_zero(v));
+
+    // Rows and columns are clustered by what is drawn, and put in order
+    // of abundance by the values themselves.
+    let columns_of = |values: &[Vec<f64>]| -> Vec<Vec<f64>> {
+        (0..columns)
+            .map(|c| values.iter().map(|r| r[c]).collect())
+            .collect()
+    };
+    let (row_order, row_tree) = match options.row_order {
+        Order::MeanAbundance => arrange(&original, &features, Order::MeanAbundance),
+        order => arrange(&scaled, &features, order),
+    };
+    let (column_order, column_tree) = match options.column_order {
+        Order::MeanAbundance => {
+            arrange(&columns_of(&original), &data.samples, Order::MeanAbundance)
+        }
+        order => arrange(&columns_of(&scaled), &data.samples, order),
+    };
     let row_tree = row_tree.filter(|_| options.show_row_dendrogram);
     let column_tree = column_tree.filter(|_| options.show_column_dendrogram);
 
@@ -621,10 +888,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         Some(length) => text::truncate(name, length),
         None => name.to_string(),
     };
-    let row_labels: Vec<String> = row_order
-        .iter()
-        .map(|&r| shorten(&data.features[r]))
-        .collect();
+    let row_labels: Vec<String> = row_order.iter().map(|&r| shorten(&features[r])).collect();
     // The names beneath the columns, each with the number of columns it
     // names from the left and how many columns it spans: a sample's name,
     // or a group's beneath each run of its samples.
@@ -652,23 +916,53 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         }
         Labels::None => Vec::new(),
     };
-    let column_labels: Vec<String> = column_names.iter().map(|(_, _, n)| n.clone()).collect();
-    let widest = |labels: &[String]| {
-        labels
-            .iter()
-            .map(|l| text::width(l, options.label_font_size))
-            .fold(0.0, f64::max)
-    };
-    let (row_label_width, column_label_height) = (widest(&row_labels), widest(&column_labels));
+    let row_label_width = row_labels
+        .iter()
+        .map(|l| text::width(l, options.label_font_size))
+        .fold(0.0, f64::max);
+    let name_extent =
+        |name: &str| column_name_extent(name, options.label_font_size, options.label_angle);
+    let column_label_height = column_names
+        .iter()
+        .map(|(_, _, name)| name_extent(name).0)
+        .fold(0.0, f64::max);
 
-    let mut figure = Figure::with_size_inches(options.width, options.height);
+    // The value written in each cell, which sets the smallest cell when
+    // the figure is fitted to its cells.
+    let cell_text = |row: usize, column: usize| {
+        let value = if standardised {
+            scaled[row][column]
+        } else {
+            original[row][column]
+        };
+        format_value(value, options.number_format, options.digits)
+    };
+    let widest_value = if options.show_values {
+        (0..rows)
+            .flat_map(|r| (0..columns).map(move |c| (r, c)))
+            .map(|(r, c)| text::width(&cell_text(r, c), options.value_font_size))
+            .fold(0.0, f64::max)
+    } else {
+        0.0
+    };
+
+    // A second field of the metadata, in a strip beneath that of the
+    // groups.
+    let annotation = data
+        .annotation
+        .as_ref()
+        .filter(|a| a.values.len() == columns)
+        .map(Annotation::colors);
+
     let margin = 0.15 * INCH;
     let strip = 6.0; // group colour strip above the columns
+    let strips = (strip + 2.0) * if annotation.is_some() { 2.0 } else { 1.0 };
     let legend_height = if options.show_color_scale {
         0.45 * INCH
     } else {
         0.0
     };
+    let note_height = if note.is_some() { NOTE_SIZE * 1.6 } else { 0.0 };
     let row_clusters = row_tree
         .as_ref()
         .filter(|_| options.show_row_clusters)
@@ -679,55 +973,76 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     } else {
         0.0
     };
-    let left = margin
+    let mut left = margin
         + if row_tree.is_some() {
             options.row_dendrogram_width * INCH
         } else {
             0.0
         }
         + cluster_strip;
+    // A first name written at an angle would reach past the left edge.
+    if let Some((_, _, name)) = column_names
+        .first()
+        .filter(|_| options.label_angle.is_some())
+    {
+        left = left.max(margin + name_extent(name).1);
+    }
     let top = margin
         + if column_tree.is_some() {
             options.column_dendrogram_height * INCH
         } else {
             0.0
         }
-        + strip
-        + 2.0;
-    let right = figure.width - margin - row_label_width - 4.0;
-    let bottom = figure.height - margin - column_label_height - 4.0 - legend_height;
-    if right - left < 0.5 * INCH || bottom - top < 0.5 * INCH {
-        return Figure::message("The figure is too small for this heatmap; increase its size or shorten the dendrograms");
-    }
-    let (cell_w, cell_h) = (
-        (right - left) / columns as f64,
-        (bottom - top) / rows as f64,
-    );
+        + strips;
+    let right_of_cells = 4.0 + row_label_width + margin;
+    let below_cells = 4.0 + column_label_height + legend_height + note_height + margin;
+    let (cell_w, cell_h, mut figure) = if options.fit_to_cells {
+        let cell_w = (options.cell_width * INCH).max(if options.show_values {
+            widest_value + 3.0
+        } else {
+            1.0
+        });
+        let cell_h = (options.cell_height * INCH).max(if options.show_values {
+            options.value_font_size * 1.15
+        } else {
+            1.0
+        });
+        let width = (left + cell_w * columns as f64 + right_of_cells).max(3.5 * INCH);
+        let height = top + cell_h * rows as f64 + below_cells;
+        (cell_w, cell_h, Figure::new(width, height))
+    } else {
+        let figure = Figure::with_size_inches(options.width, options.height);
+        let (w, h) = (
+            figure.width - left - right_of_cells,
+            figure.height - top - below_cells,
+        );
+        if w < 0.5 * INCH || h < 0.5 * INCH {
+            return Figure::message("The figure is too small for this heatmap; increase its size or shorten the dendrograms");
+        }
+        (w / columns as f64, h / rows as f64, figure)
+    };
+    let right = left + cell_w * columns as f64;
+    let bottom = top + cell_h * rows as f64;
 
-    let finite = data
-        .values
-        .iter()
-        .flatten()
-        .copied()
-        .filter(|v| v.is_finite());
-    let (low, high) = finite.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
-        (lo.min(v), hi.max(v))
-    });
-    let span = if high > low { high - low } else { 1.0 };
-
+    let value_style = TextStyle::new(options.value_font_size).align(HAlign::Center, VAlign::Middle);
     for (r, &row) in row_order.iter().enumerate() {
         for (c, &column) in column_order.iter().enumerate() {
-            let value = data.values[row][column];
-            let color = options.color_map.color((value - low) / span);
+            let color = if is_zero(original[row][column]) {
+                ZERO_COLOR
+            } else {
+                options.color_map.color((scaled[row][column] - low) / span)
+            };
+            let (x, y) = (left + cell_w * c as f64, top + cell_h * r as f64);
             // Cells overlap slightly so no background shows between them.
-            figure.rect(
-                left + cell_w * c as f64,
-                top + cell_h * r as f64,
-                cell_w + 0.3,
-                cell_h + 0.3,
-                Some(color),
-                None,
-            );
+            figure.rect(x, y, cell_w + 0.3, cell_h + 0.3, Some(color), None);
+            if options.show_values && original[row][column].is_finite() {
+                figure.text(
+                    x + cell_w / 2.0,
+                    y + cell_h / 2.0,
+                    cell_text(row, column),
+                    value_style.color(text_color_on(color)),
+                );
+            }
         }
     }
     figure.rect(
@@ -744,8 +1059,8 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             top + cell_h * r as f64,
             right - left,
             cell_h,
-            &data.features[row],
-            data.features[row].clone(),
+            &features[row],
+            features[row].clone(),
         );
     }
 
@@ -761,28 +1076,40 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             );
         }
     }
+    let column_style = column_name_style(options.label_font_size, options.label_angle);
     for (first, count, label) in &column_names {
         if cell_w * *count as f64 >= options.label_font_size * 0.8 {
             figure.text(
                 left + cell_w * (*first as f64 + *count as f64 / 2.0),
                 bottom + 4.0,
                 label.clone(),
-                style.align(HAlign::Right, VAlign::Middle).rotated(90.0),
+                column_style,
             );
         }
     }
 
-    // Group of each sample.
+    // Group of each sample, and beneath it the sample's value in the
+    // second field.
     for (c, &column) in column_order.iter().enumerate() {
         let group = group_of(column);
         figure.rect(
             left + cell_w * c as f64,
-            top - strip - 2.0,
+            top - strips,
             cell_w + 0.3,
             strip,
             Some(data.group_color(group)),
             None,
         );
+        if let Some((colors, _)) = &annotation {
+            figure.rect(
+                left + cell_w * c as f64,
+                top - strip - 2.0,
+                cell_w + 0.3,
+                strip,
+                Some(colors[column]),
+                None,
+            );
+        }
     }
 
     if let Some(clusters) = &row_clusters {
@@ -807,18 +1134,21 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     }
     if let Some(tree) = &column_tree {
         let max = tree.max_height().max(f64::MIN_POSITIVE);
-        let base = top - strip - 4.0;
+        let base = top - strips - 2.0;
         let leaf = |position: usize| left + cell_w * (position as f64 + 0.5);
         let across = |h: f64| base - (base - margin) * h / max;
         dendrogram(&mut figure, tree, &leaf, &across, true);
     }
 
-    let entries: Vec<(String, Color)> = data
+    let mut entries: Vec<(String, Color)> = data
         .groups
         .iter()
         .enumerate()
         .map(|(g, name)| (name.clone(), data.group_color(g)))
         .collect();
+    if let Some((_, explained)) = &annotation {
+        entries.extend(explained.iter().cloned());
+    }
     let legend_width = 14.0
         + 5.0
         + entries
@@ -829,12 +1159,31 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     if options.show_color_scale {
         // The scale sits in the band along the bottom, clear of a legend in
         // the lower-left corner.
-        let bar_left = if options.legend == LegendPosition::LowerLeft {
+        let mut bar_left = if options.legend == LegendPosition::LowerLeft {
             margin + 8.0 + legend_width + 0.25 * INCH
         } else {
             margin
         };
-        let (bar_top, bar_w, bar_h) = (figure.height - margin - 22.0, 1.5 * INCH, 8.0);
+        let (bar_top, bar_w, bar_h) =
+            (figure.height - margin - note_height - 22.0, 1.5 * INCH, 8.0);
+        if any_zero {
+            // What a grey cell is: a swatch for zero before the scale.
+            figure.rect(
+                bar_left,
+                bar_top,
+                10.0,
+                bar_h,
+                Some(ZERO_COLOR),
+                Some(Stroke::solid(Color::BLACK, 0.5)),
+            );
+            figure.text(
+                bar_left + 5.0,
+                bar_top + bar_h + 3.0,
+                "0",
+                tick_style().align(HAlign::Center, VAlign::Top),
+            );
+            bar_left += 22.0;
+        }
         let steps = 60;
         for i in 0..steps {
             let color = options.color_map.color(i as f64 / (steps - 1) as f64);
@@ -855,23 +1204,44 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             None,
             Some(Stroke::solid(Color::BLACK, 0.5)),
         );
+        let end = |value: f64| {
+            if log {
+                format_significant(10f64.powf(value), 2)
+            } else {
+                format!("{value:.2}")
+            }
+        };
         figure.text(
             bar_left,
             bar_top + bar_h + 3.0,
-            format!("{low:.2}"),
+            end(low),
             tick_style().align(HAlign::Left, VAlign::Top),
         );
         figure.text(
             bar_left + bar_w,
             bar_top + bar_h + 3.0,
-            format!("{high:.2}"),
+            end(high),
             tick_style().align(HAlign::Right, VAlign::Top),
         );
         figure.text(
             bar_left + bar_w / 2.0,
             bar_top - 3.0,
-            data.value_label.clone(),
+            if standardised {
+                format!("{} (z-score)", data.value_label)
+            } else if log {
+                format!("{} (log scale)", data.value_label)
+            } else {
+                data.value_label.clone()
+            },
             axis_label_style().align(HAlign::Center, VAlign::Bottom),
+        );
+    }
+    if let Some(note) = note {
+        figure.text(
+            margin,
+            figure.height - margin,
+            note,
+            TextStyle::new(NOTE_SIZE).align(HAlign::Left, VAlign::Bottom),
         );
     }
 
@@ -880,7 +1250,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         left: margin - 8.0,
         top: margin - 8.0,
         right: figure.width - margin + 8.0,
-        bottom: figure.height - margin + 8.0,
+        bottom: figure.height - margin - note_height + 8.0,
     };
     legend(&mut figure, &whole, &entries, options.legend);
     figure
@@ -904,6 +1274,7 @@ mod tests {
             groups: vec!["Lean".into(), "Obese".into()],
             value_label: "Proportions (%)".to_string(),
             group_colors: Vec::new(),
+            annotation: None,
         }
     }
 
@@ -1034,6 +1405,226 @@ mod tests {
             .any(|s| matches!(s, Shape::Line { points, .. } if points.len() == 4)));
     }
 
+    fn cell_fills(figure: &Figure) -> Vec<(f64, f64, Color)> {
+        figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Rect {
+                    width,
+                    height,
+                    fill: Some(fill),
+                    stroke: None,
+                    ..
+                } => Some((*width, *height, *fill)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn rows_can_be_standardised() {
+        assert_eq!(z_scores(&[1.0, 2.0, 3.0]), [-1.0, 0.0, 1.0]);
+        assert_eq!(z_scores(&[4.0, 4.0, 4.0]), [0.0, 0.0, 0.0]);
+        let with_gap = z_scores(&[1.0, f64::NAN, 3.0]);
+        assert!(with_gap[1].is_nan() && (with_gap[2] - 0.5f64.sqrt()).abs() < 1e-12);
+
+        let figure = plot(
+            &data(),
+            &Options {
+                standardise: true,
+                // Ignored: z-scores are on a linear scale, zeros with the rest.
+                scale: Scale::Log10,
+                grey_zeros: true,
+                ..Options::default()
+            },
+        );
+        let texts = texts(&figure);
+        assert!(texts.contains(&"Proportions (%) (z-score)".to_string()));
+        // The scale is centred on zero: its ends are the same distance away.
+        let ends: Vec<f64> = texts.iter().filter_map(|t| t.parse().ok()).collect();
+        assert_eq!(ends.len(), 2);
+        assert!(ends[0] < 0.0 && (ends[0] + ends[1]).abs() < 1e-9);
+        // The feature that barely varies is as strongly coloured as the
+        // others: its highest sample has the largest z-score of its row.
+        let alpha = z_scores(&data().values[1]);
+        assert!(alpha[3] > 1.0);
+    }
+
+    #[test]
+    fn logarithmic_colours_grey_zeros_and_values_in_the_cells() {
+        let log = plot(
+            &data(),
+            &Options {
+                scale: Scale::Log10,
+                ..Options::default()
+            },
+        );
+        let log_texts = texts(&log);
+        assert!(log_texts.contains(&"Proportions (%) (log scale)".to_string()));
+        assert!(log_texts.contains(&"1.0".to_string()) && log_texts.contains(&"9.5".to_string()));
+        // On a logarithmic scale 5 lies well past the middle of 1 to 9.5.
+        let linear = plot(&data(), &Options::default());
+        let shade =
+            |figure: &Figure| -> Vec<Color> { cell_fills(figure).iter().map(|c| c.2).collect() };
+        assert_ne!(shade(&log), shade(&linear));
+
+        let mut zeros = data();
+        zeros.values[0][0] = 0.0;
+        let grey = plot(
+            &zeros,
+            &Options {
+                grey_zeros: true,
+                ..Options::default()
+            },
+        );
+        assert_eq!(
+            cell_fills(&grey)
+                .iter()
+                .filter(|c| c.2 == ZERO_COLOR)
+                .count(),
+            1
+        );
+        // The swatch that explains it, and a scale that starts at zero.
+        let grey_texts = texts(&grey);
+        assert!(grey_texts.contains(&"0".to_string()) && grey_texts.contains(&"0.00".to_string()));
+        let plain = plot(&zeros, &Options::default());
+        assert!(cell_fills(&plain).iter().all(|c| c.2 != ZERO_COLOR));
+
+        let written = plot(
+            &data(),
+            &Options {
+                show_values: true,
+                digits: 1,
+                ..Options::default()
+            },
+        );
+        let written = texts(&written);
+        for value in ["1.0", "9.5", "5.2", "8.0"] {
+            assert!(written.contains(&value.to_string()), "{value}");
+        }
+    }
+
+    #[test]
+    fn the_most_abundant_features_and_cells_of_a_chosen_size() {
+        let capped = plot(
+            &data(),
+            &Options {
+                max_features: Some(2),
+                row_order: Order::Original,
+                ..Options::default()
+            },
+        );
+        // "mid" has the lowest mean (4.775 against 5.175 and 5.075).
+        assert_eq!(row_order(&capped), ["zeta", "alpha"]);
+        assert!(texts(&capped).contains(&"The 2 features of highest mean value, of 3".to_string()));
+        let all = plot(
+            &data(),
+            &Options {
+                max_features: Some(3),
+                ..Options::default()
+            },
+        );
+        assert_eq!(all.regions.len(), 3);
+        assert!(!texts(&all).iter().any(|t| t.starts_with("The 3 features")));
+
+        let fitted = |cell_width: f64, cell_height: f64| {
+            plot(
+                &data(),
+                &Options {
+                    fit_to_cells: true,
+                    cell_width,
+                    cell_height,
+                    ..Options::default()
+                },
+            )
+        };
+        let small = fitted(0.5, 0.25);
+        let cells: Vec<(f64, f64, Color)> = cell_fills(&small)
+            .into_iter()
+            .filter(|c| (c.1 - (0.25 * INCH + 0.3)).abs() < 1e-9)
+            .collect();
+        assert!(cells.len() >= 12);
+        assert!(
+            cells
+                .iter()
+                .filter(|c| (c.0 - (0.5 * INCH + 0.3)).abs() < 1e-9)
+                .count()
+                == 12
+        );
+        // Larger cells make a larger figure.
+        let large = fitted(1.0, 0.5);
+        assert!((large.width - small.width - 4.0 * 0.5 * INCH).abs() < 1e-6);
+        assert!((large.height - small.height - 3.0 * 0.25 * INCH).abs() < 1e-6);
+    }
+
+    #[test]
+    fn column_names_at_an_angle_and_a_second_strip() {
+        let rotations = |label_angle| -> Vec<f64> {
+            let figure = plot(
+                &data(),
+                &Options {
+                    label_angle,
+                    ..Options::default()
+                },
+            );
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Text { text, style, .. } if text.starts_with('s') && text.len() == 2 => {
+                        Some(style.rotation)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(rotations(None), [90.0; 4]);
+        assert_eq!(rotations(Some(45.0)), [45.0; 4]);
+        assert_eq!(rotations(Some(0.0)), [0.0; 4]);
+        // Upright names take the most room beneath the cells.
+        assert!(
+            column_name_extent("sample", 9.0, Some(30.0)).0
+                < column_name_extent("sample", 9.0, None).0
+        );
+
+        let mut annotated = data();
+        annotated.annotation = Some(Annotation {
+            field: "Site".into(),
+            values: vec!["x".into(), "y".into(), "x".into(), String::new()],
+        });
+        let figure = plot(&annotated, &Options::default());
+        let plain = plot(&data(), &Options::default());
+        let strips = |figure: &Figure| cell_fills(figure).iter().filter(|c| c.1 == 6.0).count();
+        assert_eq!(strips(&figure), strips(&plain) + 4);
+        let texts = texts(&figure);
+        for entry in ["Lean", "Site: x", "Site: y", "Site: (none)"] {
+            assert!(texts.contains(&entry.to_string()), "{entry}");
+        }
+        // The cells are a little shorter for the strip.
+        assert!(figure.regions[0].height < plain.regions[0].height);
+        // The two categories have colours of their own.
+        let (colors, entries) = annotated.annotation.as_ref().unwrap().colors();
+        assert_eq!(colors[0], colors[2]);
+        assert_ne!(colors[0], colors[1]);
+        assert_eq!(colors[3], NO_ANNOTATION);
+        assert_eq!(entries.len(), 3);
+
+        // Numbers with many values are coloured along a scale, explained by
+        // its two ends.
+        let depth = Annotation {
+            field: "Depth".into(),
+            values: (1..=8).map(|d| format!("{}", d * 10)).collect(),
+        };
+        let (colors, entries) = depth.colors();
+        assert_eq!(colors[0], ColorMap::Viridis.color(0.0));
+        assert_eq!(colors[7], ColorMap::Viridis.color(1.0));
+        assert_eq!(
+            entries.iter().map(|e| e.0.as_str()).collect::<Vec<_>>(),
+            ["Depth: 10", "Depth: 80"]
+        );
+    }
+
     #[test]
     fn limits_and_degenerate_data() {
         let mut one = data();
@@ -1049,6 +1640,7 @@ mod tests {
             groups: vec!["A".into(), "B".into()],
             value_label: String::new(),
             group_colors: Vec::new(),
+            annotation: None,
         };
         assert!(texts(&plot(&big, &Options::default()))[0].contains("limited to 1000 features"));
         let wide = Data {
@@ -1059,6 +1651,7 @@ mod tests {
             groups: vec!["A".into()],
             value_label: String::new(),
             group_colors: Vec::new(),
+            annotation: None,
         };
         let lines = texts(&plot(&wide, &Options::default()));
         assert!(lines[0].contains("limited to 1000 samples, and there are 1001"));

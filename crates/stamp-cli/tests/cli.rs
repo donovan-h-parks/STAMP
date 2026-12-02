@@ -1326,6 +1326,31 @@ fn every_plot_type_can_be_drawn() {
     );
     // No correction was chosen.
     assert!(has(&volcano, "Eta-squared") && has(&volcano, "\u{2212}log10(Uncorrected p-value)"));
+    // A title, grid lines and the names of the most significant features.
+    let titled = svg_plot(
+        "multi-groups",
+        &multi,
+        &[
+            "--plot-type",
+            "volcano",
+            "--plot-title",
+            "Enterotypes compared",
+            "--plot-grid",
+            "--volcano-label-top",
+            "3",
+        ],
+        &directory,
+        "m-volcano-titled",
+    );
+    assert!(has(&titled, "Enterotypes compared") && !has(&volcano, "Enterotypes compared"));
+    let texts = |svg: &str| svg.matches("</text>").count();
+    assert_eq!(
+        texts(&titled),
+        texts(&volcano) + 4,
+        "a title and three names"
+    );
+    let grid = "#e4e4e4";
+    assert!(titled.contains(grid) && !volcano.contains(grid));
     let composition = svg_plot(
         "multi-groups",
         &multi,
@@ -1426,6 +1451,27 @@ fn every_plot_type_can_be_drawn() {
         "pcoa",
     );
     assert!(has(&pcoa, "Jaccard distance") && pcoa.contains("PERMANOVA: pseudo-F = "));
+    // Each group within an ellipse, or within its convex hull.
+    for outline in ["ellipses", "hulls"] {
+        let outlined = svg_plot(
+            "multi-groups",
+            &coal,
+            &[
+                "--plot-type",
+                "ordination",
+                "--distance",
+                "jaccard",
+                "--group-outline",
+                outline,
+            ],
+            &directory,
+            outline,
+        );
+        assert!(
+            outlined.matches("<polygon").count() > pcoa.matches("<polygon").count(),
+            "{outline}"
+        );
+    }
     // With three or more groups, every pair of them is tested too.
     assert!(!pcoa.contains("Pairwise PERMANOVA"));
     let pairwise = svg_plot(

@@ -17,7 +17,7 @@ mod reference_support;
 
 use reference_support::{Suite, Tol};
 use stamp_plot::custom::data::{aggregate, Cell};
-use stamp_plot::feature_plots::box_stats;
+use stamp_plot::feature_plots::{box_stats, notch};
 use stamp_plot::scatter::{r_squared, Point};
 use std::collections::BTreeSet;
 
@@ -62,6 +62,27 @@ fn box_plot_statistics() {
             case.expected("whisker_high"),
             EXACT,
         );
+        // The notch of the box, which Matplotlib calls the confidence
+        // interval of the median.
+        match notch(&values) {
+            Some((low, high)) => {
+                suite.close(
+                    case,
+                    "notch, lower end",
+                    low,
+                    case.expected("notch_low"),
+                    EXACT,
+                );
+                suite.close(
+                    case,
+                    "notch, upper end",
+                    high,
+                    case.expected("notch_high"),
+                    EXACT,
+                );
+            }
+            None => suite.holds(case, "STAMP gives no notch", false),
+        }
         let mut outliers = ours.outliers.clone();
         outliers.sort_by(f64::total_cmp);
         let expected = case.expected_vec("outliers");

@@ -67,8 +67,8 @@ pub struct Options {
     /// In the specificity view, the smallest specificity (percentage
     /// points) at which a feature is coloured by its group.
     pub specificity: f64,
-    /// Diameter of a point, in points.
-    pub point_size: f64,
+    /// Area of a point, in square points.
+    pub marker_size: f64,
     /// Opacity of the points that are not highlighted, from 0 to 1.
     pub opacity: f64,
     /// Name highlighted features beside their points.
@@ -90,7 +90,7 @@ impl Default for Options {
             mean_over: MeanOver::AllSamples,
             group: None,
             specificity: 50.0,
-            point_size: 3.5,
+            marker_size: 12.0,
             opacity: 0.45,
             label_highlighted: true,
             legend: LegendPosition::Best,
@@ -452,7 +452,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             let py = y.map(*position);
             figure.line(&[(frame.left, py), (frame.right, py)], grid);
         }
-        let radius = options.point_size.max(0.5) / 2.0;
+        let radius = options.marker_size.max(0.25).sqrt() / 2.0;
         let alpha = (options.opacity.clamp(0.02, 1.0) * 255.0).round() as u8;
         let mut placed: Vec<(f64, f64, f64, f64)> = Vec::new();
         let mut labels = Vec::new();

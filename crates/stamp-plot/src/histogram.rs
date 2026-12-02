@@ -3,11 +3,11 @@
 use stamp_core::SampleProfile;
 
 use crate::axes::{
-    group_color, legend, scaled_ticks, x_axis, y_axis, Frame, LabelRotation, LegendPosition,
-    AXES_COLOR, INCH,
+    group_color, legend, scaled_ticks, tick_style, x_axis, y_axis, Frame, LabelRotation,
+    LegendPosition, AXES_COLOR, INCH,
 };
 use crate::axis::{LinearScale, Ticks};
-use crate::figure::{Color, Figure, Stroke};
+use crate::figure::{Color, Figure, HAlign, Stroke, VAlign};
 
 /// One series of a histogram: counts per bin, with a colour.
 struct Series {
@@ -125,6 +125,12 @@ pub struct PValueOptions {
     pub label: String,
     /// A second, zoomed histogram of the smallest p-values in the top-right.
     pub inset: Option<Inset>,
+    /// Draw the number of features expected in each bin if no feature
+    /// differed: uncorrected p-values are then spread evenly from 0 to 1,
+    /// so each bin holds the number of features times its width. Bars
+    /// above the line at small p-values are features that differ.
+    /// (Corrected p-values are not spread evenly, whatever the data.)
+    pub show_uniform: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -153,11 +159,14 @@ impl Default for PValueOptions {
                 x_limit: 0.05,
                 log_scale: false,
             }),
+            show_uniform: false,
         }
     }
 }
 
 const GREY: Color = Color::rgb(128, 128, 128);
+/// Colour of the line of the counts expected of evenly spread p-values.
+const UNIFORM: Color = Color::rgb(170, 0, 0);
 const NOTHING: &str = "Nothing to plot: no feature passes the filters, or the values do not vary.";
 
 #[allow(clippy::too_many_arguments)]
@@ -170,10 +179,18 @@ fn one_histogram(
     log: bool,
     x_label: Option<&str>,
     y_label: Option<&str>,
+    // The number of values expected in each bin, and whether to say what
+    // the line is.
+    expected: Option<(f64, bool)>,
 ) {
     let edges = bin_edges(limit, bin_width);
     let counts = count(values, &edges);
-    let most = counts.iter().copied().max().unwrap_or(0);
+    let most = counts
+        .iter()
+        .copied()
+        .max()
+        .unwrap_or(0)
+        .max(expected.map_or(0, |(count, _)| count.ceil() as usize));
     let x_ticks = Ticks::inside(0.0, limit);
     let x = frame.x_scale(0.0, limit);
     let (y, y_ticks) = count_axis(frame, most, log);
@@ -196,6 +213,23 @@ fn one_histogram(
         LabelRotation::Horizontal,
         AXES_COLOR,
     );
+    if let Some((count, named)) = expected.filter(|(count, _)| count.is_finite() && *count > 0.0) {
+        let level = y(count);
+        figure.line(
+            &[(frame.left, level), (frame.right, level)],
+            Stroke::dashed(UNIFORM, 1.0, 4.0, 3.0),
+        );
+        if named {
+            figure.text(
+                frame.left + 5.0,
+                level - 3.0,
+                "Expected if no feature differed",
+                tick_style()
+                    .color(UNIFORM)
+                    .align(HAlign::Left, VAlign::Bottom),
+            );
+        }
+    }
     let y_label = y_label.map(|l| crate::axes::scale_label(l, log));
     y_axis(figure, frame, &y_ticks, y_label.as_deref(), AXES_COLOR);
 }
@@ -225,6 +259,9 @@ pub fn p_value_histogram(p_values: &[f64], options: &PValueOptions) -> Figure {
         options.log_scale,
         Some(&options.label),
         Some("Number of features"),
+        options
+            .show_uniform
+            .then_some((values.len() as f64 * options.bin_width, true)),
     );
 
     if let Some(inset) = &options.inset {
@@ -233,7 +270,10 @@ pub fn p_value_histogram(p_values: &[f64], options: &PValueOptions) -> Figure {
             .copied()
             .filter(|p| *p <= inset.x_limit)
             .collect();
-        if !small.is_empty() && inset.bin_width > 0.0 && inset.x_limit > 0.0 {
+        // Drawn even when no p-value is that small (as is common for
+        // corrected p-values), saying so, rather than left out as if it had
+        // not been asked for.
+        if inset.bin_width > 0.0 && inset.x_limit > 0.0 {
             let (w, h) = (
                 frame.width() * inset.width_percent / 100.0,
                 frame.height() * inset.height_percent / 100.0,
@@ -262,7 +302,22 @@ pub fn p_value_histogram(p_values: &[f64], options: &PValueOptions) -> Figure {
                     inset.log_scale,
                     None,
                     None,
+                    options
+                        .show_uniform
+                        .then_some((values.len() as f64 * inset.bin_width, false)),
                 );
+                if small.is_empty() {
+                    figure.text(
+                        (inner.left + inner.right) / 2.0,
+                        (inner.top + inner.bottom) / 2.0,
+                        format!(
+                            "No {} \u{2264} {}",
+                            options.label.to_lowercase(),
+                            inset.x_limit
+                        ),
+                        tick_style().align(HAlign::Center, VAlign::Middle),
+                    );
+                }
             }
         }
     }
@@ -467,6 +522,66 @@ mod tests {
     }
 
     #[test]
+    fn the_counts_expected_of_evenly_spread_p_values() {
+        // 200 p-values evenly spread, in bins of 0.05: ten in each.
+        let even: Vec<f64> = (0..200).map(|i| (i as f64 + 0.5) / 200.0).collect();
+        let options = PValueOptions {
+            bin_width: 0.05,
+            inset: None,
+            ..PValueOptions::default()
+        };
+        let lines = |figure: &Figure| -> Vec<f64> {
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Line { points, stroke } if stroke.dash.is_some() => Some(points[0].1),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(lines(&p_value_histogram(&even, &options)).is_empty());
+        let figure = p_value_histogram(
+            &even,
+            &PValueOptions {
+                show_uniform: true,
+                ..options.clone()
+            },
+        );
+        // The line lies along the tops of the bars.
+        let level = lines(&figure);
+        assert_eq!(level.len(), 1);
+        let tops: Vec<f64> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Rect {
+                    y, fill: Some(_), ..
+                } => Some(*y),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tops.len(), 20);
+        assert!(tops.iter().all(|top| (top - level[0]).abs() < 1e-9));
+        assert!(figure.shapes.iter().any(
+            |s| matches!(s, Shape::Text { text, .. } if text == "Expected if no feature differed")
+        ));
+        // The inset has a line of its own, for its narrower bins, and the
+        // axis reaches a line that is above every bar.
+        let with_inset = p_value_histogram(
+            &[0.5, 0.6, 0.7, 0.8],
+            &PValueOptions {
+                show_uniform: true,
+                bin_width: 0.5,
+                ..PValueOptions::default()
+            },
+        );
+        let levels = lines(&with_inset);
+        assert_eq!(levels.len(), 2);
+        assert!(levels.iter().all(|&y| y > 0.0 && y < with_inset.height));
+    }
+
+    #[test]
     fn sequence_histogram_has_both_samples() {
         let mut spf = String::from("F\tA\tB\n");
         for i in 0..50 {
@@ -496,5 +611,33 @@ mod tests {
             },
         );
         assert!(rects(&zoomed, group_color(0)) < rects(&figure, group_color(0)));
+    }
+
+    /// The inset is drawn when asked for even if no p-value is as small as
+    /// its limit, as is common for corrected p-values; it says so.
+    #[test]
+    fn the_inset_is_drawn_without_small_p_values() {
+        let p: Vec<f64> = (0..100).map(|i| 0.3 + 0.007 * i as f64).collect();
+        let figure = p_value_histogram(&p, &PValueOptions::default());
+        assert!(figure
+            .shapes
+            .iter()
+            .any(|s| matches!(s, Shape::Rect { fill: Some(c), .. } if *c == Color::WHITE)));
+        assert!(figure
+            .shapes
+            .iter()
+            .any(|s| matches!(s, Shape::Text { text, .. }
+            if text == "No corrected p-value \u{2264} 0.05")));
+        let without = p_value_histogram(
+            &p,
+            &PValueOptions {
+                inset: None,
+                ..PValueOptions::default()
+            },
+        );
+        assert!(!without
+            .shapes
+            .iter()
+            .any(|s| matches!(s, Shape::Text { text, .. } if text.starts_with("No "))));
     }
 }

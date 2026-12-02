@@ -754,6 +754,52 @@ fn correlations() {
             Tol::new(1e-9, 1e-7),
         );
     });
+    suite.each("least_squares_band", |suite, case| {
+        let (x, y) = (case.input_vec("x"), case.input_vec("y"));
+        let at = case.input_vec("at");
+        let line = correlation::FittedLine::fit(&x, &y);
+        let band = |coverage: f64| -> Option<Vec<(f64, f64)>> {
+            at.iter()
+                .map(|&a| line?.confidence_interval(a, coverage))
+                .collect()
+        };
+        for (coverage, lower, upper) in [
+            (0.95, "lower_95", "upper_95"),
+            (0.8, "lower_80", "upper_80"),
+        ] {
+            let Some(ours) = band(coverage) else {
+                // No line (constant x, a single point) or no degrees of
+                // freedom (two points): R gives no finite band either.
+                suite.holds(
+                    case,
+                    "STAMP gives no band: nor does R, or fewer than three points",
+                    x.len() < 3
+                        || !case.ran()
+                        || case.expected_vec(lower).iter().any(|v| !v.is_finite()),
+                );
+                return;
+            };
+            let (low, high) = (case.expected_vec(lower), case.expected_vec(upper));
+            for (i, (ours_low, ours_high)) in ours.into_iter().enumerate() {
+                // To the size of the values: outliers reach thousands.
+                let tolerance = Tol::new(1e-8, 1e-8);
+                suite.close(
+                    case,
+                    &format!("{lower} at {}", at[i]),
+                    ours_low,
+                    low[i],
+                    tolerance,
+                );
+                suite.close(
+                    case,
+                    &format!("{upper} at {}", at[i]),
+                    ours_high,
+                    high[i],
+                    tolerance,
+                );
+            }
+        }
+    });
     suite.finish();
 }
 
@@ -1209,6 +1255,7 @@ fn every_reference_method_is_tested() {
         "pearson",
         "spearman",
         "least_squares",
+        "least_squares_band",
         "chi_square",
         "chi_square_yates",
         "g_test",
