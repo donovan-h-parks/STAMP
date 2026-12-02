@@ -17,11 +17,9 @@ feature differed", now the tooltip). Test
 `tick_boxes_have_their_labels_in_the_first_column`; plots.rst,
 NEW_FEATURES, CHANGES row 92, gui_frames.png. Checked: GUI tests, clippy
 (stamp-gui), Sphinx. Files: plot_config.rs, tests/ui.rs, plots.rst,
-NEW_FEATURES.md, CHANGES_FROM_PYTHON.md, gui_frames.png. The twelve review
-fixes are in progress in a separate session in this same checkout
-(uncommitted).
+NEW_FEATURES.md, CHANGES_FROM_PYTHON.md, gui_frames.png.
 
-**Code review fixes (2026-12-03), done in a side session, not committed.**
+**Code review fixes (2026-12-03), done in a side session, committed as 16e0c6b and packaged.**
 The twelve "Fix first" items of `CODE_REVIEW_ASSESSMENT.md` (untracked) are
 fixed, with tests:
 - M20: ANCOM cut-off never zero or negative (`ancom::cutoff`). Reference
@@ -57,8 +55,10 @@ fixed, with tests:
 
 Also updated: CHANGES bugs 32–36 and behaviour change 15, statistics.rst,
 and tests/reference/README.md. Checked: fmt, clippy, every test suite
-(`cargo test --workspace --release`) and Sphinx. Waiting for the user's
-go-ahead to commit.
+(`cargo test --workspace --release`) and Sphinx. Committed as 16e0c6b
+and pushed; Windows zip packaged (built from the working tree at 16e0c6b).
+Still to do: regenerate `docs/site/images/gui_configure_plot.png`, which
+shows the old floating window and "Other options".
 
 Earlier: **"Fit to window" on every plot** committed as
 475d6c4 on top of 9340e15 (which held part of it), pushed; Windows zip
