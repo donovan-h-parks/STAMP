@@ -2301,7 +2301,6 @@ fn group_heatmap_summarises_each_group() {
         ">Core (n=8)</text>",
         ">Produced water (n=15)</text>",
         ">Prevalence (% of samples)</text>",
-        ">The 12 features of highest mean proportion, of 631</text>",
     ] {
         assert!(svg.contains(text), "{text} is not in the plot");
     }

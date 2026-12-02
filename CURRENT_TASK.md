@@ -9,6 +9,13 @@ meaningful step, and when it finishes.
 **Idle (2026-12-03).** Everything below is DONE and checked (fmt,
 clippy, every test suite, Sphinx).
 
+- **Group heatmap: no "The N features of highest mean proportion" note**
+  (NOT committed): removed from `group_heatmap.rs` and its tests (plot,
+  CLI, GUI); guide figure mg_group_heatmap.png redrawn with
+  `stamp-cli multi-groups` on CoalSeamGas, Genus, `--unclassified retain
+  --plot-type group-heatmap --heatmap-top 30 --heatmap-scale log10
+  --heatmap-order-field "Core vs. Water" --plot-dpi 100`.
+
 - **Diversity and distance box plots: "Style" group** (committed as
   9a9c0d6, pushed, Windows package rebuilt from it):
   the "Samples" group is "Style" and holds "Show average of each group"

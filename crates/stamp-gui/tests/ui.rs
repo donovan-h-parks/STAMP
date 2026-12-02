@@ -3759,9 +3759,9 @@ fn group_heatmap_summarises_groups() {
         );
     }
     assert!(shown.contains(&"Mean proportion (%)".to_string()));
-    assert!(shown
+    assert!(!shown
         .iter()
-        .any(|t| t.starts_with("The 50 features of highest mean proportion, of")));
+        .any(|t| t.contains("features of highest mean proportion")));
 
     // Prevalence on a log scale, groups ordered by a coarser field.
     let mut settings = harness.app.plot_settings().clone();

@@ -660,11 +660,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     } else {
         0.0
     };
-    let note = data
-        .features_before_cap
-        .map(|total| format!("The {rows} features of highest mean proportion, of {total}",));
-    let note_height = if note.is_some() { NOTE_SIZE * 1.6 } else { 0.0 };
-    let below_cells = 4.0 + column_label_height + 0.12 * INCH + scale_height + note_height;
+    let below_cells = 4.0 + column_label_height + 0.12 * INCH + scale_height;
     let right_of_cells = 4.0 + row_label_width + margin;
 
     let (cell_w, cell_h, mut figure) = if options.fit_to_cells {
@@ -894,15 +890,6 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         );
         y += scale_height;
     }
-    if let Some(note) = note {
-        figure.text(
-            margin,
-            y,
-            note,
-            TextStyle::new(NOTE_SIZE).align(HAlign::Left, VAlign::Top),
-        );
-        y += note_height;
-    }
     if unnamed_categories {
         // A wrapped list of the categories and their colours, which needs
         // room the figure grows to give.
@@ -1055,9 +1042,10 @@ mod tests {
         assert_eq!(data.values[0], [50.0, 50.0]);
         assert_eq!(data.values[1], [100.0, 100.0]);
         let figure = plot(&data, &Options::default());
-        assert!(texts(&figure)
+        // No note says how many features were left out.
+        assert!(!texts(&figure)
             .iter()
-            .any(|t| t.starts_with("The 2 features of highest mean proportion, of 3")));
+            .any(|t| t.contains("features of highest mean proportion")));
         // Restricted to named features.
         let names = vec!["x".to_string()];
         let data = Data::from_profile(&profile, &[0, 0, 1, 1, 1], &groups, Some(&names), &summary);
