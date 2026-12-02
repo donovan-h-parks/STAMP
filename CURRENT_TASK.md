@@ -6,7 +6,28 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-03).** **"Fit to window" on every plot** committed as
+**Configure plot tick boxes (2026-12-03)**, committed as a1a1e7a and pushed;
+Windows zip packaged (built from a clean worktree at a1a1e7a). A tick
+box on a row of its own has its label in the left column, right-aligned,
+and the box alone in the right column (`Rows::check`/`check_hint`;
+clicking the label ticks it). "Sort values" is in the two-sample bar
+plot's Values group. "Maximum features:" (was "Maximum number of
+features:"). "Show null expectation" (was "Show the counts expected if no
+feature differed", now the tooltip). Test
+`tick_boxes_have_their_labels_in_the_first_column`; plots.rst,
+NEW_FEATURES, CHANGES row 92, gui_frames.png. Checked: GUI tests, clippy
+(stamp-gui), Sphinx. Files: plot_config.rs, tests/ui.rs, plots.rst,
+NEW_FEATURES.md, CHANGES_FROM_PYTHON.md, gui_frames.png. The twelve review
+fixes are in progress in a separate session in this same checkout
+(uncommitted).
+
+**Code review (2026-12-03).** Assessed the external code review (114 findings) at
+7fcf2e6. The verdicts, fixes and priorities are in `CODE_REVIEW_ASSESSMENT.md`
+(untracked, not committed). No code was changed. Next, if asked: fix the
+"Fix first" table (M20, H1, M5, H35, H5+H4, H12, H6, H44, H42, L10, M45,
+M53).
+
+Earlier: **"Fit to window" on every plot** committed as
 475d6c4 on top of 9340e15 (which held part of it), pushed; Windows zip
 packaged. Checked: fmt, clippy, every test suite, Sphinx.
 Committed as 53c05b7 (pushed; Windows zip packaged): in Configure plot, ANCOM's "Log-ratio tests" group
