@@ -167,9 +167,9 @@ parent sequences, proportions, p-values (corrected or not) or effect
 sizes. It shows every feature that passes the filters, so for two samples
 the plot selector lists it under *Feature tests: all features*. Untick
 *Only active features* in *Configure plot* to show every feature instead.
-*Maximum number of features* draws at most that many: the first in the
-plot's order when *Sort values* is ticked, and otherwise those with the
-smallest p-values, in their usual order.
+*Maximum features* draws at most that many: the first in the plot's
+order when *Sort values* (beside it, under Values) is ticked, and
+otherwise those with the smallest p-values, in their usual order.
 
 .. figure:: images/ts_bar.png
    :width: 60%
@@ -378,7 +378,7 @@ Rows can be sorted by p-value, effect size or name in *Configure plot*.
    with Benjamini-Hochberg q-values.
 
 *p-values to show* chooses the corrected or the uncorrected p-values for
-the column on the right. *Maximum number of features*, under Sorting,
+the column on the right. *Maximum features*, under Sorting,
 keeps a long plot short: it draws the features of largest effect when the
 plot is sorted by effect size, and otherwise those of smallest p-value.
 
@@ -429,9 +429,9 @@ features with similar counts in both samples get a p-value of 1.
    show corrected or uncorrected p-values in *Configure plot*; the
    uncorrected ones show this pattern best.
 
-*Show the counts expected if no feature differed* adds a dashed line at the
-height every bar would have if the p-values were spread evenly between 0
-and 1, as they are when no feature differs. Bars that rise above it near
+*Show null expectation* adds a dashed line at the height every bar would
+have if the p-values were spread evenly between 0 and 1, as they are when
+no feature differs. Bars that rise above it near
 zero are the features that do differ.
 
 Scatter plot

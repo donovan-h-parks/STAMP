@@ -902,7 +902,7 @@ Add an entry here whenever a feature is added that v2 did not have.
 - **Two-sample bar plot: which features to show.** *Only active
   features* (ticked by default, as in v2, which always showed only the
   features that pass the filters) can be unticked to show every feature,
-  and *Maximum number of features* draws at most that many (the first in
+  and *Maximum features* draws at most that many (the first in
   the plot's order when sorted, otherwise the most significant), like the
   extended error bar and profile bar plots.
 - **Shared features plot**, in all three analysis types: which features

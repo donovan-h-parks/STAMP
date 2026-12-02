@@ -7281,6 +7281,40 @@ fn click_and_refine(harness: &mut Harness, at: egui::Pos2) {
     }
 }
 
+/// A tick box on a row of its own has its label in the first column,
+/// right-aligned with the other labels, and clicking the label ticks it.
+/// In the two-sample bar plot "Sort values" is with the values it sorts.
+#[test]
+fn tick_boxes_have_their_labels_in_the_first_column() {
+    let mut harness = coal_with_pairs_and_depths();
+    harness.app.set_mode(Mode::TwoSamples);
+    harness.app.set_plot_kind(PlotKind::Bar);
+    harness.settle();
+    harness.app.show_plot_config(true);
+    harness.settle();
+    let one = |harness: &Harness, text: &str| {
+        let rects = harness.renderer.text_rects(text);
+        assert_eq!(rects.len(), 1, "{text}: {rects:?}");
+        rects[0]
+    };
+    let field = one(&harness, "Field to plot:");
+    let active = one(&harness, "Only active features:");
+    let sort = one(&harness, "Sort values:");
+    let maximum = one(&harness, "Maximum features:");
+    for label in [active, sort] {
+        assert!(
+            (label.right() - field.right()).abs() < 1.0,
+            "{label:?} {field:?}"
+        );
+    }
+    assert!(field.bottom() < sort.top() && sort.bottom() < maximum.top());
+
+    let before = harness.app.plot_settings().stat_bar.sort;
+    click_and_refine(&mut harness, sort.center());
+    assert_eq!(harness.app.plot_settings().stat_bar.sort, !before);
+    harness.screenshot("configure_tick_boxes");
+}
+
 /// Every "Fit to window" button of every plot leaves the plot filling 96%
 /// of the plot area across or down (or both, for a square cell size).
 #[test]

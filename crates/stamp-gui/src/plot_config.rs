@@ -377,11 +377,38 @@ impl Rows<'_> {
         self.ui.end_row();
     }
 
-    /// A tick box of its own, in the column of the controls, so that it
-    /// lines up with them.
+    /// A tick box of its own: its label in the first column, right-aligned
+    /// like every other label, and the box alone in the column of the
+    /// controls, lined up with them. Clicking the label ticks the box too.
     fn check(&mut self, label: &str, value: &mut bool) {
-        self.ui.label("");
-        self.changed |= self.put(egui::Checkbox::new(value, label));
+        self.check_hint(label, value, None);
+    }
+
+    /// [`Rows::check`] with a tooltip that says more than the label.
+    fn check_hint(&mut self, label: &str, value: &mut bool, hint: Option<&str>) {
+        let enabled = !self.disabled;
+        let text = format!("{label}:");
+        let clicked = self.label_cell(|ui| {
+            let label = egui::Label::new(text).sense(egui::Sense::click());
+            let response = ui.add_enabled(enabled, label);
+            match hint {
+                Some(hint) => response.on_hover_text(hint),
+                None => response,
+            }
+            .clicked()
+        });
+        if clicked {
+            *value = !*value;
+            self.changed = true;
+        }
+        let response = self
+            .ui
+            .add_enabled(enabled, egui::Checkbox::without_text(value));
+        self.changed |= match hint {
+            Some(hint) => response.on_hover_text(hint),
+            None => response,
+        }
+        .changed();
         self.ui.end_row();
     }
 
@@ -1361,7 +1388,7 @@ impl Dialog<'_> {
                 // Those with the largest effects when sorted by effect
                 // size, and otherwise those with the smallest p-values.
                 rows.optional_count(
-                    "Maximum number of features:",
+                    "Maximum features:",
                     &mut options.max_features,
                     25,
                     1..=10_000,
@@ -1675,10 +1702,11 @@ fn show_groups(
                     ],
                 );
                 rows.check("Only active features", only_active);
+                rows.check("Sort values", &mut o.sort);
                 // The first in the plot's order when sorted; otherwise
                 // those with the smallest p-values.
                 rows.optional_count(
-                    "Maximum number of features:",
+                    "Maximum features:",
                     &mut o.max_features,
                     25,
                     1..=10_000,
@@ -1687,7 +1715,6 @@ fn show_groups(
             });
             dialog.legend(&mut o.legend);
             dialog.group(OTHER_OPTIONS, |rows| {
-                rows.check("Sort values", &mut o.sort);
                 rows.truncate(&mut o.truncate_labels);
                 rows.truncate_names(&mut o.truncate_names);
             });
@@ -1927,11 +1954,7 @@ fn show_groups(
                     &mut o.sequence_counts,
                     &[(false, "Proportions (%)"), (true, "Raw values")],
                 );
-                rows.count(
-                    "Maximum number of features:",
-                    &mut o.features_to_show,
-                    1..=1000,
-                );
+                rows.count("Maximum features:", &mut o.features_to_show, 1..=1000);
                 rows.check("Only active features", only_active);
                 rows.check("Log10 axis", &mut o.log_scale);
             });
@@ -2062,9 +2085,10 @@ fn show_groups(
             dialog.group("Histogram", |rows| {
                 rows.number("Bin width:", &mut o.bin_width, 0.001, 0.001..=0.5);
                 rows.check("Log10 y-axis", &mut o.log_scale);
-                rows.check(
-                    "Show the counts expected if no feature differed",
+                rows.check_hint(
+                    "Show null expectation",
                     &mut o.show_uniform,
+                    Some("A dashed line at the count expected in each bin if no feature differed"),
                 );
             });
             // The inset keeps its settings while it is switched off.
