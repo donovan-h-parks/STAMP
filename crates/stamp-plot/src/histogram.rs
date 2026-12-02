@@ -278,11 +278,14 @@ pub fn p_value_histogram(p_values: &[f64], options: &PValueOptions) -> Figure {
                 frame.width() * inset.width_percent / 100.0,
                 frame.height() * inset.height_percent / 100.0,
             );
+            // Set in from the corner by 5% of the plot's height and width.
+            let right = frame.right - 0.05 * frame.width();
+            let top = frame.top + 0.05 * frame.height();
             let inner = Frame {
-                left: frame.right - w,
-                top: frame.top + 6.0,
-                right: frame.right - 6.0,
-                bottom: frame.top + h,
+                left: right - w + 6.0,
+                top,
+                right,
+                bottom: top + h - 6.0,
             };
             if inner.width() > 0.5 * INCH && inner.height() > 0.5 * INCH {
                 figure.rect(

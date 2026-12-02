@@ -583,10 +583,12 @@ pub fn option_fields(mode: Mode, kind: PlotKind) -> &'static [&'static str] {
     }
 }
 
-/// Fields of the plot settings shared by every plot. `grid_lines` lists
-/// the ids of the plots drawn with grid lines.
-pub const SHARED_OPTION_FIELDS: [&str; 7] = [
-    "grid_lines",
+/// Fields of the plot settings shared by every plot.
+/// `no_horizontal_grid` and `no_vertical_grid` list the ids of the plots
+/// drawn without grid lines in each direction.
+pub const SHARED_OPTION_FIELDS: [&str; 8] = [
+    "no_horizontal_grid",
+    "no_vertical_grid",
     "highlighted",
     "min_p_exponent",
     "axes_color",

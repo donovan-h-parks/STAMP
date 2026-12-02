@@ -122,6 +122,9 @@ pub struct Options {
     pub legend: Legend,
     /// Shorten feature names to this many characters.
     pub truncate_labels: Option<usize>,
+    /// Shorten the sample or group names (in the legend, and the pairs of
+    /// groups of the post-hoc plot) to this many characters.
+    pub truncate_names: Option<usize>,
     /// Features whose names are drawn in red.
     pub highlighted: Vec<String>,
     pub axes_color: Color,
@@ -149,6 +152,7 @@ impl Default for Options {
             effect_limits: None,
             legend: Legend::None,
             truncate_labels: Some(50),
+            truncate_names: Some(50),
             highlighted: Vec::new(),
             axes_color: Color::rgb(0x7f, 0x7f, 0x7f),
             min_p_value_exponent: -15,
@@ -402,26 +406,45 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         }
     };
     // Bottom axis line with ticks pointing into the plot, and tick labels.
-    let x_axis =
-        |figure: &mut Figure, left: f64, right: f64, ticks: &[(f64, String)], label: &str| {
-            figure.line(&[(left, bottom), (right, bottom)], axes);
-            for (x, tick_label) in ticks {
-                figure.line(&[(*x, bottom), (*x, bottom - tick_length)], axes);
-                figure.text(
-                    *x,
-                    bottom + tick_pad,
-                    tick_label.clone(),
-                    crate::axes::tick_style().align(HAlign::Center, VAlign::Top),
-                );
+    // With grid lines, a pale line at each tick, over the stripes (drawn
+    // up to shape `under`) and beneath what the subplot shows.
+    let x_axis = |figure: &mut Figure,
+                  under: usize,
+                  left: f64,
+                  right: f64,
+                  ticks: &[(f64, String)],
+                  label: &str| {
+        if crate::axes::vertical_grid() {
+            for (x, _) in ticks {
+                if (*x - left).abs() > 0.5 && (*x - right).abs() > 0.5 {
+                    figure.shapes.insert(
+                        under,
+                        crate::figure::Shape::Line {
+                            points: vec![(*x, top), (*x, bottom)],
+                            stroke: Stroke::solid(crate::axes::GRID_COLOR, 0.5),
+                        },
+                    );
+                }
             }
-            let label_top = bottom + tick_pad + crate::axes::line_height(sizes.tick) + 3.0;
+        }
+        figure.line(&[(left, bottom), (right, bottom)], axes);
+        for (x, tick_label) in ticks {
+            figure.line(&[(*x, bottom), (*x, bottom - tick_length)], axes);
             figure.text(
-                (left + right) / 2.0,
-                label_top,
-                label,
-                crate::axes::axis_label_style().align(HAlign::Center, VAlign::Top),
+                *x,
+                bottom + tick_pad,
+                tick_label.clone(),
+                crate::axes::tick_style().align(HAlign::Center, VAlign::Top),
             );
-        };
+        }
+        let label_top = bottom + tick_pad + crate::axes::line_height(sizes.tick) + 3.0;
+        figure.text(
+            (left + right) / 2.0,
+            label_top,
+            label,
+            crate::axes::axis_label_style().align(HAlign::Center, VAlign::Top),
+        );
+    };
 
     // Feature names.
     for (index, d) in drawn.iter().enumerate() {
@@ -444,6 +467,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     if options.show_bars {
         let (left, right) = (plots_left, plots_left + bar_width);
         stripes(&mut figure, left, right);
+        let under = figure.shapes.len();
         let largest = drawn
             .iter()
             .map(|d| d.row.value1.max(d.row.value2))
@@ -499,12 +523,13 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 },
             ),
         ];
-        x_axis(&mut figure, left, right, &ticks, &data.bar_label);
+        x_axis(&mut figure, under, left, right, &ticks, &data.bar_label);
     }
 
     // Effect sizes with confidence intervals.
     let (left, right) = (effect_left, plots_right);
     stripes(&mut figure, left, right);
+    let under = figure.shapes.len();
     let no_effect = if data.is_ratio { 1.0 } else { 0.0 };
     let ticks = match options.effect_limits {
         Some((min, max)) if max > min => Ticks::inside(min, max),
@@ -603,7 +628,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     } else {
         data.effect_label.clone()
     };
-    x_axis(&mut figure, left, right, &tick_labels, &axis_label);
+    x_axis(&mut figure, under, left, right, &tick_labels, &axis_label);
 
     let title = format!(
         "{}% confidence intervals",
@@ -692,7 +717,12 @@ fn draw_legend(figure: &mut Figure, data: &Data, options: &Options) {
     let style = crate::axes::legend_style().align(HAlign::Left, VAlign::Middle);
     let (swatch, pad, spacing) = (size, 4.0, 14.0);
     let entry = |name: &str| swatch + pad + text::width(name, size);
-    let total = entry(&data.name1) + spacing + entry(&data.name2);
+    let shorten = |name: &str| match options.truncate_names {
+        Some(length) => text::truncate(name, length),
+        None => name.to_string(),
+    };
+    let (name1, name2) = (shorten(&data.name1), shorten(&data.name2));
+    let total = entry(&name1) + spacing + entry(&name2);
 
     let margin = 6.0;
     let x = match options.legend {
@@ -707,7 +737,7 @@ fn draw_legend(figure: &mut Figure, data: &Data, options: &Options) {
     };
 
     let mut cursor = x;
-    for (name, color) in [(&data.name1, data.color1), (&data.name2, data.color2)] {
+    for (name, color) in [(&name1, data.color1), (&name2, data.color2)] {
         figure.rect(
             cursor,
             y - swatch / 2.0,
@@ -784,6 +814,30 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn grid_lines_in_both_subplots() {
+        let grid_lines = |figure: &Figure| -> Vec<f64> {
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    crate::figure::Shape::Line { points, stroke }
+                        if stroke.color == crate::axes::GRID_COLOR =>
+                    {
+                        Some(points[0].0)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(grid_lines(&plot(&data(), &Options::default())).is_empty());
+        let figure = crate::axes::with_grid(true, || plot(&data(), &Options::default()));
+        let xs = grid_lines(&figure);
+        let middle = figure.width / 2.0;
+        assert!(xs.iter().any(|&x| x < middle), "bars: {xs:?}");
+        assert!(xs.iter().any(|&x| x > middle), "effect sizes: {xs:?}");
     }
 
     #[test]

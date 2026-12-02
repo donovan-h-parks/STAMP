@@ -573,7 +573,10 @@ pub struct Options {
     /// Features joined below this fraction of the greatest distance in the
     /// dendrogram form one cluster.
     pub row_cluster_threshold: f64,
+    /// Shorten the features' names to this many characters.
     pub truncate_labels: Option<usize>,
+    /// Shorten the sample and group names to this many characters.
+    pub truncate_names: Option<usize>,
     /// Size of the names of the features and samples, in points.
     pub label_font_size: f64,
     /// What the names beneath the columns name: each sample, each group
@@ -624,6 +627,7 @@ impl Default for Options {
             show_row_clusters: true,
             row_cluster_threshold: 0.75,
             truncate_labels: Some(50),
+            truncate_names: Some(50),
             label_font_size: NOTE_SIZE,
             labels: Labels::Samples,
             label_angle: None,
@@ -889,6 +893,10 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         None => name.to_string(),
     };
     let row_labels: Vec<String> = row_order.iter().map(|&r| shorten(&features[r])).collect();
+    let shorten_name = |name: &str| match options.truncate_names {
+        Some(length) => text::truncate(name, length),
+        None => name.to_string(),
+    };
     // The names beneath the columns, each with the number of columns it
     // names from the left and how many columns it spans: a sample's name,
     // or a group's beneath each run of its samples.
@@ -897,7 +905,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         Labels::Samples => column_order
             .iter()
             .enumerate()
-            .map(|(position, &c)| (position, 1, shorten(&data.samples[c])))
+            .map(|(position, &c)| (position, 1, shorten_name(&data.samples[c])))
             .collect(),
         Labels::Groups => {
             let mut runs: Vec<(usize, usize, usize)> = Vec::new();
@@ -910,7 +918,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             runs.into_iter()
                 .map(|(group, first, count)| {
                     let name = data.groups.get(group).map_or("", String::as_str);
-                    (first, count, shorten(name))
+                    (first, count, shorten_name(name))
                 })
                 .collect()
         }
@@ -1144,7 +1152,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         .groups
         .iter()
         .enumerate()
-        .map(|(g, name)| (name.clone(), data.group_color(g)))
+        .map(|(g, name)| (shorten_name(name), data.group_color(g)))
         .collect();
     if let Some((_, explained)) = &annotation {
         entries.extend(explained.iter().cloned());

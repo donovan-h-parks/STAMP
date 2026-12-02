@@ -738,15 +738,22 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     };
     let lon_label_room = if labelled { tick + 6.0 } else { 0.0 };
     let (legend_width, legend_height) = legend_size(&items);
-    let beside = !items.is_empty() && options.legend_position != Legend::Below;
+    let beside = !items.is_empty() && !options.legend_position.is_outside();
     let beneath = !items.is_empty() && options.legend_position == Legend::Below;
+    let above = !items.is_empty() && options.legend_position == Legend::Above;
     let legend_room = if beside {
         legend_width + 0.2 * INCH
     } else {
         0.0
     };
     let width = options.width * INCH;
-    let top = padding + note_line * notes.len() as f64;
+    let notes_end = padding + note_line * notes.len() as f64;
+    // A legend above the map comes between the notes and the map.
+    let top = if above {
+        notes_end + legend_height + 0.1 * INCH
+    } else {
+        notes_end
+    };
     let mut map_w = width - 2.0 * padding - lat_label_room - legend_room;
     let aspect = (frame.top - frame.bottom) / (frame.right - frame.left);
     if !(map_w > INCH && aspect.is_finite() && aspect > 0.0) {
@@ -885,7 +892,9 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     if !items.is_empty() {
         let (x, y) = match options.legend_position {
             Legend::Left => (padding, top),
-            Legend::Below => (padding + lat_label_room, legend_top),
+            // Centred across the figure.
+            Legend::Below => (((width - legend_width) / 2.0).max(padding), legend_top),
+            Legend::Above => (((width - legend_width) / 2.0).max(padding), notes_end),
             Legend::Right | Legend::None => (width - padding - legend_width, top),
         };
         draw_legend(&mut figure, &items, x, y, options.marker_size.max(30.0));

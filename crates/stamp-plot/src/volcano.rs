@@ -220,6 +220,9 @@ pub struct Options {
     /// Size of the names, in points, and the length they are shortened to.
     pub label_font_size: f64,
     pub truncate_labels: Option<usize>,
+    /// Shorten the sample or group names (in the legend) to this many
+    /// characters.
+    pub truncate_names: Option<usize>,
 }
 
 /// The scale of the y axis of the volcano plot. Either way the most
@@ -266,6 +269,7 @@ impl Default for Options {
             label_top: 0,
             label_font_size: NOTE_SIZE,
             truncate_labels: Some(40),
+            truncate_names: Some(40),
         }
     }
 }
@@ -521,7 +525,10 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         // Named for what a feature on each side has more of.
         let entries: Vec<(String, Color)> = sides
             .iter()
-            .map(|(name, color)| (format!("More in {name}"), *color))
+            .map(|(name, color)| {
+                let name = crate::feature_plots::shorten(name, options.truncate_names);
+                (format!("More in {name}"), *color)
+            })
             .collect();
         legend(&mut figure, &frame, &entries, options.legend);
     }

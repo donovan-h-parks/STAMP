@@ -31,7 +31,7 @@ use stamp_plot::shared_features;
 use stamp_plot::volcano;
 
 use crate::app::choose;
-use crate::plots::{BoxFeatures, PlotKind, PlotSettings};
+use crate::plots::{BoxFeatures, Grid, PlotKind, PlotSettings};
 use crate::session::Mode;
 
 /// The ways a box plot shows the samples of a group.
@@ -427,6 +427,11 @@ impl Rows<'_> {
         self.truncate_as("Truncate feature names to:", value);
     }
 
+    /// Shortening of long group or sample names.
+    fn truncate_names(&mut self, value: &mut Option<usize>) {
+        self.truncate_as("Truncate group/sample names to:", value);
+    }
+
     /// Shortening of long names, under a label that says which.
     fn truncate_as(&mut self, label: &str, value: &mut Option<usize>) {
         let mut set = value.is_some();
@@ -496,9 +501,9 @@ impl Rows<'_> {
 struct Dialog<'a> {
     ui: &'a mut egui::Ui,
     changed: bool,
-    /// Whether the plot is drawn with grid lines, if it can be: a row of
-    /// the Other options group.
-    grid_lines: Option<bool>,
+    /// The directions of grid lines the plot can have, each with whether
+    /// it is drawn with them: rows of the Other options group.
+    grid_lines: Vec<(Grid, bool)>,
     /// The titles of the groups shown, in order.
     titles: Vec<String>,
 }
@@ -529,21 +534,25 @@ impl Dialog<'_> {
     }
 
     /// Related options in a frame with a title. The Other options group
-    /// also holds the switch for grid lines.
+    /// also holds the switches for grid lines.
     fn group(&mut self, title: &str, add: impl FnOnce(&mut Rows)) {
         self.titles.push(title.to_string());
         let mut grid_lines = if title == OTHER_OPTIONS {
-            self.grid_lines.take()
+            std::mem::take(&mut self.grid_lines)
         } else {
-            None
+            Vec::new()
         };
         self.grid(title, true, |rows| {
             add(rows);
-            if let Some(on) = grid_lines.as_mut() {
-                rows.check("Show grid lines", on);
+            for (grid, on) in grid_lines.iter_mut() {
+                let label = match grid {
+                    Grid::Horizontal => "Show horizontal grid lines",
+                    Grid::Vertical => "Show vertical grid lines",
+                };
+                rows.check(label, on);
             }
         });
-        if grid_lines.is_some() {
+        if !grid_lines.is_empty() {
             self.grid_lines = grid_lines;
         }
     }
@@ -1088,6 +1097,7 @@ impl Dialog<'_> {
         });
         self.group(OTHER_OPTIONS, |rows| {
             rows.truncate(&mut options.truncate_labels);
+            rows.truncate_names(&mut options.truncate_names);
         });
     }
 }
@@ -1186,7 +1196,11 @@ fn show_groups(
     settings: &mut PlotSettings,
     context: &Context,
 ) -> (bool, Vec<String>) {
-    let grid_lines = PlotSettings::has_grid(kind).then(|| settings.grid_lines(kind));
+    let grid_lines: Vec<(Grid, bool)> = [Grid::Horizontal, Grid::Vertical]
+        .into_iter()
+        .filter(|&grid| PlotSettings::has_grid(mode, kind, grid))
+        .map(|grid| (grid, settings.grid_lines(mode, kind, grid)))
+        .collect();
     let mut dialog = Dialog {
         ui,
         changed: false,
@@ -1233,6 +1247,7 @@ fn show_groups(
             dialog.group(OTHER_OPTIONS, |rows| {
                 rows.check("Sort values", &mut o.sort);
                 rows.truncate(&mut o.truncate_labels);
+                rows.truncate_names(&mut o.truncate_names);
             });
         }
         PlotKind::Bar => {
@@ -1267,6 +1282,7 @@ fn show_groups(
                 rows.check("Show average of each group", &mut o.show_averages);
                 rows.check("Show p-value", &mut o.show_p_value);
                 rows.truncate(&mut o.truncate_labels);
+                rows.truncate_names(&mut o.truncate_names);
             });
         }
         PlotKind::Box => {
@@ -1371,6 +1387,7 @@ fn show_groups(
             dialog.group(OTHER_OPTIONS, |rows| {
                 rows.check("Show average of each group", &mut o.show_averages);
                 rows.truncate(&mut o.truncate_labels);
+                rows.truncate_names(&mut o.truncate_names);
             });
         }
         PlotKind::PrevalenceAbundance => {
@@ -1435,6 +1452,7 @@ fn show_groups(
             });
             dialog.group(OTHER_OPTIONS, |rows| {
                 rows.truncate(&mut o.truncate_labels);
+                rows.truncate_names(&mut o.truncate_names);
             });
         }
         PlotKind::ProfileBar => {
@@ -1498,6 +1516,7 @@ fn show_groups(
             dialog.group(OTHER_OPTIONS, |rows| {
                 rows.angle(&mut o.label_angle, "upright");
                 rows.truncate(&mut o.truncate_labels);
+                rows.truncate_names(&mut o.truncate_names);
             });
         }
         PlotKind::Scatter => {
@@ -1530,7 +1549,7 @@ fn show_groups(
             });
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("R\u{b2} value:", &mut o.note_font_size);
-                rows.font("Feature names:", &mut o.label_font_size);
+                rows.font("Labels beside points:", &mut o.label_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
                 if mode == Mode::TwoSamples {
@@ -1703,13 +1722,14 @@ fn show_groups(
                     "Most significant features to name:",
                 );
                 rows.truncate(&mut o.truncate_labels);
+                rows.truncate_names(&mut o.truncate_names);
             });
             // Several groups have no two sides to name.
             if mode != Mode::MultipleGroups {
                 dialog.legend(&mut o.legend);
             }
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Feature names:", &mut o.label_font_size);
+                rows.font("Labels beside points:", &mut o.label_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
                 rows.marker_size(&mut o.marker_size);
@@ -1732,6 +1752,8 @@ fn show_groups(
                 rows.marker_size(&mut o.marker_size);
                 rows.opacity(&mut o.opacity);
                 rows.check("Assign unique shapes", &mut o.unique_shapes);
+                rows.truncate(&mut o.truncate_labels);
+                rows.truncate_names(&mut o.truncate_names);
             });
         }
         PlotKind::AlphaScatter => {
@@ -1756,6 +1778,7 @@ fn show_groups(
                 rows.marker_size(&mut o.marker_size);
                 rows.opacity(&mut o.opacity);
                 rows.check("Assign unique shapes", &mut o.unique_shapes);
+                rows.truncate_names(&mut o.truncate_names);
             });
         }
         PlotKind::Composition => {
@@ -1822,9 +1845,13 @@ fn show_groups(
                 );
             });
             dialog.group("Colours", |rows| {
-                let palettes: Vec<(composition::Palette, &str)> = composition::Palette::ALL
+                let labels: Vec<(composition::Palette, String)> = composition::Palette::ALL
                     .iter()
-                    .map(|&palette| (palette, palette.name()))
+                    .map(|&palette| (palette, palette.label()))
+                    .collect();
+                let palettes: Vec<(composition::Palette, &str)> = labels
+                    .iter()
+                    .map(|(palette, label)| (*palette, label.as_str()))
                     .collect();
                 rows.choice("Palette:", &mut o.palette, &palettes);
             });
@@ -1833,6 +1860,7 @@ fn show_groups(
             });
             dialog.group(OTHER_OPTIONS, |rows| {
                 rows.truncate(&mut o.truncate_labels);
+                rows.truncate_names(&mut o.truncate_names);
             });
         }
         PlotKind::Rarefaction => {
@@ -1946,7 +1974,7 @@ fn show_groups(
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Summary:", &mut o.note_font_size);
-                rows.font("Feature names:", &mut o.label_font_size);
+                rows.font("Labels beside points:", &mut o.label_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
                 rows.check("Show the line at the W threshold", &mut o.show_cutoff);
@@ -2207,6 +2235,7 @@ fn show_groups(
             dialog.group(OTHER_OPTIONS, |rows| {
                 rows.angle(&mut o.label_angle, "upright");
                 rows.truncate(&mut o.truncate_labels);
+                rows.truncate_names(&mut o.truncate_names);
             });
         }
         PlotKind::CoOccurrence => {
@@ -2479,16 +2508,17 @@ fn show_groups(
                     rows.angle(&mut o.label_angle, "upright");
                 });
                 rows.truncate(&mut o.truncate_labels);
+                rows.truncate_names(&mut o.truncate_names);
             });
         }
     }
     // A plot without other options still has its grid lines there.
-    if dialog.grid_lines.is_some() && !dialog.titles.iter().any(|t| t == OTHER_OPTIONS) {
+    if !dialog.grid_lines.is_empty() && !dialog.titles.iter().any(|t| t == OTHER_OPTIONS) {
         dialog.group(OTHER_OPTIONS, |_| {});
     }
-    if let Some(on) = dialog.grid_lines {
-        if on != settings.grid_lines(kind) {
-            settings.set_grid_lines(kind, on);
+    for (grid, on) in std::mem::take(&mut dialog.grid_lines) {
+        if on != settings.grid_lines(mode, kind, grid) {
+            settings.set_grid_lines(kind, grid, on);
             dialog.changed = true;
         }
     }
@@ -2498,6 +2528,30 @@ fn show_groups(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grid_lines_go_only_where_an_axis_has_numbers() {
+        let has = |mode, kind, grid| PlotSettings::has_grid(mode, kind, grid);
+        for kind in [PlotKind::ExtendedErrorBar, PlotKind::PostHoc] {
+            assert!(has(Mode::MultipleGroups, kind, Grid::Vertical));
+            assert!(!has(Mode::MultipleGroups, kind, Grid::Horizontal));
+        }
+        assert!(has(Mode::TwoSamples, PlotKind::Bar, Grid::Vertical));
+        assert!(!has(Mode::TwoSamples, PlotKind::Bar, Grid::Horizontal));
+        assert!(has(Mode::TwoGroups, PlotKind::Bar, Grid::Horizontal));
+        assert!(!has(Mode::TwoGroups, PlotKind::Bar, Grid::Vertical));
+        assert!(!has(Mode::TwoSamples, PlotKind::ProfileBar, Grid::Vertical));
+        for grid in [Grid::Horizontal, Grid::Vertical] {
+            assert!(has(Mode::TwoGroups, PlotKind::Volcano, grid));
+            assert!(!has(Mode::TwoGroups, PlotKind::Composition, grid));
+        }
+        // Both on by default, and set apart.
+        let mut settings = PlotSettings::default();
+        assert!(settings.grid_lines(Mode::TwoGroups, PlotKind::Volcano, Grid::Vertical));
+        settings.set_grid_lines(PlotKind::Volcano, Grid::Vertical, false);
+        assert!(!settings.grid_lines(Mode::TwoGroups, PlotKind::Volcano, Grid::Vertical));
+        assert!(settings.grid_lines(Mode::TwoGroups, PlotKind::Volcano, Grid::Horizontal));
+    }
 
     #[test]
     fn every_plot_has_settings_and_can_be_reset() {
@@ -2527,7 +2581,9 @@ mod tests {
                         "{mode:?} {kind:?}: {titles:?}"
                     );
                 }
-                if PlotSettings::has_grid(kind) {
+                if PlotSettings::has_grid(mode, kind, Grid::Horizontal)
+                    || PlotSettings::has_grid(mode, kind, Grid::Vertical)
+                {
                     assert_eq!(others, 1, "{mode:?} {kind:?}: {titles:?}");
                 }
                 // Nothing changes without the user doing something.

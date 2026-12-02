@@ -300,7 +300,10 @@ pub struct Options {
     /// Write the number of samples after each group's name.
     pub show_group_sizes: bool,
     pub show_color_scale: bool,
+    /// Shorten the features' names to this many characters.
     pub truncate_labels: Option<usize>,
+    /// Shorten the group names to this many characters.
+    pub truncate_names: Option<usize>,
     /// Size of the names of the features and groups, in points.
     pub label_font_size: f64,
     /// Angle of the names beneath the columns, in degrees from level (0)
@@ -333,6 +336,7 @@ impl Default for Options {
             show_group_sizes: true,
             show_color_scale: true,
             truncate_labels: Some(50),
+            truncate_names: Some(50),
             label_font_size: NOTE_SIZE,
             label_angle: None,
         }
@@ -559,7 +563,10 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     let column_labels: Vec<String> = column_order
         .iter()
         .map(|&c| {
-            let name = shorten(&data.groups[c]);
+            let name = match options.truncate_names {
+                Some(length) => text::truncate(&data.groups[c], length),
+                None => data.groups[c].clone(),
+            };
             if options.show_group_sizes {
                 format!("{name} (n={})", data.group_sizes[c])
             } else {

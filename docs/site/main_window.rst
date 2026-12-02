@@ -73,7 +73,7 @@ third tab on the left beside *Profile and groups* and *Statistics* (**View >
 Configure plot** brings it to the front, or back after it has been closed): the
 plot's size, what it shows, its legend and the font sizes of its own text.
 Changes apply at once; **Restore defaults** returns this plot's options to
-STAMP's, and **Close** (or the × of its tab) closes the panel.
+STAMP's, and the × of its tab closes the panel.
 
 Point at any part of a plot to see what it stands for: a sample, a feature,
 a group. Clicking a feature selects it.

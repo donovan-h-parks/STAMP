@@ -93,6 +93,10 @@ pub struct Options {
     /// Give each group its own marker shape as well as its colour.
     pub unique_shapes: bool,
     pub legend: LegendPosition,
+    /// Shorten the feature's name to this many characters.
+    pub truncate_labels: Option<usize>,
+    /// Shorten the group names (in the legend) to this many characters.
+    pub truncate_names: Option<usize>,
     /// Size of the title (the feature's name), in points.
     pub title_font_size: f64,
     /// Size of the correlation and p-value written above the plot.
@@ -122,6 +126,8 @@ impl Default for Options {
             show_statistics: true,
             unique_shapes: true,
             legend: LegendPosition::Best,
+            truncate_labels: Some(50),
+            truncate_names: Some(50),
             title_font_size: crate::axes::TITLE_SIZE,
             note_font_size: crate::axes::NOTE_SIZE,
             opacity: 1.0,
@@ -382,7 +388,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     figure.text(
         (frame.left + frame.right) / 2.0,
         frame.top - 5.0 - statistics_line,
-        data.feature.clone(),
+        crate::feature_plots::shorten(&data.feature, options.truncate_labels),
         TextStyle::new(options.title_font_size).align(HAlign::Center, VAlign::Baseline),
     );
     if let (true, Some(statistics)) = (options.show_statistics, &data.statistics) {
@@ -401,7 +407,12 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     };
     let entries: Vec<(String, Color)> = used
         .iter()
-        .filter_map(|&g| Some((data.groups.get(g)?.clone(), data.color_of(g))))
+        .filter_map(|&g| {
+            Some((
+                crate::feature_plots::shorten(data.groups.get(g)?, options.truncate_names),
+                data.color_of(g),
+            ))
+        })
         .collect();
     if options.unique_shapes {
         let markers: Vec<Marker> = used.iter().map(|&g| Marker::for_group(g)).collect();

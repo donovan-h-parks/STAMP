@@ -71,11 +71,16 @@ what is drawn, the colours, the legend, the font sizes, and last the other
 options. A setting has the same name, and means the same, on every plot
 that has it:
 
-* **Show grid lines** (``--plot-grid``), under Other options: pale lines
-  across the plot at the numbered ticks of its axes, behind everything
-  else. Each plot keeps its own. The heatmaps and the map, which have no
-  axes of numbers, and the composition bar plot, whose stacked bars they
-  would cross, have none.
+* **Show horizontal grid lines** and **Show vertical grid lines**, under
+  Other options, both on by default in the window: pale lines across the
+  plot at the numbered ticks of its vertical axis, and up it at those of
+  its horizontal axis, behind everything else. A plot with names along
+  one axis has only the other: the extended error bar, post-hoc and
+  two-sample bar plots vertical lines (in both panels), the bar plot of a
+  feature and the profile bar plot horizontal ones. Each plot keeps its
+  own. The heatmaps and the map, which have no axes of numbers, and the
+  composition bar plot, whose stacked bars they would cross, have none.
+  On the command line both are drawn only with ``--plot-grid``.
 * **Marker size**: the area of a marker in square points, on every plot
   that draws markers (a round marker of size 30 is about 6 points across).
 * **Opacity**: from nearly clear to solid (1). Lower it where markers lie
@@ -91,11 +96,17 @@ that has it:
   filters.
 * **Name highlighted features** and a number of features to name (volcano,
   scatter and ANCOM plots): write the names of features beside their
-  points. A name goes to the right of its point, or to the left where
+  points, at the size of *Labels beside points* under Font sizes. A name goes to the right of its point, or to the left where
   there is no room, and moves down to keep clear of other names.
-* **Legend position**, wherever a plot has a legend.
-* **Truncate feature names to**: shorten long names to a number of
-  characters.
+* **Legend position**, wherever a plot has a legend: a corner of the plot,
+  *Best* (the corner that covers least), or **Above** or **Below** the
+  plot. Above or below, the legend is centred on the plot and laid out in
+  as few rows as keep it within the plot's width, and the figure grows to
+  hold it.
+* **Truncate feature names to** and **Truncate group/sample names to**:
+  shorten long names to a number of characters (a name is cut only if it
+  is more than three characters longer, and ends in "..."). Plots that
+  show both kinds of name have both settings; tooltips keep whole names.
 
 *Restore defaults* returns the plot being shown to how it started,
 its grid lines included.
@@ -374,7 +385,8 @@ p-value histogram
 ^^^^^^^^^^^^^^^^^
 
 *Every analysis.* The number of features with p-values in each range, with
-an enlarged view of the p-values below 0.05 (the inset). When no p-value is
+an enlarged view of the p-values below 0.05 (the inset, set in from the
+top-right corner by a twentieth of the plot's height and width). When no p-value is
 that small, as is common for corrected p-values, the inset is empty and
 says so.
 
@@ -1093,10 +1105,25 @@ them by that field instead.
   sample (for groups, the mean count).
 * **Horizontal bars**: lay the bars on their sides, with the names to their
   left; useful for many samples with long names.
-* **Palette**: the colours of the features: the standard colours, a
-  colour-blind safe set, pastel or vivid colours, or steps along Viridis.
+* **Palette**: the colours of the features, each palette listed with its
+  number of colours. A palette starts again from its first colour when
+  more features are drawn than it has colours.
+
+  - **Standard** (18): matplotlib's "tab20" without its greys, nine strong
+    colours and then a pale shade of each.
+  - **Colour-blind safe** (9): Paul Tol's "muted" scheme.
+  - **Pastel** (11): ColorBrewer's "Set3" without its grey.
+  - **Vivid** (8): ColorBrewer's "Set1" without its grey.
+  - **Paired** (12): ColorBrewer's 12-class "Paired", six pairs of a pale
+    and a strong shade.
+  - **Classic 20** (20): Tableau's classic "Tableau 20", greys included,
+    each strong colour followed by its pale shade.
+  - **Classic 20 muted** (20): Tableau's softer "Tableau 20" of version 10.
+  - **Viridis**: steps along Viridis, one colour per feature, darkest for
+    the most abundant.
 * **Legend position**: the list of features to the **Right** of the bars
-  (the default), to the **Left**, **Below** them, or **None**.
+  (the default), to the **Left**, **Above** or **Below** them (centred, in
+  as few rows as fit the width), or **None**.
 
 .. _plot-group-heatmap:
 
@@ -1290,7 +1317,7 @@ little. Sites close together can hide each other on a world map; choose a
 region or set a smaller site size to separate them.
 
 *Legend position* puts the legend to the right of the map (the default), to
-its left, beneath it, or nowhere.
+its left, above or beneath it (centred), or nowhere.
 
 .. _plot-prevalence-abundance:
 

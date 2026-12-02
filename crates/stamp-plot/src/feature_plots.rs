@@ -184,7 +184,10 @@ pub struct BarOptions {
     pub show_averages: bool,
     pub show_p_value: bool,
     pub legend: LegendPosition,
+    /// Shorten the feature's name to this many characters.
     pub truncate_labels: Option<usize>,
+    /// Shorten the group and sample names to this many characters.
+    pub truncate_names: Option<usize>,
     /// Size of the title (the feature's name) and the p-value, in points.
     pub title_font_size: f64,
     /// Logarithmic (base 10) value axis; samples without the feature get no
@@ -248,6 +251,7 @@ impl Default for BarOptions {
             show_p_value: true,
             legend: LegendPosition::None,
             truncate_labels: Some(50),
+            truncate_names: Some(50),
             title_font_size: TITLE_SIZE,
             log_scale: false,
             labels: Labels::Samples,
@@ -300,11 +304,7 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
     let sample_labels: Vec<String> = data
         .groups
         .iter()
-        .flat_map(|g| {
-            g.samples
-                .iter()
-                .map(|s| shorten(s, options.truncate_labels))
-        })
+        .flat_map(|g| g.samples.iter().map(|s| shorten(s, options.truncate_names)))
         .collect();
     let num_samples = sample_labels.len() as f64;
 
@@ -344,7 +344,7 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
         data.groups
             .iter()
             .map(|g| {
-                let name = shorten(&g.name, options.truncate_labels);
+                let name = shorten(&g.name, options.truncate_names);
                 let middle = column * (first as f64 + g.values.len() as f64 / 2.0);
                 first += g.values.len();
                 let width = text::width(&name, fonts().tick);
@@ -540,7 +540,7 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
     let entries: Vec<(String, Color)> = data
         .groups
         .iter()
-        .map(|g| (g.name.clone(), g.color))
+        .map(|g| (shorten(&g.name, options.truncate_names), g.color))
         .collect();
     legend(&mut figure, &frame, &entries, options.legend);
     figure
@@ -608,7 +608,10 @@ pub struct BoxOptions {
     /// Mark the mean of each group with a star.
     pub show_averages: bool,
     pub show_p_value: bool,
+    /// Shorten the features' names to this many characters.
     pub truncate_labels: Option<usize>,
+    /// Shorten the group names to this many characters.
+    pub truncate_names: Option<usize>,
     /// Size of the title (the feature's name) and the p-value, in points.
     pub title_font_size: f64,
     /// Logarithmic (base 10) value axis. The quartiles and whiskers are
@@ -661,6 +664,7 @@ impl Default for BoxOptions {
             show_averages: true,
             show_p_value: true,
             truncate_labels: Some(50),
+            truncate_names: Some(50),
             title_font_size: TITLE_SIZE,
             log_scale: false,
             show_points: false,

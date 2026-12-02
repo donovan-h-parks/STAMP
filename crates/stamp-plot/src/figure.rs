@@ -238,6 +238,34 @@ pub struct Figure {
 }
 
 impl Figure {
+    /// Move everything drawn (and every region) by (`dx`, `dy`).
+    pub fn translate(&mut self, dx: f64, dy: f64) {
+        let shift = |points: &mut Vec<(f64, f64)>| {
+            for (x, y) in points.iter_mut() {
+                *x += dx;
+                *y += dy;
+            }
+        };
+        for shape in &mut self.shapes {
+            match shape {
+                Shape::Line { points, .. } | Shape::Polygon { points, .. } => shift(points),
+                Shape::Rect { x, y, .. } | Shape::Text { x, y, .. } => {
+                    *x += dx;
+                    *y += dy;
+                }
+                Shape::Circle { cx, cy, .. } => {
+                    *cx += dx;
+                    *cy += dy;
+                }
+                Shape::Area { rings, .. } => rings.iter_mut().for_each(shift),
+            }
+        }
+        for region in &mut self.regions {
+            region.x += dx;
+            region.y += dy;
+        }
+    }
+
     /// The same figure on no background: an image of it is transparent
     /// wherever nothing is drawn (the plot areas, legends and labels keep
     /// their own colours).

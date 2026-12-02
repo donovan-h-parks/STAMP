@@ -9,7 +9,7 @@ use eframe::egui;
 use stamp_core::import::profiler::ProfilerFormat;
 use stamp_gui::headless::{Image, Renderer};
 use stamp_gui::platform::Event;
-use stamp_gui::plots::PlotKind;
+use stamp_gui::plots::{Grid, PlotKind};
 use stamp_gui::session::Mode;
 use stamp_gui::theme::ColorScheme;
 use stamp_gui::StampApp;
@@ -6337,8 +6337,8 @@ fn groups_are_put_in_order_by_dragging() {
     assert_eq!(harness.app.session.group_order(), alphabetical);
 
     // Drag the handle of the first group to below the third.
-    let handle = egui::pos2(29.0, 322.0);
-    let below_third = egui::pos2(29.0, 380.0);
+    let handle = egui::pos2(29.0, 285.0);
+    let below_third = egui::pos2(29.0, 343.0);
     let button = |pos, pressed| egui::Event::PointerButton {
         pos,
         button: egui::PointerButton::Primary,
@@ -7065,6 +7065,12 @@ fn grid_lines_and_options_that_use_the_session() {
     let mut harness = Harness::enterotypes();
     harness.app.set_p_value_filter(Some(0.4));
     harness.app.set_plot_kind(PlotKind::Volcano);
+    // Grid lines are drawn by default; take them away first.
+    let mut settings = harness.app.plot_settings().clone();
+    assert!(settings.grid_lines(Mode::TwoGroups, PlotKind::Volcano, Grid::Horizontal));
+    settings.set_grid_lines(PlotKind::Volcano, Grid::Horizontal, false);
+    settings.set_grid_lines(PlotKind::Volcano, Grid::Vertical, false);
+    harness.app.set_plot_settings(settings);
     harness.settle();
     let all = {
         let figure = harness.app.figure();
@@ -7076,7 +7082,8 @@ fn grid_lines_and_options_that_use_the_session() {
     // Grid lines and the name of the most significant feature (only
     // features that are significant are named).
     let mut settings = harness.app.plot_settings().clone();
-    settings.set_grid_lines(PlotKind::Volcano, true);
+    settings.set_grid_lines(PlotKind::Volcano, Grid::Horizontal, true);
+    settings.set_grid_lines(PlotKind::Volcano, Grid::Vertical, true);
     settings.volcano.label_top = 1;
     harness.app.set_plot_settings(settings);
     harness.settle();
@@ -7101,11 +7108,12 @@ fn grid_lines_and_options_that_use_the_session() {
         assert!(grid_lines(figure) > 2);
     }
 
-    // The grid lines are the volcano plot's alone; the scatter plot can
-    // leave out the features that fail the filters too.
+    // The grid lines are set for each plot (the scatter plot keeps its
+    // default); the scatter plot can leave out the features that fail the
+    // filters too.
     harness.app.set_plot_kind(PlotKind::Scatter);
     harness.settle();
-    assert_eq!(grid_lines(harness.app.figure()), 0);
+    assert!(grid_lines(harness.app.figure()) > 2);
     let points = harness.app.figure().regions.len();
     let mut settings = harness.app.plot_settings().clone();
     settings.scatter_only_active = true;
@@ -7113,13 +7121,15 @@ fn grid_lines_and_options_that_use_the_session() {
     harness.settle();
     assert!(harness.app.figure().regions.len() < points);
 
-    // Resetting a plot takes its grid lines away. The composition bar
+    // Resetting a plot brings back its grid lines. The composition bar
     // plot never has them.
     let mut settings = harness.app.plot_settings().clone();
+    settings.set_grid_lines(PlotKind::Volcano, Grid::Horizontal, false);
+    settings.set_grid_lines(PlotKind::Volcano, Grid::Vertical, false);
     settings.reset(Mode::TwoGroups, PlotKind::Volcano);
-    assert!(!settings.grid_lines(PlotKind::Volcano));
-    settings.set_grid_lines(PlotKind::Composition, true);
-    assert!(!settings.grid_lines(PlotKind::Composition));
+    assert!(settings.grid_lines(Mode::TwoGroups, PlotKind::Volcano, Grid::Horizontal));
+    settings.set_grid_lines(PlotKind::Composition, Grid::Horizontal, true);
+    assert!(!settings.grid_lines(Mode::TwoGroups, PlotKind::Composition, Grid::Horizontal));
     assert!(!settings.volcano_only_active);
     harness.app.set_plot_settings(settings);
 

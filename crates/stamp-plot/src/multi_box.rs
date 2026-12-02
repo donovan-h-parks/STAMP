@@ -359,7 +359,7 @@ pub fn plot(
         .iter()
         .map(|&g| {
             let group = &features[0].groups[g];
-            let name = shorten(&group.name, options.truncate_labels);
+            let name = shorten(&group.name, options.truncate_names);
             if options.show_counts {
                 format!("{name} (n={})", group.values.len())
             } else {

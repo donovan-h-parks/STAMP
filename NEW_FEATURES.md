@@ -655,8 +655,19 @@ Add an entry here whenever a feature is added that v2 did not have.
   Settings that some plots had and similar plots lacked are now on all of
   them, under one name each:
   - **Grid lines** behind every plot with axes of numbers, except the
-    composition bar plot ("Show grid lines" under Other options;
-    `--plot-grid`).
+    composition bar plot: "Show horizontal grid lines" and "Show vertical
+    grid lines" under Other options, both on by default in the window
+    (only the direction an axis of numbers allows on plots with names
+    along the other); `--plot-grid`. Both panels of the extended error bar
+    and post-hoc plots have them.
+  - **Legends above or below the plot** (2026-12-03), wherever a plot has
+    a legend: centred on the plot, in as few rows as keep it within the
+    plot's width; the figure grows to hold it.
+  - **Truncate group/sample names to** (2026-12-03) beside *Truncate
+    feature names to*, on every plot that shows both kinds of name
+    (bar, box, composition, heatmaps, extended error bar, post-hoc,
+    two-sample bar plots, prevalence-abundance, volcano and correlation
+    scatter).
   - **Marker size** (area in square points) and **Opacity** on every plot
     with markers: scatter, volcano, correlation and alpha diversity
     scatter, Mantel, ANCOM, prevalence-abundance, box, ordination and map.
@@ -682,9 +693,12 @@ Add an entry here whenever a feature is added that v2 did not have.
     zeros in grey, the most abundant features only, values in the cells,
     a figure fitted to cells of a chosen size, and a **second colour bar**
     for any metadata field.
-  - *Composition*: horizontal bars, raw values, a choice of palette, and
-    the legend on the right, the left or below. *Map*: the same legend
-    positions.
+  - *Composition*: horizontal bars, raw values, a choice of eight
+    palettes (each listed with its number of colours: matplotlib's tab20
+    without greys, Paul Tol's muted, ColorBrewer's Set3, Set1 and 12-class
+    Paired, Tableau's classic 20 and its version-10 Tableau 20, and
+    viridis), and the legend on the right, the left, above or below. *Map*:
+    the same legend positions.
   - *Rarefaction*: line width, a logarithmic x-axis, a **standard error
     band** (Heck et al. 1975, as vegan's `rarefy(se = TRUE)`) and a line at
     a chosen number of sequences.

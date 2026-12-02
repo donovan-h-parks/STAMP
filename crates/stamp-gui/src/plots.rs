@@ -252,6 +252,15 @@ impl OrdinationCache {
 }
 
 /// The plots, each available in one or more modes.
+/// The direction of grid lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grid {
+    /// Across the plot at the ticks of its vertical axis.
+    Horizontal,
+    /// Up the plot at the ticks of its horizontal axis.
+    Vertical,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PlotKind {
     ExtendedErrorBar,
@@ -591,9 +600,11 @@ pub struct PlotSettings {
     pub distance_box_show: community_plots::DistanceBoxes,
     /// A metadata field drawn as a second strip above the heatmap.
     pub heatmap_annotation_field: Option<String>,
-    /// The plots drawn with grid lines, by their ids
-    /// ([`PlotSettings::grid_lines`]).
-    pub grid_lines: std::collections::BTreeSet<String>,
+    /// The plots drawn without horizontal grid lines, by their ids (grid
+    /// lines are drawn by default; see [`PlotSettings::grid_lines`]).
+    pub no_horizontal_grid: std::collections::BTreeSet<String>,
+    /// The plots drawn without vertical grid lines, by their ids.
+    pub no_vertical_grid: std::collections::BTreeSet<String>,
     /// Draw only the features that pass the filters in the heatmap.
     pub heatmap_only_active: bool,
     /// Show sequence counts instead of proportions in the heatmap.
@@ -647,28 +658,45 @@ pub struct PlotSettings {
 }
 
 impl PlotSettings {
-    /// True if the plot `kind` is drawn with grid lines: pale lines across
-    /// it at the numbered ticks of its axes.
-    pub fn grid_lines(&self, kind: PlotKind) -> bool {
-        Self::has_grid(kind) && self.grid_lines.contains(&format!("{kind:?}"))
+    /// True if the plot `kind` of `mode` is drawn with grid lines in the
+    /// direction `grid`: pale lines across it at the numbered ticks of an
+    /// axis.
+    pub fn grid_lines(&self, mode: Mode, kind: PlotKind, grid: Grid) -> bool {
+        Self::has_grid(mode, kind, grid) && !self.no_grid(grid).contains(&format!("{kind:?}"))
     }
 
-    /// Draw the plot `kind` with grid lines or without.
-    pub fn set_grid_lines(&mut self, kind: PlotKind, on: bool) {
+    /// Draw the plot `kind` with grid lines in the direction `grid` or
+    /// without.
+    pub fn set_grid_lines(&mut self, kind: PlotKind, grid: Grid, on: bool) {
         let key = format!("{kind:?}");
+        let set = match grid {
+            Grid::Horizontal => &mut self.no_horizontal_grid,
+            Grid::Vertical => &mut self.no_vertical_grid,
+        };
         if on {
-            self.grid_lines.insert(key);
+            set.remove(&key);
         } else {
-            self.grid_lines.remove(&key);
+            set.insert(key);
         }
     }
 
-    /// True if the plot `kind` can have grid lines: it has axes of numbers
-    /// across which they help to read values. Not the heatmaps and the
-    /// map, which have no such axes, nor the composition bar plot, whose
-    /// stacked bars they would cross.
-    pub fn has_grid(kind: PlotKind) -> bool {
-        !matches!(
+    fn no_grid(&self, grid: Grid) -> &std::collections::BTreeSet<String> {
+        match grid {
+            Grid::Horizontal => &self.no_horizontal_grid,
+            Grid::Vertical => &self.no_vertical_grid,
+        }
+    }
+
+    /// True if the plot `kind` of `mode` can have grid lines in the
+    /// direction `grid`: it has an axis of numbers across which they help
+    /// to read values. Not the heatmaps and the map, which have no such
+    /// axes, nor the composition bar plot, whose stacked bars they would
+    /// cross. Plots with names along one axis have lines one way only:
+    /// the extended error bar, post-hoc and two-sample bar plots (rows of
+    /// features, values across) vertical ones, the bar plot of a feature's
+    /// samples and the profile bar plot horizontal ones.
+    pub fn has_grid(mode: Mode, kind: PlotKind, grid: Grid) -> bool {
+        let none = matches!(
             kind,
             PlotKind::Heatmap
                 | PlotKind::GroupHeatmap
@@ -676,7 +704,16 @@ impl PlotSettings {
                 | PlotKind::Map
                 | PlotKind::Composition
                 | PlotKind::Custom
-        )
+        );
+        let rows = matches!(kind, PlotKind::ExtendedErrorBar | PlotKind::PostHoc)
+            || (kind == PlotKind::Bar && mode == Mode::TwoSamples);
+        let columns =
+            kind == PlotKind::ProfileBar || (kind == PlotKind::Bar && mode != Mode::TwoSamples);
+        !none
+            && match grid {
+                Grid::Horizontal => !rows,
+                Grid::Vertical => !columns,
+            }
     }
 
     /// True if the plot `kind` colours samples by the abundance of the
@@ -784,7 +821,8 @@ impl Default for PlotSettings {
             co_occurrence_only_active: false,
             distance_box_show: community_plots::DistanceBoxes::Both,
             heatmap_annotation_field: None,
-            grid_lines: std::collections::BTreeSet::new(),
+            no_horizontal_grid: std::collections::BTreeSet::new(),
+            no_vertical_grid: std::collections::BTreeSet::new(),
             heatmap_only_active: false,
             heatmap_sequence_counts: false,
             group_heatmap: group_heatmap::Options::default(),
@@ -818,7 +856,8 @@ impl PlotSettings {
     /// Return the settings of one plot to their defaults.
     pub fn reset(&mut self, mode: Mode, kind: PlotKind) {
         let defaults = PlotSettings::default();
-        self.grid_lines.remove(&format!("{kind:?}"));
+        self.no_horizontal_grid.remove(&format!("{kind:?}"));
+        self.no_vertical_grid.remove(&format!("{kind:?}"));
         match kind {
             PlotKind::ExtendedErrorBar => {
                 self.error_bar = defaults.error_bar;
@@ -1363,9 +1402,11 @@ fn typed_cell(text: &str) -> stamp_plot::custom::Cell {
 /// Build the figure for the current results of `mode`.
 pub fn build(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSettings) -> Figure {
     let mut figure = stamp_plot::axes::with_fonts(settings.fonts, || {
-        stamp_plot::axes::with_grid(settings.grid_lines(kind), || {
-            build_plain(session, mode, kind, settings)
-        })
+        stamp_plot::axes::with_grids(
+            settings.grid_lines(mode, kind, Grid::Horizontal),
+            settings.grid_lines(mode, kind, Grid::Vertical),
+            || build_plain(session, mode, kind, settings),
+        )
     });
     // The colours chosen in the preferences replace the built-in ones: the
     // grey of axes wherever it draws lines or text, and, for two samples,

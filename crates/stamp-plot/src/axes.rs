@@ -63,28 +63,43 @@ pub fn with_fonts<R>(fonts: Fonts, build: impl FnOnce() -> R) -> R {
 }
 
 thread_local! {
-    static GRID: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Horizontal and vertical grid lines.
+    static GRID: std::cell::Cell<(bool, bool)> = const { std::cell::Cell::new((false, false)) };
 }
 
 /// Colour of grid lines.
 pub const GRID_COLOR: Color = Color::rgb(0xe4, 0xe4, 0xe4);
 
-/// True if axes are drawing grid lines ([`with_grid`]).
-pub fn grid() -> bool {
-    GRID.with(std::cell::Cell::get)
+/// True if axes are drawing horizontal grid lines, at the ticks of a
+/// vertical axis of numbers ([`with_grids`]).
+pub fn horizontal_grid() -> bool {
+    GRID.with(std::cell::Cell::get).0
 }
 
-/// Build something, a figure, with or without grid lines: pale lines across
-/// the plot at the numbered ticks of its axes, beneath everything else. What
-/// was in force before is restored afterwards, even if building panics.
+/// True if axes are drawing vertical grid lines, at the ticks of a
+/// horizontal axis of numbers ([`with_grids`]).
+pub fn vertical_grid() -> bool {
+    GRID.with(std::cell::Cell::get).1
+}
+
+/// Build something, a figure, with grid lines in both directions or none
+/// ([`with_grids`]).
 pub fn with_grid<R>(on: bool, build: impl FnOnce() -> R) -> R {
-    struct Restore(bool);
+    with_grids(on, on, build)
+}
+
+/// Build something, a figure, with or without horizontal and vertical grid
+/// lines: pale lines across the plot at the numbered ticks of its axes,
+/// beneath everything else. What was in force before is restored
+/// afterwards, even if building panics.
+pub fn with_grids<R>(horizontal: bool, vertical: bool, build: impl FnOnce() -> R) -> R {
+    struct Restore((bool, bool));
     impl Drop for Restore {
         fn drop(&mut self) {
             GRID.with(|g| g.set(self.0));
         }
     }
-    let _restore = Restore(GRID.with(|g| g.replace(on)));
+    let _restore = Restore(GRID.with(|g| g.replace((horizontal, vertical))));
     build()
 }
 
@@ -250,7 +265,7 @@ pub fn x_axis(
             continue;
         }
         // Not over the line of the y axis.
-        if grid() && is_number(tick_label) && (*x - frame.left).abs() > 0.5 {
+        if vertical_grid() && is_number(tick_label) && (*x - frame.left).abs() > 0.5 {
             grid_line(figure, (*x, frame.top), (*x, frame.bottom));
         }
         let width = text::width(tick_label, sizes.tick);
@@ -325,7 +340,7 @@ pub fn y_axis(
     let mut widest: f64 = 0.0;
     for (y, tick_label) in ticks {
         // Not over the line of the x axis.
-        if grid() && is_number(tick_label) && (*y - frame.bottom).abs() > 0.5 {
+        if horizontal_grid() && is_number(tick_label) && (*y - frame.bottom).abs() > 0.5 {
             grid_line(figure, (frame.left, *y), (frame.right, *y));
         }
         figure.line(&[(frame.left, *y), (frame.left + TICK_LENGTH, *y)], stroke);
@@ -481,11 +496,16 @@ pub enum LegendPosition {
     UpperLeft,
     CentreLeft,
     LowerLeft,
+    /// Above the plot, centred, in as few rows as fit its width; the
+    /// figure grows to hold it.
+    Above,
+    /// Below the plot, as [`LegendPosition::Above`].
+    Below,
 }
 
 impl LegendPosition {
-    /// Every choice, in the order STAMP v2 lists them.
-    pub const ALL: [LegendPosition; 8] = [
+    /// Every choice: STAMP v2's, in its order, then above and below.
+    pub const ALL: [LegendPosition; 10] = [
         LegendPosition::Best,
         LegendPosition::UpperRight,
         LegendPosition::CentreRight,
@@ -493,8 +513,15 @@ impl LegendPosition {
         LegendPosition::UpperLeft,
         LegendPosition::CentreLeft,
         LegendPosition::LowerLeft,
+        LegendPosition::Above,
+        LegendPosition::Below,
         LegendPosition::None,
     ];
+
+    /// Whether the legend goes outside the plot, above or below it.
+    pub fn is_outside(self) -> bool {
+        matches!(self, LegendPosition::Above | LegendPosition::Below)
+    }
 
     /// The fixed places, in the order "best" prefers them when they are
     /// equally clear.
@@ -517,6 +544,8 @@ impl LegendPosition {
             LegendPosition::UpperLeft => "Upper left",
             LegendPosition::CentreLeft => "Centre left",
             LegendPosition::LowerLeft => "Lower left",
+            LegendPosition::Above => "Above",
+            LegendPosition::Below => "Below",
         }
     }
 
@@ -818,7 +847,7 @@ pub fn swatch_legend_origin(
     entries: &[(String, Color)],
     position: LegendPosition,
 ) -> Option<(f64, f64)> {
-    if position == LegendPosition::None || entries.is_empty() {
+    if position == LegendPosition::None || position.is_outside() || entries.is_empty() {
         return None;
     }
     let (width, height) = swatch_legend_size(entries);
@@ -903,7 +932,9 @@ pub fn legend(
     entries: &[(String, Color)],
     position: LegendPosition,
 ) {
-    if let Some((x, y)) = swatch_legend_origin(figure, frame, entries, position) {
+    if position.is_outside() {
+        outside_legend(figure, frame, entries, None, position);
+    } else if let Some((x, y)) = swatch_legend_origin(figure, frame, entries, position) {
         swatch_legend_at(figure, entries, x, y);
     }
 }
@@ -918,14 +949,129 @@ pub fn marker_legend(
     area: f64,
     position: LegendPosition,
 ) {
-    if let Some((x, y)) = swatch_legend_origin(figure, frame, entries, position) {
+    if position.is_outside() {
+        outside_legend(figure, frame, entries, Some((markers, area)), position);
+    } else if let Some((x, y)) = swatch_legend_origin(figure, frame, entries, position) {
         marker_legend_at(figure, entries, markers, area, x, y);
+    }
+}
+
+/// The number of rows and columns, the width of each column and the whole
+/// width of a legend of entries `widths` wide laid out row by row in as
+/// few rows as keep it within `available` (one column if none do).
+pub fn legend_grid(widths: &[f64], gap: f64, available: f64) -> (usize, usize, Vec<f64>, f64) {
+    let n = widths.len().max(1);
+    let mut chosen = None;
+    for rows in 1..=n {
+        let columns = n.div_ceil(rows);
+        let column_widths: Vec<f64> = (0..columns)
+            .map(|c| {
+                (0..rows)
+                    .filter_map(|r| widths.get(r * columns + c))
+                    .fold(0.0, |a: f64, &b| a.max(b))
+            })
+            .collect();
+        let total = column_widths.iter().sum::<f64>() + gap * (columns - 1) as f64;
+        if total <= available || columns == 1 {
+            chosen = Some((rows, columns, column_widths, total));
+            break;
+        }
+    }
+    chosen.unwrap_or((n, 1, vec![0.0], 0.0))
+}
+
+/// A legend above or below the plot in `frame`, centred on it, in as few
+/// rows as keep it within the frame's width. The figure grows to hold it;
+/// above the plot, everything drawn so far moves down (so the legend must
+/// be the last thing drawn).
+pub fn outside_legend(
+    figure: &mut Figure,
+    frame: &Frame,
+    entries: &[(String, Color)],
+    markers: Option<(&[Marker], f64)>,
+    position: LegendPosition,
+) {
+    if entries.is_empty() || !position.is_outside() {
+        return;
+    }
+    let (swatch_w, pad, line) = swatch_legend_metrics();
+    let gap = 16.0;
+    let widths: Vec<f64> = entries
+        .iter()
+        .map(|(name, _)| swatch_w + pad + text::width(name, fonts().legend))
+        .collect();
+    let (rows, columns, column_widths, total) = legend_grid(&widths, gap, frame.width());
+    let height = rows as f64 * line;
+    let space = 6.0;
+    let left = ((frame.left + frame.right - total) / 2.0)
+        .min(figure.width - 4.0 - total)
+        .max(4.0);
+    let top = if position == LegendPosition::Above {
+        figure.translate(0.0, height + space);
+        figure.height += height + space;
+        space
+    } else {
+        let top = figure.height - 2.0;
+        figure.height += height + space - 2.0;
+        top
+    };
+    for (i, entry) in entries.iter().enumerate() {
+        let (row, column) = (i / columns, i % columns);
+        let x = left + column_widths[..column].iter().sum::<f64>() + gap * column as f64;
+        let y = top + line * row as f64;
+        let marker = markers.map(|(markers, area)| (markers.get(i..i + 1).unwrap_or(&[]), area));
+        keyed_legend_at(figure, std::slice::from_ref(entry), marker, x, y);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grid_lines_one_way_or_both() {
+        let frame = Frame {
+            left: 50.0,
+            top: 10.0,
+            right: 150.0,
+            bottom: 110.0,
+        };
+        let ticks = vec![(60.0, "1".to_string()), (140.0, "2".to_string())];
+        let lines = |horizontal: bool, vertical: bool| {
+            with_grids(horizontal, vertical, || {
+                let mut figure = Figure::new(200.0, 200.0);
+                x_axis(
+                    &mut figure,
+                    &frame,
+                    &ticks,
+                    None,
+                    LabelRotation::Horizontal,
+                    AXES_COLOR,
+                );
+                y_axis(&mut figure, &frame, &ticks, None, AXES_COLOR);
+                figure
+                    .shapes
+                    .iter()
+                    .filter_map(|s| match s {
+                        crate::figure::Shape::Line { points, stroke }
+                            if stroke.color == GRID_COLOR =>
+                        {
+                            Some(points[0].0 == points[1].0)
+                        }
+                        _ => None,
+                    })
+                    .collect::<Vec<bool>>()
+            })
+        };
+        // `true` for an upright line.
+        assert!(lines(false, false).is_empty());
+        assert!(!lines(false, true).is_empty() && lines(false, true).iter().all(|&up| up));
+        assert!(!lines(true, false).is_empty() && lines(true, false).iter().all(|&up| !up));
+        assert_eq!(
+            lines(true, true).len(),
+            lines(true, false).len() + lines(false, true).len()
+        );
+    }
 
     #[test]
     fn frame_scales() {
@@ -1061,13 +1207,41 @@ mod tests {
                     ..
                 } = shape
                 {
-                    assert!(*x >= 0.0 && x + width <= 200.0 && *y >= 0.0 && y + height <= 100.0);
+                    assert!(
+                        *x >= 0.0 && x + width <= 200.0 && *y >= 0.0 && y + height <= figure.height
+                    );
                 }
+            }
+            // Above or below, the figure grows to hold the legend, which
+            // is centred on the frame in one row here.
+            if position.is_outside() {
+                assert!(figure.height > 100.0, "{}", position.name());
+                let rects: Vec<(f64, f64)> = figure
+                    .shapes
+                    .iter()
+                    .filter_map(|s| match s {
+                        crate::figure::Shape::Rect { x, y, .. } => Some((*x, *y)),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(rects[0].1, rects[1].1, "one row");
+                assert!(rects[0].0 > 40.0, "centred");
             }
         }
         let mut figure = Figure::new(200.0, 100.0);
         legend(&mut figure, &frame, &entries, LegendPosition::None);
         assert!(figure.shapes.is_empty());
+        // Above the plot, what was drawn moves down beneath the legend.
+        let mut figure = Figure::new(200.0, 100.0);
+        figure.rect(10.0, 10.0, 5.0, 5.0, None, None);
+        figure.region(10.0, 10.0, 5.0, 5.0, "x", String::new());
+        legend(&mut figure, &frame, &entries, LegendPosition::Above);
+        let crate::figure::Shape::Rect { y, .. } = figure.shapes[0] else {
+            panic!("a rectangle");
+        };
+        let grown = figure.height - 100.0;
+        assert_eq!(y, 10.0 + grown);
+        assert_eq!(figure.regions[0].y, 10.0 + grown);
     }
 
     /// Where the first swatch of a legend was drawn.

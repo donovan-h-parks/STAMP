@@ -99,8 +99,13 @@ pub fn plot_with_colors(
             if only_significant && !significant {
                 continue;
             }
+            // The pair is named from the groups' shortened names.
+            let name = |g: usize| match options.truncate_names {
+                Some(length) => crate::text::truncate(&profile.group_names[g], length),
+                None => profile.group_names[g].clone(),
+            };
             rows.push(Row {
-                feature: comparison.label.clone(),
+                feature: format!("{} : {}", name(i), name(j)),
                 value1: mean(&percentages[i]),
                 value2: mean(&percentages[j]),
                 std_dev1: std_dev(&percentages[i]),
@@ -151,6 +156,8 @@ pub fn plot_with_colors(
     let options = Options {
         legend: extended_error_bar::Legend::None,
         show_corrected_p_values: true,
+        // The rows name pairs of groups, already shortened.
+        truncate_labels: None,
         ..options.clone()
     };
     extended_error_bar::plot(&data, &options)

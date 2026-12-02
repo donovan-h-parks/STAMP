@@ -47,7 +47,10 @@ pub struct ProfileBarOptions {
     pub show_p_values: bool,
     pub p_value_threshold: f64,
     pub legend: LegendPosition,
+    /// Shorten the features' names to this many characters.
     pub truncate_labels: Option<usize>,
+    /// Shorten the samples' names (in the legend) to this many characters.
+    pub truncate_names: Option<usize>,
     pub highlighted: Vec<String>,
     /// Logarithmic (base 10) value axis; a feature absent from a sample
     /// gets no bar there.
@@ -111,6 +114,7 @@ impl Default for ProfileBarOptions {
             p_value_threshold: 0.05,
             legend: LegendPosition::UpperRight,
             truncate_labels: Some(50),
+            truncate_names: Some(50),
             highlighted: Vec::new(),
             log_scale: false,
             label_angle: None,
@@ -348,8 +352,8 @@ pub fn profile_bar<'a>(
     axis.draw_break(&mut figure, &frame, &y, false);
     let names = &profile.profile.sample_names;
     let entries = vec![
-        (names[0].clone(), group_color(0)),
-        (names[1].clone(), group_color(1)),
+        (shorten(&names[0], options.truncate_names), group_color(0)),
+        (shorten(&names[1], options.truncate_names), group_color(1)),
     ];
     legend(&mut figure, &frame, &entries, options.legend);
     figure
@@ -378,7 +382,10 @@ pub struct StatBarOptions {
     /// Order the features by the plotted value.
     pub sort: bool,
     pub legend: LegendPosition,
+    /// Shorten the features' names to this many characters.
     pub truncate_labels: Option<usize>,
+    /// Shorten the samples' names (in the legend) to this many characters.
+    pub truncate_names: Option<usize>,
     pub highlighted: Vec<String>,
 }
 
@@ -391,6 +398,7 @@ impl Default for StatBarOptions {
             sort: true,
             legend: LegendPosition::LowerRight,
             truncate_labels: Some(50),
+            truncate_names: Some(50),
             highlighted: Vec::new(),
         }
     }
@@ -595,8 +603,8 @@ pub fn stat_bar<'a>(
     ) {
         let names = &profile.profile.sample_names;
         let entries = vec![
-            (names[0].clone(), group_color(0)),
-            (names[1].clone(), group_color(1)),
+            (shorten(&names[0], options.truncate_names), group_color(0)),
+            (shorten(&names[1], options.truncate_names), group_color(1)),
         ];
         legend(&mut figure, &frame, &entries, options.legend);
     }

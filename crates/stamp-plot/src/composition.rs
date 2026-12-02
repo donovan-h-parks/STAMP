@@ -175,18 +175,32 @@ pub enum Legend {
     #[default]
     Right,
     Left,
-    /// Beneath the plot, in as many columns as fit.
+    /// Above the plot, centred, in as few rows as fit its width.
+    Above,
+    /// Beneath the plot, as [`Legend::Above`].
     Below,
     None,
 }
 
 impl Legend {
-    pub const ALL: [Legend; 4] = [Legend::Right, Legend::Left, Legend::Below, Legend::None];
+    pub const ALL: [Legend; 5] = [
+        Legend::Right,
+        Legend::Left,
+        Legend::Above,
+        Legend::Below,
+        Legend::None,
+    ];
+
+    /// Whether the list goes above or below the plot.
+    pub fn is_outside(self) -> bool {
+        matches!(self, Legend::Above | Legend::Below)
+    }
 
     pub fn name(self) -> &'static str {
         match self {
             Legend::Right => "Right",
             Legend::Left => "Left",
+            Legend::Above => "Above",
             Legend::Below => "Below",
             Legend::None => "None",
         }
@@ -206,17 +220,29 @@ pub enum Palette {
     Pastel,
     /// ColorBrewer's "Set1" without its grey.
     Vivid,
+    /// ColorBrewer's 12-class "Paired": six pairs of a pale and a strong
+    /// shade.
+    Paired,
+    /// Tableau's classic "Tableau 20" (now "Tableau Classic 20"): ten pairs
+    /// of a strong and a pale shade.
+    Classic20,
+    /// Tableau's "Tableau 20" of version 10.0, Maureen Stone's softer
+    /// redesign of the classic one.
+    Classic20Muted,
     /// Steps along viridis, from the most abundant feature (dark) to the
     /// least (light).
     Viridis,
 }
 
 impl Palette {
-    pub const ALL: [Palette; 5] = [
+    pub const ALL: [Palette; 8] = [
         Palette::Standard,
         Palette::ColourBlindSafe,
         Palette::Pastel,
         Palette::Vivid,
+        Palette::Paired,
+        Palette::Classic20,
+        Palette::Classic20Muted,
         Palette::Viridis,
     ];
 
@@ -226,7 +252,34 @@ impl Palette {
             Palette::ColourBlindSafe => "Colour-blind safe",
             Palette::Pastel => "Pastel",
             Palette::Vivid => "Vivid",
+            Palette::Paired => "Paired",
+            Palette::Classic20 => "Classic 20",
+            Palette::Classic20Muted => "Classic 20 muted",
             Palette::Viridis => "Viridis",
+        }
+    }
+
+    /// The name with the number of colours, as offered in the settings:
+    /// "Standard (18 colours)".
+    pub fn label(self) -> String {
+        match self.colors() {
+            Some(list) => format!("{} ({} colours)", self.name(), list.len()),
+            None => format!("{} (one per feature)", self.name()),
+        }
+    }
+
+    /// The palette's list of colours; `None` for Viridis, whose colours
+    /// depend on the number of features.
+    pub fn colors(self) -> Option<&'static [Color]> {
+        match self {
+            Palette::Standard => Some(&FEATURE_COLORS),
+            Palette::ColourBlindSafe => Some(&MUTED_COLORS),
+            Palette::Pastel => Some(&PASTEL_COLORS),
+            Palette::Vivid => Some(&VIVID_COLORS),
+            Palette::Paired => Some(&PAIRED_COLORS),
+            Palette::Classic20 => Some(&CLASSIC_20_COLORS),
+            Palette::Classic20Muted => Some(&CLASSIC_20_MUTED_COLORS),
+            Palette::Viridis => None,
         }
     }
 
@@ -234,15 +287,9 @@ impl Palette {
     /// the `shown` drawn in their own colour. The lists are used in turn
     /// if there are more features than colours.
     pub fn color(self, rank: usize, shown: usize) -> Color {
-        let list: &[Color] = match self {
-            Palette::Standard => &FEATURE_COLORS,
-            Palette::ColourBlindSafe => &MUTED_COLORS,
-            Palette::Pastel => &PASTEL_COLORS,
-            Palette::Vivid => &VIVID_COLORS,
-            Palette::Viridis => {
-                let steps = shown.saturating_sub(1).max(1) as f64;
-                return crate::heatmap::ColorMap::Viridis.color(rank.min(shown) as f64 / steps);
-            }
+        let Some(list) = self.colors() else {
+            let steps = shown.saturating_sub(1).max(1) as f64;
+            return crate::heatmap::ColorMap::Viridis.color(rank.min(shown) as f64 / steps);
         };
         list[rank % list.len()]
     }
@@ -355,6 +402,9 @@ pub struct Options {
     pub legend: Legend,
     /// Shorten feature names to this many characters.
     pub truncate_labels: Option<usize>,
+    /// Shorten the sample and group names beside the bars to this many
+    /// characters.
+    pub truncate_names: Option<usize>,
     /// Bars lying on their sides, one beneath another, with the names to
     /// their left (written across, whatever [`Options::label_angle`]).
     pub horizontal: bool,
@@ -383,6 +433,7 @@ impl Default for Options {
             group_space: 6.0,
             legend: Legend::Right,
             truncate_labels: Some(40),
+            truncate_names: Some(40),
             horizontal: false,
             raw_values: false,
             palette: Palette::Standard,
@@ -450,6 +501,71 @@ const VIVID_COLORS: [Color; 8] = [
     Color::rgb(255, 255, 51),
     Color::rgb(166, 86, 40),
     Color::rgb(247, 129, 191),
+];
+/// ColorBrewer's 12-class "Paired" (colorbrewer2.org), in its order.
+const PAIRED_COLORS: [Color; 12] = [
+    Color::rgb(166, 206, 227),
+    Color::rgb(31, 120, 180),
+    Color::rgb(178, 223, 138),
+    Color::rgb(51, 160, 44),
+    Color::rgb(251, 154, 153),
+    Color::rgb(227, 26, 28),
+    Color::rgb(253, 191, 111),
+    Color::rgb(255, 127, 0),
+    Color::rgb(202, 178, 214),
+    Color::rgb(106, 61, 154),
+    Color::rgb(255, 255, 153),
+    Color::rgb(177, 89, 40),
+];
+/// Tableau's classic "Tableau 20", greys included, each strong colour
+/// followed by its pale shade (the values of Tableau's list of
+/// discontinued palettes, help.tableau.com, "Create Custom Color
+/// Palettes").
+const CLASSIC_20_COLORS: [Color; 20] = [
+    Color::rgb(0x1f, 0x77, 0xb4),
+    Color::rgb(0xae, 0xc7, 0xe8),
+    Color::rgb(0xff, 0x7f, 0x0e),
+    Color::rgb(0xff, 0xbb, 0x78),
+    Color::rgb(0x2c, 0xa0, 0x2c),
+    Color::rgb(0x98, 0xdf, 0x8a),
+    Color::rgb(0xd6, 0x27, 0x28),
+    Color::rgb(0xff, 0x98, 0x96),
+    Color::rgb(0x94, 0x67, 0xbd),
+    Color::rgb(0xc5, 0xb0, 0xd5),
+    Color::rgb(0x8c, 0x56, 0x4b),
+    Color::rgb(0xc4, 0x9c, 0x94),
+    Color::rgb(0xe3, 0x77, 0xc2),
+    Color::rgb(0xf7, 0xb6, 0xd2),
+    Color::rgb(0x7f, 0x7f, 0x7f),
+    Color::rgb(0xc7, 0xc7, 0xc7),
+    Color::rgb(0xbc, 0xbd, 0x22),
+    Color::rgb(0xdb, 0xdb, 0x8d),
+    Color::rgb(0x17, 0xbe, 0xcf),
+    Color::rgb(0x9e, 0xda, 0xe5),
+];
+/// Tableau's "Tableau 20" of version 10.0, in Tableau's order (as listed
+/// by the ggthemes R package).
+const CLASSIC_20_MUTED_COLORS: [Color; 20] = [
+    Color::rgb(0x4e, 0x79, 0xa7),
+    Color::rgb(0xa0, 0xcb, 0xe8),
+    Color::rgb(0xf2, 0x8e, 0x2b),
+    Color::rgb(0xff, 0xbe, 0x7d),
+    Color::rgb(0x59, 0xa1, 0x4f),
+    Color::rgb(0x8c, 0xd1, 0x7d),
+    Color::rgb(0xb6, 0x99, 0x2d),
+    Color::rgb(0xf1, 0xce, 0x63),
+    Color::rgb(0x49, 0x98, 0x94),
+    Color::rgb(0x86, 0xbc, 0xb6),
+    Color::rgb(0xe1, 0x57, 0x59),
+    Color::rgb(0xff, 0x9d, 0x9a),
+    Color::rgb(0x79, 0x70, 0x6e),
+    Color::rgb(0xba, 0xb0, 0xac),
+    Color::rgb(0xd3, 0x72, 0x95),
+    Color::rgb(0xfa, 0xbf, 0xd2),
+    Color::rgb(0xb0, 0x7a, 0xa1),
+    Color::rgb(0xd4, 0xa6, 0xc8),
+    Color::rgb(0x9d, 0x76, 0x60),
+    Color::rgb(0xd7, 0xb5, 0xa6),
 ];
 const OTHER_COLOR: Color = Color::rgb(164, 164, 164);
 /// Name of the features that are not drawn on their own.
@@ -809,32 +925,36 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
             .iter()
             .map(|(name, _)| text::width(name, sizes.legend))
             .fold(0.0, f64::max);
-    // Beneath the plot the features are listed in as many columns as fit.
+    // Above or beneath the plot the features are listed in as few rows as
+    // fit the width, the entries shared out evenly among the columns.
     let column_width = entry_width + 16.0;
-    let columns = (((figure.width - 2.0 * padding + 16.0) / column_width).floor() as usize)
+    let fitting = (((figure.width - 2.0 * padding + 16.0) / column_width).floor() as usize)
         .clamp(1, entries.len().max(1));
-    // The room the list takes to the left, to the right and below.
-    let (legend_left, legend_right, legend_below) = match options.legend {
-        Legend::Right => (0.0, 12.0 + entry_width, 0.0),
-        Legend::Left => (entry_width + 12.0, 0.0, 0.0),
-        Legend::Below => (
-            0.0,
-            0.0,
-            entries.len().div_ceil(columns) as f64 * legend_line + 8.0,
-        ),
-        Legend::None => (0.0, 0.0, 0.0),
+    let legend_rows = entries.len().max(1).div_ceil(fitting);
+    let columns = entries.len().max(1).div_ceil(legend_rows);
+    let outside_height = legend_rows as f64 * legend_line + 8.0;
+    // The room the list takes to the left, to the right, below and above.
+    let (legend_left, legend_right, legend_below, legend_above) = match options.legend {
+        Legend::Right => (0.0, 12.0 + entry_width, 0.0, 0.0),
+        Legend::Left => (entry_width + 12.0, 0.0, 0.0, 0.0),
+        Legend::Below => (0.0, 0.0, outside_height, 0.0),
+        Legend::Above => (0.0, 0.0, 0.0, outside_height),
+        Legend::None => (0.0, 0.0, 0.0, 0.0),
     };
+    // Centred across the figure.
+    let centred = ((figure.width - (columns as f64 * column_width - 16.0)) / 2.0).max(padding);
     let legend_at = |frame: &Frame, figure: &Figure| match options.legend {
         Legend::Right => Some((frame.right + 12.0, frame.top, figure.height - padding)),
         Legend::Left => Some((padding, frame.top, figure.height - padding)),
         Legend::Below => Some((
-            padding,
+            centred,
             figure.height - padding - legend_below + 8.0,
             figure.height - padding + 1.0,
         )),
+        Legend::Above => Some((centred, padding, padding + legend_above - 7.0)),
         Legend::None => None,
     };
-    let legend_columns = if options.legend == Legend::Below {
+    let legend_columns = if options.legend.is_outside() {
         columns
     } else {
         1
@@ -868,7 +988,14 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
     let spaces = space * runs.len().saturating_sub(1) as f64;
     // Where a bar starts, or a run's middle lies, from the first bar.
     let at = |cell: f64, position: f64, run: usize| cell * position + space * run as f64;
-    let group_name = |group: usize| data.groups.get(group).cloned().unwrap_or_default();
+    // Sample and group names as written beside the bars (the tooltips keep
+    // them whole).
+    let shorten_name = |name: &str| match options.truncate_names {
+        Some(length) => text::truncate(name, length),
+        None => name.to_string(),
+    };
+    let names: Vec<String> = data.samples.iter().map(|name| shorten_name(name)).collect();
+    let group_name = |group: usize| shorten_name(data.groups.get(group).map_or("", |g| g.as_str()));
     let stroke = Stroke::solid(AXES_COLOR, 1.0);
     let too_small =
         || Figure::message("The figure is too small for this plot; widen it or shorten the names");
@@ -881,7 +1008,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
                 .map(|&(group, _, _)| text::width(&group_name(group), sizes.tick))
                 .fold(0.0, f64::max)
         } else if named_bars {
-            data.samples
+            names
                 .iter()
                 .map(|name| text::width(name, sizes.tick))
                 .fold(0.0, f64::max)
@@ -895,7 +1022,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
                 + if name_width > 0.0 { 3.0 } else { 0.0 }
                 + strip
                 + 3.0,
-            top: padding,
+            top: padding + legend_above,
             right: figure.width - padding - legend_right,
             bottom: figure.height - legend_below - crate::axes::x_axis_room(),
         };
@@ -938,12 +1065,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
                 None,
             );
             if named_bars {
-                figure.text(
-                    names_end,
-                    y0 + height / 2.0,
-                    data.samples[bar].clone(),
-                    name_style,
-                );
+                figure.text(names_end, y0 + height / 2.0, names[bar].clone(), name_style);
             }
         }
         if group_labels {
@@ -987,7 +1109,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
     } else if options.labels != Labels::None {
         angle
             .filter(|&a| a > 0.0)
-            .and_then(|a| Some((data.samples.first()?.clone(), a, 0.5)))
+            .and_then(|a| Some((names.first()?.clone(), a, 0.5)))
     } else {
         None
     };
@@ -1001,8 +1123,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
     let slanted_height = |name: &str, angle: f64| name_height(name, angle, sizes.tick);
     // Names are written upright beneath the bars where the bars are wide
     // enough to tell them apart, and across when there is room for that.
-    let widest_name = data
-        .samples
+    let widest_name = names
         .iter()
         .map(|name| text::width(name, sizes.tick))
         .fold(0.0, f64::max);
@@ -1016,8 +1137,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
     } else {
         match (labelled, angle, across) {
             (false, _, _) => 0.0,
-            (true, Some(angle), _) => data
-                .samples
+            (true, Some(angle), _) => names
                 .iter()
                 .map(|name| slanted_height(name, angle))
                 .fold(0.0, f64::max),
@@ -1027,7 +1147,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
     };
     let frame = Frame {
         left,
-        top: padding,
+        top: padding + legend_above,
         right,
         bottom: figure.height - padding - legend_below - strip - 3.0 - label_height,
     };
@@ -1068,7 +1188,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
             let centre = x0 + width / 2.0;
             let below = frame.bottom + 3.0 + strip + 3.0;
             let angle = angle.unwrap_or(if across { 0.0 } else { 90.0 });
-            figure.text(centre, below, data.samples[bar].clone(), slanted(angle));
+            figure.text(centre, below, names[bar].clone(), slanted(angle));
         }
     }
 
@@ -1550,6 +1670,54 @@ mod tests {
     }
 
     #[test]
+    fn sample_and_group_names_are_truncated() {
+        let mut named = data();
+        named.samples = vec!["sample one".into(), "sample two".into(), "other".into()];
+        named.groups = vec!["Group alpha".into(), "B".into()];
+        let short = |labels| {
+            let figure = plot(
+                &named,
+                &Options {
+                    labels,
+                    label_angle: Some(0.0),
+                    truncate_names: Some(3),
+                    ..Options::default()
+                },
+            );
+            texts(&figure)
+        };
+        let samples = short(Labels::Samples);
+        assert!(samples.contains(&"sam...".to_string()), "{samples:?}");
+        assert!(samples.contains(&"other".to_string()));
+        let groups = short(Labels::Groups);
+        assert!(groups.contains(&"Gro...".to_string()), "{groups:?}");
+        assert!(groups.contains(&"B".to_string()));
+        // The tooltips keep the whole names.
+        let figure = plot(
+            &named,
+            &Options {
+                truncate_names: Some(3),
+                ..Options::default()
+            },
+        );
+        assert!(figure
+            .regions
+            .iter()
+            .any(|r| r.tooltip.contains("sample one")));
+        // Below the bars, the list of features is centred.
+        let figure = plot(
+            &data(),
+            &Options {
+                legend: Legend::Below,
+                ..Options::default()
+            },
+        );
+        let swatches: Vec<_> = rects(&figure).into_iter().filter(|r| r.3 == 6.0).collect();
+        let left = swatches.iter().map(|r| r.0).fold(f64::MAX, f64::min);
+        assert!(left > 0.2 * INCH + 1.0, "{left}");
+    }
+
+    #[test]
     fn raw_values_and_palettes() {
         let mut counted = data();
         counted.totals = vec![1000.0, 200.0, 50.0];
@@ -1609,6 +1777,13 @@ mod tests {
         assert_eq!(colors(Palette::ColourBlindSafe)[0], Color::rgb(51, 34, 136));
         assert_eq!(colors(Palette::Pastel)[1], Color::rgb(255, 255, 179));
         assert_eq!(colors(Palette::Vivid)[2], Color::rgb(77, 175, 74));
+        assert_eq!(colors(Palette::Paired)[1], Color::rgb(31, 120, 180));
+        assert_eq!(colors(Palette::Classic20)[1], Color::rgb(174, 199, 232));
+        assert_eq!(colors(Palette::Classic20Muted)[0], Color::rgb(78, 121, 167));
+        assert_eq!(Palette::Standard.label(), "Standard (18 colours)");
+        assert_eq!(Palette::Paired.label(), "Paired (12 colours)");
+        assert_eq!(Palette::Classic20.label(), "Classic 20 (20 colours)");
+        assert_eq!(Palette::Viridis.label(), "Viridis (one per feature)");
         let viridis = colors(Palette::Viridis);
         assert_eq!(viridis[0], Color::rgb(68, 1, 84));
         assert_eq!(viridis[2], Color::rgb(253, 231, 37));

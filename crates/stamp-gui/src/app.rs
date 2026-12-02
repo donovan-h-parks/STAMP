@@ -1185,7 +1185,8 @@ pub struct Saved {
 ///    points.
 /// 4: marker sizes are areas in square points on every plot (the box,
 ///    prevalence and diversity plots had "point sizes" in other units).
-pub const DEFAULTS_VERSION: u32 = 4;
+/// 5: grid lines drawn by default on every plot that has them.
+pub const DEFAULTS_VERSION: u32 = 5;
 
 /// Identifies the default colour scheme. A remembered scheme that was the
 /// default of an earlier version, saved under a smaller number, is replaced
@@ -5138,7 +5139,6 @@ impl StampApp {
             ui.label("Use File > Load profile file or Load profile directory to open a profile.");
             return;
         };
-        ui.label(RichText::new(&self.session.profile_name).strong());
         ui.label(format!(
             "{} samples, {} levels",
             tree.num_samples(),
@@ -5204,7 +5204,6 @@ impl StampApp {
             ui.label("Use File > Load metadata to define groups of samples.");
             return;
         };
-        ui.label(RichText::new(&self.session.metadata_name).strong());
         let fields = strings(metadata.fields());
         let mut field = self.session.group_field.clone().unwrap_or_default();
         ui.horizontal(|ui| {
@@ -7541,7 +7540,7 @@ impl StampApp {
     fn plot_config_ui(&mut self, ui: &mut egui::Ui) {
         let (mode, kind) = (self.mode, self.plot_kind());
         let context = self.plot_config_context();
-        let (mut changed, mut reset, mut close) = (false, false, false);
+        let (mut changed, mut reset) = (false, false);
         ui.strong(kind.name());
         ui.separator();
         let room = (ui.available_height() - 40.0).max(80.0);
@@ -7563,17 +7562,11 @@ impl StampApp {
                 changed = plot_config::show(ui, mode, kind, &mut self.plot_settings, &context);
             });
         ui.separator();
-        ui.horizontal(|ui| {
-            reset = ui.button("Restore defaults").clicked();
-            close = ui.button("Close").clicked();
-        });
-        if reset {
+        if ui.button("Restore defaults").clicked() {
+            reset = true;
             self.plot_settings.reset(mode, kind);
         }
         self.view_dirty |= changed || reset;
-        if close {
-            self.show_plot_config = false;
-        }
     }
 
     fn windows(&mut self, ctx: &egui::Context) {

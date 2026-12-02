@@ -183,9 +183,10 @@ pub fn list() -> Vec<ToolInfo> {
                           show_custom_plot. 'options' is \
                           merged into the plot settings: give only the fields to change, in \
                           the shape get_plot_options returns (nested objects are merged, \
-                          other values replaced). Grid lines are the shared option \
-                          'grid_lines', the list of the ids of the plots that have them \
-                          (give the whole list): {\"grid_lines\": [\"Volcano\"]}. 'feature' selects the feature that the \
+                          other values replaced). Grid lines are drawn by default; the shared \
+                          options 'no_horizontal_grid' and 'no_vertical_grid' list the ids \
+                          of the plots drawn without them (give the whole list): \
+                          {\"no_vertical_grid\": [\"Volcano\"]}. 'feature' selects the feature that the \
                           single-feature plots draw. Answers once the plot is drawn, with \
                           what is shown.",
             input_schema: json!({

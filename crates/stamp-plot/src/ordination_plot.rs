@@ -883,6 +883,13 @@ pub fn plot_ordination(
                 swatch_legend_at(figure, &entries, x, y);
             }
         };
+        if options.legend.is_outside() {
+            let markers = options
+                .unique_shapes
+                .then_some((markers.as_slice(), options.marker_size));
+            crate::axes::outside_legend(&mut figure, &main, &entries, markers, options.legend);
+            return figure;
+        }
         match spare {
             // The place is taken within the empty cell. A legend larger
             // than the cell is kept below the axis above it and clear of

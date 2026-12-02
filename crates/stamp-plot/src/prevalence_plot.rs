@@ -78,7 +78,11 @@ pub struct Options {
     /// Size of the panel titles and of the names of highlighted features.
     pub title_font_size: f64,
     pub label_font_size: f64,
+    /// Shorten the features' names to this many characters.
     pub truncate_labels: Option<usize>,
+    /// Shorten the group names (panel titles and legend) to this many
+    /// characters.
+    pub truncate_names: Option<usize>,
 }
 
 impl Default for Options {
@@ -97,6 +101,7 @@ impl Default for Options {
             title_font_size: TITLE_SIZE,
             label_font_size: NOTE_SIZE,
             truncate_labels: Some(40),
+            truncate_names: Some(40),
         }
     }
 }
@@ -282,7 +287,10 @@ fn panels_of(data: &Data, options: &Options) -> Vec<(Option<String>, Vec<Point>)
             .iter()
             .map(|&g| {
                 let samples = data.features[0].groups[g].samples;
-                let title = format!("{} (n={samples})", data.groups[g]);
+                let title = format!(
+                    "{} (n={samples})",
+                    shorten(&data.groups[g], options.truncate_names)
+                );
                 let points = (0..data.features.len())
                     .filter_map(|f| {
                         let text = describe(
@@ -325,7 +333,8 @@ fn panels_of(data: &Data, options: &Options) -> Vec<(Option<String>, Vec<Point>)
                 let g = chosen[0];
                 format!(
                     "{} (n={})",
-                    data.groups[g], data.features[0].groups[g].samples
+                    shorten(&data.groups[g], options.truncate_names),
+                    data.features[0].groups[g].samples
                 )
             });
             vec![(title, points)]
@@ -495,7 +504,10 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             if options.label_highlighted {
                 let mut name = shorten(item, options.truncate_labels);
                 if options.view == View::Combined && title.is_none() {
-                    name = format!("{name} ({})", data.groups[point.group]);
+                    name = format!(
+                        "{name} ({})",
+                        shorten(&data.groups[point.group], options.truncate_names)
+                    );
                 }
                 labels.push((px, py, r, name));
             }
@@ -589,7 +601,12 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 shown.dedup();
                 let mut entries: Vec<(String, Color)> = shown
                     .iter()
-                    .map(|&g| (data.groups[g].clone(), data.group_colors[g]))
+                    .map(|&g| {
+                        (
+                            shorten(&data.groups[g], options.truncate_names),
+                            data.group_colors[g],
+                        )
+                    })
                     .collect();
                 if options.view == View::Specificity {
                     entries.push((
