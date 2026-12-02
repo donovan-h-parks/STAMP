@@ -10,7 +10,8 @@ meaningful step, and when it finishes.
 clippy, every test suite, Sphinx).
 
 - **Group heatmap: no "The N features of highest mean proportion" note**
-  (NOT committed): removed from `group_heatmap.rs` and its tests (plot,
+  (committed as 519cf6b, pushed, Windows package rebuilt from it):
+  removed from `group_heatmap.rs` and its tests (plot,
   CLI, GUI); guide figure mg_group_heatmap.png redrawn with
   `stamp-cli multi-groups` on CoalSeamGas, Genus, `--unclassified retain
   --plot-type group-heatmap --heatmap-top 30 --heatmap-scale log10
