@@ -9,8 +9,8 @@ meaningful step, and when it finishes.
 **Idle (2026-12-03).** Everything below is DONE and checked (fmt,
 clippy, every test suite, Sphinx).
 
-- **Group names in black; Venn diagram fits and is filled** (NOT
-  committed): rarefaction curve names (`label_curve_ends`) and the shared
+- **Group names in black; Venn diagram fits and is filled**
+  (committed as 2113713; Windows zip packaged): rarefaction curve names (`label_curve_ends`) and the shared
   features plot's group names (UpSet and Venn) are drawn in black, not
   the group colours. `shared_features::venn` sizes the radius to the
   space under the note (names above, and below for three groups; half an
