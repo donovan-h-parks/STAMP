@@ -637,7 +637,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   "Feature tests: one feature", "Community tests" (alpha diversity,
   ordination, distance box, Mantel), "Exploratory plots" (first called "Describing the samples"; plots with
   no test behind them: composition, heatmaps, rarefaction, map, ...) and
-  "Other analyses" (ANCOM, co-occurrence). Each analysis still opens on
+  "Other analyses" (ANCOM, co-occurrence; since 2026-12-02 "Feature tests: other methods"). Each analysis still opens on
   the same plot.
 - **A "Correlation" tab** beside the three kinds of analysis of v2, with
   its own statistics, filters, feature table, results table and plots.

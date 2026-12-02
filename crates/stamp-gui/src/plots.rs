@@ -509,7 +509,7 @@ impl PlotGroup {
             PlotGroup::OneFeature => "Feature tests: one feature",
             PlotGroup::Community => "Community tests",
             PlotGroup::Samples => "Exploratory plots",
-            PlotGroup::Other => "Other analyses",
+            PlotGroup::Other => "Feature tests: other methods",
             PlotGroup::Custom => "Drawn by the assistant",
         }
     }

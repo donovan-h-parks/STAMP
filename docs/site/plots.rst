@@ -15,7 +15,7 @@ show:
   follow the numeric field?
 * `Exploratory plots`_: the samples as they are, with no test. What
   are they made of, how deeply were they sequenced, where are they from?
-* `Other analyses`_: analyses with a test of their own, ANCOM and the
+* `Feature tests: other methods`_: tests of features by methods of their own, ANCOM and the
   correlations between features.
 
 Plots that an AI assistant drew for you are listed last, by name, under
@@ -1187,8 +1187,8 @@ for (the marker size): a striking colour at a site with one sample says
 little. Sites close together can hide each other on a world map; choose a
 region or set a smaller site size to separate them.
 
-Other analyses
---------------
+Feature tests: other methods
+----------------------------
 
 Two analyses with a test of their own, independent of the test of the
 Feature statistics section and of the community tests.

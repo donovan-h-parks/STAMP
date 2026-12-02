@@ -6,7 +6,9 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-02).** Committed and pushed: terminology review. Group A
+**Idle (2026-12-02).** Committed and pushed: the plot group "Other analyses"
+is "Feature tests: other methods". Before that, committed and pushed:
+terminology review. Group A
 (panels, group list, parent, undo label, Running/Drawing, log-ratio,
 effect-size labels; CHANGES #91) and the v2 wordings 13-19 plus the saved
 tables' "rel. freq. (%)" -> "proportion (%)" (CHANGES #92). Item 8 done: "Mann-Whitney U test" and
