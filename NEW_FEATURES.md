@@ -660,6 +660,9 @@ Add an entry here whenever a feature is added that v2 did not have.
     (only the direction an axis of numbers allows on plots with names
     along the other); `--plot-grid`. Both panels of the extended error bar
     and post-hoc plots have them.
+  - **Metadata field names with spaces for underscores** (2026-12-03) in
+    plot labels, legends, notes and tooltips: "Mountain_range" is
+    "Mountain range".
   - **Legends above or below the plot** (2026-12-03), wherever a plot has
     a legend: centred on the plot, in as few rows as keep it within the
     plot's width; the figure grows to hold it.

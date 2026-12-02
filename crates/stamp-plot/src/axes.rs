@@ -122,6 +122,12 @@ fn grid_line(figure: &mut Figure, from: (f64, f64), to: (f64, f64)) {
     );
 }
 
+/// A metadata field's name as written on a plot: underscores read as
+/// spaces ("Mountain_range" is "Mountain range").
+pub fn field_label(name: &str) -> String {
+    name.replace('_', " ")
+}
+
 /// Text at the ticks of an axis.
 pub fn tick_style() -> TextStyle {
     TextStyle::new(fonts().tick)

@@ -149,8 +149,14 @@ impl Data {
             },
             no_effect: 0.0,
             sides: Some([
-                (format!("samples with a high {field}"), POSITIVE),
-                (format!("samples with a low {field}"), NEGATIVE),
+                (
+                    format!("samples with a high {}", crate::axes::field_label(field)),
+                    POSITIVE,
+                ),
+                (
+                    format!("samples with a low {}", crate::axes::field_label(field)),
+                    NEGATIVE,
+                ),
             ]),
             corrected_kind: PValueKind::of(results.correction.method),
             log2_of: None,

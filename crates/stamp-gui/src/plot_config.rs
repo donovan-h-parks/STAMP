@@ -2507,7 +2507,7 @@ fn show_groups(
                 rows.optional_count(
                     "Most abundant features:",
                     &mut o.max_features,
-                    50,
+                    25,
                     1..=5000,
                     "all",
                 );

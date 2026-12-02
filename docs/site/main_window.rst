@@ -64,9 +64,10 @@ Beneath the plot are:
 * **Zoom**, which enlarges the plot on screen without changing its size when
   saved. The percentage beside the slider is the zoom; click it to type
   one (50% to 400%). STAMP starts at 100%, and **Reset** returns to it;
-* **Highlight**, which draws chosen features in red, in the plots that can:
-  choose a level and a name, and every feature under that name is
-  highlighted.
+* **Highlight**, which draws chosen features in red, in the plots that can
+  (the extended error bar, two-sample bar, profile bar, scatter, volcano,
+  ANCOM and prevalence-abundance plots): choose a level and a name, and
+  every feature under that name is highlighted.
 
 The options of the current plot are in the **Configure plot** panel, a
 third tab on the left beside *Profile and groups* and *Statistics* (**View >

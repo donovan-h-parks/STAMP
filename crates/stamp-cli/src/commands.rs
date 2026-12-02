@@ -2039,7 +2039,10 @@ fn correlation(args: CorrelationArgs) -> CliResult {
                 let mut data = composition::Data::from_profile(
                     &profile.profile,
                     vec![0; samples],
-                    vec![format!("Samples by {}", profile.field)],
+                    vec![format!(
+                        "Samples by {}",
+                        stamp_plot::axes::field_label(&profile.field)
+                    )],
                 );
                 data.sort_keys = profile.values.iter().map(|v| v.to_string()).collect();
                 if kind == PlotTypeArg::Composition {
@@ -2339,6 +2342,9 @@ fn heatmap_options(
         show_column_dendrogram: !args.heatmap_no_dendrograms,
         color_map: args.heatmap_color_map.map_or(ColorMap::Blues, Into::into),
         labels: args.heatmap_labels.into(),
+        // Every feature that passes the filters (the window shows the 25
+        // most abundant by default).
+        max_features: None,
         ..Default::default()
     })
 }

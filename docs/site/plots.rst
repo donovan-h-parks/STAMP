@@ -111,6 +111,9 @@ that has it:
 *Restore defaults* returns the plot being shown to how it started,
 its grid lines included.
 
+Plots write the names of metadata fields with spaces for underscores: a
+field *Mountain_range* is labelled "Mountain range".
+
 Feature tests: one feature
 --------------------------
 
@@ -1213,7 +1216,8 @@ It draws at most 1000 samples and 1000 features; for more samples, the
   instead of the size of the figure, which then grows with the numbers of
   samples and features.
 * **Most abundant features**: draw only that many features, those of
-  highest mean value.
+  highest mean value (25 by default; untick it for all). On the command
+  line every feature that passes the filters is drawn.
 * **Standardise each feature (z-scores)**: colour each feature by how far
   each sample lies from the feature's own mean, in standard deviations.
   Rare and common features are then equally easy to read, and the

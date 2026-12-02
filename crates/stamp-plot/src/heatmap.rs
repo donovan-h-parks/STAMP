@@ -344,7 +344,11 @@ impl Annotation {
                 let span = if high > low { high - low } else { 1.0 };
                 for (value, end) in [(low, 0.0), (high, 1.0)] {
                     entries.push((
-                        format!("{}: {}", self.field, text_number(value)),
+                        format!(
+                            "{}: {}",
+                            crate::axes::field_label(&self.field),
+                            text_number(value)
+                        ),
                         ColorMap::Viridis.color(end),
                     ));
                 }
@@ -361,11 +365,12 @@ impl Annotation {
                     let index = names.iter().position(|n| *n == name).unwrap_or(0);
                     crate::composition::Palette::ColourBlindSafe.color(index, names.len())
                 };
-                entries.extend(
-                    names
-                        .iter()
-                        .map(|name| (format!("{}: {name}", self.field), color(name))),
-                );
+                entries.extend(names.iter().map(|name| {
+                    (
+                        format!("{}: {name}", crate::axes::field_label(&self.field)),
+                        color(name),
+                    )
+                }));
                 values
                     .iter()
                     .map(|v| {
@@ -379,7 +384,10 @@ impl Annotation {
             }
         };
         if missing {
-            entries.push((format!("{}: (none)", self.field), NO_ANNOTATION));
+            entries.push((
+                format!("{}: (none)", crate::axes::field_label(&self.field)),
+                NO_ANNOTATION,
+            ));
         }
         (colors, entries)
     }
@@ -637,7 +645,7 @@ impl Default for Options {
             scale: Scale::Linear,
             log_floor: 0.001,
             grey_zeros: false,
-            max_features: None,
+            max_features: Some(25),
             standardise: false,
             show_values: false,
             number_format: NumberFormat::Decimals,
@@ -815,8 +823,6 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
              Filter the features first."
         ));
     }
-    let note = (rows < all_rows)
-        .then(|| format!("The {rows} features of highest mean value, of {all_rows}"));
     let features: Vec<String> = kept.iter().map(|&r| data.features[r].clone()).collect();
     let original: Vec<Vec<f64>> = kept.iter().map(|&r| data.values[r].clone()).collect();
 
@@ -970,7 +976,6 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     } else {
         0.0
     };
-    let note_height = if note.is_some() { NOTE_SIZE * 1.6 } else { 0.0 };
     let row_clusters = row_tree
         .as_ref()
         .filter(|_| options.show_row_clusters)
@@ -1003,7 +1008,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         }
         + strips;
     let right_of_cells = 4.0 + row_label_width + margin;
-    let below_cells = 4.0 + column_label_height + legend_height + note_height + margin;
+    let below_cells = 4.0 + column_label_height + legend_height + margin;
     let (cell_w, cell_h, mut figure) = if options.fit_to_cells {
         let cell_w = (options.cell_width * INCH).max(if options.show_values {
             widest_value + 3.0
@@ -1172,8 +1177,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         } else {
             margin
         };
-        let (bar_top, bar_w, bar_h) =
-            (figure.height - margin - note_height - 22.0, 1.5 * INCH, 8.0);
+        let (bar_top, bar_w, bar_h) = (figure.height - margin - 22.0, 1.5 * INCH, 8.0);
         if any_zero {
             // What a grey cell is: a swatch for zero before the scale.
             figure.rect(
@@ -1244,21 +1248,13 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             axis_label_style().align(HAlign::Center, VAlign::Bottom),
         );
     }
-    if let Some(note) = note {
-        figure.text(
-            margin,
-            figure.height - margin,
-            note,
-            TextStyle::new(NOTE_SIZE).align(HAlign::Left, VAlign::Bottom),
-        );
-    }
 
     // The groups, in a corner of the whole figure as in STAMP v2.
     let whole = Frame {
         left: margin - 8.0,
         top: margin - 8.0,
         right: figure.width - margin + 8.0,
-        bottom: figure.height - margin - note_height + 8.0,
+        bottom: figure.height - margin + 8.0,
     };
     legend(&mut figure, &whole, &entries, options.legend);
     figure
@@ -1525,7 +1521,10 @@ mod tests {
         );
         // "mid" has the lowest mean (4.775 against 5.175 and 5.075).
         assert_eq!(row_order(&capped), ["zeta", "alpha"]);
-        assert!(texts(&capped).contains(&"The 2 features of highest mean value, of 3".to_string()));
+        // No note says how many features were left out.
+        assert!(!texts(&capped)
+            .iter()
+            .any(|t| t.contains("features of highest mean value")));
         let all = plot(
             &data(),
             &Options {
@@ -1650,7 +1649,11 @@ mod tests {
             group_colors: Vec::new(),
             annotation: None,
         };
-        assert!(texts(&plot(&big, &Options::default()))[0].contains("limited to 1000 features"));
+        let every = Options {
+            max_features: None,
+            ..Options::default()
+        };
+        assert!(texts(&plot(&big, &every))[0].contains("limited to 1000 features"));
         let wide = Data {
             features: vec!["f1".into(), "f2".into()],
             samples: (0..1001).map(|i| format!("s{i}")).collect(),

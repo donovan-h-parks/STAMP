@@ -512,12 +512,12 @@ pub fn community_test_lines(results: &CommunityResults) -> Vec<String> {
         lines.push(if mantel.statistic.is_nan() {
             format!(
                 "Mantel test against {}: undefined, the distances do not vary",
-                results.field
+                crate::axes::field_label(&results.field)
             )
         } else {
             format!(
                 "Mantel test against {}: {} = {:.3}, p = {} ({} permutations)",
-                results.field,
+                crate::axes::field_label(&results.field),
                 results.settings.correlation.coefficient_name(),
                 mantel.statistic,
                 format_p_value(mantel.p_value, -15),
@@ -1068,8 +1068,11 @@ pub fn draw_mantel(
         statistics.push_str(&format!(". {note}"));
     }
     let data = correlation_plot::Data {
-        feature: format!("{label} against difference in {field}"),
-        field: format!("Difference in {field}"),
+        feature: format!(
+            "{label} against difference in {}",
+            crate::axes::field_label(field)
+        ),
+        field: format!("Difference in {}", crate::axes::field_label(field)),
         points: (0..n)
             .flat_map(|i| (i + 1..n).map(move |j| (i, j)))
             .map(|(i, j)| correlation_plot::Point {

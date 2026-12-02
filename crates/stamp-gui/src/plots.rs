@@ -452,7 +452,8 @@ impl PlotKind {
             | PlotKind::Scatter
             | PlotKind::ProfileBar
             | PlotKind::Volcano
-            | PlotKind::Ancom => true,
+            | PlotKind::Ancom
+            | PlotKind::PrevalenceAbundance => true,
             PlotKind::Bar => mode == Mode::TwoSamples,
             _ => false,
         }
@@ -2653,7 +2654,10 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     let mut data = composition::Data::from_profile(
                         &profile.profile,
                         vec![0; samples],
-                        vec![format!("Samples by {}", profile.field)],
+                        vec![format!(
+                            "Samples by {}",
+                            stamp_plot::axes::field_label(&profile.field)
+                        )],
                     );
                     data.group_colors = vec![stamp_plot::axes::group_color(0)];
                     let mut options = composition_options(settings);

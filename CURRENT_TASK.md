@@ -9,6 +9,16 @@ meaningful step, and when it finishes.
 **Idle (2026-12-03).** Everything below is DONE and checked (fmt,
 clippy, every test suite, Sphinx).
 
+- **Heatmaps, field names, prevalence plot** (NOT committed): the
+  sample heatmap has no "features of highest mean value" note and shows
+  25 features by default (`heatmap::Options::max_features` Some(25),
+  DEFAULTS_VERSION 6; the CLI sets None); `axes::field_label` writes
+  metadata field names with spaces for underscores (ordination/map
+  styling labels, group label, group heatmap category legend, heatmap
+  annotation, correlation x axis via `Data::from_profile`, Mantel notes,
+  volcano sides, "Samples by"); the prevalence plot's grid lines follow
+  `horizontal_grid`/`vertical_grid` and `supports_highlight` includes it.
+
 - **Group heatmap: no "The N features of highest mean proportion" note**
   (committed as 519cf6b, pushed, Windows package rebuilt from it):
   removed from `group_heatmap.rs` and its tests (plot,

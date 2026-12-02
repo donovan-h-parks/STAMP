@@ -896,7 +896,10 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         let (field, _) = categories.as_ref().expect("categories exist");
         let size = fonts().legend;
         let line = size + 5.0;
-        let mut entries: Vec<(String, Color)> = vec![(format!("{field}:"), Color::WHITE)];
+        let mut entries: Vec<(String, Color)> = vec![(
+            format!("{}:", crate::axes::field_label(field)),
+            Color::WHITE,
+        )];
         entries.extend(category_names.iter().map(|name| {
             let shown = if name.is_empty() { "(none)" } else { name };
             (shown.to_string(), category_color(name))
@@ -1077,7 +1080,7 @@ mod tests {
         // By category: Primates (G3, G4) before Rodents (G1, G2).
         let mut data = data();
         data.categories = Some(Categories {
-            field: "Order".into(),
+            field: "Taxonomic_order".into(),
             values: vec![
                 "Rodents".into(),
                 "Rodents".into(),
@@ -1094,6 +1097,16 @@ mod tests {
         let texts = texts(&figure);
         assert!(texts.contains(&"Rodents".to_string()));
         assert!(texts.contains(&"G1 (n=3)".to_string()));
+        // Names too long for the strip go in a legend, which names the
+        // field with spaces for underscores.
+        let mut long = data.clone();
+        if let Some(k) = long.categories.as_mut() {
+            for value in k.values.iter_mut() {
+                *value = format!("{value} with a name far too long for the strip");
+            }
+        }
+        let named = super::tests::texts(&plot(&long, &by_category));
+        assert!(named.contains(&"Taxonomic order:".to_string()), "{named:?}");
     }
 
     #[test]

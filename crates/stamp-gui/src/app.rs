@@ -1186,7 +1186,8 @@ pub struct Saved {
 /// 4: marker sizes are areas in square points on every plot (the box,
 ///    prevalence and diversity plots had "point sizes" in other units).
 /// 5: grid lines drawn by default on every plot that has them.
-pub const DEFAULTS_VERSION: u32 = 5;
+/// 6: the heatmap of samples shows the 25 most abundant features (was all).
+pub const DEFAULTS_VERSION: u32 = 6;
 
 /// Identifies the default colour scheme. A remembered scheme that was the
 /// default of an earlier version, saved under a smaller number, is replaced

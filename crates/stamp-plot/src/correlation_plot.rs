@@ -49,7 +49,7 @@ impl Data {
         let percentages = profile.profile.percentages(found);
         Some(Data {
             feature: feature.to_string(),
-            field: profile.field.clone(),
+            field: crate::axes::field_label(&profile.field),
             points: profile
                 .profile
                 .sample_names

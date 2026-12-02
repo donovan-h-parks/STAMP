@@ -216,7 +216,7 @@ pub fn resolve(
             let metadata = need_metadata()?;
             if is_numeric_field(metadata, field) {
                 SampleColors::Values {
-                    label: field.clone(),
+                    label: crate::axes::field_label(field),
                     values: metadata
                         .samples()
                         .iter()
@@ -228,13 +228,13 @@ pub fn resolve(
                 }
             } else {
                 SampleColors::Categories {
-                    label: field.clone(),
+                    label: crate::axes::field_label(field),
                     values: categories(metadata, field)?,
                 }
             }
         }
         ColorSource::Category(field) => SampleColors::Categories {
-            label: field.clone(),
+            label: crate::axes::field_label(field),
             values: categories(need_metadata()?, field)?,
         },
         ColorSource::Feature(name) => feature_values(name)?,
@@ -245,7 +245,7 @@ pub fn resolve(
     };
     let shape = match shape {
         Some(field) => Some(SampleShapes {
-            label: field.to_string(),
+            label: crate::axes::field_label(field),
             values: categories(need_metadata()?, field)?,
         }),
         None => None,
@@ -253,7 +253,7 @@ pub fn resolve(
     Ok(Styling {
         color,
         shape,
-        group_label: group_field.map(str::to_string),
+        group_label: group_field.map(crate::axes::field_label),
     })
 }
 

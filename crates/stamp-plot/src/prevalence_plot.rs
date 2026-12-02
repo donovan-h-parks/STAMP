@@ -447,19 +447,24 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         let x = frame.x_scale(x_axis_values.min, x_axis_values.max);
         let labelled = x_axis_values.fitted(frame.width());
         let y = LinearScale::new(-3.0, 103.0, frame.bottom, frame.top);
-        // Light grid lines at the powers of ten and the prevalence ticks.
-        let grid = Stroke::solid(Color::grey(0.92), 0.6);
+        // Grid lines, where asked for, at the powers of ten and the
+        // prevalence ticks.
+        let grid = Stroke::solid(crate::axes::GRID_COLOR, 0.5);
         let (low, high) = (
             x_axis_values.min.round() as i32,
             x_axis_values.max.round() as i32,
         );
-        for position in (low..=high).map(f64::from) {
-            let px = x.map(position);
-            figure.line(&[(px, frame.top), (px, frame.bottom)], grid);
+        if crate::axes::vertical_grid() {
+            for position in (low..=high).map(f64::from) {
+                let px = x.map(position);
+                figure.line(&[(px, frame.top), (px, frame.bottom)], grid);
+            }
         }
-        for (position, _) in &y_labels {
-            let py = y.map(*position);
-            figure.line(&[(frame.left, py), (frame.right, py)], grid);
+        if crate::axes::horizontal_grid() {
+            for (position, _) in &y_labels {
+                let py = y.map(*position);
+                figure.line(&[(frame.left, py), (frame.right, py)], grid);
+            }
         }
         let radius = options.marker_size.max(0.25).sqrt() / 2.0;
         let alpha = (options.opacity.clamp(0.02, 1.0) * 255.0).round() as u8;
@@ -682,6 +687,25 @@ mod tests {
                 )
             })
             .count()
+    }
+
+    #[test]
+    fn grid_lines_follow_the_settings() {
+        let lines = |horizontal: bool, vertical: bool| {
+            let figure = crate::axes::with_grids(horizontal, vertical, || {
+                plot(&data(), &Options::default())
+            });
+            figure
+                .shapes
+                .iter()
+                .filter(|s| {
+                    matches!(s, Shape::Line { stroke, .. } if stroke.color == crate::axes::GRID_COLOR)
+                })
+                .count()
+        };
+        assert_eq!(lines(false, false), 0);
+        assert!(lines(true, false) > 0);
+        assert!(lines(false, true) > 0);
     }
 
     #[test]
