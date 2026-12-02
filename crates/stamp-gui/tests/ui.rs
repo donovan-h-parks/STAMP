@@ -887,7 +887,7 @@ fn feature_table_lists_and_selects_features() {
         .any(|s| matches!(s, stamp_plot::Shape::Text { text, .. } if text == "Firmicutes"));
     assert!(title, "the box plot does not show the selected feature");
 
-    // "Show only active features" follows the filters.
+    // "Only active features" follows the filters.
     harness.app.session.groups.filter.significance = Some(0.05);
     harness.app.set_plot_kind(PlotKind::Box);
     harness.app.set_show_only_active_features(true);
@@ -1460,6 +1460,23 @@ fn new_plot_options_change_the_plots() {
     harness.settle();
     assert!(texts(harness.app.figure()).contains(&"10".to_string()));
     harness.screenshot("multiple_comparison_log");
+
+    // The two-sample bar plot: the active features unless asked for all,
+    // and at most as many as asked for.
+    harness.app.set_plot_kind(PlotKind::Bar);
+    harness.settle();
+    let active = harness.app.figure().regions.len();
+    let mut settings = harness.app.plot_settings().clone();
+    settings.stat_bar_only_active = false;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    let all = harness.app.figure().regions.len();
+    assert!(active > 0 && active < all, "{active} of {all}");
+    let mut settings = harness.app.plot_settings().clone();
+    settings.stat_bar.max_features = Some(3);
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert_eq!(harness.app.figure().regions.len(), 3);
 
     // Post-hoc: pairs that do not differ are left out unless asked for.
     harness.app.set_mode(Mode::MultipleGroups);

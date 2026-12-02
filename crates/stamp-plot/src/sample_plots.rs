@@ -381,6 +381,10 @@ pub struct StatBarOptions {
     pub field: BarField,
     /// Order the features by the plotted value.
     pub sort: bool,
+    /// Draw at most this many features: the first in the plot's order
+    /// when sorted, and otherwise those with the smallest p-values (in
+    /// the order given).
+    pub max_features: Option<usize>,
     pub legend: LegendPosition,
     /// Shorten the features' names to this many characters.
     pub truncate_labels: Option<usize>,
@@ -396,6 +400,7 @@ impl Default for StatBarOptions {
             row_height: 0.2,
             field: BarField::Proportions,
             sort: true,
+            max_features: None,
             legend: LegendPosition::LowerRight,
             truncate_labels: Some(50),
             truncate_names: Some(50),
@@ -491,6 +496,19 @@ pub fn stat_bar<'a>(
                 rows.sort_by(|a, b| values(b).0.abs().total_cmp(&values(a).0.abs()))
             }
             _ => rows.sort_by(|a, b| values(b).0.total_cmp(&values(a).0)),
+        }
+    }
+    if let Some(limit) = options.max_features.filter(|&n| n < rows.len()) {
+        let limit = limit.max(1);
+        if options.sort {
+            rows.truncate(limit);
+        } else {
+            // Unsorted, the order says nothing about which features matter:
+            // keep the most significant, in the order given.
+            let mut kept = rows.clone();
+            kept.sort_by(|a, b| a.p_value.total_cmp(&b.p_value));
+            kept.truncate(limit);
+            rows.retain(|r| kept.iter().any(|k| std::ptr::eq(*k, *r)));
         }
     }
     if rows.is_empty() {
@@ -1097,6 +1115,51 @@ mod tests {
             },
         );
         assert!(has_text(&effect, "log10(Ratio of proportions)"));
+    }
+
+    #[test]
+    fn stat_bar_draws_at_most_the_features_asked_for() {
+        let (profile, results) = setup(SampleCi::DiffBetweenPropAsymptotic);
+        let drawn = |options: &StatBarOptions| -> Vec<String> {
+            stat_bar(&profile, &results, &results.rows, options)
+                .regions
+                .iter()
+                .map(|r| r.item.clone())
+                .collect()
+        };
+        assert_eq!(drawn(&StatBarOptions::default()).len(), 12);
+        // Sorted: the first five in the plot's order.
+        let sorted = drawn(&StatBarOptions {
+            field: BarField::PValues,
+            ..Default::default()
+        });
+        let five = drawn(&StatBarOptions {
+            field: BarField::PValues,
+            max_features: Some(5),
+            ..Default::default()
+        });
+        assert_eq!(five, sorted[..5]);
+        // Unsorted: the five smallest p-values, in the order given.
+        let unsorted = drawn(&StatBarOptions {
+            sort: false,
+            max_features: Some(5),
+            ..Default::default()
+        });
+        let mut smallest: Vec<&SampleRow> = results.rows.iter().collect();
+        smallest.sort_by(|a, b| a.p_value.total_cmp(&b.p_value));
+        let expected: Vec<String> = results
+            .rows
+            .iter()
+            .filter(|r| smallest[..5].iter().any(|s| std::ptr::eq(*s, *r)))
+            .map(|r| r.feature.clone())
+            .collect();
+        assert_eq!(unsorted, expected);
+        // More than there are: all of them.
+        let all = drawn(&StatBarOptions {
+            max_features: Some(100),
+            ..Default::default()
+        });
+        assert_eq!(all.len(), 12);
     }
 
     #[test]

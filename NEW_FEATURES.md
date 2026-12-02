@@ -697,7 +697,7 @@ Add an entry here whenever a feature is added that v2 did not have.
     plots and the value axis of the bar and box plots; **logarithmic axes**
     for the scatter, correlation scatter and profile bar plots.
   - **Label angle** for the bar, profile bar, heatmap and group heatmap
-    plots; **Show only active features** for the volcano, scatter and
+    plots; **Only active features** for the volcano, scatter and
     co-occurrence plots; **feature names** beside the points of the
     volcano, scatter and ANCOM plots (highlighted features, and the first
     few by significance, difference or W; `--volcano-label-top`).
@@ -899,6 +899,12 @@ Add an entry here whenever a feature is added that v2 did not have.
 - **NMDS**, for two groups and multiple groups, as a method of the
   ordination plot, with the stress written above it. On the command line:
   `--plot-type ordination --ordination nmds`.
+- **Two-sample bar plot: which features to show.** *Only active
+  features* (ticked by default, as in v2, which always showed only the
+  features that pass the filters) can be unticked to show every feature,
+  and *Maximum number of features* draws at most that many (the first in
+  the plot's order when sorted, otherwise the most significant), like the
+  extended error bar and profile bar plots.
 - **Shared features plot**, in all three analysis types: which features
   each group (or sample) has, and which combinations of groups share
   them, as an UpSet plot (the largest combinations, with a matrix of dots
@@ -1016,7 +1022,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   Configure plot names each sample (as in v2), each group (once beneath its
   bars, or beneath each run of its columns in the heatmap), or nothing, as
   the composition bar plot does. The bar plot's bars can also be widened up
-  to filling their column ("Bar width (%)", 45% by default, which v2 fixed).
+  to filling their column ("Bar width", 45% by default, which v2 fixed).
   Command line: `--bar-labels`, `--bar-width`, `--heatmap-labels`.
 - **"Best" legend position for the ordination plots and the heatmap**, and legends
   on the left and right sides as well as in the corners [36, 43].

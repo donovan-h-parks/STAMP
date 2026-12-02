@@ -517,7 +517,7 @@ pub fn option_fields(mode: Mode, kind: PlotKind) -> &'static [&'static str] {
     match kind {
         PlotKind::ExtendedErrorBar => &["error_bar", "error_bar_sequence_counts"],
         PlotKind::PostHoc => &["post_hoc", "post_hoc_only_significant"],
-        PlotKind::Bar if mode == Mode::TwoSamples => &["stat_bar"],
+        PlotKind::Bar if mode == Mode::TwoSamples => &["stat_bar", "stat_bar_only_active"],
         PlotKind::Bar => &["bar", "feature_field"],
         PlotKind::Box => &[
             "box_plot",

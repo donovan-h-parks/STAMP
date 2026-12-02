@@ -88,7 +88,7 @@ Feature table (right)
 ---------------------
 
 The feature table lists every feature with its effect size and p-value.
-Tick *Show only active features* to hide those removed by the filters.
+Tick *Only active features* to hide those removed by the filters.
 Type in *Find features* to show only the features with that text in their
 name, whatever its case; the × beside the box shows every feature again.
 Click a feature to show it in the plots of a single feature (bar, box and
@@ -203,7 +203,7 @@ Tables
 * **View > Results table** (shown when STAMP starts; also the **Results
   table** button of the Feature statistics section) shows the results along the
   bottom of the window: every feature with its hierarchy and statistics.
-  *Show only active features* hides those removed by the filters. *Show
+  *Only active features* hides those removed by the filters. *Show
   sample specific results* adds the columns of each sample (its sequences,
   those of its parent and its proportion), which are left out to begin
   with. **Download** saves the table as **File > Save results table**
@@ -225,7 +225,7 @@ Tables
     a percentage of its parent level in the sample (the values the tests of
     groups compare), or *Raw values*, the counts or coverage of the
     profile file summed over the rows that belong to the feature.
-  * *Show only active samples* leaves out the samples switched off in the
+  * *Only active samples* leaves out the samples switched off in the
     metadata table or by the *Sample filter*.
   * *Show higher levels* adds a column for each level of the hierarchy
     above the features.

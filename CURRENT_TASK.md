@@ -33,6 +33,30 @@ fixed-scale tick box is drawn above its grid (`Dialog::group_ticked`).
 panel; 96% across or down). Guide: plots.rst "Settings the plots
 share"; NEW_FEATURES.
 
+- **Two-sample bar plot: Only active features and Maximum number of
+  features** (NOT committed): `PlotSettings::stat_bar_only_active`
+  (true), `StatBarOptions::max_features` (None; sorted: first N, unsorted:
+  smallest p-values in the given order). Tests
+  `stat_bar_draws_at_most_the_features_asked_for` and in
+  `new_plot_options_change_the_plots`; plots.rst, NEW_FEATURES.
+  Also uncommitted: the shortened labels (Only active features, Show
+  intervals, Show standard deviations, Log10 ...), checked.
+
+- **Configure plot labels and layout** (NOT committed): units moved
+  into the boxes (`Rows::measure`/`measure_if`, `optional_unit`):
+  %, pp, pt, ° and "% of samples" (band coverage, bar width, present at
+  or above, specific at, inset width/height, space between groups,
+  site size, label angle, shared-features and co-occurrence prevalence).
+  Highlight group: "Highlight selected feature", "Also highlight:", font
+  "Feature labels:". Layout: labels right-aligned (`Rows::label_cell`),
+  tick boxes used as labels right-aligned (`label_check`), standalone
+  tick boxes in the control column (`Rows::check`); ANCOM's settings
+  follow. gui_frames.png redrawn. Recommendations for shorter labels
+  given to the user, not yet applied. Revisited the 2026-12-02 wording:
+  Only active features/samples, Log10 x-axis (etc.), Show standard
+  deviations, Show intervals (error bar CI group); CHANGES row 92.
+  "Show spread of each group" -> "Show group spread" (scatter plot).
+
 - **Composition palettes reordered; Spectral added** (committed as
   556f71f, pushed):
   `composition::Palette::ALL` is Standard, Classic, Classic muted, Paired,

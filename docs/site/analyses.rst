@@ -229,7 +229,7 @@ Filters
 -------
 
 The **Filters** part of Feature statistics, which folds away, decides which features are **active**: listed in the plots of all
-features and kept by "Show only active features". They do not change the
+features and kept by "Only active features". They do not change the
 statistics of any feature, only which are shown.
 
 Select specific features

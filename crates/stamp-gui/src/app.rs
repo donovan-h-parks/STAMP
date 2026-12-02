@@ -5555,7 +5555,20 @@ impl StampApp {
         if !stamp_core::stats::ancom::TESTS.contains(&settings.test) {
             settings.test = MultiGroupTest::Anova;
         }
-        ui.label("Test of log-ratios:").on_hover_text(
+        // In a grid (Configure plot), labels are right-aligned in their
+        // column, as in the plot's own groups.
+        let label = |ui: &mut egui::Ui, text: &str, hover: &str| {
+            if grid {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(text).on_hover_text(hover);
+                });
+            } else {
+                ui.label(text).on_hover_text(hover);
+            }
+        };
+        label(
+            ui,
+            "Test of log-ratios:",
             "The test applied to the log-ratio of every pair of features. ANCOM gives no \
              p-value of its own: W counts the ratios of a feature that differ",
         );
@@ -5569,7 +5582,9 @@ impl StampApp {
         if grid {
             ui.end_row();
         }
-        ui.label("Significance level:").on_hover_text(
+        label(
+            ui,
+            "Significance level:",
             "The level of each of those tests, after the Holm-Bonferroni correction of each \
              feature's tests",
         );
@@ -7122,7 +7137,7 @@ impl StampApp {
             );
             ui.add_enabled(
                 has_metadata,
-                egui::Checkbox::new(&mut only_active, "Show only active samples"),
+                egui::Checkbox::new(&mut only_active, "Only active samples"),
             )
             .on_hover_text("Leave out the samples that are switched off in the Metadata table")
             .on_disabled_hover_text("Every sample is active until metadata is loaded");
@@ -7220,10 +7235,7 @@ impl StampApp {
         use egui_extras::{Column, TableBuilder};
 
         ui.add_space(2.0);
-        ui.checkbox(
-            &mut self.show_only_active_features,
-            "Show only active features",
-        );
+        ui.checkbox(&mut self.show_only_active_features, "Only active features");
         let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
         let across = egui::Layout::right_to_left(egui::Align::Center);
         ui.allocate_ui_with_layout(row, across, |ui| {
@@ -7458,7 +7470,7 @@ impl StampApp {
     }
 
     /// The Results table frame: the rows that pass the filters, with
-    /// Download and "Show only active features".
+    /// Download and "Only active features".
     fn results_table_ui(&mut self, ui: &mut egui::Ui) {
         let mut select = None;
         let mut download = false;
@@ -7477,7 +7489,7 @@ impl StampApp {
                     )
                     .clicked();
                 only_active_changed = ui
-                    .checkbox(&mut self.results_only_active, "Show only active features")
+                    .checkbox(&mut self.results_only_active, "Only active features")
                     .changed();
                 ui.add_enabled(
                     has_sample_columns,

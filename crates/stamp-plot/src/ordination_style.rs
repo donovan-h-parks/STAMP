@@ -73,7 +73,7 @@ impl ColorScale {
     pub fn name(self) -> &'static str {
         match self {
             ColorScale::Linear => "Linear",
-            ColorScale::Log10 => "Logarithmic (log10)",
+            ColorScale::Log10 => "Log10",
         }
     }
 }

@@ -89,6 +89,39 @@ impl Rows<'_> {
         self.ui.end_row();
     }
 
+    /// A number with its unit written in the box after it, such as
+    /// "50 %": `unit` includes any space before it.
+    fn measure(
+        &mut self,
+        label: &str,
+        value: &mut f64,
+        speed: f64,
+        range: std::ops::RangeInclusive<f64>,
+        unit: &str,
+    ) {
+        self.text(label);
+        let drag = egui::DragValue::new(value)
+            .speed(speed)
+            .range(range)
+            .suffix(unit);
+        self.changed |= self.put(drag);
+        self.ui.end_row();
+    }
+
+    fn measure_if(
+        &mut self,
+        enabled: bool,
+        label: &str,
+        value: &mut f64,
+        speed: f64,
+        range: std::ops::RangeInclusive<f64>,
+        unit: &str,
+    ) {
+        self.when(enabled, |rows| {
+            rows.measure(label, value, speed, range, unit)
+        });
+    }
+
     /// A length in inches.
     fn inches(&mut self, label: &str, value: &mut f64, range: std::ops::RangeInclusive<f64>) {
         self.text(label);
@@ -235,9 +268,31 @@ impl Rows<'_> {
         self.ui.end_row();
     }
 
-    /// A label, faded if the controls are switched off.
+    /// A label, faded if the controls are switched off. Labels are
+    /// right-aligned in the first column, so that each ends beside its
+    /// control.
     fn text(&mut self, label: &str) {
-        self.ui.add_enabled(!self.disabled, egui::Label::new(label));
+        let enabled = !self.disabled;
+        self.label_cell(|ui| ui.add_enabled(enabled, egui::Label::new(label)));
+    }
+
+    /// The first column of a row, its contents right-aligned. A grid cell
+    /// is as wide as its column was when last drawn, so the contents end
+    /// at the column's right edge.
+    fn label_cell<R>(&mut self, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+        self.ui
+            .with_layout(egui::Layout::right_to_left(egui::Align::Center), add)
+            .inner
+    }
+
+    /// A tick box that serves as the label of the control beside it, such
+    /// as "Custom axis limits" with its limits. Returns true if it changed.
+    fn label_check(&mut self, value: &mut bool, label: &str) -> bool {
+        let enabled = !self.disabled;
+        self.label_cell(|ui| {
+            ui.add_enabled(enabled, egui::Checkbox::new(value, label))
+                .changed()
+        })
     }
 
     /// A control, switched off if the controls are. Returns true if its
@@ -322,7 +377,10 @@ impl Rows<'_> {
         self.ui.end_row();
     }
 
+    /// A tick box of its own, in the column of the controls, so that it
+    /// lines up with them.
     fn check(&mut self, label: &str, value: &mut bool) {
+        self.ui.label("");
         self.changed |= self.put(egui::Checkbox::new(value, label));
         self.ui.end_row();
     }
@@ -365,15 +423,33 @@ impl Rows<'_> {
         range: std::ops::RangeInclusive<f64>,
         off: &str,
     ) {
+        self.optional_unit(label, value, default, speed, range, off, "");
+    }
+
+    /// [`Rows::optional_or`] with a unit written in the box after the
+    /// value (see [`Rows::measure`]).
+    #[allow(clippy::too_many_arguments)]
+    fn optional_unit(
+        &mut self,
+        label: &str,
+        value: &mut Option<f64>,
+        default: f64,
+        speed: f64,
+        range: std::ops::RangeInclusive<f64>,
+        off: &str,
+        unit: &str,
+    ) {
         let mut set = value.is_some();
-        let tick = egui::Checkbox::new(&mut set, label);
-        if self.ui.add_enabled(!self.disabled, tick).changed() {
+        if self.label_check(&mut set, label) {
             *value = set.then_some(default);
             self.changed = true;
         }
         match value {
             Some(number) => {
-                let drag = egui::DragValue::new(number).speed(speed).range(range);
+                let drag = egui::DragValue::new(number)
+                    .speed(speed)
+                    .range(range)
+                    .suffix(unit);
                 self.changed |= self.put(drag);
             }
             None => {
@@ -394,8 +470,7 @@ impl Rows<'_> {
         off: &str,
     ) {
         let mut set = value.is_some();
-        let tick = egui::Checkbox::new(&mut set, label);
-        if self.ui.add_enabled(!self.disabled, tick).changed() {
+        if self.label_check(&mut set, label) {
             *value = set.then_some(default);
             self.changed = true;
         }
@@ -413,7 +488,7 @@ impl Rows<'_> {
     /// The angle of names beneath bars or columns, in degrees from level,
     /// or `off` (how they are written without one).
     fn angle(&mut self, value: &mut Option<f64>, off: &str) {
-        self.optional_or("Label angle:", value, 45.0, 1.0, 0.0..=90.0, off);
+        self.optional_unit("Label angle:", value, 45.0, 1.0, 0.0..=90.0, off, "\u{b0}");
     }
 
     /// The opacity of markers, from nearly clear to solid.
@@ -483,12 +558,13 @@ impl Rows<'_> {
         if band {
             self.check_if(o.show_line, "Show confidence band", &mut o.show_band);
             let mut percent = o.band_coverage * 100.0;
-            self.number_if(
+            self.measure_if(
                 o.show_line && o.show_band,
-                "Band coverage (%):",
+                "Band coverage:",
                 &mut percent,
                 0.5,
                 50.0..=99.9,
+                " %",
             );
             // Only when it was changed, so that going to a percentage
             // and back never alters the value by a rounding error.
@@ -501,8 +577,8 @@ impl Rows<'_> {
 
     /// The axes of a plot of one value against another.
     fn value_axes(&mut self, o: &mut correlation_plot::Options) {
-        self.check("Logarithmic x-axis (log10)", &mut o.log_x);
-        self.check("Logarithmic y-axis (log10)", &mut o.log_y);
+        self.check("Log10 x-axis", &mut o.log_x);
+        self.check("Log10 y-axis", &mut o.log_y);
         self.limits("Custom x-axis limits:", &mut o.x_limits, (0.0, 100.0));
         self.limits("Custom y-axis limits:", &mut o.y_limits, (0.0, 100.0));
     }
@@ -517,7 +593,7 @@ impl Rows<'_> {
     /// Lower and upper limits of an axis, or automatic limits.
     fn limits(&mut self, label: &str, value: &mut Option<(f64, f64)>, default: (f64, f64)) {
         let mut set = value.is_some();
-        if self.ui.checkbox(&mut set, label).changed() {
+        if self.label_check(&mut set, label) {
             *value = set.then_some(default);
             self.changed = true;
         }
@@ -556,7 +632,7 @@ impl Rows<'_> {
         features: &[String],
         found: Option<&str>,
     ) {
-        self.ui.label(label);
+        self.text(label);
         let id = self
             .ui
             .make_persistent_id(("feature-choice", self.salt, label));
@@ -630,7 +706,7 @@ impl Rows<'_> {
     /// Shortening of long names, under a label that says which.
     fn truncate_as(&mut self, label: &str, value: &mut Option<usize>) {
         let mut set = value.is_some();
-        if self.ui.checkbox(&mut set, label).changed() {
+        if self.label_check(&mut set, label) {
             *value = set.then_some(50);
             self.changed = true;
         }
@@ -1143,12 +1219,14 @@ impl Dialog<'_> {
             rows.check("One marker per site", &mut o.aggregate);
             let mut precision = (o.site_precision > 0.0).then_some(o.site_precision);
             rows.when(o.aggregate || o.jitter, |rows| {
-                rows.optional(
-                    "Site size (degrees):",
+                rows.optional_unit(
+                    "Site size:",
                     &mut precision,
                     0.1,
                     0.01,
                     0.001..=10.0,
+                    "automatic",
+                    "\u{b0}",
                 );
             });
             o.site_precision = precision.unwrap_or(0.0);
@@ -1301,10 +1379,7 @@ impl Dialog<'_> {
                 );
             }
             if groups {
-                rows.check(
-                    "Show standard deviations on the bar subplot",
-                    &mut options.show_std_dev,
-                );
+                rows.check("Show standard deviations", &mut options.show_std_dev);
                 rows.number_if(
                     options.show_std_dev,
                     "End cap size:",
@@ -1581,6 +1656,7 @@ fn show_groups(
         ),
         PlotKind::Bar if mode == Mode::TwoSamples => {
             let o = &mut settings.stat_bar;
+            let only_active = &mut settings.stat_bar_only_active;
             dialog.group("Figure size", |rows| {
                 rows.fitted("Width:", &mut o.width, 2.0..=40.0, FitAxis::Across);
                 rows.fitted("Row height:", &mut o.row_height, 0.05..=2.0, FitAxis::Down);
@@ -1598,6 +1674,16 @@ fn show_groups(
                         (BarField::EffectSize, "Effect size"),
                     ],
                 );
+                rows.check("Only active features", only_active);
+                // The first in the plot's order when sorted; otherwise
+                // those with the smallest p-values.
+                rows.optional_count(
+                    "Maximum number of features:",
+                    &mut o.max_features,
+                    25,
+                    1..=10_000,
+                    "all features",
+                );
             });
             dialog.legend(&mut o.legend);
             dialog.group(OTHER_OPTIONS, |rows| {
@@ -1613,11 +1699,17 @@ fn show_groups(
                 rows.fitted("Height:", &mut o.height, 2.0..=40.0, FitAxis::Down);
                 let column_width = &mut o.column_width;
                 rows.fitted("Column width:", column_width, 0.05..=2.0, FitAxis::Across);
-                rows.number("Bar width (%):", &mut o.bar_width_percent, 1.0, 5.0..=100.0);
+                rows.measure(
+                    "Bar width:",
+                    &mut o.bar_width_percent,
+                    1.0,
+                    5.0..=100.0,
+                    " %",
+                );
             });
             dialog.group(VALUES, |rows| {
                 rows.field(field);
-                rows.check("Logarithmic axis (log10)", &mut o.log_scale);
+                rows.check("Log10 axis", &mut o.log_scale);
                 rows.limits("Custom axis limits:", &mut o.value_limits, (0.0, 100.0));
             });
             dialog.group("Samples", |rows| {
@@ -1698,7 +1790,7 @@ fn show_groups(
                     &mut o.shared_axis,
                 );
                 rows.check("Horizontal boxes", &mut o.horizontal);
-                rows.check("Logarithmic axis (log10)", &mut o.log_scale);
+                rows.check("Log10 axis", &mut o.log_scale);
                 rows.limits("Custom axis limits:", &mut o.value_limits, (0.0, 100.0));
             });
             dialog.group("Groups", |rows| {
@@ -1757,11 +1849,12 @@ fn show_groups(
                 rows.size(&mut o.width, &mut o.height);
             });
             dialog.group(VALUES, |rows| {
-                rows.number(
-                    "Present at or above (%):",
+                rows.measure(
+                    "Present at or above:",
                     min_abundance,
                     0.001,
                     0.0..=100.0,
+                    " %",
                 );
                 rows.choice(
                     "Mean proportion over:",
@@ -1771,7 +1864,7 @@ fn show_groups(
                         (MeanOver::PresentSamples, "Samples where present"),
                     ],
                 );
-                rows.check("Show only active features", only_active);
+                rows.check("Only active features", only_active);
             });
             dialog.group("View", |rows| {
                 let views: Vec<(PrevalenceView, &str)> =
@@ -1785,17 +1878,18 @@ fn show_groups(
                     &mut o.group,
                     &groups,
                 );
-                rows.number_if(
+                rows.measure_if(
                     o.view == PrevalenceView::Specificity,
-                    "Specific at (percentage points):",
+                    "Specific at:",
                     &mut o.specificity,
                     0.5,
                     0.0..=100.0,
+                    " pp",
                 );
             });
             dialog.group("Highlighted features", |rows| {
-                rows.check("Highlight the selected feature", selected);
-                rows.lines("Also highlight (one per line):", listed);
+                rows.check("Highlight selected feature", selected);
+                rows.lines("Also highlight:", listed);
                 rows.check("Name highlighted features", &mut o.label_highlighted);
             });
             dialog.group("Markers", |rows| {
@@ -1805,7 +1899,7 @@ fn show_groups(
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Panel titles:", &mut o.title_font_size);
-                rows.font("Names of highlighted features:", &mut o.label_font_size);
+                rows.font("Feature labels:", &mut o.label_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
                 rows.truncate(&mut o.truncate_labels);
@@ -1819,11 +1913,12 @@ fn show_groups(
                 rows.fitted("Height:", &mut o.height, 2.0..=40.0, FitAxis::Down);
                 let column_width = &mut o.column_width;
                 rows.fitted("Column width:", column_width, 0.05..=2.0, FitAxis::Across);
-                rows.number(
-                    "Bar width (%):",
+                rows.measure(
+                    "Bar width:",
                     &mut o.bar_width_percent,
                     1.0,
                     10.0..=100.0,
+                    " %",
                 );
             });
             dialog.group(VALUES, |rows| {
@@ -1837,8 +1932,8 @@ fn show_groups(
                     &mut o.features_to_show,
                     1..=1000,
                 );
-                rows.check("Show only active features", only_active);
-                rows.check("Logarithmic axis (log10)", &mut o.log_scale);
+                rows.check("Only active features", only_active);
+                rows.check("Log10 axis", &mut o.log_scale);
             });
             dialog.group("Sorting", |rows| {
                 let orders: Vec<(ProfileOrder, &str)> = ProfileOrder::ALL
@@ -1848,7 +1943,7 @@ fn show_groups(
                 rows.choice("Sort features by:", &mut o.order, &orders);
             });
             dialog.group("Confidence intervals", |rows| {
-                rows.check("Show confidence intervals", &mut o.show_cis);
+                rows.check("Show intervals", &mut o.show_cis);
                 rows.number_if(
                     o.show_cis,
                     "End cap size:",
@@ -1883,8 +1978,8 @@ fn show_groups(
             let only_active = &mut settings.scatter_only_active;
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
             dialog.group(VALUES, |rows| {
-                rows.check("Show only active features", only_active);
-                rows.check("Logarithmic axes (log10)", &mut o.log_scale);
+                rows.check("Only active features", only_active);
+                rows.check("Log10 axes", &mut o.log_scale);
                 rows.limits("Custom axis limits:", &mut o.limits, (0.0, 100.0));
             });
             dialog.group("Histogram", |rows| {
@@ -1913,7 +2008,7 @@ fn show_groups(
                 if mode == Mode::TwoSamples {
                     rows.check("Show confidence intervals", &mut o.show_spread);
                 } else {
-                    rows.check("Show spread of each group", &mut o.show_spread);
+                    rows.check("Show group spread", &mut o.show_spread);
                     rows.choice_if(
                         o.show_spread,
                         "Spread:",
@@ -1946,7 +2041,7 @@ fn show_groups(
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
             dialog.group("Histogram", |rows| {
                 rows.optional("Custom bin width:", &mut o.bin_width, 10.0, 1.0, 1.0..=1e9);
-                rows.check("Logarithmic y-axis (log10)", &mut o.log_scale);
+                rows.check("Log10 y-axis", &mut o.log_scale);
             });
             dialog.group("X-axis limits", |rows| {
                 rows.limits("Custom limits:", &mut o.x_limits, (0.0, 1000.0));
@@ -1966,7 +2061,7 @@ fn show_groups(
             });
             dialog.group("Histogram", |rows| {
                 rows.number("Bin width:", &mut o.bin_width, 0.001, 0.001..=0.5);
-                rows.check("Logarithmic y-axis (log10)", &mut o.log_scale);
+                rows.check("Log10 y-axis", &mut o.log_scale);
                 rows.check(
                     "Show the counts expected if no feature differed",
                     &mut o.show_uniform,
@@ -1989,19 +2084,21 @@ fn show_groups(
             let mut inset = o.inset.clone().unwrap_or_else(defaults);
             dialog.group("Inset size", |rows| {
                 rows.check("Show inset", &mut shown);
-                rows.number_if(
+                rows.measure_if(
                     shown,
-                    "Width (%):",
+                    "Width:",
                     &mut inset.width_percent,
                     1.0,
                     10.0..=90.0,
+                    " %",
                 );
-                rows.number_if(
+                rows.measure_if(
                     shown,
-                    "Height (%):",
+                    "Height:",
                     &mut inset.height_percent,
                     1.0,
                     10.0..=90.0,
+                    " %",
                 );
             });
             dialog.group("Inset histogram", |rows| {
@@ -2019,7 +2116,7 @@ fn show_groups(
                     0.005,
                     0.001..=1.0,
                 );
-                rows.check_if(shown, "Logarithmic y-axis (log10)", &mut inset.log_scale);
+                rows.check_if(shown, "Log10 y-axis", &mut inset.log_scale);
             });
             o.inset = shown.then_some(inset);
         }
@@ -2029,7 +2126,7 @@ fn show_groups(
             dialog.group("Histogram", |rows| {
                 rows.number("Bin width:", &mut o.bin_width, 0.001, 0.001..=0.5);
                 rows.number("X-axis limit:", &mut o.histogram_limit, 0.01, 0.01..=1.0);
-                rows.check("Logarithmic y-axis (log10)", &mut o.log_scale);
+                rows.check("Log10 y-axis", &mut o.log_scale);
             });
             dialog.group("Correction plot", |rows| {
                 rows.number("X-axis limit:", &mut o.correction_limit, 0.01, 0.01..=1.0);
@@ -2067,7 +2164,7 @@ fn show_groups(
                     0.05,
                     0.0..=f64::MAX,
                 );
-                rows.check("Show only active features", only_active);
+                rows.check("Only active features", only_active);
             });
             dialog.group("Axis limits", |rows| {
                 rows.limits("Custom x-axis limits:", &mut o.x_limits, (-10.0, 10.0));
@@ -2187,12 +2284,13 @@ fn show_groups(
                         &fields,
                     );
                 }
-                rows.number_if(
+                rows.measure_if(
                     each_sample,
-                    "Space between groups (pt):",
+                    "Space between groups:",
                     &mut o.group_space,
                     0.5,
                     0.0..=72.0,
+                    " pt",
                 );
                 rows.check("Horizontal bars", &mut o.horizontal);
                 rows.choice("Labels for:", &mut o.labels, &label_choices());
@@ -2242,7 +2340,7 @@ fn show_groups(
                 );
                 rows.check("Show Chao estimates", &mut o.show_chao1);
                 // Of curves against the number of sequences drawn.
-                rows.check_if(!by_samples, "Logarithmic x-axis (log10)", &mut o.log_depth);
+                rows.check_if(!by_samples, "Log10 x-axis", &mut o.log_depth);
                 rows.check_if(!by_samples, "Show standard error band", &mut o.show_band);
                 rows.when(!by_samples, |rows| {
                     rows.optional_or(
@@ -2357,24 +2455,26 @@ fn show_groups(
                 // Two samples are groups of one sample each.
                 let groups = mode != Mode::TwoSamples;
                 rows.check_if(groups, "Presence filter", &mut o.presence_filter);
-                rows.number_if(
+                rows.measure_if(
                     groups && o.presence_filter,
-                    "Present if in at least (% of samples):",
+                    "Present if in at least:",
                     &mut o.min_prevalence,
                     1.0,
                     0.0..=100.0,
+                    " % of samples",
                 );
                 rows.check_if(
                     groups && o.presence_filter,
                     "Absence filter",
                     &mut o.absence_filter,
                 );
-                rows.number_if(
+                rows.measure_if(
                     groups && o.presence_filter && o.absence_filter,
-                    "Absent if in less than (% of samples):",
+                    "Absent if in less than:",
                     &mut o.absence_threshold,
                     1.0,
                     0.0..=100.0,
+                    " % of samples",
                 );
                 rows.count_if(
                     o.style == shared_features::Style::UpSet,
@@ -2407,7 +2507,7 @@ fn show_groups(
                         ],
                     );
                 }
-                rows.check("Logarithmic axis (log10)", &mut o.log_scale);
+                rows.check("Log10 axis", &mut o.log_scale);
             });
             dialog.legend(&mut o.legend);
             dialog.group(OTHER_OPTIONS, |rows| {
@@ -2491,20 +2591,17 @@ fn show_groups(
                     (GroupStatistic::Prevalence, "Prevalence (% of samples)"),
                 ];
                 rows.choice("Statistic:", &mut summary.statistic, &statistics);
-                rows.number_if(
+                rows.measure_if(
                     summary.statistic == GroupStatistic::Prevalence,
-                    "Present at or above (%):",
+                    "Present at or above:",
                     &mut summary.min_abundance,
                     0.01,
                     0.0..=100.0,
+                    " %",
                 );
-                rows.check("Show only active features", only_active);
+                rows.check("Only active features", only_active);
                 let mut capped = summary.max_features.is_some();
-                if rows
-                    .ui
-                    .checkbox(&mut capped, "Most abundant features:")
-                    .changed()
-                {
+                if rows.label_check(&mut capped, "Most abundant features:") {
                     summary.max_features = capped.then_some(50);
                     rows.changed = true;
                 }
@@ -2581,10 +2678,7 @@ fn show_groups(
                 rows.choice(
                     "Colour scale:",
                     &mut o.scale,
-                    &[
-                        (Scale::Linear, "Linear"),
-                        (Scale::Log10, "Logarithmic (log10)"),
-                    ],
+                    &[(Scale::Linear, "Linear"), (Scale::Log10, "Log10")],
                 );
                 rows.number_if(
                     o.scale == Scale::Log10,
@@ -2690,13 +2784,14 @@ fn show_groups(
                     &mut co.partner_count,
                     1..=500,
                 );
-                rows.number(
-                    "Present in at least (% of samples):",
+                rows.measure(
+                    "Present in at least:",
                     &mut co.min_prevalence,
                     0.5,
                     0.0..=100.0,
+                    " % of samples",
                 );
-                rows.check("Show only active features", only_active);
+                rows.check("Only active features", only_active);
             });
             dialog.group("Sorting", |rows| {
                 let matrix = co.view == View::Matrix;
@@ -2799,7 +2894,7 @@ fn show_groups(
                     counts,
                     &[(false, "Proportions (%)"), (true, "Raw values")],
                 );
-                rows.check("Show only active features", only_active);
+                rows.check("Only active features", only_active);
                 rows.optional_count(
                     "Most abundant features:",
                     &mut o.max_features,
@@ -2864,10 +2959,7 @@ fn show_groups(
                     plain,
                     "Colour scale:",
                     &mut o.scale,
-                    &[
-                        (Scale::Linear, "Linear"),
-                        (Scale::Log10, "Logarithmic (log10)"),
-                    ],
+                    &[(Scale::Linear, "Linear"), (Scale::Log10, "Log10")],
                 );
                 rows.number_if(
                     plain && o.scale == Scale::Log10,

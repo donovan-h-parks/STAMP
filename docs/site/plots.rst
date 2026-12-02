@@ -100,12 +100,12 @@ that has it:
   on top of one another.
 * **Custom axis limits**: tick it to set the two ends of an axis yourself.
   What lies beyond them is not drawn.
-* **Logarithmic axis (log10)**: zeros, which have no logarithm, are drawn
+* **Log10 axis**: zeros, which have no logarithm, are drawn
   on a line labelled 0 below a break in the axis, or left out, as each plot
   says.
 * **Label angle**: tick it to write the names beneath bars or columns at an
   angle of your choosing, from 0 (level) to 90 degrees (upright).
-* **Show only active features**: leave out the features that fail the
+* **Only active features**: leave out the features that fail the
   filters.
 * **Name highlighted features** and a number of features to name (volcano,
   scatter and ANCOM plots): write the names of features beside their
@@ -157,7 +157,7 @@ bar, and the axis is labelled 0 below a break.
 **Each sample** (the default), **Each group**, written once beneath the
 middle of its bars (across where every name fits beneath its bars, at 30°
 otherwise), or **None**. With many samples, naming the groups keeps the
-plot readable. *Bar width (%)* (``--bar-width``) is the share of each
+plot readable. *Bar width* (``--bar-width``) is the share of each
 sample's column taken by its bar, 45% by default; 100% leaves no space
 between the bars. *Column width* sets the width of the columns themselves,
 and so of the whole plot.
@@ -165,7 +165,11 @@ and so of the whole plot.
 *Two samples:* a bar for each feature of a chosen statistic: sequences,
 parent sequences, proportions, p-values (corrected or not) or effect
 sizes. It shows every feature that passes the filters, so for two samples
-the plot selector lists it under *Feature tests: all features*.
+the plot selector lists it under *Feature tests: all features*. Untick
+*Only active features* in *Configure plot* to show every feature instead.
+*Maximum number of features* draws at most that many: the first in the
+plot's order when *Sort values* is ticked, and otherwise those with the
+smallest p-values, in their usual order.
 
 .. figure:: images/ts_bar.png
    :width: 60%
@@ -498,7 +502,7 @@ effects.
 
 *Most significant features to name* (``--volcano-label-top``) writes
 beside their points the names of the significant features of smallest
-p-value; highlighted features are named too. *Show only active features*
+p-value; highlighted features are named too. *Only active features*
 leaves out the features that fail the filters, and *Custom x-axis limits*
 and *Custom y-axis limits* set the ends of the axes.
 
@@ -613,7 +617,7 @@ within none of them.
    correlations are significant; set a minimum correlation for the marks.
    See :ref:`co-occurrence` in the statistics guide.
 
-*Show only active features* correlates only the features that pass the
+*Only active features* correlates only the features that pass the
 filters of the analysis; the features typed under *Always include* are
 kept all the same.
 
@@ -1171,7 +1175,7 @@ the mean and median are over all the group's samples and prevalence is the
 share of all its samples, not only of those that have the parent. Cells that are exactly zero are grey, apart from the colour
 scale; on a logarithmic scale, values below the smallest value shown take
 its colour. The rows are the features of highest mean proportion (50 by
-default; *Show only active features* restricts them to those that pass the
+default; *Only active features* restricts them to those that pass the
 filters). Rows and columns can be clustered, or the groups ordered and
 labelled by a coarser metadata field (*Label groups by field*), and the
 values can be written in the cells.
@@ -1357,7 +1361,7 @@ the feature as zero, or (*Mean proportion over*) only over the samples where
 it is present. Features absent from a group are not drawn for it. Only the
 samples of the analysis count, as for the group heatmap, and the features
 are those of the profile level, with unclassified sequences treated as
-chosen; *Show only active features* restricts them to those that pass the
+chosen; *Only active features* restricts them to those that pass the
 filters.
 
 Three views:

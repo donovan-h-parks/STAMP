@@ -545,6 +545,9 @@ pub struct PlotSettings {
     pub profile_bar: sample_plots::ProfileBarOptions,
     /// Draw only the features that pass the filters in the profile bar plot.
     pub profile_bar_only_active: bool,
+    /// Whether the two-sample bar plot shows only the features that pass
+    /// the filters (as STAMP v2 did) or all of them.
+    pub stat_bar_only_active: bool,
     pub scatter: scatter::Options,
     /// What the error bars of the two-group scatter plot span.
     pub group_spread: scatter::Spread,
@@ -755,6 +758,7 @@ impl Default for PlotSettings {
                 ..Default::default()
             },
             profile_bar_only_active: true,
+            stat_bar_only_active: true,
             scatter: scatter::Options {
                 height: 6.0,
                 ..Default::default()
@@ -868,7 +872,10 @@ impl PlotSettings {
                 self.post_hoc = defaults.post_hoc;
                 self.post_hoc_only_significant = defaults.post_hoc_only_significant;
             }
-            PlotKind::Bar if mode == Mode::TwoSamples => self.stat_bar = defaults.stat_bar,
+            PlotKind::Bar if mode == Mode::TwoSamples => {
+                self.stat_bar = defaults.stat_bar;
+                self.stat_bar_only_active = defaults.stat_bar_only_active;
+            }
             PlotKind::Bar => {
                 self.bar = defaults.bar;
                 self.feature_field = defaults.feature_field;
@@ -2184,7 +2191,11 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                 PlotKind::Bar => sample_plots::stat_bar(
                     profile,
                     results,
-                    rows,
+                    if settings.stat_bar_only_active {
+                        rows
+                    } else {
+                        results.rows.iter().collect()
+                    },
                     &sample_plots::StatBarOptions {
                         highlighted: highlighted(),
                         ..settings.stat_bar.clone()
