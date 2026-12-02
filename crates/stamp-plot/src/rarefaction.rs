@@ -300,7 +300,7 @@ fn grouped(value: u64) -> String {
 fn label_curve_ends(
     figure: &mut Figure,
     frame: &Frame,
-    mut ends: Vec<(f64, f64, String, Color)>,
+    mut ends: Vec<(f64, f64, String)>,
     size: f64,
 ) {
     const FURTHEST: i32 = 4;
@@ -309,7 +309,7 @@ fn label_curve_ends(
     ends.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.total_cmp(&b.1)));
     // Left, right and middle height of the names placed so far.
     let mut placed: Vec<(f64, f64, f64)> = Vec::new();
-    for (left, wanted, name, color) in ends {
+    for (left, wanted, name) in ends {
         let right = left + text::width(&name, size);
         let free = |middle: f64, placed: &[(f64, f64, f64)]| {
             middle - line / 2.0 >= frame.top - line
@@ -328,9 +328,7 @@ fn label_curve_ends(
                 left,
                 middle,
                 name,
-                TextStyle::new(size)
-                    .color(color)
-                    .align(HAlign::Left, VAlign::Middle),
+                TextStyle::new(size).align(HAlign::Left, VAlign::Middle),
             );
         }
     }
@@ -478,7 +476,7 @@ fn plot_by_samples(data: &Data, options: &Options) -> Figure {
             );
         }
         if let (true, Some(&(px, py))) = (options.label_samples, points.last()) {
-            ends.push((px + 6.0, py, name.clone(), color));
+            ends.push((px + 6.0, py, name.clone()));
         }
     }
     label_curve_ends(&mut figure, &frame, ends, options.label_font_size);
@@ -722,7 +720,6 @@ fn plot_by_sequences(data: &Data, options: &Options) -> Figure {
                     x(depth as f64) + 4.0,
                     y.map(richness),
                     curve.sample.name.clone(),
-                    data.group_color(curve.sample.group),
                 ))
             })
             .collect();
@@ -1077,6 +1074,12 @@ mod tests {
         heights.sort_by(f64::total_cmp);
         assert_eq!(heights.len(), 3);
         assert!(heights.windows(2).all(|p| p[1] - p[0] >= NOTE_SIZE));
+        // Named in black, not in the colour of the sample's group.
+        assert!(figure.shapes.iter().all(|s| match s {
+            Shape::Text { text, style, .. } if ["one", "two", "three"].contains(&text.as_str()) =>
+                style.color == Color::BLACK,
+            _ => true,
+        }));
 
         let empty = Data {
             samples: vec![Sample {

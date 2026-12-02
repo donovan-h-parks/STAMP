@@ -9,6 +9,17 @@ meaningful step, and when it finishes.
 **Idle (2026-12-03).** Everything below is DONE and checked (fmt,
 clippy, every test suite, Sphinx).
 
+- **Group names in black; Venn diagram fits and is filled** (NOT
+  committed): rarefaction curve names (`label_curve_ends`) and the shared
+  features plot's group names (UpSet and Venn) are drawn in black, not
+  the group colours. `shared_features::venn` sizes the radius to the
+  space under the note (names above, and below for three groups; half an
+  inch at each side; at most 1.8 inches) and centres the diagram, so it
+  no longer runs off the bottom; circles are filled with the group colour
+  at 50% (fills first, then outlines). Guide figures tg_shared_venn.png,
+  mg_rarefaction.png, mg_rarefaction_accumulated.png redrawn (CoalSeamGas,
+  Genus, `--plot-dpi 110`).
+
 - **Heatmaps, field names, prevalence plot** (committed as 73089dc; Windows zip packaged): the
   sample heatmap has no "features of highest mean value" note and shows
   25 features by default (`heatmap::Options::max_features` Some(25),

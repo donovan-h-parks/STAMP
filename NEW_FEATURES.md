@@ -884,7 +884,10 @@ Add an entry here whenever a feature is added that v2 did not have.
   as present in a group if it is found in at least a chosen percentage of
   the group's samples (50% to start with). Hovering a bar or a count
   lists its features. On the command line: `--plot-type shared-features`,
-  with `--shared-style upset|venn` and `--min-prevalence`.
+  with `--shared-style upset|venn` and `--min-prevalence`. The Venn
+  diagram's circles are filled with their group's colour, half
+  see-through, and sized to fit the figure with the group names above and
+  below them.
 - **Rank-abundance curves**, in all three analysis types: each sample's
   (or each group's mean) features from the most abundant to the least,
   against their proportion on a logarithmic scale. On the command line:

@@ -380,9 +380,7 @@ fn upset(data: &Data, options: &Options) -> Figure {
             frame.left - 8.0,
             frame.bottom + 8.0 + row * (g as f64 + 0.5),
             label.clone(),
-            style
-                .align(HAlign::Right, VAlign::Middle)
-                .color(data.color(g)),
+            style.align(HAlign::Right, VAlign::Middle),
         );
     }
     y_axis(
@@ -413,20 +411,38 @@ fn venn(data: &Data, options: &Options) -> Figure {
     let mut figure = Figure::with_size_inches(options.width, options.height);
     let padding = 0.2 * INCH;
     let (width, height) = (figure.width, figure.height);
-    let radius = (width * 0.22).min(height * 0.3);
+    // A line of group names above the circles, and below them for three.
+    let line = crate::axes::line_height(options.label_font_size) + 6.0;
+    let three = data.groups.len() != 2;
+    // Centres relative to the middle, in radii.
+    let offsets: &[(f64, f64)] = if three {
+        &[(-0.55, -0.32), (0.55, -0.32), (0.0, 0.63)]
+    } else {
+        &[(-0.55, 0.0), (0.55, 0.0)]
+    };
+    let lowest = offsets.iter().map(|o| o.1).fold(f64::MIN, f64::max);
+    let highest = offsets.iter().map(|o| o.1).fold(f64::MAX, f64::min);
+    // The space left under the note, and the radius that fills it.
+    let (area_top, area_bottom) = (
+        padding + crate::axes::line_height(options.note_font_size) + 6.0,
+        height - padding,
+    );
+    let names = if three { 2.0 * line } else { line };
+    // A margin of half an inch at each side, and no larger than looks right.
+    let radius = ((width - 2.0 * padding - INCH) / 3.1)
+        .min((area_bottom - area_top - names) / (lowest - highest + 2.0))
+        .min(1.8 * INCH);
     if radius < 0.5 * INCH {
         return Figure::message("The figure is too small for a Venn diagram");
     }
-    let (cx, cy) = (width / 2.0, height / 2.0 + 0.1 * INCH);
-    let centres: Vec<(f64, f64)> = if data.groups.len() == 2 {
-        vec![(cx - 0.55 * radius, cy), (cx + 0.55 * radius, cy)]
-    } else {
-        vec![
-            (cx - 0.55 * radius, cy - 0.32 * radius),
-            (cx + 0.55 * radius, cy - 0.32 * radius),
-            (cx, cy + 0.63 * radius),
-        ]
-    };
+    // The diagram, names included, in the middle of that space.
+    let diagram = (lowest - highest + 2.0) * radius + names;
+    let top = area_top + (area_bottom - area_top - diagram) / 2.0;
+    let (cx, cy) = (width / 2.0, top + line - (highest - 1.0) * radius);
+    let centres: Vec<(f64, f64)> = offsets
+        .iter()
+        .map(|&(dx, dy)| (cx + dx * radius, cy + dy * radius))
+        .collect();
     let groups = centres.len();
     let centroid = (
         centres.iter().map(|c| c.0).sum::<f64>() / groups as f64,
@@ -460,6 +476,10 @@ fn venn(data: &Data, options: &Options) -> Figure {
             _ => centroid,
         }
     };
+    // Every fill first, so that no circle's fill dims another's outline.
+    for (g, &(x, y)) in centres.iter().enumerate() {
+        figure.circle(x, y, radius, Some(data.color(g).with_opacity(0.5)), None);
+    }
     for (g, &(x, y)) in centres.iter().enumerate() {
         figure.circle(x, y, radius, None, Some(Stroke::solid(data.color(g), 2.5)));
         let size = data.presence.iter().filter(|p| p[g]).count();
@@ -476,9 +496,7 @@ fn venn(data: &Data, options: &Options) -> Figure {
             label_x,
             label_y,
             format!("{} ({size})", data.groups[g]),
-            TextStyle::new(options.label_font_size)
-                .align(HAlign::Center, v)
-                .color(data.color(g)),
+            TextStyle::new(options.label_font_size).align(HAlign::Center, v),
         );
     }
     let big = TextStyle::new(options.count_font_size).align(HAlign::Center, VAlign::Middle);
@@ -669,12 +687,72 @@ mod tests {
         );
         assert_eq!(venn.regions.len(), 4);
         assert!(texts(&venn).contains(&"C (2)".to_string()));
-        let circles = venn
+        // Each circle is filled with its group's colour, half see-through,
+        // and outlined in it.
+        let fills: Vec<Color> = venn
             .shapes
             .iter()
-            .filter(|s| matches!(s, Shape::Circle { .. }))
+            .filter_map(|s| match s {
+                Shape::Circle {
+                    fill: Some(fill), ..
+                } => Some(*fill),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(fills.len(), 3);
+        assert!(fills.iter().all(|f| f.a == 128));
+        let outlines = venn
+            .shapes
+            .iter()
+            .filter(|s| {
+                matches!(
+                    s,
+                    Shape::Circle {
+                        stroke: Some(_),
+                        ..
+                    }
+                )
+            })
             .count();
-        assert_eq!(circles, 3);
+        assert_eq!(outlines, 3);
+        // Circles and names stay inside the figure, whatever its shape.
+        for (width, height) in [(6.0, 4.0), (4.0, 4.0), (8.0, 3.5), (4.0, 8.0)] {
+            let figure = plot(
+                &data,
+                &Options {
+                    style: Style::Venn,
+                    width,
+                    height,
+                    ..Options::default()
+                },
+            );
+            for shape in &figure.shapes {
+                match shape {
+                    Shape::Circle { cx, cy, radius, .. } => {
+                        assert!(cy + radius <= figure.height && cy - radius >= 0.0);
+                        assert!(cx + radius <= figure.width && cx - radius >= 0.0);
+                    }
+                    Shape::Text { y, .. } => {
+                        assert!(*y > 0.0 && *y < figure.height, "{width}x{height}")
+                    }
+                    _ => {}
+                }
+            }
+            let below = figure
+                .shapes
+                .iter()
+                .find_map(|s| match s {
+                    Shape::Text { text, y, .. } if text == "C (2)" => Some(*y),
+                    _ => None,
+                })
+                .unwrap();
+            assert!(below + NOTE_SIZE + 2.0 <= figure.height, "{width}x{height}");
+        }
+        // Group names are black in both styles, not in the groups' colours.
+        for (figure, name) in [(&upset, "A (3)"), (&venn, "C (2)")] {
+            assert!(figure.shapes.iter().any(|s| matches!(s,
+                Shape::Text { text, style, .. } if text == name && style.color == Color::BLACK)));
+        }
 
         // Two groups.
         let mut two = composition();

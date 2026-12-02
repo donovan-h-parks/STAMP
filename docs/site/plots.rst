@@ -1519,7 +1519,9 @@ samples and <50% of samples from other groups") and lists the features.
 deep cuttings and 19 only in core; 5 are common to core and deep cuttings
 only; just one is common to all four sample types (the last column).
 
-For two or three groups, a **Venn diagram** can be drawn instead.
+For two or three groups, a **Venn diagram** can be drawn instead. Each
+circle is filled with its group's colour, half see-through, so the areas
+the groups share show as a mix of their colours.
 
 .. figure:: images/tg_shared_venn.png
    :width: 70%
