@@ -873,7 +873,9 @@ Add an entry here whenever a feature is added that v2 did not have.
   co-occurrence heatmap ("Selected feature against one other"), a point
   for each sample with the selected feature's proportion against another's
   (named, or the most strongly correlated), coloured by group, with the
-  fitted line, the correlation and its p-value. Command line:
+  fitted line, the correlation and its p-value. Its size, markers, fitted
+  line and axes are set in Configure plot when it is shown, apart from
+  those of the correlation scatter plot (2026-12-03). Command line:
   `stamp-cli co-occurrence --with A --against B`.
 - **p-value histogram for the group analyses**: v2's plot for two samples
   is offered for two groups and multiple groups too (and for correlation),

@@ -4112,16 +4112,24 @@ fn co_occurrence_heatmap_and_one_feature() {
         .contains(&"g__Methanosarcina against g__Methanobacterium".to_string()));
     assert_eq!(harness.app.pair_partner(), None);
     harness.screenshot("co_occurrence_pair");
-    // The scatter plot has the size of the correlation scatter plot, which
-    // Configure plot shows; the cells' size is no concern of it.
+    // The scatter plot has settings of its own, which Configure plot
+    // shows in place of those of the heatmap (its groups are checked in
+    // plot_config's tests). The correlation scatter plot keeps its own.
     harness.app.show_plot_config(true);
     harness.settle();
     assert_eq!(harness.renderer.text_rects("Cell size:").len(), 0);
     assert_eq!(harness.renderer.text_rects("Width:").len(), 1);
-    let size = &harness.app.plot_settings().correlation;
+    let size = &harness.app.plot_settings().co_occurrence_pair_options;
     let figure = harness.app.figure();
     assert!((figure.width - size.width * 72.0).abs() < 1e-6);
     assert!((figure.height - size.height * 72.0).abs() < 1e-6);
+    let width = figure.width;
+    let mut wider = harness.app.plot_settings().clone();
+    wider.co_occurrence_pair_options.width += 1.0;
+    wider.correlation.width += 3.0;
+    harness.app.set_plot_settings(wider);
+    harness.settle();
+    assert!((harness.app.figure().width - width - 72.0).abs() < 1e-6);
     harness.app.show_plot_config(false);
     settings.co_occurrence_pair = "g__Nothing".to_string();
     harness.app.set_plot_settings(settings);

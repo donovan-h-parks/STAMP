@@ -6,7 +6,25 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-03). Code review fixes committed (942bb1c) on `claude/musing-volhard-b0a12b`, and rust-port (0b24e9c) merged into that branch; not pushed, not merged into rust-port.**
+**Working (2026-12-03). Code review: the "Cheap fixes worth doing when nearby" table of `CODE_REVIEW_ASSESSMENT.md` plus H19 and H17.**
+Asked: "Remove the review worktree and branch. Do the small fixes and the
+optional hardening (H19 and H17)." Review worktree and branch removed;
+rust-port fast-forwarded to e809bdf. Plan: three subagents in their own
+worktrees (stamp-core + H17; stamp-plot + H19; stamp-gui/assistant/CLI),
+none commits; their diffs are applied here, then records (CHANGES,
+NEW_FEATURES) and the full checks. Nothing on disk here yet.
+
+**Also (2026-12-03, another session): co-occurrence pair view settings, committed (not pushed).**
+The scatter view has its own `co_occurrence_pair_options`
+(correlation_plot::Options; plots.rs, reset, assistant describe.rs) and
+Configure plot shows its Figure size, Figure elements, Markers, Axes,
+Legend, Font sizes and Styling in place of the heatmap's groups
+(plot_config.rs; test `co_occurrence_views_show_their_own_settings`,
+ui.rs `co_occurrence_heatmap_and_one_feature`). plots.rst, NEW_FEATURES.
+Checked: stamp-gui tests, fmt, clippy, Sphinx. Files: plot_config.rs,
+plots.rs, assistant/describe.rs, tests/ui.rs, plots.rst, NEW_FEATURES.md.
+
+**Earlier (2026-12-03). Code review fixes committed (942bb1c) and merged; rust-port fast-forwarded to e809bdf, not pushed.**
 The "Next: visible misbehaviour" items of `CODE_REVIEW_ASSESSMENT.md`
 (untracked, in the main checkout) plus M1: non-finite/negative counts
 rejected in `ProfileTree::read`; M18, H2 (zero-variance one-sided p), M22

@@ -2765,10 +2765,11 @@ fn show_groups(
             let group = &mut settings.co_occurrence_group;
             let pair = &mut settings.co_occurrence_pair;
             let only_active = &mut settings.co_occurrence_only_active;
-            let scatter = &mut settings.correlation;
+            let scatter = &mut settings.co_occurrence_pair_options;
+            let pair_view = co.view == View::Pair;
             // Each view has its own size: the matrix fitted to its cells,
             // the bars to their rows (their width is used either way), and
-            // the scatter plot the size of the correlation scatter plot.
+            // the scatter plot its own size.
             dialog.group("Figure size", |rows| match co.view {
                 View::Pair => rows.size(&mut scatter.width, &mut scatter.height),
                 View::Matrix | View::OneFeature => {
@@ -2870,74 +2871,97 @@ fn show_groups(
                 );
                 rows.check("Only active features", only_active);
             });
-            dialog.group("Sorting", |rows| {
-                let matrix = co.view == View::Matrix;
-                rows.choice_if(
-                    matrix,
-                    "Order:",
-                    &mut o.order,
-                    &[
-                        (Order::Cluster(Linkage::Average), "Cluster: average (UPGMA)"),
-                        (
-                            Order::Cluster(Linkage::Furthest),
-                            "Cluster: furthest neighbour",
-                        ),
-                        (Order::Cluster(Linkage::Ward), "Cluster: Ward"),
-                        (Order::Original, "As chosen"),
-                    ],
-                );
-                rows.check_if(
-                    matrix && matches!(o.order, Order::Cluster(_)),
-                    "Show dendrogram",
-                    &mut o.show_dendrogram,
-                );
-            });
-            dialog.group("Significance", |rows| {
-                rows.check(
-                    "Mark significant correlations (*)",
-                    &mut co.mark_significant,
-                );
-                rows.number_if(
-                    co.mark_significant,
-                    "Significance level (q-value):",
-                    &mut co.q_threshold,
-                    0.005,
-                    0.0001..=1.0,
-                );
-                rows.number_if(
-                    co.mark_significant,
-                    "Correlation at least (|r|):",
-                    &mut co.mark_min_coefficient,
-                    0.01,
-                    0.0..=1.0,
-                );
-            });
-            dialog.group("Values in the cells", |rows| {
-                let matrix = co.view == View::Matrix;
-                rows.check_if(matrix, "Show values", &mut o.show_values);
-                rows.font_if(
-                    matrix && o.show_values,
-                    "Font size:",
-                    &mut o.value_font_size,
-                );
-            });
-            dialog.group("Colours", |rows| {
-                let maps: Vec<(ColorMap, &str)> =
-                    ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
-                rows.choice("Colour map:", &mut o.color_map, &maps);
-                rows.check("Reverse colours (red for positive)", &mut o.reverse_colors);
-                rows.check_if(
-                    co.view == View::Matrix,
-                    "Show colour bar",
-                    &mut o.show_color_scale,
-                );
-            });
-            dialog.group(FONT_SIZES, |rows| {
-                rows.font("Feature names:", &mut o.label_font_size);
-            });
-            dialog.group(STYLING, |rows| {
-                rows.truncate(&mut o.truncate_labels);
-            });
+            if pair_view {
+                // The scatter plot of two features has the settings of the
+                // correlation scatter plot, kept apart from it.
+                dialog.group(FIGURE_ELEMENTS, |rows| {
+                    rows.fitted_line(scatter, "Show correlation and p-value", true);
+                });
+                dialog.group(MARKERS, |rows| {
+                    rows.marker_size(&mut scatter.marker_size);
+                    rows.opacity(&mut scatter.opacity);
+                    rows.check("Assign unique shapes", &mut scatter.unique_shapes);
+                });
+                dialog.group(AXES, |rows| rows.value_axes(scatter));
+                dialog.legend(&mut scatter.legend);
+                dialog.group(FONT_SIZES, |rows| {
+                    rows.font("Title:", &mut scatter.title_font_size);
+                    rows.font("Correlation and p-value:", &mut scatter.note_font_size);
+                });
+                dialog.group(STYLING, |rows| {
+                    rows.truncate(&mut scatter.truncate_labels);
+                    rows.truncate_names(&mut scatter.truncate_names);
+                });
+            } else {
+                dialog.group("Sorting", |rows| {
+                    let matrix = co.view == View::Matrix;
+                    rows.choice_if(
+                        matrix,
+                        "Order:",
+                        &mut o.order,
+                        &[
+                            (Order::Cluster(Linkage::Average), "Cluster: average (UPGMA)"),
+                            (
+                                Order::Cluster(Linkage::Furthest),
+                                "Cluster: furthest neighbour",
+                            ),
+                            (Order::Cluster(Linkage::Ward), "Cluster: Ward"),
+                            (Order::Original, "As chosen"),
+                        ],
+                    );
+                    rows.check_if(
+                        matrix && matches!(o.order, Order::Cluster(_)),
+                        "Show dendrogram",
+                        &mut o.show_dendrogram,
+                    );
+                });
+                dialog.group("Significance", |rows| {
+                    rows.check(
+                        "Mark significant correlations (*)",
+                        &mut co.mark_significant,
+                    );
+                    rows.number_if(
+                        co.mark_significant,
+                        "Significance level (q-value):",
+                        &mut co.q_threshold,
+                        0.005,
+                        0.0001..=1.0,
+                    );
+                    rows.number_if(
+                        co.mark_significant,
+                        "Correlation at least (|r|):",
+                        &mut co.mark_min_coefficient,
+                        0.01,
+                        0.0..=1.0,
+                    );
+                });
+                dialog.group("Values in the cells", |rows| {
+                    let matrix = co.view == View::Matrix;
+                    rows.check_if(matrix, "Show values", &mut o.show_values);
+                    rows.font_if(
+                        matrix && o.show_values,
+                        "Font size:",
+                        &mut o.value_font_size,
+                    );
+                });
+                dialog.group("Colours", |rows| {
+                    let maps: Vec<(ColorMap, &str)> =
+                        ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
+                    rows.choice("Colour map:", &mut o.color_map, &maps);
+                    rows.check("Reverse colours (red for positive)", &mut o.reverse_colors);
+                    rows.check_if(
+                        co.view == View::Matrix,
+                        "Show colour bar",
+                        &mut o.show_color_scale,
+                    );
+                });
+                dialog.group(FONT_SIZES, |rows| {
+                    rows.font("Feature names:", &mut o.label_font_size);
+                });
+                dialog.group(STYLING, |rows| {
+                    rows.truncate(&mut o.truncate_labels);
+                });
+            }
         }
         PlotKind::Heatmap => {
             let o = &mut settings.heatmap;
@@ -3128,6 +3152,40 @@ mod tests {
         });
         assert!(drawn);
         assert_eq!(titles[..2], ["Figure size", "Log-ratio tests"]);
+    }
+
+    #[test]
+    fn co_occurrence_views_show_their_own_settings() {
+        let ctx = egui::Context::default();
+        let titles = |view| {
+            let mut titles = Vec::new();
+            let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let mut settings = PlotSettings::default();
+                settings.co_occurrence.view = view;
+                titles = show_groups(
+                    ui,
+                    Mode::TwoGroups,
+                    PlotKind::CoOccurrence,
+                    &mut settings,
+                    &Context::default(),
+                    None,
+                )
+                .1;
+            });
+            titles
+        };
+        let heatmap = ["Sorting", "Significance", "Values in the cells", "Colours"];
+        let scatter = [FIGURE_ELEMENTS, MARKERS, AXES, "Legend position"];
+        let matrix = titles(View::Matrix);
+        let pair = titles(View::Pair);
+        for title in heatmap {
+            assert!(matrix.iter().any(|t| t == title), "{matrix:?}");
+            assert!(!pair.iter().any(|t| t == title), "{pair:?}");
+        }
+        for title in scatter {
+            assert!(pair.iter().any(|t| t == title), "{pair:?}");
+            assert!(!matrix.iter().any(|t| t == title), "{matrix:?}");
+        }
     }
 
     #[test]

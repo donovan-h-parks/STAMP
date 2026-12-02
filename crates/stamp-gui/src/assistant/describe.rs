@@ -576,7 +576,7 @@ pub fn option_fields(mode: Mode, kind: PlotKind) -> &'static [&'static str] {
             "co_occurrence_group",
             "co_occurrence_pair",
             "co_occurrence_only_active",
-            "correlation",
+            "co_occurrence_pair_options",
         ],
         // Described by its own JSON, which get_current_plot gives.
         PlotKind::Custom => &[],

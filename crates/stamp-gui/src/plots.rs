@@ -630,6 +630,9 @@ pub struct PlotSettings {
     /// The feature plotted against the selected one by the co-occurrence
     /// plot's scatter view; empty for the most strongly correlated.
     pub co_occurrence_pair: String,
+    /// The appearance of that scatter view, which has the settings of the
+    /// correlation scatter plot but is set apart from it.
+    pub co_occurrence_pair_options: correlation_plot::Options,
     /// The prevalence-abundance plot: its appearance and view, the
     /// smallest proportion (%) at which a feature counts as present,
     /// whether only active features are drawn, whether the selected
@@ -839,6 +842,7 @@ impl Default for PlotSettings {
             co_occurrence_features: String::new(),
             co_occurrence_group: None,
             co_occurrence_pair: String::new(),
+            co_occurrence_pair_options: correlation_plot::Options::default(),
             prevalence: prevalence_plot::Options::default(),
             prevalence_min_abundance: 0.0,
             prevalence_only_active: false,
@@ -967,6 +971,7 @@ impl PlotSettings {
                 self.co_occurrence_features = defaults.co_occurrence_features;
                 self.co_occurrence_group = defaults.co_occurrence_group;
                 self.co_occurrence_pair = defaults.co_occurrence_pair;
+                self.co_occurrence_pair_options = defaults.co_occurrence_pair_options;
                 self.co_occurrence_only_active = defaults.co_occurrence_only_active;
             }
             // Its look is in its description.
@@ -1131,7 +1136,7 @@ fn co_occurrence_figure(
                     colors: &colors,
                 }),
                 &co,
-                &settings.correlation,
+                &settings.co_occurrence_pair_options,
             )
         }
     }

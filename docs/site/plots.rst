@@ -607,9 +607,14 @@ among the features the plot correlates); the box then shows that
 feature's name. The axes always show proportions, also when centred
 log-ratios are correlated.
 
-*Figure size* in *Configure plot* follows the view: the cells of the
-heatmap, the row height of the bars (with *Fit the figure to its rows*),
-or the width and height of the scatter plot.
+*Configure plot* follows the view. *Figure size* sets the cells of the
+heatmap, the row height of the bars (with *Fit the figure to its rows*;
+*Width* applies either way), or the width and height of the scatter plot.
+The scatter plot has settings of its own, those of the `Correlation
+scatter plot`_ (the fitted line and its band, markers, log axes and axis
+limits, the legend and font sizes), in place of the heatmap's sorting,
+significance marks, values in the cells and colours; changing them leaves
+the correlation scatter plot as it is.
 
 **What to look for.** A coefficient is one number for a whole cloud of
 points; the scatter plot shows what it stands for. A strong correlation
