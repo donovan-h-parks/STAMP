@@ -651,6 +651,14 @@ Add an entry here whenever a feature is added that v2 did not have.
 
 ## Plots
 
+- **Fit to window** (prototype on the composition bar plot, 2026-12-03):
+  a "Fit to window" button beside Width and beside Height in Configure
+  plot's Figure size group sets that size so the plot, at the current
+  zoom, just fits the plot area across (or down), leaving 2.5% of the area
+  empty at each side. The figure is scaled in proportion to the size it
+  is drawn at, rounded to a hundredth of an inch and kept within 2 to 40
+  inches. `plot_config::Fit`, `Rows::size_fit`; the app records the room
+  for the plot each frame (`plot_room`).
 - **The same settings on every plot, and many more of them** (2026-12-02).
   Settings that some plots had and similar plots lacked are now on all of
   them, under one name each:
@@ -699,11 +707,14 @@ Add an entry here whenever a feature is added that v2 did not have.
   - *Co-occurrence scatter plot*: the second feature is chosen from a
     searchable list of every feature (2026-12-03); left to *Most strongly
     correlated*, the list shows the feature that is.
-  - *Composition*: horizontal bars, raw values, a choice of eight
+  - *Composition*: horizontal bars, raw values, a choice of nine
     palettes (each listed with its number of colours: matplotlib's tab20
-    without greys, Paul Tol's muted, ColorBrewer's Set3, Set1 and 12-class
-    Paired, Tableau's classic 20 and its version-10 Tableau 20 as Classic
-    and Classic muted, without their greys, and viridis), and the legend on the right, the left, above or below. *Map*:
+    without greys as Standard, Tableau's classic 20 and its version-10
+    Tableau 20 as Classic and Classic muted, without their greys,
+    ColorBrewer's 12-class Paired, Set3 and Set1 as Paired, Pastel and
+    Vivid, Paul Tol's muted as Colour-blind safe, and the gradients
+    viridis and ColorBrewer's Spectral, one colour per feature), and the
+    legend on the right, the left, above or below. *Map*:
     the same legend positions.
   - *Rarefaction*: line width, a logarithmic x-axis, a **standard error
     band** (Heck et al. 1975, as vegan's `rarefy(se = TRUE)`) and a line at

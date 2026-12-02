@@ -46,6 +46,9 @@ pub struct Renderer {
     /// Whether the pointer position still has to be told to egui.
     pointer_moved: bool,
     time: f64,
+    /// Each text drawn in the last frame and where, for finding a button
+    /// to click.
+    texts: Vec<(String, Rect)>,
 }
 
 impl Renderer {
@@ -63,6 +66,7 @@ impl Renderer {
             pointer: None,
             pointer_moved: false,
             time: 0.0,
+            texts: Vec::new(),
         }
     }
 
@@ -127,7 +131,23 @@ impl Renderer {
         // egui insists that every texture update is acknowledged.
         output.textures_delta.clear();
         let shapes = std::mem::take(&mut output.shapes);
+        self.texts.clear();
+        for clipped in &shapes {
+            collect_texts(&clipped.shape, &mut self.texts);
+        }
         self.ctx.tessellate(shapes, output.pixels_per_point)
+    }
+
+    /// Everywhere a text was drawn in the last frame, top to bottom.
+    pub fn text_rects(&self, text: &str) -> Vec<Rect> {
+        let mut rects: Vec<Rect> = self
+            .texts
+            .iter()
+            .filter(|(drawn, _)| drawn == text)
+            .map(|&(_, rect)| rect)
+            .collect();
+        rects.sort_by(|a, b| a.min.y.total_cmp(&b.min.y));
+        rects
     }
 
     /// Run frames of `ui` without painting, to let layout and animations
@@ -291,6 +311,22 @@ impl Renderer {
             height,
             pixels,
         }
+    }
+}
+
+/// The texts among `shape` (and the shapes it holds) and where each is.
+fn collect_texts(shape: &epaint::Shape, texts: &mut Vec<(String, Rect)>) {
+    match shape {
+        epaint::Shape::Text(text) => texts.push((
+            text.galley.text().to_string(),
+            text.galley.rect.translate(text.pos.to_vec2()),
+        )),
+        epaint::Shape::Vec(shapes) => {
+            for shape in shapes {
+                collect_texts(shape, texts);
+            }
+        }
+        _ => {}
     }
 }
 

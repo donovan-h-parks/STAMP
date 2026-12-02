@@ -7214,3 +7214,48 @@ fn grid_lines_and_options_that_use_the_session() {
     harness.settle();
     assert_eq!(harness.app.figure().regions.len(), 1);
 }
+
+#[test]
+fn fit_to_window_sizes_the_composition_plot() {
+    let mut harness = coal_with_pairs_and_depths();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Composition);
+    harness.app.set_zoom(1.25);
+    harness.settle();
+    harness.app.show_plot_config(true);
+    harness.settle();
+    let before = harness.app.plot_settings().composition.clone();
+    // The plot as drawn, and the area it is centred in.
+    let placement = |harness: &Harness| harness.app.plot_placement.expect("the plot was drawn");
+    let buttons = harness.renderer.text_rects("Fit to window");
+    assert_eq!(buttons.len(), 2, "one beside Width, one beside Height");
+
+    // Across: the plot takes 95% of the width of the plot area.
+    let app = &mut harness.app;
+    harness
+        .renderer
+        .click(buttons[0].center(), |ui| app.draw(ui));
+    harness.settle();
+    let after = harness.app.plot_settings().composition.clone();
+    assert_ne!(after.width, before.width);
+    assert_eq!(after.height, before.height);
+    let (plot, area) = placement(&harness);
+    let share = plot.width() / area.width();
+    assert!((share - 0.95).abs() < 0.005, "{share}");
+    harness.screenshot("fit_to_window_across");
+
+    // Down: 95% of the height, the width left as it was.
+    let buttons = harness.renderer.text_rects("Fit to window");
+    let app = &mut harness.app;
+    harness
+        .renderer
+        .click(buttons[1].center(), |ui| app.draw(ui));
+    harness.settle();
+    let fitted = harness.app.plot_settings().composition.clone();
+    assert_eq!(fitted.width, after.width);
+    assert_ne!(fitted.height, after.height);
+    let (plot, area) = placement(&harness);
+    let share = plot.height() / area.height();
+    assert!((share - 0.95).abs() < 0.005, "{share}");
+    harness.screenshot("fit_to_window_down");
+}

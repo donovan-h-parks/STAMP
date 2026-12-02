@@ -1450,6 +1450,8 @@ pub struct StampApp {
     /// Where the plot was drawn in the last frame, and the area it was
     /// centred in.
     pub plot_placement: Option<(egui::Rect, egui::Rect)>,
+    /// The room for the plot in the last frame, for "Fit to window".
+    plot_room: egui::Vec2,
     /// The assistant: its requests, log and (on the desktop) server.
     pub(crate) assistant: assistant::State,
     /// How things were before each change the assistant made, most recent
@@ -1851,6 +1853,7 @@ impl StampApp {
             platform: Platform::default(),
             hovered: None,
             plot_placement: None,
+            plot_room: egui::Vec2::ZERO,
             assistant: assistant::State::default(),
             assistant_undo: Vec::new(),
             history: History::default(),
@@ -4248,7 +4251,27 @@ impl StampApp {
                 Vec::new()
             },
             pair_partner: self.pair_partner.clone(),
+            fit: self.plot_fit(),
         }
+    }
+
+    /// The room for the plot and the size of the plot shown, for "Fit to
+    /// window"; None until a plot (not a message) has been drawn.
+    fn plot_fit(&self) -> Option<plot_config::Fit> {
+        let zoom = f64::from(self.zoom);
+        let room = self.plot_room;
+        let figure = &self.figure;
+        let drawn = room.x > 0.0 && room.y > 0.0 && self.plot_job.is_none();
+        // A message in place of a plot is all text, and is the same size
+        // whatever the settings.
+        let message = figure
+            .shapes
+            .iter()
+            .all(|s| matches!(s, stamp_plot::figure::Shape::Text { .. }));
+        (drawn && !message).then(|| plot_config::Fit {
+            room: (f64::from(room.x) / zoom, f64::from(room.y) / zoom),
+            figure: (figure.width, figure.height),
+        })
     }
 
     /// The feature the co-occurrence scatter plot shown was drawn against
@@ -6805,6 +6828,7 @@ impl StampApp {
         egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             // The plot is centred in the room left for it.
             let space = ui.available_size();
+            self.plot_room = space;
             let rect = ui.max_rect();
             // While the plot is computed, the one shown before.
             let figure = match (&self.plot_job, &self.stale_figure) {

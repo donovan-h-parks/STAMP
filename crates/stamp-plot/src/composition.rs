@@ -234,18 +234,38 @@ pub enum Palette {
     /// Steps along viridis, from the most abundant feature (dark) to the
     /// least (light).
     Viridis,
+    /// Steps along ColorBrewer's 11-class "Spectral", from the most
+    /// abundant feature (red) through yellow to the least (blue).
+    Spectral,
 }
 
+/// ColorBrewer's 11-class "Spectral", red to blue.
+const SPECTRAL: [(u8, u8, u8); 11] = [
+    (158, 1, 66),
+    (213, 62, 79),
+    (244, 109, 67),
+    (253, 174, 97),
+    (254, 224, 139),
+    (255, 255, 191),
+    (230, 245, 152),
+    (171, 221, 164),
+    (102, 194, 165),
+    (50, 136, 189),
+    (94, 79, 162),
+];
+
 impl Palette {
-    pub const ALL: [Palette; 8] = [
+    /// In the order they are offered: lists of colours, then gradients.
+    pub const ALL: [Palette; 9] = [
         Palette::Standard,
-        Palette::ColourBlindSafe,
-        Palette::Pastel,
-        Palette::Vivid,
-        Palette::Paired,
         Palette::Classic,
         Palette::ClassicMuted,
+        Palette::Paired,
+        Palette::Pastel,
+        Palette::Vivid,
+        Palette::ColourBlindSafe,
         Palette::Viridis,
+        Palette::Spectral,
     ];
 
     pub fn name(self) -> &'static str {
@@ -258,6 +278,7 @@ impl Palette {
             Palette::Classic => "Classic",
             Palette::ClassicMuted => "Classic muted",
             Palette::Viridis => "Viridis",
+            Palette::Spectral => "Spectral",
         }
     }
 
@@ -270,8 +291,8 @@ impl Palette {
         }
     }
 
-    /// The palette's list of colours; `None` for Viridis, whose colours
-    /// depend on the number of features.
+    /// The palette's list of colours; `None` for the gradients (Viridis,
+    /// Spectral), whose colours depend on the number of features.
     pub fn colors(self) -> Option<&'static [Color]> {
         match self {
             Palette::Standard => Some(&FEATURE_COLORS),
@@ -281,7 +302,7 @@ impl Palette {
             Palette::Paired => Some(&PAIRED_COLORS),
             Palette::Classic => Some(&CLASSIC_COLORS),
             Palette::ClassicMuted => Some(&CLASSIC_MUTED_COLORS),
-            Palette::Viridis => None,
+            Palette::Viridis | Palette::Spectral => None,
         }
     }
 
@@ -291,7 +312,11 @@ impl Palette {
     pub fn color(self, rank: usize, shown: usize) -> Color {
         let Some(list) = self.colors() else {
             let steps = shown.saturating_sub(1).max(1) as f64;
-            return crate::heatmap::ColorMap::Viridis.color(rank.min(shown) as f64 / steps);
+            let fraction = rank.min(shown) as f64 / steps;
+            return match self {
+                Palette::Spectral => crate::heatmap::interpolate(&SPECTRAL, fraction),
+                _ => crate::heatmap::ColorMap::Viridis.color(fraction),
+            };
         };
         list[rank % list.len()]
     }
@@ -1786,6 +1811,27 @@ mod tests {
         let viridis = colors(Palette::Viridis);
         assert_eq!(viridis[0], Color::rgb(68, 1, 84));
         assert_eq!(viridis[2], Color::rgb(253, 231, 37));
+        // Spectral: red for the most abundant, through pale yellow, to blue.
+        assert_eq!(Palette::Spectral.label(), "Spectral (one per feature)");
+        assert_eq!(Palette::Spectral.color(0, 3), Color::rgb(158, 1, 66));
+        assert_eq!(Palette::Spectral.color(1, 3), Color::rgb(255, 255, 191));
+        assert_eq!(Palette::Spectral.color(2, 3), Color::rgb(94, 79, 162));
+        // Offered in this order: lists of colours, then the gradients.
+        let names: Vec<&str> = Palette::ALL.iter().map(|p| p.name()).collect();
+        assert_eq!(
+            names,
+            [
+                "Standard",
+                "Classic",
+                "Classic muted",
+                "Paired",
+                "Pastel",
+                "Vivid",
+                "Colour-blind safe",
+                "Viridis",
+                "Spectral"
+            ]
+        );
         assert_eq!(
             Palette::Standard.color(18, 30),
             Palette::Standard.color(0, 30)

@@ -114,6 +114,60 @@ impl Rows<'_> {
         self.inches("Height:", height, 2.0..=40.0);
     }
 
+    /// Width and height, each with a "Fit to window" button that sets it so
+    /// the figure just fits the plot area across or down.
+    fn size_fit(&mut self, width: &mut f64, height: &mut f64, fit: Option<Fit>) {
+        let range = 2.0..=40.0;
+        let across = fit.map(|f| (f.figure.0, f.room.0));
+        let down = fit.map(|f| (f.figure.1, f.room.1));
+        self.inches_fit("Width:", width, range.clone(), across, "across");
+        self.inches_fit("Height:", height, range, down, "down");
+    }
+
+    /// A length in inches with a "Fit to window" button beside it, which
+    /// sets it from `fit`: the figure's length in points and the room for
+    /// it.
+    fn inches_fit(
+        &mut self,
+        label: &str,
+        value: &mut f64,
+        range: std::ops::RangeInclusive<f64>,
+        fit: Option<(f64, f64)>,
+        direction: &str,
+    ) {
+        self.text(label);
+        let enabled = !self.disabled;
+        let mut changed = false;
+        self.ui.horizontal(|ui| {
+            let drag = egui::DragValue::new(value)
+                .speed(0.05)
+                .range(range.clone())
+                .suffix(" in");
+            changed |= ui.add_enabled(enabled, drag).changed();
+            let target = fit.and_then(|(current, room)| Fit::inches(*value, current, room));
+            let button = ui
+                .add_enabled(
+                    enabled && target.is_some(),
+                    egui::Button::new("Fit to window"),
+                )
+                .on_hover_text(format!(
+                    "Make the plot just fit the plot area {direction}, with a small margin"
+                ))
+                .on_disabled_hover_text("Shown once the plot is drawn");
+            if let (true, Some(target)) = (button.clicked(), target) {
+                // To the hundredth of an inch, within the allowed range.
+                let target = (target * 100.0).round() / 100.0;
+                let target = target.clamp(*range.start(), *range.end());
+                if target != *value {
+                    *value = target;
+                    changed = true;
+                }
+            }
+        });
+        self.changed |= changed;
+        self.ui.end_row();
+    }
+
     fn count(&mut self, label: &str, value: &mut usize, range: std::ops::RangeInclusive<usize>) {
         self.text(label);
         self.changed |= self.put(egui::DragValue::new(value).range(range));
@@ -1251,6 +1305,35 @@ pub struct Context {
     /// The feature the co-occurrence scatter plot drew against the
     /// selected one, the most strongly correlated, when none is chosen.
     pub pair_partner: Option<String>,
+    /// The room for the plot and the size of the plot shown, for the "Fit
+    /// to window" buttons; None if no plot is shown.
+    pub fit: Option<Fit>,
+}
+
+/// The room for the plot in the window and the size of the figure shown,
+/// both in figure points (the zoom taken out), from which "Fit to window"
+/// works out a width or height that just fits.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fit {
+    /// Width and height of the plot area, divided by the zoom.
+    pub room: (f64, f64),
+    /// Width and height of the figure shown.
+    pub figure: (f64, f64),
+}
+
+/// The share of the plot area left empty at each side by "Fit to window".
+pub const FIT_MARGIN: f64 = 0.02;
+
+impl Fit {
+    /// The size, in inches, that makes a figure `current` points long (now
+    /// drawn from a setting of `inches`) fill `room` less the margins.
+    /// Figures are scaled in proportion, so this also suits a plot whose
+    /// figure is not exactly the size set (one that adds room for long
+    /// names, for instance).
+    pub fn inches(inches: f64, current: f64, room: f64) -> Option<f64> {
+        let wanted = room * (1.0 - 2.0 * FIT_MARGIN);
+        (current > 0.0 && wanted > 0.0).then(|| inches * wanted / current)
+    }
 }
 
 /// The settings of colours and shapes shared by the ordination plots and
@@ -1870,7 +1953,9 @@ fn show_groups(
         }
         PlotKind::Composition => {
             let o = &mut settings.composition;
-            dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
+            dialog.group("Figure size", |rows| {
+                rows.size_fit(&mut o.width, &mut o.height, context.fit)
+            });
             dialog.group(VALUES, |rows| {
                 rows.choice(
                     "Field to plot:",

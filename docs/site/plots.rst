@@ -1063,6 +1063,12 @@ there is nothing unclassified to draw. *Other* is mid grey and
 *Unclassified* light grey; the colour of *Unclassified* can be changed in
 **Settings > Preferences**.
 
+**Fit to window**, beside *Width* and beside *Height* under *Figure size*,
+sets that size so the plot just fits the plot area across (or down) at the
+current zoom, with a small margin (2.5% of the area) at each side. Resize
+the window or change the zoom first, then press it again to fit the new
+area.
+
 .. figure:: images/mg_composition.png
    :width: 100%
 
@@ -1117,17 +1123,19 @@ them by that field instead.
 
   - **Standard** (18): matplotlib's "tab20" without its greys, nine strong
     colours and then a pale shade of each.
-  - **Colour-blind safe** (9): Paul Tol's "muted" scheme.
-  - **Pastel** (11): ColorBrewer's "Set3" without its grey.
-  - **Vivid** (8): ColorBrewer's "Set1" without its grey.
-  - **Paired** (12): ColorBrewer's 12-class "Paired", six pairs of a pale
-    and a strong shade.
   - **Classic** (18): Tableau's classic "Tableau 20" without its greys,
     each strong colour followed by its pale shade.
   - **Classic muted** (18): Tableau's softer "Tableau 20" of version 10,
     without its greys.
+  - **Paired** (12): ColorBrewer's 12-class "Paired", six pairs of a pale
+    and a strong shade.
+  - **Pastel** (11): ColorBrewer's "Set3" without its grey.
+  - **Vivid** (8): ColorBrewer's "Set1" without its grey.
+  - **Colour-blind safe** (9): Paul Tol's "muted" scheme.
   - **Viridis**: steps along Viridis, one colour per feature, darkest for
     the most abundant.
+  - **Spectral**: steps along ColorBrewer's "Spectral", one colour per
+    feature, from red for the most abundant through pale yellow to blue.
 * **Legend position**: the list of features to the **Right** of the bars
   (the default), to the **Left**, **Above** or **Below** them (centred, in
   as few rows as fit the width), or **None**.

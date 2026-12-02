@@ -6,8 +6,24 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-03).** Everything below is DONE and checked (fmt,
-clippy, every test suite, Sphinx).
+**In progress (2026-12-03): "Fit to window" prototype on the composition
+bar plot (committed, not pushed).** Done: `plot_config::Fit` (room and figure size
+in figure points, `FIT_MARGIN` 0.025), `Rows::size_fit`/`inches_fit` (a
+"Fit to window" button beside Width and Height; disabled until a plot is
+drawn), used only by `PlotKind::Composition`; `Context::fit` from
+`StampApp::plot_fit` (`plot_room` recorded in `plot_panel`; none while a
+plot job runs or for a message figure); `Renderer::text_rects` in
+`headless.rs`; GUI test `fit_to_window_sizes_the_composition_plot`;
+NEW_FEATURES and plots.rst. Left: the user's verdict, then roll out to the
+other plots (each "Figure size" group uses `rows.size`/`rows.inches`).
+
+- **Composition palettes reordered; Spectral added** (committed, not
+  pushed):
+  `composition::Palette::ALL` is Standard, Classic, Classic muted, Paired,
+  Pastel, Vivid, Colour-blind safe, Viridis, Spectral; Spectral steps
+  along ColorBrewer's 11-class Spectral (red to blue) via the new
+  `heatmap::interpolate`, shared with `ColorMap::color`. Guide and
+  NEW_FEATURES updated.
 
 - **Group names in black; Venn diagram fits and is filled**
   (committed as 2113713; Windows zip packaged): rarefaction curve names (`label_curve_ends`) and the shared

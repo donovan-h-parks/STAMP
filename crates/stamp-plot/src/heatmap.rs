@@ -261,20 +261,24 @@ impl ColorMap {
 
     /// Colour for a value between 0 and 1.
     pub fn color(self, fraction: f64) -> Color {
-        let anchors = self.anchors();
-        let t = if fraction.is_finite() {
-            fraction.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let position = t * (anchors.len() - 1) as f64;
-        let low = (position.floor() as usize).min(anchors.len() - 2);
-        let mix = position - low as f64;
-        let channel =
-            |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * mix).round() as u8;
-        let (a, b) = (anchors[low], anchors[low + 1]);
-        Color::rgb(channel(a.0, b.0), channel(a.1, b.1), channel(a.2, b.2))
+        interpolate(self.anchors(), fraction)
     }
+}
+
+/// The colour a fraction (0 to 1) of the way along a gradient through
+/// `anchors`, evenly spaced; not-a-number counts as 0.
+pub(crate) fn interpolate(anchors: &[(u8, u8, u8)], fraction: f64) -> Color {
+    let t = if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let position = t * (anchors.len() - 1) as f64;
+    let low = (position.floor() as usize).min(anchors.len() - 2);
+    let mix = position - low as f64;
+    let channel = |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * mix).round() as u8;
+    let (a, b) = (anchors[low], anchors[low + 1]);
+    Color::rgb(channel(a.0, b.0), channel(a.1, b.1), channel(a.2, b.2))
 }
 
 /// How rows or columns are ordered.
