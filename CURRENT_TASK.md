@@ -6,6 +6,13 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-03).** Follow-up to the code review fixes (16e0c6b):
+CHANGES_FROM_PYTHON behaviour change 98 records the ANCOM cut-off rule
+(M20), and plots.rst names the ordination plot's "Figure elements" group
+(it said Styling). Committed (not pushed). Checked against 16e0c6b: fmt,
+clippy, all 904 tests and the guide build pass. `CODE_REVIEW_ASSESSMENT.md`
+(untracked) holds the verdicts on all 114 review findings.
+
 **Configure plot tick boxes (2026-12-03)**, committed as a1a1e7a and pushed;
 Windows zip packaged (built from a clean worktree at a1a1e7a). A tick
 box on a row of its own has its label in the left column, right-aligned,

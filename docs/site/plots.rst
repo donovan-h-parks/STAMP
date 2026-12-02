@@ -1034,7 +1034,7 @@ a sample shows its name, its group and its values of both fields.
 **Drawing order** decides which samples lie on top when they overlap: by
 default the highest values are drawn last, so that a few samples with a high
 value are not hidden under hundreds with a low one. *Marker size* and
-*Opacity* (from 0.05 to 1) under Styling also help with many samples.
+*Opacity* (from 0.05 to 1) under Figure elements also help with many samples.
 
 .. figure:: images/mg_pcoa_coloured.png
    :width: 90%
