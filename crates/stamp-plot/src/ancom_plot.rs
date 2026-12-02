@@ -224,7 +224,7 @@ pub fn plot(
 mod tests {
     use super::*;
     use crate::figure::Shape;
-    use stamp_core::stats::ancom::ancom;
+    use stamp_core::stats::ancom::{ancom, Detection};
     use stamp_core::stats::multi_group::MultiGroupTest;
 
     #[test]
@@ -237,7 +237,14 @@ mod tests {
             vec![95.0, 18.0, 32.0, 39.0],
             vec![88.0, 23.0, 27.0, 40.0],
         ];
-        let result = ancom(&samples, &[0, 0, 0, 1, 1, 1], MultiGroupTest::Anova, 0.05).unwrap();
+        let result = ancom(
+            &samples,
+            &[0, 0, 0, 1, 1, 1],
+            MultiGroupTest::Anova,
+            0.05,
+            Detection::Empirical,
+        )
+        .unwrap();
         let features: Vec<String> = ["a", "b", "c", "d"].map(String::from).to_vec();
         let groups = vec!["A".to_string(), "B".to_string()];
         let figure = plot(&result, &features, &groups, &Options::default());

@@ -1,10 +1,11 @@
 //! Profiles written by taxonomic and functional profilers (SingleM,
-//! Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN and PICRUSt2), recognised by
+//! Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN and PICRUSt2) and
+//! function tables exported from IMG/M, recognised by
 //! their contents and loaded without first being converted: one file,
 //! several files chosen together, or the files of a directory. See
 //! `docs/PROFILER_FORMATS.md`.
 
-use super::{humann, kraken, metaphlan, motus, picrust2, sandpiper, singlem, NamedText};
+use super::{cog, humann, kraken, metaphlan, motus, picrust2, sandpiper, singlem, NamedText};
 use crate::error::{Result, StampError};
 
 /// How much of the start of a file is looked at to tell its format.
@@ -44,10 +45,13 @@ pub enum ProfilerFormat {
     Picrust2PathCoverage,
     /// PICRUSt2 contributions of each sequence (`--stratified`).
     Picrust2Contributions,
+    /// A function table exported from IMG/M (`Func_id`, `Func_name`, one
+    /// column per genome or metagenome): COGs, Pfam, KO and so on.
+    ImgFunctions,
 }
 
 impl ProfilerFormat {
-    pub const ALL: [ProfilerFormat; 15] = [
+    pub const ALL: [ProfilerFormat; 16] = [
         ProfilerFormat::SingleM,
         ProfilerFormat::Sandpiper,
         ProfilerFormat::Motus,
@@ -63,6 +67,7 @@ impl ProfilerFormat {
         ProfilerFormat::Picrust2PathAbundance,
         ProfilerFormat::Picrust2PathCoverage,
         ProfilerFormat::Picrust2Contributions,
+        ProfilerFormat::ImgFunctions,
     ];
 
     /// The format of a file, judged from its start (the first 64 KiB are
@@ -91,6 +96,8 @@ impl ProfilerFormat {
                 picrust2::TableKind::PathCoverage => ProfilerFormat::Picrust2PathCoverage,
                 picrust2::TableKind::Contributions => ProfilerFormat::Picrust2Contributions,
             })
+        } else if cog::is_img_function_table(start) {
+            Some(ProfilerFormat::ImgFunctions)
         } else if motus::looks_like_motus(start) {
             Some(ProfilerFormat::Motus)
         } else if metaphlan::looks_like_metaphlan(start) {
@@ -127,6 +134,7 @@ impl ProfilerFormat {
             ProfilerFormat::Picrust2PathAbundance => "PICRUSt2 pathway abundance",
             ProfilerFormat::Picrust2PathCoverage => "PICRUSt2 pathway coverage",
             ProfilerFormat::Picrust2Contributions => "PICRUSt2 contribution",
+            ProfilerFormat::ImgFunctions => "IMG/M function",
         }
     }
 
@@ -148,6 +156,7 @@ impl ProfilerFormat {
             ProfilerFormat::Picrust2PathAbundance => "picrust2-pathabundance",
             ProfilerFormat::Picrust2PathCoverage => "picrust2-pathcoverage",
             ProfilerFormat::Picrust2Contributions => "picrust2-contributions",
+            ProfilerFormat::ImgFunctions => "img-functions",
         }
     }
 
@@ -187,6 +196,7 @@ impl ProfilerFormat {
             ProfilerFormat::Picrust2Contributions => {
                 picrust2::to_spf(files, picrust2::TableKind::Contributions)
             }
+            ProfilerFormat::ImgFunctions => cog::img_function_tables_to_spf(files),
         }
     }
 }
@@ -265,7 +275,8 @@ pub fn directory_to_spf(
             return Err(StampError::new(format!(
                 "No profiles were found in {directory}. A directory can be loaded if it \
                  holds profiles written by SingleM, Sandpiper, mOTUs, MetaPhlAn, Kraken, \
-                 Bracken, HUMAnN or PICRUSt2; other files in it are skipped."
+                 Bracken, HUMAnN or PICRUSt2, or function tables exported from IMG/M; other \
+                 files in it are skipped."
             )))
         }
         (None, several) => {
@@ -368,6 +379,10 @@ mod tests {
             (
                 "function\tsequence\tS\n1.1.1.1\tasv1\t52.0\n",
                 ProfilerFormat::Picrust2Contributions,
+            ),
+            (
+                "Func_id\tFunc_name\tS\nCOG0001\tx\t1\n",
+                ProfilerFormat::ImgFunctions,
             ),
         ];
         for (text, format) in cases {

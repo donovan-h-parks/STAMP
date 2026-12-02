@@ -825,7 +825,16 @@ fn the_assistant_sets_the_design_and_reads_the_community_tests() {
         ancom = text(&h.call("get_results", json!({"table": "ancom", "rows": 3})));
     }
     assert!(ancom.contains("\tW\t"), "{ancom}");
-    assert_eq!(ancom.lines().count(), 4, "{ancom}");
+    // How many differ, and by which cut-off, then the heading and rows.
+    assert_eq!(ancom.lines().count(), 5, "{ancom}");
+    assert!(
+        ancom
+            .lines()
+            .next()
+            .unwrap()
+            .contains("above 70% of the other features"),
+        "{ancom}"
+    );
 
     // Mistakes are explained, and change nothing.
     for (args, expected) in [

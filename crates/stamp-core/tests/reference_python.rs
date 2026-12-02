@@ -607,7 +607,13 @@ fn ancom_against_scikit_bio() {
             .map(|g| *g as usize)
             .collect();
         let test = ancom_test(&case.input_text("test"));
-        let result = ancom::ancom(&table, &groups, test, case.input("alpha"));
+        let result = ancom::ancom(
+            &table,
+            &groups,
+            test,
+            case.input("alpha"),
+            ancom::Detection::Empirical,
+        );
         if !case.ran() {
             // One group, or no group with two samples.
             suite.holds(
@@ -721,6 +727,24 @@ fn ancom_against_scikit_bio() {
                 result.cutoff.unwrap_or(f64::NAN),
                 expected_cutoff,
                 EXACT,
+            );
+        }
+        // The fixed cut-offs of ANCOM's authors (ANCOM 2.1, and `ancom()`
+        // of the R package ANCOMBC, whose `detected_0.6` to `detected_0.9`
+        // are `W > share * (n_taxa - 1)`), applied to scikit-bio's W.
+        // ANCOMBC itself is not in this environment; its rule is one line.
+        let n = expected_w.len() as f64;
+        for detection in ancom::Detection::ALL {
+            let Some(share) = detection.share() else {
+                continue;
+            };
+            let fixed = result.clone().with_detection(detection);
+            let ours: Vec<bool> = fixed.rows.iter().map(|r| r.reject).collect();
+            let ancombc: Vec<bool> = expected_w.iter().map(|&w| w > share * (n - 1.0)).collect();
+            suite.holds(
+                case,
+                &format!("detected_{share}: STAMP {ours:?}, ANCOMBC's rule {ancombc:?}"),
+                ours == ancombc,
             );
         }
         if case.has("difference_in_mean_clr") {

@@ -18,10 +18,84 @@ use super::results::{Control, Pace, Step};
 use super::rng_from_seed;
 
 /// Lower bound, as a share of the features, on the largest W for any
-/// feature to be called different (scikit-bio's `theta`).
+/// feature to be called different by the empirical rule (scikit-bio's
+/// `theta`).
 const THETA: f64 = 0.1;
-/// Tolerance used in choosing the cut-off (scikit-bio's `tau`).
+/// Tolerance used in choosing the empirical cut-off (scikit-bio's `tau`).
 const TAU: f64 = 0.02;
+
+/// How the cut-off on W, above which a feature is called different, is
+/// chosen.
+///
+/// The fixed shares are those of ANCOM's authors: ANCOM 2.1 and the
+/// `ancom()` function of the ANCOMBC package call a feature different when
+/// W > share x (n - 1), for n features (a feature is compared with the
+/// n - 1 others), and report the shares 0.6, 0.7, 0.8 and 0.9 as
+/// `detected_0.6` to `detected_0.9`; 0.7 is the usual choice. The empirical
+/// rule is that of scikit-bio's `ancom`, which QIIME 2's `ancom` action
+/// uses.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum Detection {
+    /// W above 60% of the other features (ANCOMBC's `detected_0.6`).
+    Share60,
+    /// W above 70% of the other features (ANCOMBC's `detected_0.7`).
+    #[default]
+    Share70,
+    /// W above 80% of the other features (ANCOMBC's `detected_0.8`).
+    Share80,
+    /// W above 90% of the other features (ANCOMBC's `detected_0.9`).
+    Share90,
+    /// scikit-bio's empirical rule, which looks for a drop in the
+    /// distribution of W below the largest. Where that rule would choose a
+    /// cut-off of zero or below, calling every feature different, the
+    /// smallest positive cut it considers is taken instead.
+    Empirical,
+}
+
+impl Detection {
+    pub const ALL: [Detection; 5] = [
+        Detection::Share60,
+        Detection::Share70,
+        Detection::Share80,
+        Detection::Share90,
+        Detection::Empirical,
+    ];
+
+    /// The share of the other features W must exceed, for a fixed cut-off.
+    pub fn share(self) -> Option<f64> {
+        match self {
+            Detection::Share60 => Some(0.6),
+            Detection::Share70 => Some(0.7),
+            Detection::Share80 => Some(0.8),
+            Detection::Share90 => Some(0.9),
+            Detection::Empirical => None,
+        }
+    }
+
+    /// Name shown in the window and in saved tables.
+    pub fn name(self) -> &'static str {
+        match self {
+            Detection::Share60 => "60% of the other features",
+            Detection::Share70 => "70% of the other features",
+            Detection::Share80 => "80% of the other features",
+            Detection::Share90 => "90% of the other features",
+            Detection::Empirical => "Empirical (scikit-bio)",
+        }
+    }
+
+    /// Name on the command line.
+    pub fn cli_name(self) -> &'static str {
+        match self {
+            Detection::Share60 => "0.6",
+            Detection::Share70 => "0.7",
+            Detection::Share80 => "0.8",
+            Detection::Share90 => "0.9",
+            Detection::Empirical => "empirical",
+        }
+    }
+}
 
 /// The tests that suit the log ratio of two features between groups: those
 /// of a measured value in independent groups. (The Friedman test needs
@@ -53,8 +127,11 @@ pub struct AncomResult {
     /// One row per feature, in the order given.
     pub rows: Vec<AncomRow>,
     /// The W a feature must reach to be called different, if any feature
-    /// can be.
+    /// can be. For a fixed share it is the smallest whole number above
+    /// share x (n - 1).
     pub cutoff: Option<f64>,
+    /// How the cut-off was chosen.
+    pub detection: Detection,
     /// The test applied to each log ratio.
     pub test: MultiGroupTest,
     pub alpha: f64,
@@ -64,6 +141,18 @@ impl AncomResult {
     /// Number of features called different.
     pub fn rejected(&self) -> usize {
         self.rows.iter().filter(|r| r.reject).count()
+    }
+
+    /// The same result with the cut-off on W chosen another way. W does not
+    /// depend on it, so the log ratios need not be tested again.
+    pub fn with_detection(mut self, detection: Detection) -> AncomResult {
+        let w: Vec<usize> = self.rows.iter().map(|r| r.w).collect();
+        self.cutoff = cutoff(&w, detection);
+        for row in &mut self.rows {
+            row.reject = self.cutoff.is_some_and(|c| row.w as f64 >= c);
+        }
+        self.detection = detection;
+        self
     }
 
     /// Name of the effect on the centred log-ratio scale.
@@ -82,7 +171,7 @@ impl AncomResult {
 /// transform ([`centred_log_ratio`]). Each log ratio is compared between
 /// the groups with `test`, the p-values of each feature are adjusted with
 /// the Holm-Bonferroni method, and W counts those below `alpha`; the
-/// cut-off on W is chosen as scikit-bio chooses it.
+/// cut-off on W is chosen by `detection`.
 ///
 /// `None` if there are fewer than two groups with samples, fewer than two
 /// features, or no group has more than one sample.
@@ -91,8 +180,9 @@ pub fn ancom(
     groups: &[usize],
     test: MultiGroupTest,
     alpha: f64,
+    detection: Detection,
 ) -> Option<AncomResult> {
-    let mut run = AncomRun::new(samples, groups, test, alpha)?;
+    let mut run = AncomRun::new(samples, groups, test, alpha, detection)?;
     match run.advance(&mut |_, _| Control::Continue) {
         Step::Done(result) => Some(result),
         Step::Paused | Step::Cancelled => unreachable!("never paused or cancelled"),
@@ -112,6 +202,7 @@ pub struct AncomRun {
     members: Vec<Vec<usize>>,
     test: MultiGroupTest,
     alpha: f64,
+    detection: Detection,
     method: Method,
     /// The next feature to work on.
     next: usize,
@@ -134,6 +225,7 @@ impl AncomRun {
         groups: &[usize],
         test: MultiGroupTest,
         alpha: f64,
+        detection: Detection,
     ) -> Option<AncomRun> {
         let features = samples.first().map_or(0, Vec::len);
         let group_count = groups.iter().copied().max().map_or(0, |g| g + 1);
@@ -167,6 +259,7 @@ impl AncomRun {
             members,
             test,
             alpha,
+            detection,
             method,
             next: 0,
         })
@@ -226,7 +319,7 @@ impl AncomRun {
     fn finish(&self, w: Vec<usize>) -> AncomResult {
         let (features, alpha) = (self.features, self.alpha);
         let (clr, members) = (&self.clr, &self.members);
-        let cutoff = cutoff(&w);
+        let cutoff = cutoff(&w, self.detection);
 
         let rows = (0..features)
             .map(|f| {
@@ -250,16 +343,27 @@ impl AncomRun {
         AncomResult {
             rows,
             cutoff,
+            detection: self.detection,
             test: self.test,
             alpha,
         }
     }
 }
 
-/// The cut-off on W above which a feature is called different, from the
-/// empirical rule of scikit-bio's `ancom` (none when the largest W is under
-/// THETA of the features).
-fn cutoff(w: &[usize]) -> Option<f64> {
+/// The W a feature must reach to be called different, chosen by
+/// `detection` (none when no feature can be).
+fn cutoff(w: &[usize], detection: Detection) -> Option<f64> {
+    match detection.share() {
+        // W > share x (n - 1), with the product computed as R computes it
+        // in ANCOMBC: the smallest whole W above it.
+        Some(share) => Some((share * (w.len() as f64 - 1.0)).floor() + 1.0),
+        None => empirical_cutoff(w),
+    }
+}
+
+/// The cut-off by the empirical rule of scikit-bio's `ancom` (none when the
+/// largest W is under THETA of the features).
+fn empirical_cutoff(w: &[usize]) -> Option<f64> {
     let n = w.len() as f64;
     let start = w.iter().copied().max().unwrap_or(0) as f64 / n;
     (start >= THETA).then(|| {
@@ -524,7 +628,14 @@ mod tests {
 
     #[test]
     fn three_groups_match_scikit_bio() {
-        let result = ancom(&table(), &groups(), MultiGroupTest::Anova, 0.05).unwrap();
+        let result = ancom(
+            &table(),
+            &groups(),
+            MultiGroupTest::Anova,
+            0.05,
+            Detection::Empirical,
+        )
+        .unwrap();
         assert_eq!(ws(&result), [7, 7, 2, 2, 2, 2, 2, 2]);
         assert_eq!(
             rejected(&result),
@@ -542,7 +653,14 @@ mod tests {
         // With four samples a group, the Kruskal-Wallis p-values do not
         // survive the Holm adjustment over eight features, so no W is above
         // zero.
-        let ranks = ancom(&table(), &groups(), MultiGroupTest::KruskalWallis, 0.05).unwrap();
+        let ranks = ancom(
+            &table(),
+            &groups(),
+            MultiGroupTest::KruskalWallis,
+            0.05,
+            Detection::Empirical,
+        )
+        .unwrap();
         assert_eq!(ws(&ranks), [0; 8]);
         assert_eq!(ranks.cutoff, None);
         assert_eq!(ranks.rejected(), 0);
@@ -551,7 +669,14 @@ mod tests {
     #[test]
     fn two_groups_match_scikit_bio() {
         let table = table()[..8].to_vec();
-        let result = ancom(&table, &groups()[..8], MultiGroupTest::Anova, 0.05).unwrap();
+        let result = ancom(
+            &table,
+            &groups()[..8],
+            MultiGroupTest::Anova,
+            0.05,
+            Detection::Empirical,
+        )
+        .unwrap();
         assert_eq!(ws(&result), [7, 1, 1, 1, 1, 1, 1, 0]);
         assert_eq!(
             rejected(&result),
@@ -570,15 +695,89 @@ mod tests {
         // 0.02, -0.03, -0.08 and -0.13, and the rule picks -0.08.
         let mut w = vec![0; 100];
         w[0] = 12;
-        let cut = cutoff(&w).unwrap();
+        let cut = empirical_cutoff(&w).unwrap();
         assert!((cut - 2.0).abs() < 1e-9, "{cut}");
         // A largest W of 22: the cuts are 0.17, 0.12, 0.07, 0.02 and
         // -0.03, and the rule's own choice, 0.12, is kept.
         w[0] = 22;
-        assert!((cutoff(&w).unwrap() - 12.0).abs() < 1e-9);
+        assert!((empirical_cutoff(&w).unwrap() - 12.0).abs() < 1e-9);
         // Below THETA there is no cut-off.
         w[0] = 9;
-        assert_eq!(cutoff(&w), None);
+        assert_eq!(empirical_cutoff(&w), None);
+    }
+
+    /// The fixed cut-offs of ANCOM 2.1 and ANCOMBC's `ancom()`: W above a
+    /// share of the n - 1 other features. They are applied to W after the
+    /// fact, without testing the log ratios again.
+    #[test]
+    fn fixed_cutoffs_on_the_other_features() {
+        // Eight features: 0.7 x 7 = 4.9, so W of 5 or more.
+        let result = ancom(
+            &table(),
+            &groups(),
+            MultiGroupTest::Anova,
+            0.05,
+            Detection::Share70,
+        )
+        .unwrap();
+        assert_eq!(result.cutoff, Some(5.0));
+        assert_eq!(result.detection, Detection::Share70);
+        assert_eq!(
+            rejected(&result),
+            [true, true, false, false, false, false, false, false]
+        );
+        // 0.9 x 7 = 6.3: W of 7.
+        let strict = result.clone().with_detection(Detection::Share90);
+        assert_eq!(strict.cutoff, Some(7.0));
+        assert_eq!(strict.rejected(), 2);
+        // 0.6 x 7 = 4.2 and 0.8 x 7 = 5.6; W = 2 is never enough.
+        assert_eq!(
+            result.clone().with_detection(Detection::Share60).cutoff,
+            Some(5.0)
+        );
+        assert_eq!(
+            result.clone().with_detection(Detection::Share80).cutoff,
+            Some(6.0)
+        );
+        // W must exceed the share, not reach it: 0.7 x 10 = 7 needs W = 8.
+        assert_eq!(cutoff(&[0; 11], Detection::Share70), Some(8.0));
+        // Without any W above zero nothing is called different, where the
+        // empirical rule has no cut-off at all.
+        let ranks = ancom(
+            &table(),
+            &groups(),
+            MultiGroupTest::KruskalWallis,
+            0.05,
+            Detection::Share70,
+        )
+        .unwrap();
+        assert_eq!(ranks.rejected(), 0);
+        assert_eq!(
+            ranks.clone().with_detection(Detection::Empirical).cutoff,
+            None
+        );
+        // Back to the empirical rule: as computed with it in the first place.
+        let empirical = ancom(
+            &table(),
+            &groups(),
+            MultiGroupTest::Anova,
+            0.05,
+            Detection::Empirical,
+        )
+        .unwrap();
+        assert_eq!(result.with_detection(Detection::Empirical), empirical);
+    }
+
+    /// Where the empirical rule picks a cut-off at or below zero (every
+    /// feature different), a fixed share calls only features with a high
+    /// W different.
+    #[test]
+    fn fixed_cutoff_where_the_empirical_rule_fails() {
+        let mut w = vec![0; 100];
+        w[0] = 12;
+        assert_eq!(cutoff(&w, Detection::Share70), Some(70.0));
+        let empirical = cutoff(&w, Detection::Empirical).unwrap();
+        assert!((empirical - 2.0).abs() < 1e-9, "{empirical}");
     }
 
     #[test]
@@ -586,17 +785,52 @@ mod tests {
         let mut table = table();
         table[0][3] = 0.0;
         table[5][6] = 0.0;
-        let result = ancom(&table, &groups(), MultiGroupTest::Anova, 0.05).unwrap();
+        let result = ancom(
+            &table,
+            &groups(),
+            MultiGroupTest::Anova,
+            0.05,
+            Detection::Empirical,
+        )
+        .unwrap();
         assert!(result.rows[0].reject);
         assert!(result.rows.iter().all(|r| r.clr_effect.is_finite()));
 
         // One group, one feature, or a sample in every group of its own.
-        assert!(ancom(&table, &[0; 12], MultiGroupTest::Anova, 0.05).is_none());
+        assert!(ancom(
+            &table,
+            &[0; 12],
+            MultiGroupTest::Anova,
+            0.05,
+            Detection::Empirical
+        )
+        .is_none());
         let single: Vec<Vec<f64>> = table.iter().map(|s| vec![s[0]]).collect();
-        assert!(ancom(&single, &groups(), MultiGroupTest::Anova, 0.05).is_none());
+        assert!(ancom(
+            &single,
+            &groups(),
+            MultiGroupTest::Anova,
+            0.05,
+            Detection::Empirical
+        )
+        .is_none());
         let own: Vec<usize> = (0..12).collect();
-        assert!(ancom(&table, &own, MultiGroupTest::Anova, 0.05).is_none());
-        assert!(ancom(&table, &groups()[..5], MultiGroupTest::Anova, 0.05).is_none());
+        assert!(ancom(
+            &table,
+            &own,
+            MultiGroupTest::Anova,
+            0.05,
+            Detection::Empirical
+        )
+        .is_none());
+        assert!(ancom(
+            &table,
+            &groups()[..5],
+            MultiGroupTest::Anova,
+            0.05,
+            Detection::Empirical
+        )
+        .is_none());
     }
 
     /// The ANOVA shortcut gives the W of the general path, on data with
@@ -626,6 +860,7 @@ mod tests {
             members: members.to_vec(),
             test,
             alpha,
+            detection: Detection::default(),
             method: Method::Test(vec![vec![0.0; features]; features]),
             next: 0,
         };

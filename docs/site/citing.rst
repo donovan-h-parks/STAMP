@@ -30,6 +30,9 @@ Please also cite the methods you report. The main ones are:
 * **ANCOM**: Mandal S, Van Treuren W, White RA, Eggesbø M, Knight R,
   Peddada SD. 2015. Analysis of composition of microbiomes: a novel method
   for studying microbial composition. *Microb Ecol Health Dis* 26:27663.
+  STAMP's detection thresholds on W follow ANCOM 2.1 and the ``ancom()``
+  function of ANCOMBC: Lin H, Peddada SD. 2020. Analysis of compositions
+  of microbiomes with bias correction. *Nat Commun* 11:3514.
 * **Centred log-ratio and Aitchison distance**: Aitchison J. 1986. *The
   Statistical Analysis of Compositional Data*. Chapman and Hall.
 * **UpSet plots**: Lex A, Gehlenborg N, Strobelt H, Vuillemot R, Pfister H.

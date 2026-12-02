@@ -185,6 +185,13 @@ Add an entry here whenever a feature is added that v2 did not have.
   stool metagenome subsampled to 1,000,000 read pairs, read by the tests in
   `crates/stamp-core/tests/stool_sample.rs`. All of them are kept
   gzip-compressed.
+- **IMG/M function tables**, read directly and recognised by their
+  contents (`Func_id`, `Func_name`, a column per genome or metagenome;
+  `import/cog.rs`, `ProfilerFormat::ImgFunctions`): a COG table gets the
+  COG classes and categories as upper levels and `COG0061: annotation`
+  features; other tables (Pfam, KO, EC, TIGRFAM) one level of `id: name`.
+  One file or several together, or a directory (CHANGES #101). v2 needed
+  *Assign COG categories* first, and could not load what it wrote (bug 37).
 - **PICRUSt2 tables**, read directly and recognised by their contents
   (`import/picrust2.rs`): predicted functions (EC, KO, COG, Pfam, TIGRFAM;
   one level named after the kind), MetaCyc pathway abundance and coverage,
@@ -276,12 +283,16 @@ Add an entry here whenever a feature is added that v2 did not have.
   groups: for every pair of features, the logarithm of their ratio is
   compared between the groups (ANOVA, or Kruskal-Wallis), each feature's
   p-values are adjusted by the Holm-Bonferroni method, and W counts the
-  features it differs from. Features whose W reaches the cut-off are
-  called different; the cut-off is chosen as scikit-bio chooses it, and W
-  and the calls agree with scikit-bio 0.7.4. Zeros are replaced as for the
-  centred log-ratio transform. On the command line: `stamp-cli ancom`,
-  which writes a table of W, the call and the effect on the log-ratio
-  scale for every feature (`--test`, `--alpha`, `--group`).
+  features it differs from. Features whose W is above the detection
+  threshold are called different: by default W above 70% of the other
+  features, as in the reference implementation ANCOM 2.1 and ANCOMBC's
+  `ancom()` (60%, 80% and 90% can be chosen too), or scikit-bio's
+  empirical cut-off (CHANGES #100). W agrees with scikit-bio 0.7.4, and
+  the calls with scikit-bio and with ANCOMBC's rule. Zeros are replaced as
+  for the centred log-ratio transform. On the command line: `stamp-cli
+  ancom`, which writes a table of W, the call and the effect on the
+  log-ratio scale for every feature (`--test`, `--alpha`, `--detection`,
+  `--group`).
 - **Mantel test** (correlation tab): are the distances between samples'
   communities related to how far apart the samples are in a numeric
   metadata field? The statistic is the Spearman or Pearson correlation

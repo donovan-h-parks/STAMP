@@ -1683,6 +1683,32 @@ fn biom_tables_open_from_load_profile() {
 }
 
 #[test]
+fn img_m_function_tables_open_from_load_profile() {
+    // The COG table of the MouseGut example, which STAMP v2 could not load:
+    // its COGs get their classes and categories as upper levels.
+    let mut harness = Harness::new();
+    harness.app.open_profile_file(opened(
+        "../../examples/MouseGut-IMG-M/MouseGut.COG.profile.tsv",
+    ));
+    harness.settle();
+    assert_eq!(harness.app.notice(), None);
+    let tree = harness.app.session.tree.as_ref().expect("the table loaded");
+    assert_eq!(
+        tree.hierarchy_headings(),
+        [
+            "COG classes",
+            "COG category names",
+            "COG category codes",
+            "COGs"
+        ]
+    );
+    assert_eq!(
+        tree.sample_names(),
+        ["Lean1", "Lean2", "Lean3", "Ob1", "Ob2"]
+    );
+}
+
+#[test]
 fn mothur_files_open_from_load_profile() {
     let taxonomy = "seq1\tBacteria(100);Firmicutes(98);Bacilli(90);\n\
         seq2\tBacteria(100);Firmicutes(95);\n\
@@ -3584,6 +3610,7 @@ fn tier_four_plots() {
     harness.app.session.ancom = AncomSettings {
         test: stamp_core::stats::multi_group::MultiGroupTest::KruskalWallis,
         alpha: 0.01,
+        ..AncomSettings::default()
     };
     harness.settle();
     assert!(
@@ -7126,6 +7153,41 @@ fn ancom_runs_only_while_its_table_or_plot_is_shown() {
     harness.settle();
     assert_eq!(table(&harness), Some(first));
     harness.screenshot("ancom_plot_settings");
+
+    // Another cut-off on W is applied to the W found, without testing the
+    // log ratios again: nothing runs, W stays, and only the calls change.
+    use stamp_core::stats::ancom::Detection;
+    let before = harness
+        .app
+        .session
+        .ancom_outcome(mode)
+        .unwrap()
+        .clone()
+        .unwrap();
+    assert_eq!(before.detection, Detection::Share70, "the default");
+    harness.app.session.ancom.detection = Detection::Empirical;
+    assert!(
+        !harness.app.session.update_ancom(mode, true),
+        "nothing runs"
+    );
+    assert!(harness.app.session.ancom_progress(mode).is_none());
+    harness.settle();
+    let after = harness
+        .app
+        .session
+        .ancom_outcome(mode)
+        .unwrap()
+        .clone()
+        .unwrap();
+    assert_eq!(after.detection, Detection::Empirical);
+    let ws = |r: &stamp_core::stats::ancom::AncomResult| -> Vec<usize> {
+        r.rows.iter().map(|row| row.w).collect()
+    };
+    assert_eq!(ws(&after), ws(&before));
+    assert_eq!(
+        *after,
+        before.as_ref().clone().with_detection(Detection::Empirical)
+    );
 }
 
 /// The diversity tests are listed under the names of the tests that run

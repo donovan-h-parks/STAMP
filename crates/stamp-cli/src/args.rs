@@ -182,8 +182,8 @@ pub struct CommunityCommandArgs {
 #[derive(Args)]
 pub struct InfoArgs {
     /// Profile: a STAMP profile file, a profile written by SingleM,
-    /// Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2, or a directory
-    /// of such profiles (one sample per file or per column); files may be
+    /// Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2, an IMG/M
+    /// function table, or a directory of such profiles (one sample per file or per column); files may be
     /// gzip-compressed
     #[arg(long, short)]
     pub profile: PathBuf,
@@ -217,8 +217,8 @@ pub struct SampleFilterArgs {
 #[derive(Args)]
 pub struct ProfileArgs {
     /// Profile: a STAMP profile file, a profile written by SingleM,
-    /// Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2, or a directory
-    /// of such profiles (one sample per file or per column); files may be
+    /// Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2, an IMG/M
+    /// function table, or a directory of such profiles (one sample per file or per column); files may be
     /// gzip-compressed
     #[arg(long, short)]
     pub profile: PathBuf,
@@ -810,6 +810,11 @@ pub struct AncomArgs {
     /// correction of each feature's tests
     #[arg(long, default_value_t = 0.05)]
     pub alpha: f64,
+    /// A feature is called different when its W is above this share of the
+    /// other features (ANCOM 2.1 and the ANCOMBC package), or, with
+    /// `empirical`, above scikit-bio's empirical cut-off (as in QIIME 2)
+    #[arg(long, value_enum, default_value_t = DetectionArg::Share70)]
+    pub detection: DetectionArg,
     #[command(flatten)]
     pub plot: PlotArgs,
 }
@@ -874,7 +879,8 @@ pub enum ConvertFormat {
         output: OutputArg,
     },
     /// Profiles written by SingleM, Sandpiper, mOTUs, MetaPhlAn, Kraken,
-    /// Bracken, HUMAnN or PICRUSt2, recognised by their contents: files of one kind,
+    /// Bracken, HUMAnN or PICRUSt2, or function tables exported from IMG/M,
+    /// recognised by their contents: files of one kind,
     /// combined one sample per file or per column, or directories of them
     Profiles {
         /// Profile files, or directories of them (other files in a directory
@@ -913,7 +919,9 @@ pub enum ConvertFormat {
         /// IMG/M profile with COG ids, annotations and counts
         input: PathBuf,
         /// Give a COG with several category codes to each of its categories,
-        /// instead of treating the combined code as its own category
+        /// instead of treating the combined code as its own category; its
+        /// second and later copies are named `COG...: name - #1`, `- #2`, so
+        /// that it is counted once among all COGs
         #[arg(long)]
         assign_to_each_code: bool,
         #[command(flatten)]
@@ -1783,6 +1791,38 @@ pub enum MultiGroupTestArg {
     /// Welch's ANOVA: compares the group means without assuming the groups
     /// are equally spread out
     WelchAnova,
+}
+
+/// How ANCOM's cut-off on W is chosen.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum DetectionArg {
+    /// W above 60% of the other features (ANCOMBC's detected_0.6)
+    #[value(name = "0.6")]
+    Share60,
+    /// W above 70% of the other features (ANCOMBC's detected_0.7)
+    #[value(name = "0.7")]
+    Share70,
+    /// W above 80% of the other features (ANCOMBC's detected_0.8)
+    #[value(name = "0.8")]
+    Share80,
+    /// W above 90% of the other features (ANCOMBC's detected_0.9)
+    #[value(name = "0.9")]
+    Share90,
+    /// scikit-bio's empirical cut-off, never zero or below
+    Empirical,
+}
+
+impl From<DetectionArg> for stamp_core::stats::ancom::Detection {
+    fn from(value: DetectionArg) -> Self {
+        use stamp_core::stats::ancom::Detection;
+        match value {
+            DetectionArg::Share60 => Detection::Share60,
+            DetectionArg::Share70 => Detection::Share70,
+            DetectionArg::Share80 => Detection::Share80,
+            DetectionArg::Share90 => Detection::Share90,
+            DetectionArg::Empirical => Detection::Empirical,
+        }
+    }
 }
 
 impl From<MultiGroupTestArg> for MultiGroupTest {

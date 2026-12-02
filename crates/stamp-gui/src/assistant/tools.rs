@@ -423,8 +423,8 @@ pub fn list() -> Vec<ToolInfo> {
                           metadata do. Use it only when the user asks for other data. Give \
                           full paths (\"~/\" stands for the home folder). 'profile': a \
                           STAMP profile, a BIOM table, a mothur taxonomy file, or the output \
-                          of SingleM, Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2; \
-                          or several files of one of these profilers (one per sample), which \
+                          of SingleM, Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2, \
+                          or an IMG/M function table; or several files of one of these kinds (one per sample), which \
                           are combined into one profile. 'metadata': a \
                           tab-separated file with a row per sample, for the profile given \
                           with it or, without 'profile', for the profile loaded now. A BIOM \
@@ -558,7 +558,14 @@ fn get_results(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome,
             app.request_ancom();
             return match app.ancom_table() {
                 Some(table) => {
-                    let mut text = table.headings.join("\t");
+                    // First, how many differ and by what cut-off on W.
+                    let summary = app
+                        .session
+                        .ancom_outcome(app.mode)
+                        .and_then(|outcome| outcome.as_ref().ok())
+                        .map(|result| crate::app::ancom_summary_with_rule(result))
+                        .unwrap_or_default();
+                    let mut text = format!("{summary}\n{}", table.headings.join("\t"));
                     for row in table.rows.iter().take(rows.max(1)) {
                         text.push('\n');
                         text.push_str(&row.join("\t"));

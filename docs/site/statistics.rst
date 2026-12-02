@@ -1111,20 +1111,39 @@ pair of features, it tests whether the logarithm of their **ratio** differs
 between the groups (with ANOVA or the Kruskal-Wallis H test, at the chosen
 significance level). A feature that truly changes differs from most other
 features, so it is counted in many significant ratios. That count is the
-feature's **W**. Features whose W is above a cut-off chosen from the data
-are called **different**. The cut-off follows scikit-bio's rule, except
-that it is never zero or negative: where the rule would choose such a cut
-(when the largest W is below a quarter of the features), which calls every
-feature different, STAMP takes the smallest positive cut the rule
-considers.
+feature's **W**, which is at most the number of other features. Features
+whose W is above a cut-off are called **different**.
+
+STAMP follows the reference implementation of ANCOM, ANCOM 2.1, from the
+group of the method's senior author (Lin and Peddada; the same rule is the
+``ancom()`` function of their R package ANCOMBC, Lin and Peddada 2020,
+*Nat Commun* 11:3514): a feature is different when its W is above a
+share of the other features, ``W > 0.7 × (n − 1)`` for *n* features by
+default. The share is the **Detection threshold**, 60%, 70%, 80% or 90% as
+in ANCOM 2.1 (its ``detected_0.6`` to ``detected_0.9``); a higher share
+calls fewer features different. ANCOM 2.1 reports all four and its authors
+recommend 70%, which is why it is STAMP's default.
+
+The fifth choice, **Empirical (scikit-bio)**, is the rule of scikit-bio's
+``ancom`` (and so of QIIME 2's ``composition ancom``): the cut-off is chosen
+from the distribution of W, at a gap between low and high values. STAMP
+follows it, except that the cut-off is never zero or negative: where the
+rule would choose such a cut (when the largest W is below a quarter of the
+features), which calls every feature different, STAMP takes the smallest
+positive cut the rule considers.
+
+STAMP's W, and the features called different with each threshold, are
+checked against scikit-bio and against the rule of ANCOM 2.1 and ANCOMBC
+(see ``tests/reference``). Changing the threshold only changes the cut-off,
+so it takes effect at once, without testing the log-ratios again.
 
 ANCOM gives no p-value for a feature, only "different" or "not different".
 It is conservative: features it calls different are reliable, but it may
 miss some real differences, especially with few samples.
 
-In the window, ANCOM has a table and a plot of its own, each with its test
-and significance level (see :ref:`ancom-analysis`); on the command line it is ``stamp-cli
-ancom``. It does not use the test, correction, filters, pairing or *Adjust
+In the window, ANCOM has a table and a plot of its own, each with its test,
+significance level and detection threshold (see :ref:`ancom-analysis`); on
+the command line it is ``stamp-cli ancom``. It does not use the test, correction, filters, pairing or *Adjust
 for* of the analysis.
 
 .. figure:: images/mg_ancom.png
@@ -1132,8 +1151,9 @@ for* of the analysis.
 
    ANCOM plot of the coal seam gas genera across the four sample types.
 
-**Example.** In the figure, 27 of 631 genera are called different (red).
-They sit above the dashed cut-off line and also have large effects on the
+**Example.** In the figure, 48 of 631 genera are called different (red):
+their W is above 70% of the other 630 genera, 441. They sit above the
+dashed cut-off line and also have large effects on the
 CLR scale (the x-axis). A typical ANCOM plot looks like this: most features
 have a low W, and a separate cloud of features stands out at the top.
 

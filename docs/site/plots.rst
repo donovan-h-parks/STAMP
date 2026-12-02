@@ -532,9 +532,10 @@ CLR scale. Features called different are coloured and sit above the dashed
 cut-off. See :ref:`the statistics page <ancom>` for how to read
 it, with an example.
 
-ANCOM is an analysis of its own: its test of the log-ratios and its
-significance level are in the *Log-ratio tests* group of *Configure
-plot*, after the figure size (and at the top of the ANCOM table, which
+ANCOM is an analysis of its own: its test of the log-ratios, their
+significance level and the detection threshold on W (70% of the other
+features by default, as in ANCOM 2.1) are in the *Log-ratio tests* group
+of *Configure plot*, after the figure size (and at the top of the ANCOM table, which
 always shows the same), and the test, correction and filters of the
 Feature statistics section do not apply to it. Choosing the plot runs it (the
 status bar shows its progress, with **Cancel**); the **ANCOM table** lists

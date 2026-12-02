@@ -6,7 +6,42 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-03). Configure plot regrouping committed (232b1fd) and pushed; Windows zip packaged from a clean worktree at 232b1fd.**
+**Idle (2026-12-03). COG import fix and ANCOM detection threshold committed.**
+Asked: "Fix COG import. Implement option (b) for the ANCOM situation.
+Document ANCOM and say it follows a reference implementation." Committed on
+rust-port; the code review "visible misbehaviour" fixes (worktree branch
+`claude/musing-volhard-b0a12b`) are to be merged onto this commit next:
+- ANCOM: `ancom::Detection` (0.6/0.7/0.8/0.9 × (n − 1) as ANCOM 2.1 and
+  ANCOMBC `ancom()`, default 0.7; or Empirical (scikit-bio) with the
+  floor). `AncomResult::with_detection` re-applies without re-running. GUI
+  row "Different when W is above:" (app.rs `ancom_settings`), session
+  re-applies on change; CLI `--detection`; assistant table text has the
+  summary line. Tests in ancom.rs, reference_python.rs, ui.rs, cli.rs.
+- COG: cog.rs leaf `COG0061: annotation` (levels COG classes / category
+  names / category codes / COGs), ` - #n` copies for assign-to-each,
+  joined names and class/"Multiple classes" for multi-code COGs;
+  `img_function_table(s)_to_spf`; `ProfilerFormat::ImgFunctions`
+  (`img-functions`). profile.rs: suffixed copy first no longer doubles
+  counts (v2 bug). Tests in cog.rs, import_examples.rs,
+  profiler_examples.rs, ui.rs, cli.rs, profile.rs.
+- Docs: statistics.rst, analyses.rst, plots.rst, command_line.rst,
+  input_files.rst, citing.rst, mg_ancom.png (48 of 631 now), CHANGES bugs
+  37-38 and behaviour 100-101, NEW_FEATURES, PROFILER_FORMATS.md,
+  tests/reference/README.md, examples/MouseGut-IMG-M/readme.txt.
+- Also fixed a v2 bug found on the way (CHANGES bug 38): a ` - #n` copy
+  met before the original doubled the feature and the sample total (742 of
+  4,284 CowRumen functions). The golden case s_cowrumen_function_chi2 now
+  checks the relationship (golden_profiles.rs) and runs its statistics on
+  v2's own counts from the reference table (golden_stats.rs, cli.rs).
+- The GUI summary is "k of n features differ (W of at least c)" (the rule
+  is in the drop-down beside it, which keeps the row on one line); the
+  assistant's text adds the rule (`ancom_summary_with_rule`).
+- gui_ancom.png regenerated (tier_four_plots, ancom_table screenshot).
+Checked: fmt, clippy (workspace), all 912 tests, Sphinx with -W. Every
+modified file in `git status` is part of this work; the two untracked
+assessment files are not to be committed.
+
+**Earlier (2026-12-03). Configure plot regrouping committed (232b1fd) and pushed; Windows zip packaged from a clean worktree at 232b1fd.**
 From `CONFIGURE_PLOT_ASSESSMENT.md` (untracked), approved by the user with
 the prevalence font named "Feature names". All plots regrouped in
 plot_config.rs (shared order in `SHARED_ORDER`, checked by

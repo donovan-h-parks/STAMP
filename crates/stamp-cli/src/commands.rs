@@ -1148,6 +1148,7 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
                         &sample_groups,
                         stamp_core::stats::multi_group::MultiGroupTest::Anova,
                         0.05,
+                        stamp_core::stats::ancom::Detection::default(),
                     )?;
                     ancom_figure(&profile.profile, &result, &names, plot)
                 } else {
@@ -1637,6 +1638,7 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
                         &sample_groups,
                         stamp_core::stats::multi_group::MultiGroupTest::Anova,
                         0.05,
+                        stamp_core::stats::ancom::Detection::default(),
                     )?;
                     ancom_figure(&profile.profile, &result, &profile.group_names, plot)
                 } else {
@@ -3142,6 +3144,7 @@ fn run_ancom(
     sample_groups: &[usize],
     test: stamp_core::stats::multi_group::MultiGroupTest,
     alpha: f64,
+    detection: stamp_core::stats::ancom::Detection,
 ) -> CliResult<stamp_core::stats::ancom::AncomResult> {
     if !(alpha > 0.0 && alpha < 1.0) {
         return Err("--alpha must lie between 0 and 1".to_string());
@@ -3150,11 +3153,17 @@ fn run_ancom(
     let samples: Vec<Vec<f64>> = (0..profile.sample_names.len())
         .map(|s| features.iter().map(|f| f.counts[s]).collect())
         .collect();
-    let mut run = stamp_core::stats::ancom::AncomRun::new(&samples, sample_groups, test, alpha)
-        .ok_or_else(|| {
-            "ANCOM needs two groups with samples, a group of more than one sample, and two features"
-                .to_string()
-        })?;
+    let mut run = stamp_core::stats::ancom::AncomRun::new(
+        &samples,
+        sample_groups,
+        test,
+        alpha,
+        detection,
+    )
+    .ok_or_else(|| {
+        "ANCOM needs two groups with samples, a group of more than one sample, and two features"
+            .to_string()
+    })?;
     let task = Task::start("ANCOM");
     match run.advance(&mut |done, total| {
         task.set("ANCOM: log ratios of feature", done, total);
@@ -3202,9 +3211,19 @@ fn ancom(args: AncomArgs) -> CliResult {
         .enumerate()
         .flat_map(|(group, members)| std::iter::repeat_n(group, members.len()))
         .collect();
-    let result = run_ancom(&profile.profile, &sample_groups, test, args.alpha)?;
+    let result = run_ancom(
+        &profile.profile,
+        &sample_groups,
+        test,
+        args.alpha,
+        args.detection.into(),
+    )?;
+    let rule = match result.detection.share() {
+        Some(share) => format!("W above {share} of the other features"),
+        None => "scikit-bio's empirical cut-off on W".to_string(),
+    };
     eprintln!(
-        "ANCOM: {} of {} features differ between the groups.",
+        "ANCOM: {} of {} features differ between the groups ({rule}).",
         result.rejected(),
         result.rows.len()
     );
@@ -3389,7 +3408,8 @@ fn convert(format: ConvertFormat) -> CliResult {
                             .map_or("a file", |f| f.name);
                         return Err(format!(
                             "{other} is not a profile written by SingleM, Sandpiper, mOTUs, \
-                             MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2"
+                             MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2, or an IMG/M \
+                             function table"
                         ));
                     }
                 },

@@ -4878,8 +4878,8 @@ impl StampApp {
                 let directory = item(icons::FOLDER_OPEN, "Load profile directory...", None);
                 let directory = ui.add(directory).on_hover_text(
                     "Load a directory of profiles written by SingleM, Sandpiper, mOTUs, \
-                     MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2, such as one per sample. Other \
-                     files in it are skipped.",
+                     MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2, or function tables exported \
+                     from IMG/M, such as one per sample. Other files in it are skipped.",
                 );
                 if directory.clicked() {
                     self.platform.request(Request::OpenProfileDirectory, &ctx);
@@ -5616,7 +5616,9 @@ impl StampApp {
             "The level of each of those tests, after the Holm-Bonferroni correction of each \
              feature's tests",
         );
-        let pending = egui::Id::unique("ancom-level");
+        // One for each place the settings are shown: the other copy, not
+        // being dragged, would otherwise take the value at every step.
+        let pending = egui::Id::unique(("ancom-level", place));
         let mut level = ui
             .data(|d| d.get_temp::<f64>(pending))
             .unwrap_or(settings.alpha);
@@ -5631,6 +5633,28 @@ impl StampApp {
             ui.data_mut(|d| d.remove::<f64>(pending));
             settings.alpha = level;
         }
+        if grid {
+            ui.end_row();
+        }
+        label(
+            ui,
+            "Different when W is above:",
+            "A feature is called different when its W, the number of other features whose \
+             log-ratio with it differs, is above this share of the other features, as in \
+             ANCOM 2.1 and the ANCOMBC package (whose usual choice is 70%). The empirical \
+             cut-off is scikit-bio's, which QIIME 2 uses. Changing it does not test the \
+             log-ratios again",
+        );
+        let detections = named(
+            &stamp_core::stats::ancom::Detection::ALL,
+            stamp_core::stats::ancom::Detection::name,
+        );
+        choose(
+            ui,
+            &format!("ancom-detection-{place}"),
+            &mut settings.detection,
+            &detections,
+        );
         if grid {
             ui.end_row();
         }
@@ -8005,16 +8029,32 @@ impl StampApp {
     }
 }
 
-/// How many features ANCOM calls different.
+/// How many features ANCOM calls different, with the cut-off on W. The
+/// rule it comes from is shown beside it, in the settings.
 pub(crate) fn ancom_summary_line(result: &stamp_core::stats::ancom::AncomResult) -> String {
     let features = result.rows.len();
     match result.cutoff {
+        // The empirical cut-off need not be a whole number.
         Some(cutoff) => format!(
-            "{} of {features} features differ (W of at least {cutoff:.0})",
-            result.rejected()
+            "{} of {features} features differ (W of at least {})",
+            result.rejected(),
+            cutoff.ceil()
         ),
         None => format!("None of the {features} features differs"),
     }
+}
+
+/// [`ancom_summary_line`] with the rule the cut-off comes from, for text
+/// read without the settings beside it.
+pub(crate) fn ancom_summary_with_rule(result: &stamp_core::stats::ancom::AncomResult) -> String {
+    let rule = match result.detection.share() {
+        Some(share) => format!(
+            "W above {:.0}% of the other features, as in ANCOM 2.1",
+            share * 100.0
+        ),
+        None => "scikit-bio's empirical cut-off on W".to_string(),
+    };
+    format!("{} ({rule})", ancom_summary_line(result))
 }
 
 /// Whether a feature's name contains the text of a search box, whatever
@@ -8306,8 +8346,8 @@ fn profile_text(files: &[OpenedFile]) -> Option<ProfileText> {
         Some(file) => Some(Ok((file.name.clone(), texts[0].clone(), None))),
         None => Some(Err(
             "Several files can be loaded together only if they are profiles written by \
-             SingleM, Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2. Choose a single \
-             file for other formats."
+             SingleM, Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2, or \
+             function tables exported from IMG/M. Choose a single file for other formats."
                 .to_string(),
         )),
     }

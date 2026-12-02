@@ -8,8 +8,8 @@ own source and documentation (November 2026; the research read mOTUs 2.6,
 SingleM at commit 08a4d1b, HUMAnN 2.8.2, 3.0, 3.9 and 4.0.0a2, and PICRUSt2
 2.6.4), and how
 STAMP turns it into a profile. All readers are reached through `import::profiler::ProfilerFormat`,
-which recognises a file from its first 64 KiB, and they all build the profile
-with `import::lineage::Lineages`.
+which recognises a file from its first 64 KiB, and all but the IMG/M reader
+build the profile with `import::lineage::Lineages`.
 
 ## Common rules
 
@@ -314,6 +314,28 @@ Profiles:
 * **Descriptions** become part of the name: `<id>: <description>`.
 * Values are predicted counts with fractions, kept to six significant
   digits.
+
+## IMG/M function tables (`cog.rs`)
+
+Not a profiler, but loaded the same way (`ProfilerFormat::ImgFunctions`,
+key `img-functions`). IMG/M exports a function profile of genomes or
+metagenomes as a table with the headings `Func_id`, `Func_name` and one
+count column per genome or metagenome; it is recognised by the first two
+headings.
+
+* **COGs** (every identifier starts with `COG`): the COG classes and
+  categories are added from `data/cog_codes.tsv` and `data/cog_functions.txt`,
+  as STAMP v2's *Append COG categories* did, with the multi-category COGs as
+  categories of their own (`MultiCodeTreatment::AsFeature`; joined category
+  names, the shared class or `Multiple classes`). Levels: *COG classes*,
+  *COG category names*, *COG category codes*, *COGs*; a COG is named
+  `COG0061: Predicted sugar kinase`. v2 put the annotation and the
+  identifier on levels of their own, which is not a hierarchy, since COGs
+  share annotations (CHANGES bug 37). An unknown COG is an error.
+* **Other functions**: one level, *Functions*, of `id: name`.
+* **Several files** are combined by row (the hierarchy above the counts),
+  a missing value being 0; COG tables and other tables cannot be mixed, and
+  a sample may be in only one file.
 
 ## Supported versions
 

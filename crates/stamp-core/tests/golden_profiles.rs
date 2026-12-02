@@ -9,7 +9,9 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 use stamp_core::profile::percent;
-use stamp_core::{Metadata, Profile, ProfileTree, SecondGroup, Unclassified, ALL_OTHER_SAMPLES};
+use stamp_core::{
+    Metadata, Profile, ProfileTree, SampleProfile, SecondGroup, Unclassified, ALL_OTHER_SAMPLES,
+};
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -130,6 +132,52 @@ fn check_sample_triples(case: &Case, profile: &Profile, table: &Table, first_col
     }
 }
 
+/// The case whose reference table has features STAMP v2 counted twice (bug
+/// 38 in docs/CHANGES_FROM_PYTHON.md). The CowRumen profile, made by v2's
+/// MG-RAST importer, has a function under several subsystems, its second and
+/// later copies named ` - #n`; against the entire sample only one copy is
+/// meant to count. Where a suffixed copy came first in the hierarchy, v2
+/// added the unsuffixed one to it, doubling the feature and the sample total.
+const V2_DOUBLED_CASE: &str = "s_cowrumen_function_chi2";
+
+/// Each of v2's counts is STAMP's or twice it (the copies of a function carry
+/// the same counts), some are doubled, and v2's sample total is STAMP's plus
+/// exactly the doubled counts.
+fn check_v2_doubled(case: &Case, profile: &SampleProfile, table: &Table) {
+    let k = case.key_columns;
+    let mut extra = [0.0, 0.0];
+    let mut doubled = 0;
+    let mut parents = [0.0, 0.0];
+    for feature in profile.profile.features() {
+        let row = &table.rows[&feature.hierarchy];
+        let counts = profile.counts(feature);
+        parents = [counts.parent_seq1, counts.parent_seq2];
+        let ours = [counts.seq1, counts.seq2];
+        let v2: [f64; 2] = [row[k].parse().unwrap(), row[k + 1].parse().unwrap()];
+        let twice = v2[0] == 2.0 * ours[0] && v2[1] == 2.0 * ours[1] && ours != [0.0, 0.0];
+        assert!(
+            v2 == ours || twice,
+            "{}: {:?}: v2 {v2:?}, STAMP {ours:?}",
+            case.id,
+            feature.hierarchy
+        );
+        if twice {
+            doubled += 1;
+            extra[0] += ours[0];
+            extra[1] += ours[1];
+        }
+    }
+    assert!(doubled > 0, "{}: nothing doubled", case.id);
+    let any = table.rows.values().next().unwrap();
+    let v2_parents: [f64; 2] = [any[k + 2].parse().unwrap(), any[k + 3].parse().unwrap()];
+    assert_eq!(
+        v2_parents,
+        [parents[0] + extra[0], parents[1] + extra[1]],
+        "{}",
+        case.id
+    );
+}
+
 #[test]
 fn two_sample_profiles_match_python() {
     let mut checked = 0;
@@ -153,6 +201,11 @@ fn two_sample_profiles_match_python() {
         );
 
         let k = case.key_columns;
+        if case.id == V2_DOUBLED_CASE {
+            check_v2_doubled(case, &profile, &table);
+            checked += 1;
+            continue;
+        }
         for feature in profile.profile.features() {
             let row = table
                 .rows
@@ -269,6 +322,10 @@ fn multi_group_profiles_match_python() {
     assert!(checked >= 16, "only {checked} multiple-group cases checked");
 }
 
+/// Read as STAMP profiles, these examples are rejected as STAMP v2 rejected
+/// them. (The MouseGut file is an IMG/M function table, which STAMP v3
+/// recognises and loads as one: see `mouse_gut_cog_table_loads` in
+/// `import_examples.rs`.)
 #[test]
 fn rejected_example_profiles_give_the_same_messages() {
     let manifest = manifest();

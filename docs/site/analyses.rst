@@ -378,9 +378,9 @@ features differ between the groups, by the ratios between features rather
 than their proportions (see :ref:`ancom`). It is an analysis of its own:
 it has its own test, gives each feature a count (W) and a verdict rather
 than a p-value, and so the test, correction and filters of the Feature statistics
-section do not apply to it, nor do pairing and *Adjust for*. Its two
+section do not apply to it, nor do pairing and *Adjust for*. Its three
 settings are beside its results: at the top of the **ANCOM table**, and in
-*Configure plot* for the ANCOM plot. They are one pair of settings, so the
+*Configure plot* for the ANCOM plot. They are one set of settings, so the
 two places always show the same.
 
 Test of log-ratios
@@ -391,17 +391,26 @@ Significance level
    The level of each of those tests, after the Holm-Bonferroni correction
    of each feature's tests (0.05 by default).
 
+Different when W is above
+   The detection threshold: the share of the other features (60%, 70%,
+   80% or 90%) that a feature's W must exceed for it to be called
+   different, as in ANCOM 2.1, the method's reference implementation; 70%
+   by default, as its authors recommend. **Empirical (scikit-bio)** chooses
+   the cut-off from the values of W instead, as scikit-bio and QIIME 2 do
+   (see :ref:`ancom`). A change of threshold applies at once to the result
+   already computed.
+
 ANCOM tests every pair of features, which is quick for hundreds of
 features and slow for thousands, so it runs only while its results are
 looked at: while the ANCOM plot is the plot shown, or the ANCOM table is
 the tab in front. It then runs again whenever something that changes its
 result does: the profile level, the samples or groups compared, or one of
-its two settings (the significance level is taken when its box is let go,
-not at every step of a drag). While neither is shown nothing is computed;
+its test or significance level (the significance level is taken when its
+box is let go, not at every step of a drag). While neither is shown nothing is computed;
 a change made meanwhile is taken up when the plot or table is next shown.
 The status bar shows *ANCOM:* with its progress and a **Cancel** button;
 once cancelled, **Run again** beside the settings starts it again. The
-table says how many features are called different.
+table says how many features are called different, with the cut-off on W.
 
 **ANCOM table** (**View > ANCOM table**, Ctrl+Shift+A)
 lists every feature along the bottom of the window, most different first,

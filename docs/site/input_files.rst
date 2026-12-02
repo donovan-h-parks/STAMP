@@ -185,6 +185,11 @@ them.
        the contributions of each sequence (``--stratified``, long or
        ``--wide_table``), and the same with ``add_descriptions.py``'s
        descriptions. See :ref:`picrust2-tables`.
+   * - IMG/M function table
+     - A table exported from IMG/M with the columns ``Func_id`` and
+       ``Func_name`` and one column per genome or metagenome: COGs (to which
+       the COG categories are added), Pfam, KO, EC or TIGRFAM. See
+       :ref:`img-tables`.
 
 Profilers usually write one file per sample. Choose the files of all
 samples together in the file dialog (they must come from one tool), or load
@@ -242,6 +247,10 @@ given in the example files' README (below).
        ``path_abun_contrib``, ``path_abun_strat`` and
        ``path_abun_unstrat_per_seq`` (``--per_sequence_contrib``);
        ``add_descriptions.py`` output
+   * - IMG/M
+     - function profile export
+     - COG tables (with the COG categories added), and tables of Pfam,
+       KO, EC, TIGRFAM or other functions (see :ref:`img-tables`)
 
 Not read: PICRUSt (version 1), whose tables are BIOM files (load them as
 BIOM tables), KrakenUniq reports, KrakenTools ``combine_kreports.py`` tables,
@@ -274,7 +283,7 @@ a directory that holds several (see :ref:`cli-convert` for the names).
 
 The command line also converts files to STAMP profiles (see
 :ref:`cli-convert`): the outputs of the profilers above, BIOM tables,
-mothur files, and **IMG/M COG** profiles, to which COG categories are added.
+and mothur files.
 
 .. _profiler-rules:
 
@@ -464,6 +473,36 @@ tree of reference genomes, and weighted by the sequence's abundance.
 * ``pathways_out`` made with ``--per_sequence_contrib`` holds two pathway
   abundance tables of the same samples; load the one you want as a file
   rather than the directory.
+
+.. _img-tables:
+
+IMG/M function tables
+^^^^^^^^^^^^^^^^^^^^^
+
+A function table exported from IMG/M (a "function profile" of genomes or
+metagenomes) has the headings ``Func_id`` and ``Func_name``, then one column
+of counts per genome or metagenome. STAMP recognises it by those headings
+and loads it as it is, like a profiler's output: one file, several together
+(each with its own samples), or a directory.
+
+* **COGs**: when every identifier is a COG, the COG functional categories
+  are added above the COGs, giving four levels: *COG classes* (such as
+  *Metabolism*), *COG category names*, *COG category codes* and *COGs*. A
+  COG is named by its identifier and annotation, ``COG0061: Predicted
+  sugar kinase``, since many COGs share an annotation.
+* A COG in **several categories** (106 of the 1,597 COGs of the MouseGut
+  example, code ``EH`` say) is a category of its own: its category name is
+  the names of its categories joined with "; ", and its class is theirs,
+  or *Multiple classes* when they belong to different classes. ``stamp-cli
+  convert cog --assign-to-each-code`` instead gives such a COG to each of
+  its categories (see :ref:`cli-convert`).
+* **Other functions** (Pfam, KO, EC, TIGRFAM): one level, *Functions*, each
+  feature named ``<id>: <name>``.
+* An identifier the COG tables do not know is an error, naming it.
+
+STAMP v2 could not load these tables, nor the profiles its *Append COG
+categories* wrote from them, because COGs that share an annotation broke
+the hierarchy.
 
 Example data
 ------------
