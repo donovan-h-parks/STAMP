@@ -71,6 +71,17 @@ what is drawn, the colours, the legend, the font sizes, and last the other
 options. A setting has the same name, and means the same, on every plot
 that has it:
 
+* **Fit to window**, beside each length under *Figure size*, sets that
+  length so the plot just fits the plot area at the current zoom, with a
+  margin of 2% of the area at each side: across for *Width*, *Column
+  width* and *Cell width*, down for *Height*, *Row height* and *Cell
+  height*, and whichever way is tighter for the square cells of *Cell
+  size*. Where the figure does not grow in proportion to the setting (a
+  row height, or a plot with labels of a fixed size), the setting is
+  adjusted again over the next few redraws until the plot fits. Resize the
+  window or change the zoom, and press it again to fit the new area. A
+  length can be too small or too large to fit: two columns of a heatmap of
+  groups, for example, may not reach across even at the widest cells.
 * **Show horizontal grid lines** and **Show vertical grid lines**, under
   Other options, both on by default in the window: pale lines across the
   plot at the numbered ticks of its vertical axis, and up it at those of
@@ -1062,12 +1073,6 @@ they are kept as features or pooled. With "Remove unclassified features"
 there is nothing unclassified to draw. *Other* is mid grey and
 *Unclassified* light grey; the colour of *Unclassified* can be changed in
 **Settings > Preferences**.
-
-**Fit to window**, beside *Width* and beside *Height* under *Figure size*,
-sets that size so the plot just fits the plot area across (or down) at the
-current zoom, with a small margin (2.5% of the area) at each side. Resize
-the window or change the zoom first, then press it again to fit the new
-area.
 
 .. figure:: images/mg_composition.png
    :width: 100%

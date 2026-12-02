@@ -6,16 +6,23 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**In progress (2026-12-03): "Fit to window" prototype on the composition
-bar plot (committed as 556f71f, pushed).** Done: `plot_config::Fit` (room and figure size
-in figure points, `FIT_MARGIN` 0.025), `Rows::size_fit`/`inches_fit` (a
-"Fit to window" button beside Width and Height; disabled until a plot is
-drawn), used only by `PlotKind::Composition`; `Context::fit` from
-`StampApp::plot_fit` (`plot_room` recorded in `plot_panel`; none while a
-plot job runs or for a message figure); `Renderer::text_rects` in
-`headless.rs`; GUI test `fit_to_window_sizes_the_composition_plot`;
-NEW_FEATURES and plots.rst. Left: the user's verdict, then roll out to the
-other plots (each "Figure size" group uses `rows.size`/`rows.inches`).
+**Idle (2026-12-03).** Latest work NOT committed: **"Fit to window" on
+every plot**, DONE and checked (fmt, clippy, every test suite, Sphinx).
+Part of it (app.rs `figures_shown`/`Fit::generation`, an early
+plot_config.rs and tests/ui.rs) went into 9340e15 by mistake from another
+session; the next commit completes it on top (do not rewrite 9340e15).
+`FIT_MARGIN` 0.02; `Rows::fitted`/`fitted_if` with `FitAxis`
+(Across/Down/Both) replace `inches` for every length in a Figure size
+group (Width, Height, Row height, Column width, Cell width/height/size);
+a fit is refined over redraws (`FitInProgress` in egui temp data,
+secant method, up to `FIT_STEPS` 6) using `Fit::generation` =
+`StampApp::figures_shown` (counts cache hits too). Ordination's
+fixed-scale tick box is drawn above its grid (`Dialog::group_ticked`).
+`Renderer::text_rects` in headless.rs; GUI tests
+`fit_to_window_sizes_the_composition_plot` and
+`fit_to_window_on_every_plot` (every mode and plot; buttons inside the
+panel; 96% across or down). Guide: plots.rst "Settings the plots
+share"; NEW_FEATURES.
 
 - **Composition palettes reordered; Spectral added** (committed as
   556f71f, pushed):

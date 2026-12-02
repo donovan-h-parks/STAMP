@@ -651,14 +651,22 @@ Add an entry here whenever a feature is added that v2 did not have.
 
 ## Plots
 
-- **Fit to window** (prototype on the composition bar plot, 2026-12-03):
-  a "Fit to window" button beside Width and beside Height in Configure
-  plot's Figure size group sets that size so the plot, at the current
-  zoom, just fits the plot area across (or down), leaving 2.5% of the area
-  empty at each side. The figure is scaled in proportion to the size it
-  is drawn at, rounded to a hundredth of an inch and kept within 2 to 40
-  inches. `plot_config::Fit`, `Rows::size_fit`; the app records the room
-  for the plot each frame (`plot_room`).
+- **Fit to window** (2026-12-03): a "Fit to window" button beside each
+  length in Configure plot's Figure size group, on every plot, sets that
+  length so the plot, at the current zoom, just fits the plot area,
+  leaving 2% of the area empty at each side: across for Width, Column
+  width and Cell width, down for Height, Row height and Cell height, and
+  whichever is tighter for a square Cell size. The first step scales the
+  setting in proportion; where the figure does not follow it in
+  proportion (row heights, fixed labels), the setting is refined by the
+  secant method over up to six redraws. Lengths are rounded to a
+  hundredth of an inch (a thousandth for rows and cells) and kept within
+  their ranges. `plot_config::Fit`, `FitAxis`, `Rows::fitted`; the app
+  records the room for the plot each frame (`plot_room`) and counts the
+  figures shown (`figures_shown`). The ordination plot's "Fixed pixels per
+  unit distance (recommended)" tick box is now above the grid of its
+  group (`Dialog::group_ticked`), so its long label no longer pushes the
+  buttons out of view.
 - **The same settings on every plot, and many more of them** (2026-12-02).
   Settings that some plots had and similar plots lacked are now on all of
   them, under one name each:

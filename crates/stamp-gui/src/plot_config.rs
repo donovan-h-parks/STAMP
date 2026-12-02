@@ -174,7 +174,14 @@ impl Rows<'_> {
                 true
             };
             if let (true, Some(excess), Some(fit)) = (button.clicked(), excess, fit) {
-                changed |= step(ui, value, *value / excess, (*value, excess), fit.generation, 1);
+                changed |= step(
+                    ui,
+                    value,
+                    *value / excess,
+                    (*value, excess),
+                    fit.generation,
+                    1,
+                );
             } else if let Some(progress) = ui.data(|d| d.get_temp::<FitInProgress>(id)) {
                 // A later step, once the figure is drawn from the last one.
                 let redrawn = fit.filter(|f| f.generation > progress.generation);
@@ -186,8 +193,7 @@ impl Rows<'_> {
                     } else {
                         let next = next_length(progress.before, (*value, excess));
                         let from = (*value, excess);
-                        changed |=
-                            step(ui, value, next, from, fit.generation, progress.steps + 1);
+                        changed |= step(ui, value, next, from, fit.generation, progress.steps + 1);
                     }
                 }
             }
@@ -684,6 +690,40 @@ struct Dialog<'a> {
 }
 
 impl Dialog<'_> {
+    /// A group whose first row is a tick box above the grid of the other
+    /// rows, rather than in it, so that a long label does not widen the
+    /// grid's first column and push the controls beside it out of view.
+    /// `add` is told whether the box is ticked.
+    fn group_ticked(
+        &mut self,
+        title: &str,
+        label: &str,
+        value: &mut bool,
+        add: impl FnOnce(&mut Rows, bool),
+    ) {
+        self.titles.push(title.to_string());
+        let changed = &mut self.changed;
+        let fit = self.fit;
+        titled_group(self.ui, title, |ui| {
+            *changed |= ui.checkbox(value, label).changed();
+            let ticked = *value;
+            egui::Grid::new(format!("plot-config-{title}"))
+                .num_columns(2)
+                .spacing([12.0, 6.0])
+                .show(ui, |ui| {
+                    let mut rows = Rows {
+                        ui,
+                        changed: false,
+                        salt: title,
+                        disabled: false,
+                        fit,
+                    };
+                    add(&mut rows, ticked);
+                    *changed |= rows.changed;
+                });
+        });
+    }
+
     fn grid(&mut self, ui_id: &str, framed: bool, add: impl FnOnce(&mut Rows)) {
         let changed = &mut self.changed;
         let contents = |ui: &mut egui::Ui| {
@@ -758,15 +798,12 @@ impl Dialog<'_> {
         };
         let panels = method != OrdinationMethod::Nmds;
         let constrained = method.constrained().is_some();
-        self.group("Figure size", |rows| {
-            rows.check(
-                "Fixed pixels per unit distance (recommended)",
-                &mut o.fixed_scale,
-            );
-            rows.fitted("Width:", &mut o.width, 2.0..=40.0, FitAxis::Across);
+        let fixed = "Fixed pixels per unit distance (recommended)";
+        let (width, height) = (&mut o.width, &mut o.height);
+        self.group_ticked("Figure size", fixed, &mut o.fixed_scale, |rows, fixed| {
+            rows.fitted("Width:", width, 2.0..=40.0, FitAxis::Across);
             // The height follows from the width while the scale is fixed.
-            let height = &mut o.height;
-            rows.fitted_if(!o.fixed_scale, "Height:", height, 2.0..=40.0, FitAxis::Down);
+            rows.fitted_if(!fixed, "Height:", height, 2.0..=40.0, FitAxis::Down);
         });
         method_groups(self);
         self.group("Plots to show", |rows| {
@@ -2376,8 +2413,20 @@ fn show_groups(
             dialog.group("Figure size", |rows| {
                 rows.check("Fit the figure to its cells", &mut o.fit_to_cells);
                 let cells = o.fit_to_cells;
-                rows.fitted_if(cells, "Cell width:", &mut o.cell_width, 0.02..=2.0, FitAxis::Across);
-                rows.fitted_if(cells, "Cell height:", &mut o.cell_height, 0.02..=2.0, FitAxis::Down);
+                rows.fitted_if(
+                    cells,
+                    "Cell width:",
+                    &mut o.cell_width,
+                    0.02..=2.0,
+                    FitAxis::Across,
+                );
+                rows.fitted_if(
+                    cells,
+                    "Cell height:",
+                    &mut o.cell_height,
+                    0.02..=2.0,
+                    FitAxis::Down,
+                );
                 rows.fitted_if(!cells, "Width:", &mut o.width, 2.0..=40.0, FitAxis::Across);
                 rows.fitted_if(!cells, "Height:", &mut o.height, 2.0..=40.0, FitAxis::Down);
             });
@@ -2516,7 +2565,13 @@ fn show_groups(
             dialog.group("Figure size", |rows| {
                 rows.check("Fit the figure to its cells", &mut o.fit_to_cells);
                 let cells = o.fit_to_cells;
-                rows.fitted_if(cells, "Cell size:", &mut o.cell_size, 0.02..=2.0, FitAxis::Both);
+                rows.fitted_if(
+                    cells,
+                    "Cell size:",
+                    &mut o.cell_size,
+                    0.02..=2.0,
+                    FitAxis::Both,
+                );
                 rows.fitted_if(!cells, "Width:", &mut o.width, 2.0..=40.0, FitAxis::Across);
                 rows.fitted_if(!cells, "Height:", &mut o.height, 2.0..=40.0, FitAxis::Down);
             });
@@ -2668,8 +2723,20 @@ fn show_groups(
             dialog.group("Figure size", |rows| {
                 rows.check("Fit the figure to its cells", &mut o.fit_to_cells);
                 let cells = o.fit_to_cells;
-                rows.fitted_if(cells, "Cell width:", &mut o.cell_width, 0.02..=2.0, FitAxis::Across);
-                rows.fitted_if(cells, "Cell height:", &mut o.cell_height, 0.02..=2.0, FitAxis::Down);
+                rows.fitted_if(
+                    cells,
+                    "Cell width:",
+                    &mut o.cell_width,
+                    0.02..=2.0,
+                    FitAxis::Across,
+                );
+                rows.fitted_if(
+                    cells,
+                    "Cell height:",
+                    &mut o.cell_height,
+                    0.02..=2.0,
+                    FitAxis::Down,
+                );
                 rows.fitted_if(!cells, "Width:", &mut o.width, 2.0..=40.0, FitAxis::Across);
                 rows.fitted_if(!cells, "Height:", &mut o.height, 2.0..=40.0, FitAxis::Down);
             });

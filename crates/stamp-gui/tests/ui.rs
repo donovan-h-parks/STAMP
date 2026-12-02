@@ -7295,17 +7295,33 @@ fn fit_to_window_on_every_plot() {
                 continue;
             }
             assert!(count > 0, "{mode:?} {kind:?} has no Fit to window");
+            // Every button in full view, not pushed past the panel's edge.
+            let panel = frame_rect(&harness, stamp_gui::layout::Frame::ConfigurePlot);
+            for button in harness.renderer.text_rects("Fit to window") {
+                assert!(
+                    panel.contains_rect(button),
+                    "{mode:?} {kind:?}: {button:?} is outside {panel:?}"
+                );
+            }
             let mut any = false;
             for index in 0..count {
                 let before = harness.app.plot_settings().clone();
                 let button = harness.renderer.text_rects("Fit to window")[index];
                 click_and_refine(&mut harness, button.center());
-                if format!("{:?}", harness.app.plot_settings()) == format!("{before:?}") {
+                let (across, down) = plot_shares(&harness);
+                let fits = |share: f32| (share - 0.96).abs() < 0.01;
+                if kind == PlotKind::GroupHeatmap && mode == Mode::TwoGroups && index == 0 {
+                    // Two columns at the widest cells allowed are narrower
+                    // than the plot area: the width stops at its limit.
+                    assert_eq!(harness.app.plot_settings().group_heatmap.cell_width, 2.0);
+                    continue;
+                }
+                let unchanged =
+                    format!("{:?}", harness.app.plot_settings()) == format!("{before:?}");
+                if unchanged && !fits(across) && !fits(down) {
                     // A button switched off (the setting does not apply).
                     continue;
                 }
-                let (across, down) = plot_shares(&harness);
-                let fits = |share: f32| (share - 0.96).abs() < 0.01;
                 assert!(
                     fits(across) || fits(down),
                     "{mode:?} {kind:?} button {index}: {across} across, {down} down"
