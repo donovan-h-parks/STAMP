@@ -7,7 +7,7 @@ meaningful step, and when it finishes.
 ## Status
 
 **In progress (2026-12-03): "Fit to window" prototype on the composition
-bar plot (committed, not pushed).** Done: `plot_config::Fit` (room and figure size
+bar plot (committed as 556f71f, pushed).** Done: `plot_config::Fit` (room and figure size
 in figure points, `FIT_MARGIN` 0.025), `Rows::size_fit`/`inches_fit` (a
 "Fit to window" button beside Width and Height; disabled until a plot is
 drawn), used only by `PlotKind::Composition`; `Context::fit` from
@@ -17,8 +17,8 @@ plot job runs or for a message figure); `Renderer::text_rects` in
 NEW_FEATURES and plots.rst. Left: the user's verdict, then roll out to the
 other plots (each "Figure size" group uses `rows.size`/`rows.inches`).
 
-- **Composition palettes reordered; Spectral added** (committed, not
-  pushed):
+- **Composition palettes reordered; Spectral added** (committed as
+  556f71f, pushed):
   `composition::Palette::ALL` is Standard, Classic, Classic muted, Paired,
   Pastel, Vivid, Colour-blind safe, Viridis, Spectral; Spectral steps
   along ColorBrewer's 11-class Spectral (red to blue) via the new

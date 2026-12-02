@@ -1340,6 +1340,9 @@ pub struct StampApp {
     pair_partner: Option<String>,
     /// Number of plots drawn, as opposed to taken from the cache.
     figures_built: usize,
+    /// Counts the figures shown, built or taken from the cache, so that
+    /// "Fit to window" knows when the plot has been redrawn.
+    figures_shown: usize,
     /// The slow part of the current plot, while it is computed, and when
     /// that started (in the time of the user interface, once known).
     plot_job: Option<(plots::RunningPlot, Option<f64>)>,
@@ -1787,6 +1790,7 @@ impl StampApp {
             figure_cache: Vec::new(),
             pair_partner: None,
             figures_built: 0,
+            figures_shown: 0,
             plot_job: None,
             stale_figure: None,
             cancelled_plot: None,
@@ -4271,6 +4275,7 @@ impl StampApp {
         (drawn && !message).then(|| plot_config::Fit {
             room: (f64::from(room.x) / zoom, f64::from(room.y) / zoom),
             figure: (figure.width, figure.height),
+            generation: self.figures_shown,
         })
     }
 
@@ -4315,6 +4320,7 @@ impl StampApp {
         );
         if let Some(index) = self.figure_cache.iter().position(|(k, _, _)| *k == key) {
             let (key, figure, partner) = self.figure_cache.remove(index);
+            self.figures_shown += 1;
             self.figure = figure.clone();
             self.pair_partner = partner.clone();
             self.figure_cache.push((key, figure, partner));
@@ -4325,6 +4331,7 @@ impl StampApp {
             let figure = plots::build(&self.session, self.mode, kind, &self.plot_settings);
             self.pair_partner = plots::take_pair_partner();
             self.figures_built += 1;
+            self.figures_shown += 1;
             match self.session.ordinations.take_request() {
                 // The plot needs something slow computed first: in a job,
                 // showing the plot before greyed out with the progress.

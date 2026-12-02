@@ -7225,37 +7225,96 @@ fn fit_to_window_sizes_the_composition_plot() {
     harness.app.show_plot_config(true);
     harness.settle();
     let before = harness.app.plot_settings().composition.clone();
-    // The plot as drawn, and the area it is centred in.
-    let placement = |harness: &Harness| harness.app.plot_placement.expect("the plot was drawn");
     let buttons = harness.renderer.text_rects("Fit to window");
     assert_eq!(buttons.len(), 2, "one beside Width, one beside Height");
 
-    // Across: the plot takes 95% of the width of the plot area.
-    let app = &mut harness.app;
-    harness
-        .renderer
-        .click(buttons[0].center(), |ui| app.draw(ui));
-    harness.settle();
+    // Across: the plot takes 96% of the width of the plot area.
+    click_and_refine(&mut harness, buttons[0].center());
     let after = harness.app.plot_settings().composition.clone();
     assert_ne!(after.width, before.width);
     assert_eq!(after.height, before.height);
-    let (plot, area) = placement(&harness);
-    let share = plot.width() / area.width();
-    assert!((share - 0.95).abs() < 0.005, "{share}");
+    let (across, _) = plot_shares(&harness);
+    assert!((across - 0.96).abs() < 0.005, "{across}");
     harness.screenshot("fit_to_window_across");
 
-    // Down: 95% of the height, the width left as it was.
+    // Down: 96% of the height, the width left as it was.
     let buttons = harness.renderer.text_rects("Fit to window");
-    let app = &mut harness.app;
-    harness
-        .renderer
-        .click(buttons[1].center(), |ui| app.draw(ui));
-    harness.settle();
+    click_and_refine(&mut harness, buttons[1].center());
     let fitted = harness.app.plot_settings().composition.clone();
     assert_eq!(fitted.width, after.width);
     assert_ne!(fitted.height, after.height);
-    let (plot, area) = placement(&harness);
-    let share = plot.height() / area.height();
-    assert!((share - 0.95).abs() < 0.005, "{share}");
+    let (_, down) = plot_shares(&harness);
+    assert!((down - 0.96).abs() < 0.005, "{down}");
     harness.screenshot("fit_to_window_down");
+}
+
+/// The share of the plot area the plot takes across and down.
+fn plot_shares(harness: &Harness) -> (f32, f32) {
+    let (plot, area) = harness.app.plot_placement.expect("the plot was drawn");
+    (plot.width() / area.width(), plot.height() / area.height())
+}
+
+/// Click a "Fit to window" button, then let the plot be redrawn as often as
+/// the fit takes to settle.
+fn click_and_refine(harness: &mut Harness, at: egui::Pos2) {
+    let app = &mut harness.app;
+    harness.renderer.click(at, |ui| app.draw(ui));
+    for _ in 0..8 {
+        harness.settle();
+    }
+}
+
+/// Every "Fit to window" button of every plot leaves the plot filling 96%
+/// of the plot area across or down (or both, for a square cell size).
+#[test]
+fn fit_to_window_on_every_plot() {
+    let mut harness = coal_with_pairs_and_depths();
+    let mut fitted = Vec::new();
+    for mode in [
+        Mode::TwoSamples,
+        Mode::TwoGroups,
+        Mode::MultipleGroups,
+        Mode::Correlation,
+    ] {
+        harness.app.set_mode(mode);
+        harness.settle();
+        for &kind in PlotKind::available(mode) {
+            harness.app.set_plot_kind(kind);
+            harness.settle();
+            harness.app.show_plot_config(true);
+            harness.settle();
+            let count = harness.renderer.text_rects("Fit to window").len();
+            let message = harness
+                .app
+                .figure()
+                .shapes
+                .iter()
+                .all(|s| matches!(s, stamp_plot::Shape::Text { .. }));
+            if message {
+                // Nothing to fit: the plot is a message.
+                continue;
+            }
+            assert!(count > 0, "{mode:?} {kind:?} has no Fit to window");
+            let mut any = false;
+            for index in 0..count {
+                let before = harness.app.plot_settings().clone();
+                let button = harness.renderer.text_rects("Fit to window")[index];
+                click_and_refine(&mut harness, button.center());
+                if format!("{:?}", harness.app.plot_settings()) == format!("{before:?}") {
+                    // A button switched off (the setting does not apply).
+                    continue;
+                }
+                let (across, down) = plot_shares(&harness);
+                let fits = |share: f32| (share - 0.96).abs() < 0.01;
+                assert!(
+                    fits(across) || fits(down),
+                    "{mode:?} {kind:?} button {index}: {across} across, {down} down"
+                );
+                any = true;
+            }
+            assert!(any, "{mode:?} {kind:?}: no Fit to window button worked");
+            fitted.push(kind);
+        }
+    }
+    assert!(fitted.len() > 20, "{fitted:?}");
 }

@@ -71,6 +71,8 @@ struct Rows<'a> {
     salt: &'a str,
     /// Controls added while this is set are switched off.
     disabled: bool,
+    /// The plot area and the figure shown, for "Fit to window".
+    fit: Option<Fit>,
 }
 
 impl Rows<'_> {
@@ -109,63 +111,100 @@ impl Rows<'_> {
         self.ui.end_row();
     }
 
+    /// The width and height of a figure, each with "Fit to window".
     fn size(&mut self, width: &mut f64, height: &mut f64) {
-        self.inches("Width:", width, 2.0..=40.0);
-        self.inches("Height:", height, 2.0..=40.0);
+        self.fitted("Width:", width, 2.0..=40.0, FitAxis::Across);
+        self.fitted("Height:", height, 2.0..=40.0, FitAxis::Down);
     }
 
-    /// Width and height, each with a "Fit to window" button that sets it so
-    /// the figure just fits the plot area across or down.
-    fn size_fit(&mut self, width: &mut f64, height: &mut f64, fit: Option<Fit>) {
-        let range = 2.0..=40.0;
-        let across = fit.map(|f| (f.figure.0, f.room.0));
-        let down = fit.map(|f| (f.figure.1, f.room.1));
-        self.inches_fit("Width:", width, range.clone(), across, "across");
-        self.inches_fit("Height:", height, range, down, "down");
-    }
-
-    /// A length in inches with a "Fit to window" button beside it, which
-    /// sets it from `fit`: the figure's length in points and the room for
-    /// it.
-    fn inches_fit(
+    /// A length in inches that decides the size of the figure, with a "Fit
+    /// to window" button beside it: pressed, it sets the length so the plot
+    /// just fits the plot area along `axis`, with a margin of
+    /// [`FIT_MARGIN`] at each side. The first step assumes the figure
+    /// scales in proportion; later steps, one per redraw, correct for parts
+    /// of the figure that do not (labels, legends, a row height times the
+    /// number of rows).
+    fn fitted(
         &mut self,
         label: &str,
         value: &mut f64,
         range: std::ops::RangeInclusive<f64>,
-        fit: Option<(f64, f64)>,
-        direction: &str,
+        axis: FitAxis,
     ) {
         self.text(label);
         let enabled = !self.disabled;
+        let fit = self.fit;
+        let id = egui::Id::unique(("fit-to-window", self.salt, label));
         let mut changed = false;
         self.ui.horizontal(|ui| {
             let drag = egui::DragValue::new(value)
-                .speed(0.05)
+                .speed(if *range.end() > 2.0 { 0.05 } else { 0.005 })
                 .range(range.clone())
                 .suffix(" in");
             changed |= ui.add_enabled(enabled, drag).changed();
-            let target = fit.and_then(|(current, room)| Fit::inches(*value, current, room));
+            let excess = fit.and_then(|f| f.excess(axis));
+            let direction = match axis {
+                FitAxis::Across => "across",
+                FitAxis::Down => "down",
+                FitAxis::Both => "across and down",
+            };
             let button = ui
                 .add_enabled(
-                    enabled && target.is_some(),
+                    enabled && excess.is_some(),
                     egui::Button::new("Fit to window"),
                 )
                 .on_hover_text(format!(
                     "Make the plot just fit the plot area {direction}, with a small margin"
                 ))
                 .on_disabled_hover_text("Shown once the plot is drawn");
-            if let (true, Some(target)) = (button.clicked(), target) {
-                // To the hundredth of an inch, within the allowed range.
-                let target = (target * 100.0).round() / 100.0;
-                let target = target.clamp(*range.start(), *range.end());
-                if target != *value {
-                    *value = target;
-                    changed = true;
+            let step = |ui: &egui::Ui, value: &mut f64, next: f64, from, generation, steps| {
+                let next = round_length(next, &range);
+                if next == *value {
+                    ui.data_mut(|d| d.remove::<FitInProgress>(id));
+                    return false;
+                }
+                let progress = FitInProgress {
+                    before: from,
+                    set: next,
+                    generation,
+                    steps,
+                };
+                ui.data_mut(|d| d.insert_temp(id, progress));
+                *value = next;
+                true
+            };
+            if let (true, Some(excess), Some(fit)) = (button.clicked(), excess, fit) {
+                changed |= step(ui, value, *value / excess, (*value, excess), fit.generation, 1);
+            } else if let Some(progress) = ui.data(|d| d.get_temp::<FitInProgress>(id)) {
+                // A later step, once the figure is drawn from the last one.
+                let redrawn = fit.filter(|f| f.generation > progress.generation);
+                if *value != progress.set || progress.steps >= FIT_STEPS || changed {
+                    ui.data_mut(|d| d.remove::<FitInProgress>(id));
+                } else if let (Some(fit), Some(excess)) = (redrawn, excess) {
+                    if (excess - 1.0).abs() < 0.002 {
+                        ui.data_mut(|d| d.remove::<FitInProgress>(id));
+                    } else {
+                        let next = next_length(progress.before, (*value, excess));
+                        let from = (*value, excess);
+                        changed |=
+                            step(ui, value, next, from, fit.generation, progress.steps + 1);
+                    }
                 }
             }
         });
         self.changed |= changed;
         self.ui.end_row();
+    }
+
+    fn fitted_if(
+        &mut self,
+        enabled: bool,
+        label: &str,
+        value: &mut f64,
+        range: std::ops::RangeInclusive<f64>,
+        axis: FitAxis,
+    ) {
+        self.when(enabled, |rows| rows.fitted(label, value, range, axis));
     }
 
     fn count(&mut self, label: &str, value: &mut usize, range: std::ops::RangeInclusive<usize>) {
@@ -640,6 +679,8 @@ struct Dialog<'a> {
     grid_lines: Vec<(Grid, bool)>,
     /// The titles of the groups shown, in order.
     titles: Vec<String>,
+    /// The plot area and the figure shown, for "Fit to window".
+    fit: Option<Fit>,
 }
 
 impl Dialog<'_> {
@@ -655,6 +696,7 @@ impl Dialog<'_> {
                         changed: false,
                         salt: ui_id,
                         disabled: false,
+                        fit: self.fit,
                     };
                     add(&mut rows);
                     *changed |= rows.changed;
@@ -721,9 +763,10 @@ impl Dialog<'_> {
                 "Fixed pixels per unit distance (recommended)",
                 &mut o.fixed_scale,
             );
-            rows.inches("Width:", &mut o.width, 2.0..=40.0);
+            rows.fitted("Width:", &mut o.width, 2.0..=40.0, FitAxis::Across);
             // The height follows from the width while the scale is fixed.
-            rows.inches_if(!o.fixed_scale, "Height:", &mut o.height, 2.0..=40.0);
+            let height = &mut o.height;
+            rows.fitted_if(!o.fixed_scale, "Height:", height, 2.0..=40.0, FitAxis::Down);
         });
         method_groups(self);
         self.group("Plots to show", |rows| {
@@ -943,7 +986,7 @@ impl Dialog<'_> {
         use stamp_plot::map_plot::{Extent, Region, SiteValue, SizeSource};
         let o = &mut settings.map;
         self.group("Figure size", |rows| {
-            rows.inches("Width:", &mut o.width, 2.0..=40.0);
+            rows.fitted("Width:", &mut o.width, 2.0..=40.0, FitAxis::Across);
         });
         let (lat_field, lon_field) = (&mut settings.map_lat_field, &mut settings.map_lon_field);
         self.group("Sample locations", |rows| {
@@ -1127,8 +1170,9 @@ impl Dialog<'_> {
         let groups = mode != Mode::TwoSamples;
         let post_hoc = only_significant.is_some();
         self.group("Figure size", |rows| {
-            rows.inches("Width:", &mut options.width, 2.0..=40.0);
-            rows.inches("Row height:", &mut options.row_height, 0.05..=2.0);
+            rows.fitted("Width:", &mut options.width, 2.0..=40.0, FitAxis::Across);
+            let row_height = &mut options.row_height;
+            rows.fitted("Row height:", row_height, 0.05..=2.0, FitAxis::Down);
         });
         if !post_hoc {
             self.group(VALUES, |rows| {
@@ -1312,28 +1356,81 @@ pub struct Context {
 
 /// The room for the plot in the window and the size of the figure shown,
 /// both in figure points (the zoom taken out), from which "Fit to window"
-/// works out a width or height that just fits.
+/// works out a length that makes the plot just fit.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fit {
     /// Width and height of the plot area, divided by the zoom.
     pub room: (f64, f64),
     /// Width and height of the figure shown.
     pub figure: (f64, f64),
+    /// Counts the figures built, so that a fit still being refined knows
+    /// when the figure has been redrawn from its last setting.
+    pub generation: usize,
 }
 
 /// The share of the plot area left empty at each side by "Fit to window".
 pub const FIT_MARGIN: f64 = 0.02;
 
+/// Which way a "Fit to window" button fits the plot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FitAxis {
+    Across,
+    Down,
+    /// Whichever way is the tighter (for a square cell size).
+    Both,
+}
+
 impl Fit {
-    /// The size, in inches, that makes a figure `current` points long (now
-    /// drawn from a setting of `inches`) fill `room` less the margins.
-    /// Figures are scaled in proportion, so this also suits a plot whose
-    /// figure is not exactly the size set (one that adds room for long
-    /// names, for instance).
-    pub fn inches(inches: f64, current: f64, room: f64) -> Option<f64> {
-        let wanted = room * (1.0 - 2.0 * FIT_MARGIN);
-        (current > 0.0 && wanted > 0.0).then(|| inches * wanted / current)
+    /// How many times too large the figure is for the plot area, less the
+    /// margins, along `axis`: 1 when it just fits.
+    pub fn excess(&self, axis: FitAxis) -> Option<f64> {
+        let share = 1.0 - 2.0 * FIT_MARGIN;
+        let across = self.figure.0 / (self.room.0 * share);
+        let down = self.figure.1 / (self.room.1 * share);
+        let excess = match axis {
+            FitAxis::Across => across,
+            FitAxis::Down => down,
+            FitAxis::Both => across.max(down),
+        };
+        (excess.is_finite() && excess > 0.0).then_some(excess)
     }
+}
+
+/// A fit that is refined over the next redraws: for settings (row
+/// heights, cell sizes, sizes of plots with fixed margins) that the
+/// figure's size does not follow in proportion.
+#[derive(Debug, Clone, Copy)]
+struct FitInProgress {
+    /// The setting before the last step, and the excess it gave.
+    before: (f64, f64),
+    /// The setting the last step made; any other value means the user has
+    /// changed it since, and the fit stops.
+    set: f64,
+    /// The figures built when the last step was made.
+    generation: usize,
+    steps: u32,
+}
+
+/// The most redraws a fit is refined over.
+const FIT_STEPS: u32 = 6;
+
+/// The next setting to try: from the last two settings and their excess
+/// by the secant method, or in proportion if those are no use.
+fn next_length(before: (f64, f64), now: (f64, f64)) -> f64 {
+    let ((v0, e0), (v1, e1)) = (before, now);
+    let slope = (e1 - e0) / (v1 - v0);
+    if slope.is_finite() && slope > 0.0 {
+        v1 + (1.0 - e1) / slope
+    } else {
+        v1 / e1
+    }
+}
+
+/// A length rounded as finely as its control shows it: to a hundredth of
+/// an inch for a figure's size, a thousandth for a row or cell.
+fn round_length(value: f64, range: &std::ops::RangeInclusive<f64>) -> f64 {
+    let step = if *range.end() > 2.0 { 100.0 } else { 1000.0 };
+    ((value * step).round() / step).clamp(*range.start(), *range.end())
 }
 
 /// The settings of colours and shapes shared by the ordination plots and
@@ -1376,6 +1473,7 @@ fn show_groups(
         changed: false,
         grid_lines,
         titles: Vec::new(),
+        fit: context.fit,
     };
     match kind {
         PlotKind::ExtendedErrorBar => dialog.error_bar(
@@ -1396,8 +1494,8 @@ fn show_groups(
         PlotKind::Bar if mode == Mode::TwoSamples => {
             let o = &mut settings.stat_bar;
             dialog.group("Figure size", |rows| {
-                rows.inches("Width:", &mut o.width, 2.0..=40.0);
-                rows.inches("Row height:", &mut o.row_height, 0.05..=2.0);
+                rows.fitted("Width:", &mut o.width, 2.0..=40.0, FitAxis::Across);
+                rows.fitted("Row height:", &mut o.row_height, 0.05..=2.0, FitAxis::Down);
             });
             dialog.group(VALUES, |rows| {
                 rows.choice(
@@ -1424,8 +1522,9 @@ fn show_groups(
             let o = &mut settings.bar;
             let field = &mut settings.feature_field;
             dialog.group("Figure size", |rows| {
-                rows.inches("Height:", &mut o.height, 2.0..=40.0);
-                rows.inches("Column width:", &mut o.column_width, 0.05..=2.0);
+                rows.fitted("Height:", &mut o.height, 2.0..=40.0, FitAxis::Down);
+                let column_width = &mut o.column_width;
+                rows.fitted("Column width:", column_width, 0.05..=2.0, FitAxis::Across);
                 rows.number("Bar width (%):", &mut o.bar_width_percent, 1.0, 5.0..=100.0);
             });
             dialog.group(VALUES, |rows| {
@@ -1629,8 +1728,9 @@ fn show_groups(
             let o = &mut settings.profile_bar;
             let only_active = &mut settings.profile_bar_only_active;
             dialog.group("Figure size", |rows| {
-                rows.inches("Height:", &mut o.height, 2.0..=40.0);
-                rows.inches("Column width:", &mut o.column_width, 0.05..=2.0);
+                rows.fitted("Height:", &mut o.height, 2.0..=40.0, FitAxis::Down);
+                let column_width = &mut o.column_width;
+                rows.fitted("Column width:", column_width, 0.05..=2.0, FitAxis::Across);
                 rows.number(
                     "Bar width (%):",
                     &mut o.bar_width_percent,
@@ -1953,9 +2053,7 @@ fn show_groups(
         }
         PlotKind::Composition => {
             let o = &mut settings.composition;
-            dialog.group("Figure size", |rows| {
-                rows.size_fit(&mut o.width, &mut o.height, context.fit)
-            });
+            dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
             dialog.group(VALUES, |rows| {
                 rows.choice(
                     "Field to plot:",
@@ -2277,15 +2375,11 @@ fn show_groups(
             let field = &mut settings.group_heatmap_category_field;
             dialog.group("Figure size", |rows| {
                 rows.check("Fit the figure to its cells", &mut o.fit_to_cells);
-                rows.inches_if(o.fit_to_cells, "Cell width:", &mut o.cell_width, 0.02..=2.0);
-                rows.inches_if(
-                    o.fit_to_cells,
-                    "Cell height:",
-                    &mut o.cell_height,
-                    0.02..=2.0,
-                );
-                rows.inches_if(!o.fit_to_cells, "Width:", &mut o.width, 2.0..=40.0);
-                rows.inches_if(!o.fit_to_cells, "Height:", &mut o.height, 2.0..=40.0);
+                let cells = o.fit_to_cells;
+                rows.fitted_if(cells, "Cell width:", &mut o.cell_width, 0.02..=2.0, FitAxis::Across);
+                rows.fitted_if(cells, "Cell height:", &mut o.cell_height, 0.02..=2.0, FitAxis::Down);
+                rows.fitted_if(!cells, "Width:", &mut o.width, 2.0..=40.0, FitAxis::Across);
+                rows.fitted_if(!cells, "Height:", &mut o.height, 2.0..=40.0, FitAxis::Down);
             });
             dialog.group(VALUES, |rows| {
                 let statistics: Vec<(GroupStatistic, &str)> = vec![
@@ -2421,9 +2515,10 @@ fn show_groups(
             let only_active = &mut settings.co_occurrence_only_active;
             dialog.group("Figure size", |rows| {
                 rows.check("Fit the figure to its cells", &mut o.fit_to_cells);
-                rows.inches_if(o.fit_to_cells, "Cell size:", &mut o.cell_size, 0.02..=2.0);
-                rows.inches_if(!o.fit_to_cells, "Width:", &mut o.width, 2.0..=40.0);
-                rows.inches_if(!o.fit_to_cells, "Height:", &mut o.height, 2.0..=40.0);
+                let cells = o.fit_to_cells;
+                rows.fitted_if(cells, "Cell size:", &mut o.cell_size, 0.02..=2.0, FitAxis::Both);
+                rows.fitted_if(!cells, "Width:", &mut o.width, 2.0..=40.0, FitAxis::Across);
+                rows.fitted_if(!cells, "Height:", &mut o.height, 2.0..=40.0, FitAxis::Down);
             });
             dialog.group("Correlation", |rows| {
                 rows.choice(
@@ -2572,15 +2667,11 @@ fn show_groups(
             let annotation = &mut settings.heatmap_annotation_field;
             dialog.group("Figure size", |rows| {
                 rows.check("Fit the figure to its cells", &mut o.fit_to_cells);
-                rows.inches_if(o.fit_to_cells, "Cell width:", &mut o.cell_width, 0.02..=2.0);
-                rows.inches_if(
-                    o.fit_to_cells,
-                    "Cell height:",
-                    &mut o.cell_height,
-                    0.02..=2.0,
-                );
-                rows.inches_if(!o.fit_to_cells, "Width:", &mut o.width, 2.0..=40.0);
-                rows.inches_if(!o.fit_to_cells, "Height:", &mut o.height, 2.0..=40.0);
+                let cells = o.fit_to_cells;
+                rows.fitted_if(cells, "Cell width:", &mut o.cell_width, 0.02..=2.0, FitAxis::Across);
+                rows.fitted_if(cells, "Cell height:", &mut o.cell_height, 0.02..=2.0, FitAxis::Down);
+                rows.fitted_if(!cells, "Width:", &mut o.width, 2.0..=40.0, FitAxis::Across);
+                rows.fitted_if(!cells, "Height:", &mut o.height, 2.0..=40.0, FitAxis::Down);
             });
             dialog.group(VALUES, |rows| {
                 rows.choice(
