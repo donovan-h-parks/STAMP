@@ -34,15 +34,15 @@ panel; 96% across or down). Guide: plots.rst "Settings the plots
 share"; NEW_FEATURES.
 
 - **Two-sample bar plot: Only active features and Maximum number of
-  features** (NOT committed): `PlotSettings::stat_bar_only_active`
+  features** (committed as ecee998, pushed; Windows zip packaged): `PlotSettings::stat_bar_only_active`
   (true), `StatBarOptions::max_features` (None; sorted: first N, unsorted:
   smallest p-values in the given order). Tests
   `stat_bar_draws_at_most_the_features_asked_for` and in
   `new_plot_options_change_the_plots`; plots.rst, NEW_FEATURES.
-  Also uncommitted: the shortened labels (Only active features, Show
-  intervals, Show standard deviations, Log10 ...), checked.
+  The shortened labels (Only active features, Show intervals, Show
+  standard deviations, Log10 ...) are in the same commit.
 
-- **Configure plot labels and layout** (NOT committed): units moved
+- **Configure plot labels and layout** (committed as ecee998, pushed; Windows zip packaged): units moved
   into the boxes (`Rows::measure`/`measure_if`, `optional_unit`):
   %, pp, pt, ° and "% of samples" (band coverage, bar width, present at
   or above, specific at, inset width/height, space between groups,
