@@ -9,6 +9,13 @@ meaningful step, and when it finishes.
 **Idle (2026-12-03).** Everything below is DONE and checked (fmt,
 clippy, every test suite, Sphinx).
 
+- **Diversity and distance box plots: "Style" group** (NOT committed):
+  the "Samples" group is "Style" and holds "Show average of each group"
+  (was under Other options), `plot_config.rs`.
+  The ordination plot gains a "Style" group (marker size, opacity, around
+  each group, ellipse coverage, unique shapes, rotate PCo3 labels), moved
+  from Other options, which keeps naming the samples.
+
 - **Co-occurrence "Against:" is a searchable feature list** (committed
   with the Tableau palettes without greys, pushed, Windows package
   rebuilt): `Rows::feature_choice` in `plot_config.rs` (search box,

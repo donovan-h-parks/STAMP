@@ -692,18 +692,7 @@ impl Dialog<'_> {
             );
         });
         extra(self);
-        self.colours_and_shapes(o, context);
-        self.legend(&mut o.legend);
-        self.group(FONT_SIZES, |rows| {
-            rows.font("Notes above the plot:", &mut o.note_font_size);
-            rows.font_if(
-                constrained && o.show_variables,
-                "Explanatory variables:",
-                &mut o.variable_font_size,
-            );
-            rows.font_if(o.label_samples, "Sample names:", &mut o.label_font_size);
-        });
-        self.group(OTHER_OPTIONS, |rows| {
+        self.group("Style", |rows| {
             rows.marker_size(&mut o.marker_size);
             rows.opacity(&mut o.opacity);
             let outlines: Vec<(ordination_plot::GroupOutline, &str)> =
@@ -719,16 +708,29 @@ impl Dialog<'_> {
                 0.01,
                 0.5..=0.99,
             );
-            rows.check("Name the samples", &mut o.label_samples);
-            rows.when(o.label_samples, |rows| {
-                rows.truncate_as("Truncate sample names to:", &mut o.truncate_labels)
-            });
             rows.check("Assign unique shapes", &mut o.unique_shapes);
             rows.check_if(
                 panels && o.show_pc3_vs_pc2,
                 &format!("Rotate {axis}3 labels"),
                 &mut o.rotate_pc3_labels,
             );
+        });
+        self.colours_and_shapes(o, context);
+        self.legend(&mut o.legend);
+        self.group(FONT_SIZES, |rows| {
+            rows.font("Notes above the plot:", &mut o.note_font_size);
+            rows.font_if(
+                constrained && o.show_variables,
+                "Explanatory variables:",
+                &mut o.variable_font_size,
+            );
+            rows.font_if(o.label_samples, "Sample names:", &mut o.label_font_size);
+        });
+        self.group(OTHER_OPTIONS, |rows| {
+            rows.check("Name the samples", &mut o.label_samples);
+            rows.when(o.label_samples, |rows| {
+                rows.truncate_as("Truncate sample names to:", &mut o.truncate_labels)
+            });
         });
     }
 
@@ -2149,14 +2151,14 @@ fn show_groups(
                 rows.choice("Measure:", metric, &metrics);
             });
             dialog.group("Groups", |rows| rows.box_groups(o));
-            dialog.group("Samples", |rows| {
+            dialog.group("Style", |rows| {
                 rows.box_samples(o, Some(mode == Mode::TwoGroups));
+                rows.check("Show average of each group", &mut o.show_averages);
             });
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Title and p-value:", &mut o.title_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
-                rows.check("Show average of each group", &mut o.show_averages);
                 rows.check("Show p-value", &mut o.show_p_value);
             });
         }
@@ -2172,12 +2174,14 @@ fn show_groups(
                 rows.choice("Show:", show, &which);
             });
             dialog.group("Groups", |rows| rows.box_groups(o));
-            dialog.group("Samples", |rows| rows.box_samples(o, None));
+            dialog.group("Style", |rows| {
+                rows.box_samples(o, None);
+                rows.check("Show average of each group", &mut o.show_averages);
+            });
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Title and p-value:", &mut o.title_font_size);
             });
             dialog.group(OTHER_OPTIONS, |rows| {
-                rows.check("Show average of each group", &mut o.show_averages);
                 rows.check("Show p-value", &mut o.show_p_value);
             });
         }
