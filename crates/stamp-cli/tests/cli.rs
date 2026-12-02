@@ -1983,6 +1983,20 @@ fn correlation_with_a_numeric_field() {
         "alpha",
     );
     assert!(has(&alpha, "Depth") && alpha.contains("Spearman rho = "));
+    // The ordination's Mantel test correlates as the analysis does (it
+    // was always Spearman's).
+    let ordination = svg_plot(
+        "correlation",
+        &base,
+        &["--method", "pearson", "--plot-type", "ordination"],
+        &directory,
+        "ordination-pearson",
+    );
+    assert!(
+        ordination.contains("Mantel test against Depth: r = "),
+        "Pearson Mantel test"
+    );
+    assert!(!ordination.contains("rho = "));
 
     let fails = |base: &[&str], extra: &[&str]| failure(&with("correlation", base, extra));
     assert!(fails(

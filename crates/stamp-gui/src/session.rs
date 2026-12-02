@@ -479,14 +479,22 @@ impl Session {
         let field = metadata.fields().first().cloned();
         self.metadata = Some(metadata);
         self.numeric_fields = self.find_numeric_fields();
+        // Without a field there are no groups: those of earlier metadata,
+        // their colours and the results comparing them go.
         match field {
             Some(field) => self.set_group_field(&field),
-            None => self.group_field = None,
+            None => {
+                self.group_field = None;
+                self.reset_groups();
+            }
         }
         // Data start unpaired and unadjusted; fields of other metadata
-        // mean nothing here.
+        // mean nothing here. A paired test chosen for the old pair field
+        // goes back to its unpaired form.
         self.groups.pair_field = None;
         self.multi.pair_field = None;
+        self.fit_test_to_pairing(Mode::TwoGroups, true);
+        self.fit_test_to_pairing(Mode::MultipleGroups, true);
         self.groups.adjust_for.clear();
         self.multi.adjust_for.clear();
         self.correlation.adjust_for.clear();
@@ -598,6 +606,12 @@ impl Session {
     /// Group the samples by another metadata field.
     pub fn set_group_field(&mut self, field: &str) {
         self.group_field = Some(field.to_string());
+        self.reset_groups();
+    }
+
+    /// Start the groups of the group field afresh, and drop the results
+    /// that compared groups.
+    fn reset_groups(&mut self) {
         // Colours and the order of the groups belong to one field.
         self.group_colors.clear();
         self.group_order.clear();
@@ -2228,6 +2242,44 @@ mod tests {
         session.load_profile("test.spf", SPF).unwrap();
         session.load_metadata("test.tsv", META).unwrap();
         session
+    }
+
+    /// New metadata clears the pair fields, and a paired test chosen for
+    /// them goes back to its unpaired form (it used to stay, so the next
+    /// run failed for want of a pair field). Metadata without fields leaves
+    /// no groups, nor results comparing those of the earlier metadata.
+    #[test]
+    fn new_metadata_unpairs_the_tests_and_drops_old_groups() {
+        let mut session = loaded();
+        session.groups.pair_field = Some("Subject".to_string());
+        session.multi.pair_field = Some("Subject".to_string());
+        session.fit_test_to_pairing(Mode::TwoGroups, false);
+        session.fit_test_to_pairing(Mode::MultipleGroups, false);
+        assert!(session.groups.analysis.test.is_paired());
+        assert!(session.multi.analysis.test.is_matched());
+        session.run_to_completion(Mode::TwoGroups);
+        assert!(session.groups.output.is_some());
+        session.set_group_color("A", stamp_plot::Color::rgb(1, 2, 3));
+
+        session.load_metadata("again.tsv", META).unwrap();
+        assert_eq!(session.groups.pair_field, None);
+        assert!(!session.groups.analysis.test.is_paired());
+        assert!(!session.multi.analysis.test.is_matched());
+
+        session.run_to_completion(Mode::TwoGroups);
+        assert!(session.groups.output.is_some());
+        let names = "Id\nA1\nA2\nA3\nB1\nB2\nB3\nC1\nC2\nC3\n";
+        session.load_metadata("names.tsv", names).unwrap();
+        assert_eq!(session.group_field, None);
+        assert_eq!(session.groups.group1, "");
+        assert_eq!(session.groups.group2, None);
+        assert!(session.multi.active_groups.is_empty());
+        assert!(session.group_colors.is_empty());
+        // Both group analyses are out of date, and have nothing to compare.
+        session.run_to_completion(Mode::TwoGroups);
+        session.run_to_completion(Mode::MultipleGroups);
+        assert!(session.groups.output.is_none());
+        assert!(session.multi.output.is_none());
     }
 
     #[test]

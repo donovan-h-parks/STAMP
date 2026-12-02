@@ -436,18 +436,11 @@ fn built_in_example_and_opened_files_are_loaded() {
     assert!(harness.app.session.metadata.is_none());
     assert_eq!(harness.app.session.feature_counts(Mode::TwoSamples).0, 2);
 
-    harness.app.deliver(Event::Converted {
-        name: "converted.spf".to_string(),
-        spf: "F\tA\tB\nx\t1\t2\n".to_string(),
-    });
-    harness.settle();
-    assert_eq!(harness.app.session.profile_name, "converted.spf");
-
     harness
         .app
-        .deliver(Event::Failed("The conversion failed.".to_string()));
+        .deliver(Event::Failed("The file could not be read.".to_string()));
     harness.settle();
-    assert_eq!(harness.app.notice(), Some("The conversion failed."));
+    assert_eq!(harness.app.notice(), Some("The file could not be read."));
     harness
         .app
         .deliver(Event::Metadata(file("bad.tsv", "Id\tG\nnobody\tx\n")));
@@ -662,7 +655,8 @@ fn an_earlier_default_scheme_becomes_classic_light() {
 }
 
 /// The tables along the bottom start with the Metadata table in front, even
-/// when the last run had only some of them shown.
+/// when the last run had only some of them shown; the Results table is
+/// shown or hidden as it was, like the others.
 #[test]
 fn the_metadata_table_is_in_front_at_start() {
     use stamp_gui::layout::{self, Frame};
@@ -681,10 +675,20 @@ fn the_metadata_table_is_in_front_at_start() {
     let saved = harness.app.saved();
     let mut next = Harness::enterotypes();
     let ctx = next.renderer.ctx.clone();
-    next.app.restore(&ctx, saved.up_to_date());
+    next.app.restore(&ctx, saved.clone().up_to_date());
     next.settle();
     assert!(layout::is_in_front(next.app.layout(), Frame::Metadata));
-    assert!(next.app.frame_shown(Frame::Results));
+    assert!(next.app.frame_shown(Frame::ProfileTable));
+    assert!(!next.app.frame_shown(Frame::Results));
+    // Settings saved before the Results table was remembered show it.
+    let mut stored: serde_json::Value = serde_json::to_value(&saved).unwrap();
+    stored
+        .as_object_mut()
+        .unwrap()
+        .remove("show_results_table")
+        .expect("remembered");
+    let older: stamp_gui::app::Saved = serde_json::from_value(stored).unwrap();
+    assert!(older.show_results_table);
 
     // Opened later, a table comes to the front as before.
     next.app.show_results_table(false);
@@ -951,6 +955,128 @@ fn light_mode_text_is_black() {
         black > 300,
         "only {black} black pixels in the Statistics panel"
     );
+}
+
+/// Metadata of sample names alone, loaded while the Metadata table is
+/// sorted by a field, has no column to sort by; that used to crash.
+#[test]
+fn metadata_without_fields_while_sorted_by_a_field() {
+    let mut harness = Harness::enterotypes();
+    harness.app.show_metadata_table(true);
+    harness.app.sort_metadata_table(3);
+    harness.settle();
+    let samples = harness
+        .app
+        .session
+        .metadata
+        .as_ref()
+        .unwrap()
+        .samples()
+        .to_vec();
+    let names = format!("Sample\n{}\n", samples.join("\n"));
+    harness.app.load_metadata("names.tsv", &names);
+    harness.settle();
+    assert!(harness
+        .app
+        .session
+        .metadata
+        .as_ref()
+        .unwrap()
+        .fields()
+        .is_empty());
+    // A column that is not there, as a session could remember.
+    harness.app.sort_metadata_table(2);
+    harness.settle();
+}
+
+/// A session file whose filter settings are out of range (hand-edited, or
+/// from another program) is read without crashing.
+#[test]
+fn session_with_filter_choices_out_of_range() {
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    let bytes = harness.app.session_bytes().unwrap();
+    let json =
+        String::from_utf8(stamp_core::text::decompress(&bytes).unwrap().into_owned()).unwrap();
+    assert!(json.contains("\"effect1_measure\":0") && json.contains("\"kind\":0"));
+    let edited = json
+        .replace("\"effect1_measure\":0", "\"effect1_measure\":99")
+        .replace("\"effect2_measure\":1", "\"effect2_measure\":99")
+        .replace("\"kind\":0", "\"kind\":99")
+        .replace("\"effect1_enabled\":false", "\"effect1_enabled\":true");
+    let mut other = Harness::new();
+    other
+        .app
+        .load_session(&other.renderer.ctx, edited.as_bytes())
+        .unwrap();
+    for mode in Mode::ALL {
+        other.app.set_mode(mode);
+        other.settle();
+    }
+}
+
+/// A session brings the tables back as they were saved: which are shown,
+/// where they are, and which is in front of its tabs (the Metadata table
+/// comes to the front only when STAMP starts).
+#[test]
+fn sessions_keep_the_tables_as_they_were() {
+    use stamp_gui::layout::{self, Frame};
+    let mut harness = Harness::enterotypes();
+    harness.app.show_metadata_table(true);
+    harness.app.show_results_table(false);
+    harness.app.show_profile_table(true);
+    harness.settle();
+    layout::bring_to_front(harness.app.layout_mut(), Frame::ProfileTable);
+    harness.settle();
+    assert!(layout::is_in_front(
+        harness.app.layout(),
+        Frame::ProfileTable
+    ));
+    let bytes = harness.app.session_bytes().unwrap();
+    let mut other = Harness::new();
+    other.app.load_session(&other.renderer.ctx, &bytes).unwrap();
+    other.settle();
+    assert!(!other.app.frame_shown(Frame::Results));
+    assert!(other.app.frame_shown(Frame::Metadata));
+    assert!(layout::is_in_front(other.app.layout(), Frame::ProfileTable));
+    // The hidden tiles are a set, written in no particular order.
+    let tiles = |app: &stamp_gui::StampApp| {
+        let mut value = serde_json::to_value(app.layout()).unwrap();
+        if let Some(serde_json::Value::Array(hidden)) = value["tiles"].get_mut("invisible") {
+            hidden.sort_by_key(|tile| tile.as_u64());
+        }
+        value
+    };
+    assert_eq!(tiles(&other.app), tiles(&harness.app));
+
+    // The Results table shown again, which brings it to the front.
+    harness.app.show_results_table(true);
+    harness.settle();
+    assert!(layout::is_in_front(harness.app.layout(), Frame::Results));
+    let bytes = harness.app.session_bytes().unwrap();
+    let mut other = Harness::new();
+    other.app.load_session(&other.renderer.ctx, &bytes).unwrap();
+    other.settle();
+    assert!(other.app.frame_shown(Frame::Results));
+    assert!(layout::is_in_front(other.app.layout(), Frame::Results));
+
+    // A session saved before the Results table was kept shows it.
+    let json =
+        String::from_utf8(stamp_core::text::decompress(&bytes).unwrap().into_owned()).unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    value["state"]["saved"]
+        .as_object_mut()
+        .unwrap()
+        .remove("show_results_table")
+        .expect("kept in the session");
+    let mut older = Harness::new();
+    older.app.show_results_table(false);
+    older
+        .app
+        .load_session(&older.renderer.ctx, value.to_string().as_bytes())
+        .unwrap();
+    older.settle();
+    assert!(older.app.frame_shown(Frame::Results));
 }
 
 #[test]
@@ -2743,6 +2869,12 @@ fn remembered_plot_settings_do_not_outlive_their_defaults() {
     old.plots.ordination.legend = LegendPosition::UpperRight;
     old.plots.bar.legend = LegendPosition::None;
     old.zoom = 2.5;
+    // Preferences kept with the plot settings.
+    old.plots.min_p_exponent = -6;
+    old.plots.fonts.tick = 13.0;
+    old.plots.axes_color = stamp_plot::Color::rgb(10, 20, 30);
+    old.plots.sample_colors[0] = stamp_plot::Color::rgb(40, 50, 60);
+    old.plots.unclassified_color = stamp_plot::Color::rgb(70, 80, 90);
     let mut stored: serde_json::Value = serde_json::to_value(&old).unwrap();
     stored.as_object_mut().unwrap().remove("defaults_version");
     // Settings of a plot that no longer exists (the PCA plot) are ignored.
@@ -2760,6 +2892,18 @@ fn remembered_plot_settings_do_not_outlive_their_defaults() {
     assert_eq!(current.plots.ordination.legend, LegendPosition::Best);
     assert_eq!(current.plots.bar.legend, LegendPosition::Best);
     assert_eq!(current.zoom, 2.5);
+    // The Preferences are the user's for every plot, and stay.
+    assert_eq!(current.plots.min_p_exponent, -6);
+    assert_eq!(current.plots.fonts.tick, 13.0);
+    assert_eq!(current.plots.axes_color, stamp_plot::Color::rgb(10, 20, 30));
+    assert_eq!(
+        current.plots.sample_colors[0],
+        stamp_plot::Color::rgb(40, 50, 60)
+    );
+    assert_eq!(
+        current.plots.unclassified_color,
+        stamp_plot::Color::rgb(70, 80, 90)
+    );
     // The zoom that was the default (115%) becomes the current one, 100%,
     // once; a zoom chosen since is kept.
     let mut stored: serde_json::Value = serde_json::to_value(harness.app.saved()).unwrap();

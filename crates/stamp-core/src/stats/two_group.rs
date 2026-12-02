@@ -877,6 +877,16 @@ fn white(
             effect_size: observed[r].1 * 100.0,
             note: observed[r].2,
         };
+        // A feature with the same proportion in every sample gives the
+        // statistic 0 in every permutation, none of them more extreme, so
+        // when compared with its own null statistics its p-value came out
+        // as 1/(replicates + 1) (as in STAMP v2 and Metastats). It shows no
+        // difference at all. (Pooled null statistics, from other features,
+        // give it a share of them, as Metastats does.)
+        if !pooling && rows[r].iter().all(|&value| value == rows[r][0]) {
+            outcome.one_sided = 0.5;
+            outcome.two_sided = 1.0;
+        }
 
         // Sparse features are tested on their pooled counts instead.
         let (seq1, seq2) = (sum(feature.seq1), sum(feature.seq2));
@@ -1403,6 +1413,20 @@ mod tests {
         close(r.lower_ci, -10.0);
         close(r.upper_ci, -10.0);
         close(r.effect_size, -10.0);
+    }
+
+    /// A feature with the same proportion in every sample (here the whole
+    /// of its parent, or 30% of it) shows no difference: in groups of eight
+    /// or more, where each feature has its own null statistics, no
+    /// permutation is more extreme, which used to give p = 1/(replicates +
+    /// 1).
+    #[test]
+    fn white_test_feature_constant_in_every_sample() {
+        for (seq, parent) in [(10.0, 10.0), (3.0, 10.0)] {
+            let r = run(GroupTest::White, &[seq; 8], &[seq; 9], parent);
+            assert_eq!((r.one_sided, r.two_sided), (0.5, 1.0), "{seq} of {parent}");
+            close(r.effect_size, 0.0);
+        }
     }
 
     #[test]

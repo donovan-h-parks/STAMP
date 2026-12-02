@@ -612,7 +612,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   lists Figure size first, then what is plotted (a *Values* group holds
   "Field to plot" wherever a plot has one, with the features or method),
   how it is arranged (sorting, layout), what is drawn (elements, markers,
-  limits), Colours, Legend position, Font sizes and Other options last.
+  limits), Colours, Legend position, Font sizes and Styling last.
   The title of each group is written on the top line of its frame, as on
   v2's group boxes (`plot_config::titled_group`).
 - **Menu icons** (Phosphor Icons) [49].
@@ -675,7 +675,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   them, under one name each:
   - **Grid lines** behind every plot with axes of numbers, except the
     composition bar plot: "Show horizontal grid lines" and "Show vertical
-    grid lines" under Other options, both on by default in the window
+    grid lines" under Styling, both on by default in the window
     (only the direction an axis of numbers allows on plots with names
     along the other); `--plot-grid`. Both panels of the extended error bar
     and post-hoc plots have them.

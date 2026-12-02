@@ -223,7 +223,10 @@ impl Lineages {
         // Rows that are the same once padded are merged.
         let mut padded: Rows<Vec<usize>> = Rows::new();
         for (i, lineage) in lineages.iter().enumerate() {
-            let row = pad(lineage, &self.ranks);
+            let row: Vec<String> = pad(lineage, &self.ranks)
+                .iter()
+                .map(|name| text::spf_name(name).into_owned())
+                .collect();
             padded.entry(&row.join("\t"), Vec::new).push(i);
         }
 
@@ -257,6 +260,7 @@ impl Lineages {
             }
             out.push('\n');
         }
+        text::check_spf_levels(&out, self.ranks.names.len())?;
         Ok(out)
     }
 }

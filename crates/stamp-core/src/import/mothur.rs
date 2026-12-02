@@ -106,12 +106,16 @@ pub fn to_spf(taxonomy: &str, groups: &str, names: Option<&str>) -> Result<Strin
     }
     out.push('\n');
     for (_, (classification, counts)) in profile.iter() {
-        let mut cells: Vec<String> = classification.clone();
+        let mut cells: Vec<String> = classification
+            .iter()
+            .map(|name| text::spf_name(name).into_owned())
+            .collect();
         cells.resize(deepest_rank, "unclassified".to_string());
         cells.extend(counts.iter().map(u64::to_string));
         out.push_str(&cells.join("\t"));
         out.push('\n');
     }
+    text::check_spf_levels(&out, deepest_rank)?;
     Ok(out)
 }
 

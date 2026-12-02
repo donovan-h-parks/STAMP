@@ -48,7 +48,10 @@ impl SampleEffectSize {
     pub fn run(self, seq1: f64, seq2: f64, total1: f64, total2: f64, pseudocount: f64) -> f64 {
         match self {
             SampleEffectSize::DiffBetweenProp => {
-                (seq1 / total1.max(1.0) - seq2 / total2.max(1.0)) * 100.0
+                // A total of zero gives a proportion of zero (STAMP v2
+                // divided by at least one, so fractional totals gave too
+                // small a proportion).
+                crate::profile::percent(seq1, total1) - crate::profile::percent(seq2, total2)
             }
             SampleEffectSize::OddsRatio => {
                 let (mut a, mut b) = (seq1, seq2);
@@ -241,6 +244,16 @@ mod tests {
             OddsRatio.run(0.0, 5.0, 10.0, 10.0, 0.5),
             0.5 * 5.5 / (5.5 * 10.5),
         );
+    }
+
+    /// Totals below one (coverages) are used as they are: 0.25 of 0.5 is
+    /// 50%, not 25% as when totals were raised to one (STAMP v2); a total
+    /// of zero gives 0%.
+    #[test]
+    fn difference_between_proportions_with_fractional_totals() {
+        let d = SampleEffectSize::DiffBetweenProp;
+        close(d.run(0.25, 1.0, 0.5, 10.0, 0.5), 40.0);
+        close(d.run(0.0, 1.0, 0.0, 10.0, 0.5), -10.0);
     }
 
     #[test]

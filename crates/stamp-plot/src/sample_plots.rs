@@ -1,6 +1,7 @@
 //! Plots of two-sample results: the profile bar plot, the bar plot of a
 //! chosen statistic, and the multiple-comparison plots.
 
+use stamp_core::profile::percent;
 use stamp_core::stats::results::{format_p_value, SampleResults, SampleRow};
 use stamp_core::stats::wilson::wilson_interval;
 use stamp_core::SampleProfile;
@@ -133,7 +134,7 @@ pub fn profile_bar<'a>(
     options: &ProfileBarOptions,
 ) -> Figure {
     let mut rows: Vec<&SampleRow> = rows.into_iter().collect();
-    let proportion = |seq: f64, parent: f64| seq / parent.max(1.0);
+    let proportion = |seq: f64, parent: f64| percent(seq, parent);
     let difference = |r: &SampleRow| {
         (proportion(r.seq1, r.parent_seq1) - proportion(r.seq2, r.parent_seq2)).abs()
     };
@@ -163,7 +164,7 @@ pub fn profile_bar<'a>(
         let shown = if options.sequence_counts {
             seq
         } else {
-            seq * 100.0 / parent.max(1.0)
+            percent(seq, parent)
         };
         (shown, ((p - low) * scale).max(0.0))
     };

@@ -98,7 +98,7 @@ pub fn to_spf(bytes: &[u8], metadata_field: Option<&str>) -> Result<String> {
     } else {
         read_json(&bytes, metadata_field)?
     };
-    Ok(write_spf(table))
+    write_spf(table)
 }
 
 fn not_found(field: &str) -> StampError {
@@ -291,7 +291,7 @@ fn read_json(bytes: &[u8], metadata_field: Option<&str>) -> Result<Table> {
 }
 
 /// The table as the text of a STAMP profile.
-fn write_spf(table: Table) -> String {
+fn write_spf(table: Table) -> Result<String> {
     let num_levels = table.lineages.iter().map(Vec::len).max().unwrap_or(0);
     let mut out = String::new();
     let mut header: Vec<String> = (1..=num_levels).map(|i| format!("Level_{i}")).collect();
@@ -306,19 +306,19 @@ fn write_spf(table: Table) -> String {
         .zip(table.lineages)
         .zip(&table.matrix)
     {
-        let mut cells = lineage;
+        let mut cells: Vec<String> = lineage
+            .iter()
+            .map(|name| text::spf_name(name).into_owned())
+            .collect();
         cells.resize(num_levels, "unclassified".to_string());
         // A purely numeric id would be mistaken for a sample column.
-        cells.push(if text::is_number(&observation) {
-            format!("ID{observation}")
-        } else {
-            observation
-        });
+        cells.push(text::spf_name(&observation).into_owned());
         cells.extend(counts.iter().map(|&c| text::format_float(c)));
         out.push_str(&cells.join("\t"));
         out.push('\n');
     }
-    out
+    text::check_spf_levels(&out, num_levels + 1)?;
+    Ok(out)
 }
 
 #[cfg(test)]

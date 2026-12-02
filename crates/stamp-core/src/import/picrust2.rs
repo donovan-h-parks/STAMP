@@ -437,6 +437,26 @@ mod tests {
         );
     }
 
+    /// Numeric sequence ids (Greengenes OTUs) are written with the prefix
+    /// `ID`; bare, the first of them was taken for the first sample column,
+    /// so the profile read back as one level and a sample called
+    /// "Sequence".
+    #[test]
+    fn numeric_sequence_ids_are_not_taken_for_samples() {
+        let wide = "function\tsequence\tA\tB\n\
+            K00001\t4479944\t2\t3\n\
+            K00001\t1111\t0\t4\n";
+        let text = spf(
+            TableKind::Contributions,
+            &[("pred_metagenome_strat.tsv", wide)],
+        )
+        .unwrap();
+        assert!(text.contains("K00001\tID4479944\t"), "{text}");
+        let tree = crate::ProfileTree::read(&text).unwrap();
+        assert_eq!(tree.hierarchy_headings().len(), 2);
+        assert_eq!(tree.sample_names(), ["A", "B"]);
+    }
+
     #[test]
     fn other_tables_are_not_picrust2() {
         // PICRUSt2's other outputs are not profiles of functions.

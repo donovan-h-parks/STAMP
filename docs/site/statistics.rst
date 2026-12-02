@@ -204,7 +204,8 @@ The list of tests starts with the two to choose from:
 G-test (w/ Yates') + Fisher's
    Uses Fisher's exact test when any of the four counts is below 20, and the
    G-test with Yates' correction otherwise. This is STAMP's default: exact
-   where it matters, fast where it does not.
+   where it matters, fast where it does not. Two-sided only, since the
+   G-test has no one-sided p-value; for a one-sided test use Fisher's.
 
 Fisher's exact test
    Computes the p-value exactly, from all ways the sequences could be split
@@ -233,7 +234,8 @@ Difference in proportions
 
 Hypergeometric
    The one-sided Fisher's exact test; its two-sided p-value is twice the
-   smaller tail. Close to Fisher's test.
+   smaller tail, at most 1. Close to Fisher's test. As for Fisher's test,
+   fractional counts are rounded to whole numbers.
 
 Bootstrap, Permutation
    Resampling tests. Both simulate many pairs of samples in which the
@@ -1110,7 +1112,11 @@ between the groups (with ANOVA or the Kruskal-Wallis H test, at the chosen
 significance level). A feature that truly changes differs from most other
 features, so it is counted in many significant ratios. That count is the
 feature's **W**. Features whose W is above a cut-off chosen from the data
-are called **different**.
+are called **different**. The cut-off follows scikit-bio's rule, except
+that it is never zero or negative: where the rule would choose such a cut
+(when the largest W is below a quarter of the features), which calls every
+feature different, STAMP takes the smallest positive cut the rule
+considers.
 
 ANCOM gives no p-value for a feature, only "different" or "not different".
 It is conservative: features it calls different are reliable, but it may

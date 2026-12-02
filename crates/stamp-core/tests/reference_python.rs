@@ -687,18 +687,42 @@ fn ancom_against_scikit_bio() {
             .map(|r| f64::from(u8::from(r.reject)))
             .collect();
         let expected_reject = case.expected_vec("reject");
-        suite.holds(
-            case,
-            &format!("features called different: STAMP {reject:?}, scikit-bio {expected_reject:?}"),
-            reject == expected_reject,
-        );
-        suite.close(
-            case,
-            "cut-off on W",
-            result.cutoff.unwrap_or(f64::NAN),
-            case.expected("cutoff"),
-            EXACT,
-        );
+        let expected_cutoff = case.expected("cutoff");
+        if expected_cutoff <= 0.0 {
+            // DELIBERATE: scikit-bio's rule can choose a cut at or below
+            // zero, which calls every feature different, W = 0 included;
+            // STAMP takes the smallest positive cut instead (see
+            // docs/CHANGES_FROM_PYTHON.md and the README).
+            let cutoff = result.cutoff.unwrap_or(f64::NAN);
+            suite.holds(
+                case,
+                &format!("cut-off on W positive ({cutoff}; scikit-bio {expected_cutoff})"),
+                cutoff > 0.0,
+            );
+            suite.holds(
+                case,
+                "features called different are those with W at the cut-off or above",
+                result
+                    .rows
+                    .iter()
+                    .all(|r| r.reject == (r.w as f64 >= cutoff)),
+            );
+        } else {
+            suite.holds(
+                case,
+                &format!(
+                    "features called different: STAMP {reject:?}, scikit-bio {expected_reject:?}"
+                ),
+                reject == expected_reject,
+            );
+            suite.close(
+                case,
+                "cut-off on W",
+                result.cutoff.unwrap_or(f64::NAN),
+                expected_cutoff,
+                EXACT,
+            );
+        }
         if case.has("difference_in_mean_clr") {
             let ours: Vec<f64> = result.rows.iter().map(|r| r.clr_effect).collect();
             suite.close_all(

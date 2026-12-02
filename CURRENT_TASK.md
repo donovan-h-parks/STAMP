@@ -21,11 +21,44 @@ NEW_FEATURES.md, CHANGES_FROM_PYTHON.md, gui_frames.png. The twelve review
 fixes are in progress in a separate session in this same checkout
 (uncommitted).
 
-**Code review (2026-12-03).** Assessed the external code review (114 findings) at
-7fcf2e6. The verdicts, fixes and priorities are in `CODE_REVIEW_ASSESSMENT.md`
-(untracked, not committed). No code was changed. Next, if asked: fix the
-"Fix first" table (M20, H1, M5, H35, H5+H4, H12, H6, H44, H42, L10, M45,
-M53).
+**Code review fixes (2026-12-03), done in a side session, not committed.**
+The twelve "Fix first" items of `CODE_REVIEW_ASSESSMENT.md` (untracked) are
+fixed, with tests:
+- M20: ANCOM cut-off never zero or negative (`ancom::cutoff`). Reference
+  case 331 (scikit-bio's cut-off -1) is DELIBERATE in reference_python.rs.
+- H1: White's test, unpooled only; Metastats reference DELIBERATE in
+  reference_adjusted.rs.
+- H5+H4: GTestFisher has no one-sided p-value; Šidák keeps an infinite p.
+  golden_stats expects inf.
+- H6: hypergeometric uses `fisher`.
+- H12: totals clamped only at zero (profile, wilson, effect_size,
+  sample_plots).
+- M5: `text::spf_name` and `check_spf_levels` in the lineage, mothur and
+  BIOM writers.
+- H35: the CLI Mantel test uses the analysis's method.
+- H44: `load_metadata` unpairs the tests; `reset_groups`.
+- H42: `use_metadata` resets the sort; the table uses `.get`;
+  `sort_metadata_table`.
+- L10: filter indices clamped; start-up file errors shown in the window.
+- M45: Preferences kept across a `DEFAULTS_VERSION` reset. The Results
+  table acts like the other tables (the user, 2026-12-03, replacing
+  cb3825a's "shown at every start"): its visibility is in `Saved`
+  (`show_results_table`, true when missing), so it is remembered between
+  runs and in sessions; a loaded session keeps its front tabs (the
+  Metadata table comes to the front only at start, `metadata_to_front`).
+  Tests `the_metadata_table_is_in_front_at_start`,
+  `sessions_keep_the_tables_as_they_were`; main_window.rst.
+- Configure plot's last group "Other options" is "Styling" (the user,
+  2026-12-03): `plot_config::STYLING`, plots.rst, NEW_FEATURES, CHANGES
+  rows 46, 96, 97. The alpha diversity, distance box and ordination plots' "Style"
+  group is "Figure elements" (the user, 2026-12-03).
+- M53: `platform::write_replacing`; dead `Request::Convert`/`Source`
+  removed.
+
+Also updated: CHANGES bugs 32–36 and behaviour change 15, statistics.rst,
+and tests/reference/README.md. Checked: fmt, clippy, every test suite
+(`cargo test --workspace --release`) and Sphinx. Waiting for the user's
+go-ahead to commit.
 
 Earlier: **"Fit to window" on every plot** committed as
 475d6c4 on top of 9340e15 (which held part of it), pushed; Windows zip

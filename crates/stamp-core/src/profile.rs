@@ -444,12 +444,13 @@ impl SampleProfile {
 }
 
 impl SampleCounts {
-    /// Relative frequencies (%) as reported in the results table. A parent
-    /// count below one is treated as one.
+    /// Relative frequencies (%) as reported in the results table; zero for
+    /// a parent count of zero. (STAMP v2 treated a parent count below one
+    /// as one, so a fractional count got too small a proportion.)
     pub fn percentages(&self) -> (f64, f64) {
         (
-            self.seq1 / self.parent_seq1.max(1.0) * 100.0,
-            self.seq2 / self.parent_seq2.max(1.0) * 100.0,
+            percent(self.seq1, self.parent_seq1),
+            percent(self.seq2, self.parent_seq2),
         )
     }
 }

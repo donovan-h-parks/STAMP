@@ -800,7 +800,7 @@ struct Dialog<'a> {
     ui: &'a mut egui::Ui,
     changed: bool,
     /// The directions of grid lines the plot can have, each with whether
-    /// it is drawn with them: rows of the Other options group.
+    /// it is drawn with them: rows of the Styling group.
     grid_lines: Vec<(Grid, bool)>,
     /// The titles of the groups shown, in order.
     titles: Vec<String>,
@@ -868,11 +868,11 @@ impl Dialog<'_> {
         }
     }
 
-    /// Related options in a frame with a title. The Other options group
+    /// Related options in a frame with a title. The Styling group
     /// also holds the switches for grid lines.
     fn group(&mut self, title: &str, add: impl FnOnce(&mut Rows)) {
         self.titles.push(title.to_string());
-        let mut grid_lines = if title == OTHER_OPTIONS {
+        let mut grid_lines = if title == STYLING {
             std::mem::take(&mut self.grid_lines)
         } else {
             Vec::new()
@@ -960,7 +960,7 @@ impl Dialog<'_> {
             );
         });
         extra(self);
-        self.group("Style", |rows| {
+        self.group("Figure elements", |rows| {
             rows.marker_size(&mut o.marker_size);
             rows.opacity(&mut o.opacity);
             let outlines: Vec<(ordination_plot::GroupOutline, &str)> =
@@ -994,7 +994,7 @@ impl Dialog<'_> {
             );
             rows.font_if(o.label_samples, "Sample names:", &mut o.label_font_size);
         });
-        self.group(OTHER_OPTIONS, |rows| {
+        self.group(STYLING, |rows| {
             rows.check("Name the samples", &mut o.label_samples);
             rows.when(o.label_samples, |rows| {
                 rows.truncate_as("Truncate sample names to:", &mut o.truncate_labels)
@@ -1447,7 +1447,7 @@ impl Dialog<'_> {
             rows.font(names, &mut options.label_font_size);
             rows.font("Titles:", &mut options.title_font_size);
         });
-        self.group(OTHER_OPTIONS, |rows| {
+        self.group(STYLING, |rows| {
             rows.truncate(&mut options.truncate_labels);
             rows.truncate_names(&mut options.truncate_names);
         });
@@ -1457,14 +1457,14 @@ impl Dialog<'_> {
 /// The order of the groups of every plot: the figure size; what is
 /// plotted (the values, the features, the method); how it is arranged
 /// (sorting, layout); what is drawn (elements, markers, limits); the
-/// colours; the legend; the font sizes; and last the other options (with
+/// colours; the legend; the font sizes; and last Styling (with
 /// grid lines, for every plot that can have them).
 ///
 /// Title of the frame, after the figure size, for which values are plotted.
 const VALUES: &str = "Values";
 /// Title of the frame, always the last, for the options that belong to no
 /// other group.
-const OTHER_OPTIONS: &str = "Other options";
+const STYLING: &str = "Styling";
 /// Title of the frame of the font sizes particular to a plot. Those of tick
 /// labels, axis labels and legends are in the preferences.
 const FONT_SIZES: &str = "Font sizes";
@@ -1714,7 +1714,7 @@ fn show_groups(
                 );
             });
             dialog.legend(&mut o.legend);
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.truncate(&mut o.truncate_labels);
                 rows.truncate_names(&mut o.truncate_names);
             });
@@ -1754,7 +1754,7 @@ fn show_groups(
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Title and p-value:", &mut o.title_font_size);
             });
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.check("Show average of each group", &mut o.show_averages);
                 rows.check("Show p-value", &mut o.show_p_value);
                 rows.truncate(&mut o.truncate_labels);
@@ -1860,7 +1860,7 @@ fn show_groups(
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Titles and p-values:", &mut o.title_font_size);
             });
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.check("Show average of each group", &mut o.show_averages);
                 rows.truncate(&mut o.truncate_labels);
                 rows.truncate_names(&mut o.truncate_names);
@@ -1928,7 +1928,7 @@ fn show_groups(
                 rows.font("Panel titles:", &mut o.title_font_size);
                 rows.font("Feature labels:", &mut o.label_font_size);
             });
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.truncate(&mut o.truncate_labels);
                 rows.truncate_names(&mut o.truncate_names);
             });
@@ -1989,7 +1989,7 @@ fn show_groups(
                 );
             });
             dialog.legend(&mut o.legend);
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.angle(&mut o.label_angle, "upright");
                 rows.truncate(&mut o.truncate_labels);
                 rows.truncate_names(&mut o.truncate_names);
@@ -2027,7 +2027,7 @@ fn show_groups(
                 rows.font("R\u{b2} value:", &mut o.note_font_size);
                 rows.font("Feature names:", &mut o.label_font_size);
             });
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 if mode == Mode::TwoSamples {
                     rows.check("Show confidence intervals", &mut o.show_spread);
                 } else {
@@ -2210,7 +2210,7 @@ fn show_groups(
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Feature names:", &mut o.label_font_size);
             });
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.marker_size(&mut o.marker_size);
                 rows.opacity(&mut o.opacity);
             });
@@ -2227,7 +2227,7 @@ fn show_groups(
                 rows.font("Title:", &mut o.title_font_size);
                 rows.font("Correlation and p-value:", &mut o.note_font_size);
             });
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.marker_size(&mut o.marker_size);
                 rows.opacity(&mut o.opacity);
                 rows.check("Assign unique shapes", &mut o.unique_shapes);
@@ -2253,7 +2253,7 @@ fn show_groups(
                 rows.font("Title:", &mut o.title_font_size);
                 rows.font("Correlation and p-value:", &mut o.note_font_size);
             });
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.marker_size(&mut o.marker_size);
                 rows.opacity(&mut o.opacity);
                 rows.check("Assign unique shapes", &mut o.unique_shapes);
@@ -2338,7 +2338,7 @@ fn show_groups(
             dialog.group("Legend position", |rows| {
                 rows.choice("Position:", &mut o.legend, &legend_sides());
             });
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.truncate(&mut o.truncate_labels);
                 rows.truncate_names(&mut o.truncate_names);
             });
@@ -2381,7 +2381,7 @@ fn show_groups(
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Names at the curve ends:", &mut o.label_font_size);
             });
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.check("Label curves", &mut o.label_samples);
                 rows.number("Line width:", &mut o.line_width, 0.1, 0.25..=10.0);
             });
@@ -2434,7 +2434,7 @@ fn show_groups(
                 rows.font("Title:", &mut o.title_font_size);
                 rows.font("Mantel test:", &mut o.note_font_size);
             });
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.fitted_line(o, "Show Mantel test", false);
                 rows.marker_size(&mut o.marker_size);
                 rows.opacity(&mut o.opacity);
@@ -2458,7 +2458,7 @@ fn show_groups(
                 rows.font("Summary:", &mut o.note_font_size);
                 rows.font("Feature names:", &mut o.label_font_size);
             });
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.check("Show the line at the W threshold", &mut o.show_cutoff);
                 rows.marker_size(&mut o.marker_size);
                 rows.opacity(&mut o.opacity);
@@ -2534,7 +2534,7 @@ fn show_groups(
                 rows.check("Log10 axis", &mut o.log_scale);
             });
             dialog.legend(&mut o.legend);
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.number("Line width:", &mut o.line_width, 0.1, 0.25..=10.0);
             });
         }
@@ -2548,14 +2548,14 @@ fn show_groups(
                 rows.choice("Measure:", metric, &metrics);
             });
             dialog.group("Groups", |rows| rows.box_groups(o));
-            dialog.group("Style", |rows| {
+            dialog.group("Figure elements", |rows| {
                 rows.box_samples(o, Some(mode == Mode::TwoGroups));
                 rows.check("Show average of each group", &mut o.show_averages);
             });
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Title and p-value:", &mut o.title_font_size);
             });
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.check("Show p-value", &mut o.show_p_value);
             });
         }
@@ -2571,14 +2571,14 @@ fn show_groups(
                 rows.choice("Show:", show, &which);
             });
             dialog.group("Groups", |rows| rows.box_groups(o));
-            dialog.group("Style", |rows| {
+            dialog.group("Figure elements", |rows| {
                 rows.box_samples(o, None);
                 rows.check("Show average of each group", &mut o.show_averages);
             });
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Title and p-value:", &mut o.title_font_size);
             });
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.check("Show p-value", &mut o.show_p_value);
             });
         }
@@ -2720,7 +2720,7 @@ fn show_groups(
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Feature and group names:", &mut o.label_font_size);
             });
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.angle(&mut o.label_angle, "upright");
                 rows.truncate(&mut o.truncate_labels);
                 rows.truncate_names(&mut o.truncate_names);
@@ -2883,7 +2883,7 @@ fn show_groups(
                     &mut o.value_font_size,
                 );
             });
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.truncate(&mut o.truncate_labels);
             });
         }
@@ -3002,7 +3002,7 @@ fn show_groups(
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Feature and sample names:", &mut o.label_font_size);
             });
-            dialog.group(OTHER_OPTIONS, |rows| {
+            dialog.group(STYLING, |rows| {
                 rows.choice("Labels for:", &mut o.labels, &label_choices());
                 rows.when(o.labels != composition::Labels::None, |rows| {
                     rows.angle(&mut o.label_angle, "upright");
@@ -3012,9 +3012,9 @@ fn show_groups(
             });
         }
     }
-    // A plot without other options still has its grid lines there.
-    if !dialog.grid_lines.is_empty() && !dialog.titles.iter().any(|t| t == OTHER_OPTIONS) {
-        dialog.group(OTHER_OPTIONS, |_| {});
+    // A plot without other styling options still has its grid lines there.
+    if !dialog.grid_lines.is_empty() && !dialog.titles.iter().any(|t| t == STYLING) {
+        dialog.group(STYLING, |_| {});
     }
     for (grid, on) in std::mem::take(&mut dialog.grid_lines) {
         if on != settings.grid_lines(mode, kind, grid) {
@@ -3101,14 +3101,14 @@ mod tests {
                     Some("Figure size"),
                     "{mode:?} {kind:?}: {titles:?}"
                 );
-                // Other options, where there are any, come last, once; every
+                // Styling, where there is any, comes last, once; every
                 // plot that can have grid lines has them there.
-                let others = titles.iter().filter(|t| *t == OTHER_OPTIONS).count();
+                let others = titles.iter().filter(|t| *t == STYLING).count();
                 assert!(others <= 1, "{mode:?} {kind:?}: {titles:?}");
                 if others == 1 {
                     assert_eq!(
                         titles.last().map(String::as_str),
-                        Some(OTHER_OPTIONS),
+                        Some(STYLING),
                         "{mode:?} {kind:?}: {titles:?}"
                     );
                 }

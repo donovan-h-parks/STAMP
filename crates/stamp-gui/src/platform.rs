@@ -1,4 +1,4 @@
-//! File access: opening, converting and saving files.
+//! File access: opening and saving files.
 //!
 //! The interface asks for something with [`Platform::request`] and later
 //! receives the outcome from [`Platform::poll`]. Requests are answered at
@@ -10,7 +10,6 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 
 use eframe::egui;
 use stamp_core::import::profiler::{self, ProfilerFormat};
-use stamp_core::import::{biom, cog, mothur, sandpiper, singlem, NamedText};
 use stamp_plot::export::{export, Format};
 use stamp_plot::Figure;
 
@@ -66,68 +65,6 @@ fn starts_like_profile(start: &[u8]) -> bool {
     ProfilerFormat::detect(&String::from_utf8_lossy(&start)).is_some()
 }
 
-/// File formats that can be converted to a STAMP profile.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Source {
-    Biom,
-    Mothur,
-    SingleM,
-    Sandpiper,
-    ImgCog,
-}
-
-impl Source {
-    pub const ALL: [Source; 5] = [
-        Source::Biom,
-        Source::Mothur,
-        Source::SingleM,
-        Source::Sandpiper,
-        Source::ImgCog,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Source::Biom => "BIOM table...",
-            Source::Mothur => "mothur files...",
-            Source::SingleM => "SingleM condensed profiles...",
-            Source::Sandpiper => "Sandpiper profiles...",
-            Source::ImgCog => "IMG/M COG profile (add COG categories)...",
-        }
-    }
-
-    /// The files the user is asked for, in order: a title, the file
-    /// extensions offered, whether several files may be chosen, and whether
-    /// the step may be skipped.
-    fn steps(self) -> &'static [(&'static str, &'static [&'static str], bool, bool)] {
-        match self {
-            Source::Biom => &[("BIOM table", &["biom", "gz"], false, false)],
-            Source::ImgCog => &[("IMG/M COG profile", &["xls", "tsv", "gz"], false, false)],
-            Source::SingleM => &[(
-                "SingleM condensed profiles",
-                &["tsv", "txt", "csv", "gz"],
-                true,
-                false,
-            )],
-            Source::Sandpiper => &[(
-                "Sandpiper profiles, one per sample",
-                &["json", "gz"],
-                true,
-                false,
-            )],
-            Source::Mothur => &[
-                ("mothur taxonomy file", &["taxonomy", "gz"], false, false),
-                ("mothur groups file", &["groups", "gz"], false, false),
-                (
-                    "mothur names file (optional)",
-                    &["names", "gz"],
-                    false,
-                    true,
-                ),
-            ],
-        }
-    }
-}
-
 /// A further file that a profile needs before it can be created.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Auxiliary {
@@ -145,8 +82,6 @@ pub enum Request {
     OpenSession,
     /// Ask for a further file of a profile that is being opened.
     OpenAuxiliary(Auxiliary),
-    /// Convert another tool's files to a STAMP profile, save it and open it.
-    Convert(Source),
     /// Save data under a suggested name.
     Save {
         name: String,
@@ -175,43 +110,9 @@ pub enum Event {
     /// A session file chosen with Load session.
     Session(OpenedFile),
     Auxiliary(Auxiliary, OpenedFile),
-    /// A converted profile, ready to be loaded.
-    Converted {
-        name: String,
-        spf: String,
-    },
     /// An image of a figure, for the clipboard.
     PlotImage(egui::ColorImage),
     Failed(String),
-}
-
-/// Convert already-chosen input files to the text of a STAMP profile.
-/// `files` are the main inputs; for mothur they are the taxonomy file, the
-/// groups file and, optionally, the names file, in that order.
-pub fn convert_files(source: Source, files: &[OpenedFile]) -> Result<String, String> {
-    let first = files.first().ok_or("No file was chosen.")?;
-    let texts: Vec<String> = files.iter().map(OpenedFile::text).collect();
-    let named: Vec<NamedText<'_>> = files
-        .iter()
-        .zip(&texts)
-        .map(|(file, text)| NamedText {
-            name: &file.name,
-            text,
-        })
-        .collect();
-    let result = match source {
-        Source::Biom => biom::to_spf(&first.bytes, None),
-        Source::SingleM => singlem::to_spf(&named),
-        Source::Sandpiper => sandpiper::to_spf(&named),
-        Source::ImgCog => cog::append_categories(&texts[0], cog::MultiCodeTreatment::AsFeature),
-        Source::Mothur => {
-            let groups = texts
-                .get(1)
-                .ok_or("mothur conversion needs a taxonomy file and a groups file.")?;
-            mothur::to_spf(&texts[0], groups, texts.get(2).map(String::as_str))
-        }
-    };
-    result.map_err(|e| e.to_string())
 }
 
 /// Resolution of saved PNG images unless another is chosen.
@@ -301,22 +202,6 @@ fn perform(request: Request) -> Result<Option<Event>, String> {
             save("plot.png", bytes).map(|_| None)
         }
         Request::PlotImage { figure, dpi } => Ok(Some(Event::PlotImage(image(&figure, dpi)?))),
-        Request::Convert(source) => {
-            let mut files = Vec::new();
-            for (title, extensions, several, optional) in source.steps() {
-                let chosen = open(title, extensions, *several)?;
-                if chosen.is_empty() && !optional {
-                    return Ok(None); // cancelled
-                }
-                files.extend(chosen);
-            }
-            let spf = convert_files(source, &files)?;
-            let name = save("profile.spf", spf.clone().into_bytes())?;
-            Ok(Some(Event::Converted {
-                name: name.unwrap_or_else(|| "profile.spf".to_string()),
-                spf,
-            }))
-        }
     }
 }
 
@@ -490,8 +375,27 @@ fn save(default_name: &str, bytes: Vec<u8>) -> Result<Option<String>, String> {
     else {
         return Ok(None);
     };
-    std::fs::write(&path, bytes).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+    write_replacing(&path, &bytes)
+        .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
     Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()))
+}
+
+/// Write `bytes` to `path` through a temporary file beside it, renamed over
+/// it once complete, so that a write that fails (a full disk, a folder that
+/// cannot be written to) leaves an existing file as it was; writing in
+/// place emptied it first.
+pub fn write_replacing(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let temporary = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let written =
+        std::fs::write(&temporary, bytes).and_then(|()| std::fs::rename(&temporary, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
 }
 
 /// A PNG image of a figure, drawn with resvg.
@@ -561,45 +465,21 @@ mod tests {
         }
     }
 
-    fn file(name: &str, text: &str) -> OpenedFile {
-        OpenedFile {
-            name: name.to_string(),
-            bytes: text.as_bytes().to_vec(),
-        }
-    }
-
+    /// A save replaces the file whole, and leaves no temporary file.
     #[test]
-    fn converts_chosen_files() {
-        let singlem = [file(
-            "p.tsv",
-            "sample\tcoverage\ttaxonomy\nA\t1\tRoot; d__Bacteria\nB\t2\tRoot; d__Archaea\n",
-        )];
-        assert!(convert_files(Source::SingleM, &singlem)
-            .unwrap()
-            .starts_with("Domain\tPhylum\tClass\tOrder\tFamily\tGenus\tSpecies\tA\tB\n"));
-        assert!(convert_files(Source::Sandpiper, &singlem)
-            .unwrap_err()
-            .contains("Sandpiper"));
-
-        let mothur = [
-            file("x.taxonomy", "s1\tBacteria;Firmicutes;\n"),
-            file("x.groups", "s1\tgut\ns2\tsoil\n"),
-        ];
-        assert!(convert_files(Source::Mothur, &mothur)
-            .unwrap()
-            .starts_with("Level 1\tLevel 2\tgut\tsoil\n"));
-        assert!(convert_files(Source::Mothur, &mothur[..1])
-            .unwrap_err()
-            .contains("groups file"));
-
-        assert_eq!(
-            convert_files(Source::Biom, &[]).unwrap_err(),
-            "No file was chosen."
-        );
-        for source in Source::ALL {
-            assert!(source.name().ends_with("..."));
-            assert!(!source.steps().is_empty());
-        }
+    fn saving_replaces_a_file_whole() {
+        let folder = std::env::temp_dir().join(format!("stamp-save-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("session.stm");
+        std::fs::write(&path, b"old contents, longer than the new").unwrap();
+        write_replacing(&path, b"new").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        // A write that cannot be made leaves the file as it was.
+        let missing = folder.join("no such folder").join("session.stm");
+        assert!(write_replacing(&missing, b"lost").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
@@ -624,10 +504,7 @@ mod tests {
         let platform = Platform::default();
         assert!(platform.poll().is_empty());
         platform.push(Event::Failed("first".to_string()));
-        platform.push(Event::Converted {
-            name: "a.spf".to_string(),
-            spf: String::new(),
-        });
+        platform.push(Event::Failed("second".to_string()));
         let events = platform.poll();
         assert_eq!(events.len(), 2);
         assert!(matches!(&events[0], Event::Failed(m) if m == "first"));

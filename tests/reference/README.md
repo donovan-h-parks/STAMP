@@ -96,6 +96,17 @@ better source, named in the test.
   for any ties. STAMP uses the exact distribution of the tied ranks up to
   50 pairs, checked against `exactRankTests::wilcox.exact` and SciPy's
   permutation method.
+* **scikit-bio's `ancom` cut-off**: when the largest W is between a tenth
+  and a quarter of the features, its empirical rule can choose a cut at or
+  below zero, and then every feature, even one with W = 0, is called
+  different. STAMP takes the smallest positive cut the rule considers
+  instead; where scikit-bio's cut-off is not positive, the reference test
+  checks that STAMP's is, and that the features called different are those
+  with W at or above it.
+* **Metastats with a feature constant in every sample** (White's test,
+  groups of eight or more): every relabelling gives the statistic 0, none
+  more extreme, so Metastats gives p = 0. STAMP gives two-sided 1 and
+  one-sided 0.5, and the reference test checks that.
 * **scikit-bio's `ancom` with a rank test**: samples with the same counts of
   two features have the same log ratio, but its computed log ratios differ
   in the last digit, so the tie is lost. STAMP rounds log ratios to ten

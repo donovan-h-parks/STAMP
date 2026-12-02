@@ -85,7 +85,7 @@ that has it:
   length can be too small or too large to fit: two columns of a heatmap of
   groups, for example, may not reach across even at the widest cells.
 * **Show horizontal grid lines** and **Show vertical grid lines**, under
-  Other options, both on by default in the window: pale lines across the
+  Styling, both on by default in the window: pale lines across the
   plot at the numbered ticks of its vertical axis, and up it at those of
   its horizontal axis, behind everything else. A plot with names along
   one axis has only the other: the extended error bar, post-hoc and
@@ -220,7 +220,7 @@ feature to the list or removes it, and switches the plot to the list. Several fe
 * **one panel per feature** (small multiples), the groups along the axis of
   each, with the same value axis in every panel or each its own.
 
-Other options: horizontal boxes; every sample drawn as a small,
+Styling: horizontal boxes; every sample drawn as a small,
 semi-transparent point spread across its box (very useful when a group of
 two samples stands beside one of a thousand; the points replace the crosses
 for samples beyond the whiskers); the number of samples after each group's
@@ -1034,7 +1034,7 @@ a sample shows its name, its group and its values of both fields.
 **Drawing order** decides which samples lie on top when they overlap: by
 default the highest values are drawn last, so that a few samples with a high
 value are not hidden under hundreds with a low one. *Marker size* and
-*Opacity* (from 0.05 to 1) under Style also help with many samples.
+*Opacity* (from 0.05 to 1) under Styling also help with many samples.
 
 .. figure:: images/mg_pcoa_coloured.png
    :width: 90%

@@ -125,6 +125,8 @@ impl SampleTest {
                 | SampleTest::ChiSquareYates
                 | SampleTest::GTest
                 | SampleTest::GTestYates
+                // Abundant features go to the G-test, which has none.
+                | SampleTest::GTestFisher
         )
     }
 
@@ -428,27 +430,11 @@ fn g_test_yates(seq1: f64, seq2: f64, total1: f64, total2: f64) -> TestOutcome {
 /// The hypergeometric test: the smaller tail of the hypergeometric
 /// distribution of the first sample's count given the margins (the
 /// one-sided Fisher's exact test), doubled for the two-sided p-value and
-/// capped at one.
+/// capped at one. Counts are rounded to whole numbers as for Fisher's
+/// test: with a fractional count the observed table lay in neither tail,
+/// so p came out as 0.
 fn hypergeometric(seq1: f64, seq2: f64, total1: f64, total2: f64) -> TestOutcome {
-    let (a, b) = (seq1, seq2);
-    let (c, d) = (total1 - seq1, total2 - seq2);
-
-    // P(A <= a) and P(A >= a), each summed over its own tables so that a
-    // tiny tail is not lost by subtracting from one.
-    let (r1, c1) = (a + b, a + c);
-    let probability = |i: f64| table_probability(i, r1 - i, c1 - i, d - a + i);
-    let (mut left, mut right) = (0.0, 0.0);
-    for i in 0..=(r1.min(c1) as i64) {
-        let i = i as f64;
-        let p = probability(i);
-        if i <= a {
-            left += p;
-        }
-        if i >= a {
-            right += p;
-        }
-    }
-    let one_sided = left.min(right).min(1.0);
+    let one_sided = fisher(seq1, seq2, total1, total2).one_sided;
     TestOutcome {
         one_sided,
         two_sided: (2.0 * one_sided).min(1.0),
@@ -821,6 +807,23 @@ mod tests {
         // The same whichever sample is first.
         let swapped = run(SampleTest::Hypergeometric, [8.0, 10.0, 40.0, 30.0]);
         close(swapped.one_sided, 0.16187126209690728);
+        // Fractional counts are rounded as for Fisher's test; the observed
+        // table used to lie in neither tail, giving p = 0.
+        let r = run(SampleTest::Hypergeometric, [0.4, 0.4, 10.0, 10.0]);
+        assert_eq!((r.one_sided, r.two_sided), (1.0, 1.0));
+        let r = run(SampleTest::Hypergeometric, [9.6, 8.4, 30.0, 40.0]);
+        close(r.one_sided, 0.16187126209690728);
+    }
+
+    /// "G-test (w/ Yates') + Fisher's" hands abundant features to the
+    /// G-test, which has no one-sided p-value, so the test as a whole has
+    /// none (its one-sided p-value was infinite for those features).
+    #[test]
+    fn g_test_with_fisher_has_no_one_sided_p_value() {
+        assert!(!SampleTest::GTestFisher.has_one_sided());
+        assert!(run(SampleTest::GTestFisher, TABLE2).one_sided.is_infinite());
+        assert!(SampleTest::Fisher.has_one_sided());
+        assert!(SampleTest::Hypergeometric.has_one_sided());
     }
 
     #[test]

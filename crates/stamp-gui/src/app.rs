@@ -744,6 +744,8 @@ impl CountFilterUi {
         kinds: &[&str],
         second_label: &str,
     ) {
+        // A kind read from a session file may be out of range.
+        self.kind = self.kind.min(kinds.len().saturating_sub(1));
         let options: Vec<(usize, String)> = kinds
             .iter()
             .enumerate()
@@ -1143,6 +1145,9 @@ pub struct Saved {
     pub show_feature_table: bool,
     pub show_metadata_table: bool,
     pub show_profile_table: bool,
+    /// Whether the Results table is shown; shown in what was saved before
+    /// it was remembered.
+    pub show_results_table: bool,
     pub show_plot_config: bool,
     /// Whether PNG images are saved on a transparent background.
     pub png_transparent: bool,
@@ -1201,7 +1206,18 @@ impl Saved {
     /// the current ones. Everything else that is remembered is kept.
     pub fn up_to_date(mut self) -> Saved {
         if self.defaults_version != DEFAULTS_VERSION {
-            self.plots = PlotSettings::default();
+            // The Preferences kept with the plot settings are the user's
+            // choices for every plot, not defaults of a plot: they stay.
+            // (They used to be reset with the rest.)
+            let old = std::mem::take(&mut self.plots);
+            self.plots = PlotSettings {
+                min_p_exponent: old.min_p_exponent,
+                axes_color: old.axes_color,
+                sample_colors: old.sample_colors,
+                unclassified_color: old.unclassified_color,
+                fonts: old.fonts,
+                ..PlotSettings::default()
+            };
             self.defaults_version = DEFAULTS_VERSION;
         }
         if self.scheme_version < 1 {
@@ -1238,6 +1254,7 @@ impl Default for Saved {
             show_feature_table: true,
             show_metadata_table: false,
             show_profile_table: false,
+            show_results_table: true,
             show_plot_config: true,
             png_transparent: false,
             zoom: DEFAULT_ZOOM,
@@ -1435,6 +1452,10 @@ pub struct StampApp {
     /// Whether the frames have been laid out since STAMP started (or since
     /// remembered settings were restored).
     layout_started: bool,
+    /// Whether the Metadata table comes to the front of its tabs when the
+    /// frames are next laid out afresh: when STAMP starts, but not for a
+    /// session, whose tabs come back as they were saved.
+    metadata_to_front: bool,
     show_about: bool,
     /// STAMP's icon as drawn in the About window, made when first shown.
     about_icon: Option<egui::TextureHandle>,
@@ -1847,6 +1868,7 @@ impl StampApp {
             highlight_value: String::new(),
             show_table: true,
             layout_started: false,
+            metadata_to_front: true,
             show_about: false,
             about_icon: None,
             show_wizard: false,
@@ -2337,16 +2359,6 @@ impl StampApp {
         }));
     }
 
-    /// Read a profile already converted, in a job.
-    fn start_loading_text(&mut self, name: String, spf: String) {
-        self.pending_metadata = None;
-        self.loading = Some(Loading::start(format!("Reading {name}"), move || {
-            stamp_core::ProfileTree::read(&spf)
-                .map(|tree| (name.clone(), tree))
-                .map_err(|error| format!("Could not load {name}:\n{error}"))
-        }));
-    }
-
     /// Use the profile once read.
     fn poll_loading(&mut self, ctx: &egui::Context) {
         let Some(loading) = &mut self.loading else {
@@ -2687,6 +2699,7 @@ impl StampApp {
             show_feature_table: self.show_feature_table,
             show_metadata_table: self.show_metadata_table,
             show_profile_table: self.show_profile_table,
+            show_results_table: self.show_table,
             show_plot_config: self.show_plot_config,
             png_transparent: self.png_transparent,
             zoom: self.zoom,
@@ -2742,6 +2755,7 @@ impl StampApp {
         self.show_feature_table = saved.show_feature_table;
         self.show_metadata_table = saved.show_metadata_table;
         self.show_profile_table = saved.show_profile_table;
+        self.show_table = saved.show_results_table;
         self.show_plot_config = saved.show_plot_config;
         self.png_transparent = saved.png_transparent;
         self.set_zoom(saved.zoom);
@@ -2929,6 +2943,7 @@ impl StampApp {
 
         let state = file.state;
         self.restore(ctx, state.saved);
+        self.metadata_to_front = false;
         self.session.unclassified = state.unclassified;
         if let Some((field, values)) = &state.sample_filter {
             self.set_sample_filter(Some((field.as_str(), values.as_slice())));
@@ -3778,6 +3793,12 @@ impl StampApp {
         self.feature_sort.click(column);
     }
 
+    /// Sort the Metadata table by `column` (0 is the sample names), as a
+    /// click on its heading does.
+    pub fn sort_metadata_table(&mut self, column: usize) {
+        self.metadata_sort.click(column);
+    }
+
     /// The order in which the rows of the results table are shown.
     pub fn results_table_order(&self) -> Vec<usize> {
         let key = (self.table_version, self.table_sort);
@@ -3933,6 +3954,8 @@ impl StampApp {
     pub fn use_metadata(&mut self, name: &str, text: &str) -> Result<(), String> {
         self.view_dirty = true;
         self.session.load_metadata(name, text)?;
+        // The sort was by a column of the old metadata.
+        self.metadata_sort = SortState::default();
         // Changes made with other metadata cannot be undone with this.
         self.assistant_undo.clear();
         self.history = History::default();
@@ -4156,7 +4179,6 @@ impl StampApp {
                 }
                 Event::Metadata(file) => self.load_metadata(&file.name, &file.text()),
                 Event::Session(file) => self.open_session_file(ctx, &file),
-                Event::Converted { name, spf } => self.start_loading_text(name, spf),
                 Event::PlotImage(image) => ctx.copy_image(image),
                 Event::Failed(message) => self.notice = Some(message),
             }
@@ -4179,10 +4201,13 @@ impl StampApp {
         let f = &self.filters[mode_slot(Mode::TwoSamples)];
         let filter = &mut self.session.samples.filter;
         filter.significance = f.p_enabled.then_some(f.p_value);
-        filter.effect_size1 = effect(f.effect1_enabled, f.effect1_minimum)
-            .map(|m| (SampleEffectSize::ALL[f.effect1_measure], m));
-        filter.effect_size2 = effect(f.effect2_enabled, f.effect2_minimum)
-            .map(|m| (SampleEffectSize::ALL[f.effect2_measure], m));
+        // Measures read from a session file may be out of range.
+        let measure =
+            |index: usize| SampleEffectSize::ALL[index.min(SampleEffectSize::ALL.len() - 1)];
+        filter.effect_size1 =
+            effect(f.effect1_enabled, f.effect1_minimum).map(|m| (measure(f.effect1_measure), m));
+        filter.effect_size2 =
+            effect(f.effect2_enabled, f.effect2_minimum).map(|m| (measure(f.effect2_measure), m));
         filter.operator = f.operator;
         filter.sequences = f.sequences.sample();
         filter.parent_sequences = f.parent_sequences.sample();
@@ -4754,7 +4779,10 @@ impl StampApp {
         // if just opened; the Metadata table is in front of its tabs.
         let started = std::mem::replace(&mut self.layout_started, true);
         layout::sync_visibility(&mut tree, started, |frame| self.frame_shown(frame));
-        if !started && self.frame_shown(Frame::Metadata) {
+        if !started
+            && std::mem::replace(&mut self.metadata_to_front, true)
+            && self.frame_shown(Frame::Metadata)
+        {
             layout::bring_to_front(&mut tree, Frame::Metadata);
         }
         if let Some(frame) = self.front_wanted.take() {
@@ -7057,8 +7085,11 @@ impl StampApp {
 
         let order = sort.order(samples.len(), |row, column| match column {
             0 => samples[row].as_str(),
-            _ => metadata
-                .value(&samples[row], &fields[(column - 1).min(fields.len() - 1)])
+            // A column remembered from other metadata (or a session) may
+            // not be there: metadata of sample names alone has no fields.
+            _ => fields
+                .get(column - 1)
+                .and_then(|field| metadata.value(&samples[row], field))
                 .unwrap_or_default(),
         });
         egui::ScrollArea::horizontal().show(ui, |ui| {

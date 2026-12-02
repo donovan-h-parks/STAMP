@@ -88,8 +88,10 @@ impl Correction {
                             -(n * (-p.clamp(0.0, 1.0)).ln_1p()).exp_m1()
                         } else {
                             // The infinite "p-value" of a test with no
-                            // one-sided form goes through as in v2.
-                            1.0 - (1.0 - p).powf(n)
+                            // one-sided form stays infinite (v2 computed
+                            // 1 - (1 - p)^n, which is -inf for an even n
+                            // and so counted as significant).
+                            p
                         }
                     })
                     .collect()
@@ -395,6 +397,21 @@ mod tests {
         }
         // Bonferroni never reports a corrected p-value above one.
         close(&correct(Correction::Bonferroni, &[0.5, 0.01]), &[1.0, 0.02]);
+    }
+
+    /// The infinite one-sided "p-value" of a test that has none stays
+    /// infinite under Šidák's correction, never significant; with an even
+    /// number of features it used to become -inf, which counted as
+    /// significant.
+    #[test]
+    fn sidak_keeps_an_infinite_p_value_infinite() {
+        for n in [2, 3, 4] {
+            let mut p = vec![0.01; n];
+            p[0] = f64::INFINITY;
+            let corrected = correct(Correction::Sidak, &p);
+            assert_eq!(corrected[0], f64::INFINITY, "{n} features");
+            assert!(corrected[1..].iter().all(|q| q.is_finite()));
+        }
     }
 
     #[test]

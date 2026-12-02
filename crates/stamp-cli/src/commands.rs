@@ -2018,7 +2018,7 @@ fn correlation(args: CorrelationArgs) -> CliResult {
                     &profile.covariates,
                     None,
                     false,
-                    Some(&profile.values),
+                    Some((&profile.values, method)),
                     &tree,
                     samples,
                     profile_level,
@@ -2700,7 +2700,9 @@ fn community_figure(
     covariates: &Covariates,
     subjects: Option<Vec<usize>>,
     join_pairs: bool,
-    numeric: Option<&[f64]>,
+    // The values of the samples along a numeric field (a correlation), and
+    // how the analysis correlates.
+    numeric: Option<(&[f64], stamp_core::stats::correlation::CorrelationMethod)>,
     tree: &ProfileTree,
     samples: &[String],
     profile_level: &str,
@@ -2717,7 +2719,11 @@ fn community_figure(
     use stamp_plot::community_plots::{self, Community, OrdinationMethod};
     use stamp_plot::feature_plots;
 
-    let settings = plot.community.settings(CorrelationMethod::Spearman);
+    // The Mantel test correlates as the analysis does; group comparisons
+    // do not use the method.
+    let correlation = numeric.map_or(CorrelationMethod::Spearman, |(_, method)| method);
+    let numeric = numeric.map(|(values, _)| values);
+    let settings = plot.community.settings(correlation);
     let method = OrdinationMethod::from(ordination.ordination);
     let boxes = feature_plots::BoxOptions {
         width: plot.plot_width,

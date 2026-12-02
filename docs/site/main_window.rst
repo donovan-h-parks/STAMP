@@ -200,7 +200,8 @@ bar at the bottom of the window, with a **Cancel** button:
 Tables
 ------
 
-* **View > Results table** (shown when STAMP starts; also the **Results
+* **View > Results table** (shown the first time STAMP starts, then shown
+  or hidden as you left it, like the other tables; also the **Results
   table** button of the Feature statistics section) shows the results along the
   bottom of the window: every feature with its hierarchy and statistics.
   *Only active features* hides those removed by the filters. *Show

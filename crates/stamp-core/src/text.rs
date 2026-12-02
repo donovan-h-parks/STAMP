@@ -105,6 +105,34 @@ pub fn parse_float(s: &str) -> Option<f64> {
     s.parse::<f64>().ok()
 }
 
+/// A hierarchy name as written to a STAMP profile. A name that reads as a
+/// number (an OTU or sequence id such as `4479944`) would be taken for the
+/// first sample column when it comes first, so it gets the prefix `ID`, as
+/// BIOM observation ids do.
+pub fn spf_name(name: &str) -> Cow<'_, str> {
+    if is_number(name) {
+        Cow::Owned(format!("ID{name}"))
+    } else {
+        Cow::Borrowed(name)
+    }
+}
+
+/// Check that the text of a STAMP profile reads back with `levels`
+/// hierarchy columns: the first number of its first data row must be in
+/// the column after them.
+pub fn check_spf_levels(spf: &str, levels: usize) -> crate::Result<()> {
+    let found = lines(spf)
+        .get(1)
+        .and_then(|row| row.split('\t').position(is_number));
+    match found {
+        Some(column) if column != levels => Err(crate::StampError::new(format!(
+            "The profile made from the files would read back with {column} hierarchy \
+             level(s) instead of {levels}: a name in its first row reads as a number."
+        ))),
+        _ => Ok(()),
+    }
+}
+
 /// True if the string is a number, optionally prefixed by `<`, `>`, `<=` or
 /// `>=`. Used to find the first sample column of a profile.
 pub fn is_number(s: &str) -> bool {
@@ -127,6 +155,16 @@ pub fn format_float(value: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numeric_names_get_a_prefix_and_levels_are_checked() {
+        assert_eq!(spf_name("4479944"), "ID4479944");
+        assert_eq!(spf_name("<5"), "ID<5");
+        assert_eq!(spf_name("K00001"), "K00001");
+        assert!(check_spf_levels("a\tb\tS1\nx\ty\t3\n", 2).is_ok());
+        let error = check_spf_levels("a\tb\tS1\nx\t7\t3\n", 2).unwrap_err();
+        assert!(error.0.contains("1 hierarchy"), "{error}");
+    }
 
     #[test]
     fn splits_all_line_endings() {

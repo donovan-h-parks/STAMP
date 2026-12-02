@@ -226,29 +226,7 @@ impl AncomRun {
     fn finish(&self, w: Vec<usize>) -> AncomResult {
         let (features, alpha) = (self.features, self.alpha);
         let (clr, members) = (&self.clr, &self.members);
-        let n = features as f64;
-        let start = w.iter().copied().max().unwrap_or(0) as f64 / n;
-        let cutoff = (start >= THETA).then(|| {
-            let cuts: Vec<f64> = (0..5).map(|k| start - (0.05 + 0.05 * k as f64)).collect();
-            let shares: Vec<f64> = cuts
-                .iter()
-                .map(|cut| w.iter().filter(|&&x| x as f64 > n * cut).count() as f64 / n)
-                .collect();
-            let mut changes: Vec<f64> = (0..5)
-                .map(|k| (shares[k] - shares[(k + 1) % 5]).abs())
-                .collect();
-            changes[4] = 0.0;
-            let nu = if changes[0] < TAU && changes[1] < TAU && changes[2] < TAU {
-                cuts[1]
-            } else if changes[0] >= TAU && changes[1] < TAU && changes[2] < TAU {
-                cuts[2]
-            } else if changes[1] >= TAU && changes[2] < TAU && changes[3] < TAU {
-                cuts[3]
-            } else {
-                cuts[4]
-            };
-            nu * n
-        });
+        let cutoff = cutoff(&w);
 
         let rows = (0..features)
             .map(|f| {
@@ -276,6 +254,49 @@ impl AncomRun {
             alpha,
         }
     }
+}
+
+/// The cut-off on W above which a feature is called different, from the
+/// empirical rule of scikit-bio's `ancom` (none when the largest W is under
+/// THETA of the features).
+fn cutoff(w: &[usize]) -> Option<f64> {
+    let n = w.len() as f64;
+    let start = w.iter().copied().max().unwrap_or(0) as f64 / n;
+    (start >= THETA).then(|| {
+        let cuts: Vec<f64> = (0..5).map(|k| start - (0.05 + 0.05 * k as f64)).collect();
+        let shares: Vec<f64> = cuts
+            .iter()
+            .map(|cut| w.iter().filter(|&&x| x as f64 > n * cut).count() as f64 / n)
+            .collect();
+        let mut changes: Vec<f64> = (0..5)
+            .map(|k| (shares[k] - shares[(k + 1) % 5]).abs())
+            .collect();
+        changes[4] = 0.0;
+        let nu = if changes[0] < TAU && changes[1] < TAU && changes[2] < TAU {
+            cuts[1]
+        } else if changes[0] >= TAU && changes[1] < TAU && changes[2] < TAU {
+            cuts[2]
+        } else if changes[1] >= TAU && changes[2] < TAU && changes[3] < TAU {
+            cuts[3]
+        } else {
+            cuts[4]
+        };
+        // With the largest W under a quarter of the features, the
+        // chosen cut can be zero or negative, and then every feature,
+        // even one with W = 0, was called different (as in scikit-bio
+        // 0.7.4). The smallest positive cut is taken instead; the first
+        // is always positive, since `start` is at least THETA.
+        let nu = if nu > 0.0 {
+            nu
+        } else {
+            cuts.iter()
+                .rev()
+                .copied()
+                .find(|&cut| cut > 0.0)
+                .unwrap_or(cuts[0])
+        };
+        nu * n
+    })
 }
 
 /// W of every feature from the p-values of every pair of features: the
@@ -538,6 +559,26 @@ mod tests {
         );
         // The first feature is more abundant in the second group.
         assert!(result.rows[0].clr_effect < -1.0);
+    }
+
+    /// With the largest W between a tenth and a quarter of the features,
+    /// scikit-bio's rule can choose a negative cut, calling every feature
+    /// different; the smallest positive cut is used instead.
+    #[test]
+    fn the_cutoff_is_never_negative() {
+        // 100 features, one with W = 12 and the rest 0: the cuts are 0.07,
+        // 0.02, -0.03, -0.08 and -0.13, and the rule picks -0.08.
+        let mut w = vec![0; 100];
+        w[0] = 12;
+        let cut = cutoff(&w).unwrap();
+        assert!((cut - 2.0).abs() < 1e-9, "{cut}");
+        // A largest W of 22: the cuts are 0.17, 0.12, 0.07, 0.02 and
+        // -0.03, and the rule's own choice, 0.12, is kept.
+        w[0] = 22;
+        assert!((cutoff(&w).unwrap() - 12.0).abs() < 1e-9);
+        // Below THETA there is no cut-off.
+        w[0] = 9;
+        assert_eq!(cutoff(&w), None);
     }
 
     #[test]

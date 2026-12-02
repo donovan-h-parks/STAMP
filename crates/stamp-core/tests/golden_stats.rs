@@ -347,10 +347,18 @@ fn check_corrections(
             relative,
             absolute * n,
         );
+        let mut expected_sidak = number(&row[c_sidak]);
+        if p_values[i].is_infinite() {
+            // v2 turned the infinite one-sided "p-value" of a test that
+            // has none into 1 - (1 - inf)^n, -inf for an even n, which
+            // counted as significant; it now stays infinite (see
+            // docs/CHANGES_FROM_PYTHON.md).
+            expected_sidak = f64::INFINITY;
+        }
         check(
             &table.id,
             "Sidak",
-            number(&row[c_sidak]),
+            expected_sidak,
             sidak[i],
             relative,
             absolute * n + 1e-11,

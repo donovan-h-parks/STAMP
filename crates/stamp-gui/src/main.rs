@@ -22,14 +22,17 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             let mut app = stamp_gui::StampApp::new(&cc.egui_ctx);
             app.restore_from(&cc.egui_ctx, cc.storage);
-            let read = |path: &String| {
-                let bytes = std::fs::read(path).ok()?;
+            // A file that cannot be read is reported in the window: on
+            // Windows there is no console to write to.
+            let read = |path: &String| -> Result<(String, String), String> {
+                let failed =
+                    |error: &dyn std::fmt::Display| format!("Could not read {path}: {error}");
+                let bytes = std::fs::read(path).map_err(|e| failed(&e))?;
                 let name = std::path::Path::new(path)
-                    .file_name()?
-                    .to_string_lossy()
-                    .into_owned();
-                let bytes = stamp_core::text::decompress(&bytes).ok()?;
-                Some((name, stamp_core::text::decode(&bytes).into_owned()))
+                    .file_name()
+                    .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
+                let bytes = stamp_core::text::decompress(&bytes).map_err(|e| failed(&e))?;
+                Ok((name, stamp_core::text::decode(&bytes).into_owned()))
             };
             // A session file holds its own data and metadata.
             let session = arguments.first().filter(|path| {
@@ -47,14 +50,18 @@ fn main() -> eframe::Result {
                         let file = stamp_gui::platform::OpenedFile { name, bytes };
                         app.open_session_file(&cc.egui_ctx, &file);
                     }
-                    Err(error) => eprintln!("Could not read {path}: {error}"),
+                    Err(error) => app.show_notice(format!("Could not read {path}: {error}")),
                 }
             } else {
-                if let Some((name, text)) = arguments.first().and_then(read) {
-                    app.load_profile(&name, &text);
+                match arguments.first().map(read) {
+                    Some(Ok((name, text))) => app.load_profile(&name, &text),
+                    Some(Err(error)) => app.show_notice(error),
+                    None => {}
                 }
-                if let Some((name, text)) = arguments.get(1).and_then(read) {
-                    app.load_metadata(&name, &text);
+                match arguments.get(1).map(read) {
+                    Some(Ok((name, text))) => app.load_metadata(&name, &text),
+                    Some(Err(error)) => app.show_notice(error),
+                    None => {}
                 }
             }
             Ok(Box::new(app))
