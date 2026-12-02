@@ -652,11 +652,12 @@ fn plot_by_sequences(data: &Data, options: &Options) -> Figure {
             curve.band.iter().rev().map(|&(depth, richness, error)| {
                 (x(depth as f64), y.map((richness - error).max(0.0)))
             });
-        figure.shapes.push(crate::figure::Shape::Polygon {
-            points: upper.chain(lower).collect(),
-            fill: Some(data.group_color(curve.sample.group).with_opacity(0.2)),
-            stroke: None,
-        });
+        // An area, which is triangulated: the band is not star-shaped about
+        // its centre, as the screen painter's fill of a polygon assumes.
+        figure.area(
+            vec![upper.chain(lower).collect()],
+            data.group_color(curve.sample.group).with_opacity(0.2),
+        );
     }
 
     for curve in &curves {
@@ -965,11 +966,7 @@ mod tests {
                 .shapes
                 .iter()
                 .filter_map(|s| match s {
-                    Shape::Polygon {
-                        points,
-                        fill: Some(fill),
-                        stroke: None,
-                    } if fill.a < 255 => Some(points.clone()),
+                    Shape::Area { rings, fill, .. } if fill.a < 255 => Some(rings[0].clone()),
                     _ => None,
                 })
                 .collect()
@@ -1004,6 +1001,41 @@ mod tests {
         assert!(widest > 0.0);
         let end = (top_edge.last().unwrap(), bottom_edge.first().unwrap());
         assert!((end.0 .1 - end.1 .1).abs() < 1e-9);
+        // The band is triangulated, so the screen fills exactly its area
+        // (a fan from its centre covered parts twice and parts outside).
+        let shoelace = |p: &[(f64, f64)]| {
+            (0..p.len())
+                .map(|i| {
+                    let (a, b) = (p[i], p[(i + 1) % p.len()]);
+                    a.0 * b.1 - b.0 * a.1
+                })
+                .sum::<f64>()
+                .abs()
+                / 2.0
+        };
+        for shape in &banded.shapes {
+            if let Shape::Area {
+                rings, triangles, ..
+            } = shape
+            {
+                let points = &rings[0];
+                let covered: f64 = triangles
+                    .chunks(3)
+                    .map(|t| {
+                        shoelace(&[
+                            points[t[0] as usize],
+                            points[t[1] as usize],
+                            points[t[2] as usize],
+                        ])
+                    })
+                    .sum();
+                let area = shoelace(points);
+                assert!(
+                    (covered - area).abs() <= 1e-6 * area.max(1.0),
+                    "{covered} {area}"
+                );
+            }
+        }
 
         // A line at the depth chosen, named with it; none beyond the axis.
         let dashed = |figure: &Figure| -> Vec<Vec<(f64, f64)>> {

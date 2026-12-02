@@ -6,7 +6,23 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-03). Configure plot regrouping committed (232b1fd) and pushed; Windows zip packaged from a clean worktree at 232b1fd.**
+**Done, not committed (2026-12-03), worktree `musing-volhard-b0a12b`.**
+The "Next: visible misbehaviour" items of `CODE_REVIEW_ASSESSMENT.md`
+(untracked, in the main checkout) plus M1: non-finite/negative counts
+rejected in `ProfileTree::read`; M18, H2 (zero-variance one-sided p), M22
+(numeric field of interest centred), M4, L6 in stamp-core; H31, H36, H28,
+H27, H21 in stamp-plot; H43, M43, M44, H38, H39, H40, M54, H47, H48, H49,
+H50 in stamp-gui; M40/M41 (ranges and refused flags) in stamp-cli. Each
+has a test. CHANGES bug rows 39-41 and behaviour rows 102-103 (the main
+checkout's uncommitted work uses 37-38 and 100-101). Guide: plots.rst,
+command_line.rst, wizard.rst, input_files.rst. Commit only when the user
+asks; the main checkout has uncommitted edits to app.rs, session.rs,
+tools.rs, args.rs, commands.rs, ui.rs, cli.rs, so a merge is expected.
+`ts_profile_bar.png` regenerated (EdwardsIronMine, Red vs Black, Subsystem,
+`--correction benjamini-hochberg --significance 0.05 --plot-type profile-bar
+--plot-dpi 110`). Checked: fmt, clippy, all 920 tests, Sphinx -W.
+
+**Earlier: Idle (2026-12-03). Configure plot regrouping committed (232b1fd) and pushed; Windows zip packaged from a clean worktree at 232b1fd.**
 From `CONFIGURE_PLOT_ASSESSMENT.md` (untracked), approved by the user with
 the prevalence font named "Feature names". All plots regrouped in
 plot_config.rs (shared order in `SHARED_ORDER`, checked by

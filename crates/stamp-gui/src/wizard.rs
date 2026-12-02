@@ -448,10 +448,11 @@ pub struct Facts {
     pub whole_counts: bool,
     /// True if the metadata has a latitude and a longitude.
     pub has_coordinates: bool,
-    /// Metadata fields a test of groups can be adjusted for: every field
-    /// but the group field.
+    /// Metadata fields a test can be adjusted for: every field but the
+    /// group field (for groups) or the numeric field (for a variable), as
+    /// [`Facts::covariates_for`] gives them.
     pub covariate_fields: Vec<String>,
-    /// The covariate fields that are categorical (not every value is a
+    /// The metadata fields that are categorical (not every value is a
     /// number): adjusting for one of them alone uses the stratified rank
     /// tests.
     pub categorical_fields: Vec<String>,
@@ -464,11 +465,13 @@ pub struct Facts {
 
 impl Facts {
     /// What identifies the facts of a session: they are found again only
-    /// when this changes.
-    pub fn key(session: &Session) -> String {
+    /// when this changes. The map's coordinate fields are chosen in the
+    /// plot settings.
+    pub fn key(session: &Session, settings: &PlotSettings) -> String {
         format!(
-            "{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+            "{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
             session.generation,
+            (&settings.map_lat_field, &settings.map_lon_field),
             session.group_field,
             session.multi.active_groups,
             session.groups.group1,
@@ -493,13 +496,7 @@ impl Facts {
             covariate_fields: session
                 .metadata
                 .as_ref()
-                .map(|m| {
-                    m.fields()
-                        .iter()
-                        .filter(|f| Some(*f) != session.group_field.as_ref())
-                        .cloned()
-                        .collect()
-                })
+                .map(|m| m.fields().to_vec())
                 .unwrap_or_default(),
             categorical_fields: session
                 .metadata
@@ -507,7 +504,6 @@ impl Facts {
                 .map(|m| {
                     m.fields()
                         .iter()
-                        .filter(|f| Some(*f) != session.group_field.as_ref())
                         .filter(|f| !stamp_core::stats::adjusted::is_numeric_covariate(m, f))
                         .cloned()
                         .collect()
@@ -555,18 +551,32 @@ impl Facts {
             })
             .collect();
         // The two groups of the two-group analysis, or the first two if it
-        // compares one group with all other samples.
-        let first = session.groups.group1.clone();
-        let second = session.groups.group2.clone().or_else(|| {
+        // compares one group with all other samples. A group of the
+        // analysis that is not among the groups (unticked, or with one
+        // sample) gives way to the first of them that is not the other.
+        let listed = |name: &str| facts.groups.iter().any(|(n, _)| n == name);
+        let other_than = |name: Option<&str>| {
             facts
                 .groups
                 .iter()
-                .map(|(name, _)| name)
-                .find(|name| **name != first)
+                .map(|(n, _)| n)
+                .find(|n| Some(n.as_str()) != name)
                 .cloned()
-        });
-        if let Some(second) = second {
-            if facts.groups.iter().any(|(name, _)| *name == first) {
+        };
+        let first = Some(session.groups.group1.clone())
+            .filter(|g| listed(g))
+            .or_else(|| {
+                let second = session.groups.group2.as_deref().filter(|g| listed(g));
+                other_than(second)
+            });
+        if let Some(first) = first {
+            let second = session
+                .groups
+                .group2
+                .clone()
+                .filter(|g| listed(g) && *g != first)
+                .or_else(|| other_than(Some(&first)));
+            if let Some(second) = second {
                 facts.two_groups = Some((first, second));
             }
         }
@@ -607,6 +617,21 @@ impl Facts {
             }
         }
         facts
+    }
+
+    /// The fields a test of `comparison` can be adjusted for: every field
+    /// but the one the samples are grouped by, or the numeric field for a
+    /// variable.
+    pub fn covariates_for(&self, comparison: Option<Comparison>) -> Vec<String> {
+        let own = match comparison {
+            Some(Comparison::Variable) => self.variable.as_ref(),
+            _ => self.group_field.as_ref(),
+        };
+        self.covariate_fields
+            .iter()
+            .filter(|f| Some(*f) != own)
+            .cloned()
+            .collect()
     }
 
     /// Samples in the smallest of the groups a comparison is between.
@@ -709,8 +734,12 @@ impl Facts {
                 })
             }
             Design::Matched => Availability::Yes,
-            Design::Adjusted if self.covariate_fields.is_empty() => {
-                Availability::no("The metadata has no field besides the group field.")
+            Design::Adjusted if self.covariates_for(Some(comparison)).is_empty() => {
+                Availability::no(if comparison == Comparison::Variable {
+                    "The metadata has no field besides the numeric field."
+                } else {
+                    "The metadata has no field besides the group field."
+                })
             }
             Design::Adjusted => Availability::Yes,
         }
@@ -2891,8 +2920,8 @@ mod tests {
             subject_fields: vec![("Subject".into(), 4)],
             whole_counts: true,
             has_coordinates: false,
-            covariate_fields: vec!["pH".to_string(), "Subject".to_string()],
-            categorical_fields: vec!["Subject".to_string()],
+            covariate_fields: vec!["Time".to_string(), "pH".to_string(), "Subject".to_string()],
+            categorical_fields: vec!["Time".to_string(), "Subject".to_string()],
             spread: None,
             spread_clr: None,
         }
@@ -3056,6 +3085,79 @@ mod tests {
         assert!(!bare
             .design(Comparison::TwoGroups, Design::Adjusted)
             .is_available());
+    }
+
+    #[test]
+    fn a_variable_is_adjusted_for_every_field_but_itself() {
+        let facts = facts();
+        assert_eq!(
+            facts.covariates_for(Some(Comparison::TwoGroups)),
+            ["pH", "Subject"]
+        );
+        assert_eq!(
+            facts.covariates_for(Some(Comparison::Variable)),
+            ["Time", "Subject"]
+        );
+        // The group field alone besides the numeric field: a correlation
+        // can be adjusted for it, groups for nothing.
+        let mut two = facts.clone();
+        two.covariate_fields = vec!["Time".to_string(), "pH".to_string()];
+        assert!(two
+            .design(Comparison::Variable, Design::Adjusted)
+            .is_available());
+        two.covariate_fields = vec!["pH".to_string()];
+        assert!(!two
+            .design(Comparison::Variable, Design::Adjusted)
+            .is_available());
+        assert!(two
+            .design(Comparison::TwoGroups, Design::Adjusted)
+            .is_available());
+        two.covariate_fields = vec!["Time".to_string()];
+        assert!(!two
+            .design(Comparison::TwoGroups, Design::Adjusted)
+            .is_available());
+    }
+
+    #[test]
+    fn the_facts_are_found_again_when_the_map_fields_change() {
+        let session = Session::default();
+        let mut settings = PlotSettings::default();
+        let before = Facts::key(&session, &settings);
+        settings.map_lat_field = Some("Latitude".to_string());
+        assert_ne!(Facts::key(&session, &settings), before);
+    }
+
+    #[test]
+    fn two_groups_fall_back_to_groups_the_wizard_can_compare() {
+        const SPF: &str = "Feature\tA1\tA2\tB1\tB2\tC1\tC2\tD1\n\
+            x\t1\t2\t3\t4\t5\t6\t7\ny\t7\t6\t5\t4\t3\t2\t1\n";
+        const META: &str = "Id\tGroup\nA1\tA\nA2\tA\nB1\tB\nB2\tB\nC1\tC\nC2\tC\nD1\tD\n";
+        let mut session = Session::default();
+        session.load_profile("test.spf", SPF).unwrap();
+        session.load_metadata("meta.tsv", META).unwrap();
+        session.set_group_field("Group");
+        let settings = PlotSettings::default();
+        let two = |session: &Session| Facts::of(session, &settings).two_groups;
+        session.groups.group1 = "A".to_string();
+        session.groups.group2 = Some("B".to_string());
+        assert_eq!(two(&session), Some(("A".into(), "B".into())));
+        // Group 1 has one sample: the first other group takes its place.
+        session.groups.group1 = "D".to_string();
+        assert_eq!(two(&session), Some(("A".into(), "B".into())));
+        session.groups.group2 = Some("C".to_string());
+        assert_eq!(two(&session), Some(("A".into(), "C".into())));
+        // Group 1 unticked.
+        session.groups.group1 = "A".to_string();
+        session.set_group_ticked("A", false);
+        assert_eq!(two(&session), Some(("B".into(), "C".into())));
+        // Group 2 unticked, or all other samples.
+        session.set_group_ticked("A", true);
+        session.set_group_ticked("C", false);
+        session.groups.group1 = "A".to_string();
+        session.groups.group2 = Some("C".to_string());
+        assert_eq!(two(&session), Some(("A".into(), "B".into())));
+        session.groups.group2 = None;
+        assert_eq!(two(&session), Some(("A".into(), "B".into())));
     }
 
     #[test]

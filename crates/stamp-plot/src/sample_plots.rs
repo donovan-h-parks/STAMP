@@ -124,6 +124,15 @@ impl Default for ProfileBarOptions {
     }
 }
 
+/// A bar of the profile bar plot: the value shown and the limits of its
+/// confidence interval, in the same units.
+#[derive(Clone, Copy)]
+struct Bar {
+    shown: f64,
+    low: f64,
+    high: f64,
+}
+
 /// Profile bar plot: the abundance of the most abundant features in both
 /// samples. `rows` selects the features considered, typically the filtered
 /// results; `corrected_kind` names their corrected p-values.
@@ -153,9 +162,13 @@ pub fn profile_bar<'a>(
         return Figure::message(NOTHING);
     }
 
-    // Value and the length of the lower half of its confidence interval.
-    let value = |seq: f64, parent: f64| -> (f64, f64) {
-        let (low, _, p) = wilson_interval(seq, parent, 1.96);
+    // Value and the limits of its confidence interval. The Wilson interval
+    // is not symmetric about the value: it reaches above a value of zero
+    // and stops at 100%. (STAMP v2 drew the lower half on both sides, so a
+    // feature absent from a sample had no interval and one near 100% went
+    // past it.)
+    let value = |seq: f64, parent: f64| -> Bar {
+        let (low, high, _) = wilson_interval(seq, parent, 1.96);
         let scale = if options.sequence_counts {
             parent
         } else {
@@ -166,27 +179,38 @@ pub fn profile_bar<'a>(
         } else {
             percent(seq, parent)
         };
-        (shown, ((p - low) * scale).max(0.0))
+        Bar {
+            shown,
+            low: (low * scale).min(shown),
+            high: (high * scale).max(shown),
+        }
     };
-    let bars: Vec<[(f64, f64); 2]> = rows
+    let bars: Vec<[Bar; 2]> = rows
         .iter()
         .map(|r| [value(r.seq1, r.parent_seq1), value(r.seq2, r.parent_seq2)])
         .collect();
-    let top_value = bars
-        .iter()
-        .flatten()
-        .map(|(v, e)| v + if options.show_cis { *e } else { 0.0 })
-        .fold(0.0, f64::max);
+    let bar_top = |bar: &Bar| {
+        if options.show_cis {
+            bar.high
+        } else {
+            bar.shown
+        }
+    };
+    let top_value = bars.iter().flatten().map(bar_top).fold(0.0, f64::max);
     // A logarithmic axis covers the bars and the ends of their intervals.
     let log_axis = options
         .log_scale
         .then(|| {
             ValueAxis::new(
-                bars.iter().flatten().flat_map(|&(v, e)| {
-                    let ends = options.show_cis && e > 0.0;
-                    [Some(v), ends.then_some(v + e), ends.then_some(v - e)]
-                        .into_iter()
-                        .flatten()
+                bars.iter().flatten().flat_map(|bar| {
+                    let ends = options.show_cis && bar.high > bar.low;
+                    [
+                        Some(bar.shown),
+                        ends.then_some(bar.high),
+                        ends.then_some(bar.low),
+                    ]
+                    .into_iter()
+                    .flatten()
                 }),
                 true,
             )
@@ -238,7 +262,8 @@ pub fn profile_bar<'a>(
     let mut x_ticks = Vec::new();
     for (i, (row, pair)) in rows.iter().zip(&bars).enumerate() {
         let start = frame.left + column * i as f64 + (column - 2.0 * bar_width) / 2.0;
-        for (s, &(shown, error)) in pair.iter().enumerate() {
+        for (s, bar) in pair.iter().enumerate() {
+            let shown = bar.shown;
             let x = start + bar_width * s as f64;
             // On a logarithmic axis a feature absent from a sample has no
             // bar.
@@ -254,11 +279,11 @@ pub fn profile_bar<'a>(
                 Some(group_color(s)),
                 Some(outline),
             );
-            if options.show_cis && error > 0.0 {
+            if options.show_cis && bar.high > bar.low {
                 let centre = x + bar_width / 2.0;
                 let (low, high) = (
-                    y.map(axis.clamped((shown - error).max(0.0))),
-                    y.map(axis.coord(shown + error)),
+                    y.map(axis.clamped(bar.low.max(0.0))),
+                    y.map(axis.coord(bar.high)),
                 );
                 figure.line(&[(centre, low), (centre, high)], outline);
                 if options.end_cap_size > 0.0 {
@@ -276,10 +301,7 @@ pub fn profile_bar<'a>(
         }
         let centre = start + bar_width;
         if options.show_p_values && row.p_value_corrected <= options.p_value_threshold {
-            let tallest = pair
-                .iter()
-                .map(|(v, e)| v + if options.show_cis { *e } else { 0.0 })
-                .fold(0.0, f64::max);
+            let tallest = pair.iter().map(bar_top).fold(0.0, f64::max);
             figure.text(
                 centre,
                 y.map(axis.clamped(tallest)) - 2.0,
@@ -298,9 +320,9 @@ pub fn profile_bar<'a>(
                 "{}\n{}: {:.3}\n{}: {:.3}\n{}: {:.3e}",
                 row.feature,
                 profile.profile.sample_names[0],
-                pair[0].0,
+                pair[0].shown,
                 profile.profile.sample_names[1],
-                pair[1].0,
+                pair[1].shown,
                 corrected_kind.label(),
                 row.p_value_corrected
             ),
@@ -946,6 +968,77 @@ mod tests {
             .len(),
             1
         );
+    }
+
+    #[test]
+    fn profile_bar_intervals_run_from_the_lower_to_the_upper_limit() {
+        // Each feature is all of one sample and absent from the other. The
+        // Wilson interval of 0 of 20 reaches up to 16%, that of 20 of 20
+        // down to 84% and no further than 100%.
+        let tree = ProfileTree::read("F\tA\tB\nf1\t20\t0\nf2\t0\t20\n").unwrap();
+        let profile = tree
+            .sample_profile("A", "B", None, "F", Unclassified::Retain)
+            .unwrap();
+        let analysis = SampleAnalysis {
+            test: SampleTest::Fisher,
+            test_type: TestType::TwoSided,
+            ci_method: SampleCi::DiffBetweenPropAsymptotic,
+            coverage: 0.95,
+            correction: Correction::None,
+        };
+        let results = run_sample_analysis(
+            &profile,
+            analysis,
+            &StatsSettings::default(),
+            &mut rng_from_seed(1),
+            &mut |_, _| true,
+        )
+        .unwrap();
+        let plot = |show_cis: bool| {
+            profile_bar(
+                &profile,
+                PValueKind::Corrected,
+                &results.rows,
+                &ProfileBarOptions {
+                    show_cis,
+                    show_p_values: false,
+                    legend: LegendPosition::None,
+                    ..Default::default()
+                },
+            )
+        };
+        let vertical = |figure: &Figure| -> Vec<(f64, f64)> {
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Line { points, .. } if points.len() == 2 => {
+                        let [(x1, y1), (x2, y2)] = [points[0], points[1]];
+                        (x1 == x2).then_some((y1.max(y2), y1.min(y2)))
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let (with, without) = (plot(true), plot(false));
+        // Every bar has its interval, the empty ones included.
+        assert_eq!(vertical(&with).len(), vertical(&without).len() + 4);
+        // The axis stops at 100%, the top of the intervals of the full bars.
+        assert!(has_text(&with, "100") && !has_text(&with, "120"));
+        let bar_tops: Vec<f64> = with
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Rect {
+                    y, fill: Some(_), ..
+                } => Some(*y),
+                _ => None,
+            })
+            .collect();
+        let full_top = bar_tops.iter().copied().fold(f64::INFINITY, f64::min);
+        let intervals = vertical(&with);
+        let highest = intervals.iter().map(|l| l.1).fold(f64::INFINITY, f64::min);
+        assert!((highest - full_top).abs() < 1e-9, "{highest} {full_top}");
     }
 
     #[test]

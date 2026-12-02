@@ -122,6 +122,15 @@ Options common to the analyses
 ``--seed N``, ``--replicates N``, ``--pseudocount X``
    As in the preferences of the window (see :doc:`main_window`).
 
+A number outside the values an option allows is refused with a message
+that gives the range: ``--replicates`` from 10 to 1,000,000,
+``--pseudocount`` from 0 to 10, ``--coverage`` and significance levels
+between 0 and 1, font sizes from 1 to 72 points, and figure sizes above 0.
+So is an option the command would otherwise ignore, such as
+``--parent-level`` for ``community``, ``--field`` for ``co-occurrence``
+without ``--group``, ``--transform`` with a test of presence, or
+``--box-pairs`` where the samples are not paired.
+
 .. _cli-sample-filter:
 
 Choosing samples by their metadata
@@ -535,7 +544,9 @@ features left after the filters.
 ``--plot-legend``
    Where to put the legend of the extended error bar plot.
 ``--plot-uncorrected-p-values``
-   Show uncorrected p-values.
+   Show uncorrected p-values in the plots that show p-values: the extended
+   error bar, volcano and p-value histogram, and the brackets of the bar
+   and box plots of groups.
 ``--volcano-y-scale``
    The y axis of the volcano plot: ``neg-log10`` (default), −log\ :sub:`10`
    of the p-values, or ``linear``, the p-values themselves with the

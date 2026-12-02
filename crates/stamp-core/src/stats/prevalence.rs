@@ -178,10 +178,17 @@ pub fn profile_occupancy(
     min_abundance: f64,
     features: Option<&[String]>,
 ) -> Vec<FeatureOccupancy> {
+    // A set, as gene-level profiles have tens of thousands of features.
+    let wanted: Option<std::collections::HashSet<&str>> =
+        features.map(|names| names.iter().map(String::as_str).collect());
     profile
         .features()
         .iter()
-        .filter(|f| features.is_none_or(|names| names.contains(&f.name)))
+        .filter(|f| {
+            wanted
+                .as_ref()
+                .is_none_or(|names| names.contains(f.name.as_str()))
+        })
         .map(|f| {
             let values = profile.percentages(f);
             let (groups, overall) = occupancy(&values, sample_groups, groups, min_abundance);
@@ -331,5 +338,15 @@ mod tests {
         assert_eq!(only.len(), 1);
         assert_eq!(only[0].home_group(), Some(0));
         assert_eq!(only[0].specificity(), 100.0);
+        // The features keep the profile's order, whatever the order asked
+        // in; names not in the profile are passed over.
+        let all = profile_occupancy(&profile.profile, &sample_groups, 2, 0.0, None);
+        let mut names: Vec<String> = all.iter().rev().map(|f| f.feature.clone()).collect();
+        names.push("not a feature".to_string());
+        let reordered = profile_occupancy(&profile.profile, &sample_groups, 2, 0.0, Some(&names));
+        assert_eq!(
+            reordered.iter().map(|f| &f.feature).collect::<Vec<_>>(),
+            all.iter().map(|f| &f.feature).collect::<Vec<_>>()
+        );
     }
 }

@@ -103,7 +103,8 @@ The questions
    For samples along a measured variable there are no groups to pair, so
    the question is only whether another variable should be allowed for:
    *No* leads to Spearman's rank correlation, *another variable* to the
-   partial correlation (Pearson), adjusted for the fields chosen.
+   partial correlation (Pearson), adjusted for the fields chosen in
+   **Adjust for**, which offers every metadata field but the numeric one.
 
 4. **What kind of difference, in what kind of data?**
 

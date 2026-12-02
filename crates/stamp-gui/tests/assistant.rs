@@ -229,6 +229,22 @@ fn show_plot_changes_the_plot_and_can_be_undone() {
         Some(feature.as_str())
     );
     assert!(text(&outcome).contains(&format!("Feature: {feature}")));
+    // A feature the Feature table's search box hides is a feature all
+    // the same.
+    let other = h.app.feature_table()[0].feature.clone();
+    h.app.set_feature_search("no feature is called this");
+    h.settle();
+    assert!(h.app.feature_table().is_empty());
+    let outcome = h.call("show_plot", json!({"plot": "Box", "feature": other}));
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert_eq!(
+        h.app.session.selected_feature.as_deref(),
+        Some(other.as_str())
+    );
+    h.app.set_feature_search("");
+    let outcome = h.call("undo", json!({}));
+    assert!(!outcome.is_error);
+    h.settle();
 
     let outcome = h.call("undo", json!({}));
     assert!(!outcome.is_error);
@@ -657,6 +673,30 @@ fn group_colours_can_be_changed_and_undone() {
         h.app.session.group_color("Enterotype 1"),
         stamp_plot::Color::rgb(0x12, 0x34, 0x56)
     );
+    // The answer waits for the plot to be drawn again in the new colours:
+    // served on its own, without a frame, the change is made but not yet
+    // answered.
+    let answer = h.send(
+        "set_group_colors",
+        json!({"colors": {"Enterotype 1": "#654321"}}),
+    );
+    let ctx = h.renderer.ctx.clone();
+    h.app.serve_assistant(&ctx);
+    assert_eq!(
+        h.app.session.group_color("Enterotype 1"),
+        stamp_plot::Color::rgb(0x65, 0x43, 0x21)
+    );
+    assert!(
+        answer.try_recv().is_err(),
+        "answered before the plot was drawn"
+    );
+    h.frames(3);
+    assert!(!answer.try_recv().unwrap().is_error);
+    let drawn = h.app.figure().shapes.iter().any(|s| {
+        matches!(s, stamp_plot::Shape::Rect { fill: Some(c), .. }
+            if *c == stamp_plot::Color::rgb(0x65, 0x43, 0x21))
+    });
+    assert!(drawn);
     let session = text(&h.call("get_session", json!({})));
     assert!(
         session.contains("Enterotype 3 (18 samples, colour #e41a1c)"),
@@ -676,8 +716,28 @@ fn group_colours_can_be_changed_and_undone() {
             text(&outcome)
         );
     }
+    // Two changes to undo.
+    h.app.undo_assistant_change();
     h.app.undo_assistant_change();
     h.settle();
+    assert_eq!(h.app.session.group_color("Enterotype 3"), before);
+}
+
+/// Stopping sharing drops the requests not yet carried out: they are
+/// answered with an error and change nothing.
+#[test]
+fn stopping_sharing_drops_the_requests_waiting() {
+    let mut h = Harness::enterotypes();
+    let before = h.app.session.group_color("Enterotype 3");
+    let answer = h.send(
+        "set_group_colors",
+        json!({"colors": {"Enterotype 3": "red"}}),
+    );
+    h.app.assistant_stop_sharing();
+    h.frames(5);
+    let outcome = answer.try_recv().expect("an answer");
+    assert!(outcome.is_error, "{}", text(&outcome));
+    assert!(text(&outcome).contains("stopped sharing"));
     assert_eq!(h.app.session.group_color("Enterotype 3"), before);
 }
 
@@ -814,18 +874,22 @@ fn the_assistant_sets_the_design_and_reads_the_community_tests() {
     );
     let session = text(&h.call("get_session", json!({})));
     assert!(session.contains("## Community tests"), "{session}");
-    // ANCOM runs when its table is asked for.
-    let mut ancom = text(&h.call("get_results", json!({"table": "ancom", "rows": 3})));
-    for _ in 0..200 {
-        if ancom.contains("\tW\t") {
-            break;
-        }
-        h.frames(5);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        ancom = text(&h.call("get_results", json!({"table": "ancom", "rows": 3})));
-    }
+    // ANCOM runs when its table is asked for, and the answer waits for it.
+    let ancom = text(&h.call("get_results", json!({"table": "ancom", "rows": 3})));
     assert!(ancom.contains("\tW\t"), "{ancom}");
     assert_eq!(ancom.lines().count(), 4, "{ancom}");
+    // Two samples are not groups: no ANCOM, and no waiting for it.
+    let mode = h.app.mode;
+    h.app.set_mode(Mode::TwoSamples);
+    h.settle();
+    let outcome = h.call("get_results", json!({"table": "ancom"}));
+    assert!(
+        outcome.is_error && text(&outcome).contains("ANCOM compares groups"),
+        "{}",
+        text(&outcome)
+    );
+    h.app.set_mode(mode);
+    h.settle();
 
     // Mistakes are explained, and change nothing.
     for (args, expected) in [

@@ -4037,6 +4037,19 @@ fn co_occurrence_heatmap_and_one_feature() {
     let shown = figure_texts(&harness.app);
     assert!(shown.contains(&"Correlations with g__Methanobacterium".to_string()));
     harness.screenshot("co_occurrence_one_feature");
+    // Its size: the bars fitted to their rows, and a width, which is used
+    // either way.
+    harness.app.show_plot_config(true);
+    harness.settle();
+    assert_eq!(harness.renderer.text_rects("Row height:").len(), 1);
+    assert_eq!(harness.renderer.text_rects("Cell size:").len(), 0);
+    let mut wider = harness.app.plot_settings().clone();
+    let width = harness.app.figure().width;
+    wider.co_occurrence_options.width += 2.0;
+    harness.app.set_plot_settings(wider);
+    harness.settle();
+    assert!((harness.app.figure().width - width - 144.0).abs() < 1e-6);
+    harness.app.show_plot_config(false);
 
     // The selected feature against one other: a point for each sample,
     // coloured by group, with the most strongly correlated feature unless
@@ -4072,6 +4085,17 @@ fn co_occurrence_heatmap_and_one_feature() {
         .contains(&"g__Methanosarcina against g__Methanobacterium".to_string()));
     assert_eq!(harness.app.pair_partner(), None);
     harness.screenshot("co_occurrence_pair");
+    // The scatter plot has the size of the correlation scatter plot, which
+    // Configure plot shows; the cells' size is no concern of it.
+    harness.app.show_plot_config(true);
+    harness.settle();
+    assert_eq!(harness.renderer.text_rects("Cell size:").len(), 0);
+    assert_eq!(harness.renderer.text_rects("Width:").len(), 1);
+    let size = &harness.app.plot_settings().correlation;
+    let figure = harness.app.figure();
+    assert!((figure.width - size.width * 72.0).abs() < 1e-6);
+    assert!((figure.height - size.height * 72.0).abs() < 1e-6);
+    harness.app.show_plot_config(false);
     settings.co_occurrence_pair = "g__Nothing".to_string();
     harness.app.set_plot_settings(settings);
     harness.settle();
@@ -5267,6 +5291,34 @@ fn undo_and_redo_step_through_changes() {
     );
     wait(&mut harness);
     assert!(!harness.app.can_undo() && !harness.app.can_redo());
+}
+
+/// Highlighting is a step of Undo, and undoing it takes the red away.
+#[test]
+fn undo_takes_back_a_highlight() {
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    fn wait(harness: &mut Harness) {
+        let app = &mut harness.app;
+        harness.renderer.run(60, |ui| app.draw(ui));
+        harness.settle();
+    }
+    wait(&mut harness);
+    assert!(!harness.app.can_undo());
+    harness.app.set_highlight(Some("Phyla"), "Firmicutes");
+    wait(&mut harness);
+    assert_eq!(harness.app.highlighted_features(), ["Firmicutes"]);
+    // Working out the features highlighted is not a further step.
+    assert!(harness.app.undo());
+    wait(&mut harness);
+    assert!(harness.app.highlighted_features().is_empty());
+    assert!(harness.app.plot_settings().highlighted.is_empty());
+    assert!(!harness.app.can_undo());
+    assert!(harness.app.redo());
+    wait(&mut harness);
+    assert_eq!(harness.app.highlighted_features(), ["Firmicutes"]);
+    assert_eq!(harness.app.plot_settings().highlighted, ["Firmicutes"]);
+    assert!(!harness.app.can_redo());
 }
 
 /// Edit > Copy feature statistics: the headings and the row of the results

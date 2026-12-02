@@ -2765,18 +2765,39 @@ fn show_groups(
             let group = &mut settings.co_occurrence_group;
             let pair = &mut settings.co_occurrence_pair;
             let only_active = &mut settings.co_occurrence_only_active;
-            dialog.group("Figure size", |rows| {
-                rows.check("Fit the figure to its cells", &mut o.fit_to_cells);
-                let cells = o.fit_to_cells;
-                rows.fitted_if(
-                    cells,
-                    "Cell size:",
-                    &mut o.cell_size,
-                    0.02..=2.0,
-                    FitAxis::Both,
-                );
-                rows.fitted_if(!cells, "Width:", &mut o.width, 2.0..=40.0, FitAxis::Across);
-                rows.fitted_if(!cells, "Height:", &mut o.height, 2.0..=40.0, FitAxis::Down);
+            let scatter = &mut settings.correlation;
+            // Each view has its own size: the matrix fitted to its cells,
+            // the bars to their rows (their width is used either way), and
+            // the scatter plot the size of the correlation scatter plot.
+            dialog.group("Figure size", |rows| match co.view {
+                View::Pair => rows.size(&mut scatter.width, &mut scatter.height),
+                View::Matrix | View::OneFeature => {
+                    let bars = co.view == View::OneFeature;
+                    rows.check(
+                        if bars {
+                            "Fit the figure to its rows"
+                        } else {
+                            "Fit the figure to its cells"
+                        },
+                        &mut o.fit_to_cells,
+                    );
+                    let cells = o.fit_to_cells;
+                    rows.fitted_if(
+                        cells,
+                        if bars { "Row height:" } else { "Cell size:" },
+                        &mut o.cell_size,
+                        0.02..=2.0,
+                        if bars { FitAxis::Down } else { FitAxis::Both },
+                    );
+                    rows.fitted_if(
+                        !cells || bars,
+                        "Width:",
+                        &mut o.width,
+                        2.0..=40.0,
+                        FitAxis::Across,
+                    );
+                    rows.fitted_if(!cells, "Height:", &mut o.height, 2.0..=40.0, FitAxis::Down);
+                }
             });
             dialog.group("Correlation", |rows| {
                 rows.choice(

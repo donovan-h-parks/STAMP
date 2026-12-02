@@ -37,6 +37,74 @@ fn parse_permutations(value: &str) -> Result<usize, String> {
     }
 }
 
+/// A finite number from `low` to `high`, for `what`.
+fn number_in(value: &str, low: f64, high: f64, what: &str) -> Result<f64, String> {
+    match value.trim().parse::<f64>() {
+        Ok(x) if x.is_finite() && (low..=high).contains(&x) => Ok(x),
+        _ => Err(format!("{what} must be a number from {low} to {high}")),
+    }
+}
+
+/// Bootstrap and permutation replicates: as many as the window allows.
+fn parse_replicates(value: &str) -> Result<usize, String> {
+    match value.parse::<usize>() {
+        Ok(n) if (10..=1_000_000).contains(&n) => Ok(n),
+        _ => Err("the number of replicates must be a whole number from 10 to 1000000".to_string()),
+    }
+}
+
+fn parse_pseudocount(value: &str) -> Result<f64, String> {
+    number_in(value, 0.0, 10.0, "the pseudocount")
+}
+
+/// A p-value or q-value threshold.
+fn parse_level(value: &str) -> Result<f64, String> {
+    number_in(value, 0.0, 1.0, "a significance level")
+}
+
+/// The coverage of a confidence interval, strictly between 0 and 1.
+fn parse_coverage(value: &str) -> Result<f64, String> {
+    match value.trim().parse::<f64>() {
+        Ok(x) if x > 0.0 && x < 1.0 => Ok(x),
+        _ => Err("the coverage must be a number between 0 and 1, such as 0.95".to_string()),
+    }
+}
+
+/// ANCOM's significance level, as the window allows it.
+fn parse_ancom_alpha(value: &str) -> Result<f64, String> {
+    number_in(value, 0.0001, 0.5, "the significance level of ANCOM")
+}
+
+/// A size (inches, points, dots per inch) or other positive amount:
+/// finite and above zero.
+fn parse_size(value: &str) -> Result<f64, String> {
+    match value.trim().parse::<f64>() {
+        Ok(x) if x.is_finite() && x > 0.0 => Ok(x),
+        _ => Err("must be a number above 0".to_string()),
+    }
+}
+
+/// Font sizes, in points.
+fn parse_font_size(value: &str) -> Result<f64, String> {
+    number_in(value, 1.0, 72.0, "font sizes")
+}
+
+fn parse_percent(value: &str) -> Result<f64, String> {
+    number_in(value, 0.0, 100.0, "a percentage")
+}
+
+fn parse_unit(value: &str) -> Result<f64, String> {
+    number_in(value, 0.0, 1.0, "the value")
+}
+
+/// Any finite number.
+fn parse_finite(value: &str) -> Result<f64, String> {
+    match value.trim().parse::<f64>() {
+        Ok(x) if x.is_finite() => Ok(x),
+        _ => Err("must be a finite number".to_string()),
+    }
+}
+
 /// Statistical analysis of taxonomic and functional profiles.
 #[derive(Parser)]
 #[command(name = "stamp-cli", version = stamp_core::VERSION, propagate_version = true)]
@@ -264,10 +332,10 @@ pub struct ResamplingArgs {
     #[arg(long, default_value_t = 1)]
     pub seed: u64,
     /// Replicates for bootstrap and permutation methods
-    #[arg(long, default_value_t = 1000)]
+    #[arg(long, default_value_t = 1000, value_parser = parse_replicates)]
     pub replicates: usize,
     /// Pseudocount used where a ratio would otherwise be undefined
-    #[arg(long, default_value_t = 0.5)]
+    #[arg(long, default_value_t = 0.5, value_parser = parse_pseudocount)]
     pub pseudocount: f64,
 }
 
@@ -288,20 +356,20 @@ pub struct PlotArgs {
     #[arg(long, value_name = "FEATURE")]
     pub plot_feature: Vec<String>,
     /// Height of the plot, in inches, for plots of fixed height
-    #[arg(long, value_name = "INCHES")]
+    #[arg(long, value_name = "INCHES", value_parser = parse_size)]
     pub plot_height: Option<f64>,
     /// Resolution of a PNG plot, in dots per inch
-    #[arg(long, default_value_t = 300.0, value_name = "DPI")]
+    #[arg(long, default_value_t = 300.0, value_name = "DPI", value_parser = parse_size)]
     pub plot_dpi: f64,
     /// Leave the page of the plot clear instead of white (a PNG image is
     /// then transparent wherever nothing is drawn)
     #[arg(long)]
     pub plot_transparent: bool,
     /// Width of the plot, in inches
-    #[arg(long, default_value_t = 7.0, value_name = "INCHES")]
+    #[arg(long, default_value_t = 7.0, value_name = "INCHES", value_parser = parse_size)]
     pub plot_width: f64,
     /// Height of each feature's row in the plot, in inches
-    #[arg(long, default_value_t = 0.2, value_name = "INCHES")]
+    #[arg(long, default_value_t = 0.2, value_name = "INCHES", value_parser = parse_size)]
     pub plot_row_height: f64,
     /// Order of the features in the plot, top to bottom
     #[arg(long, value_enum, default_value_t = PlotSortArg::PValues)]
@@ -309,7 +377,9 @@ pub struct PlotArgs {
     /// Where to put a legend naming the two samples or groups
     #[arg(long, value_enum, default_value_t = PlotLegendArg::None)]
     pub plot_legend: PlotLegendArg,
-    /// Show uncorrected p-values in the plot
+    /// Show uncorrected p-values in the plots that show p-values (extended
+    /// error bar, volcano, p-value histogram, and the bar and box plots of
+    /// groups)
     #[arg(long)]
     pub plot_uncorrected_p_values: bool,
     /// Volcano plot: draw the p-values up the y axis as -log10 values, or
@@ -325,13 +395,13 @@ pub struct PlotArgs {
     #[arg(long)]
     pub plot_grid: bool,
     /// Font size of the plot's tick labels, in points
-    #[arg(long, default_value_t = 8.0, value_name = "POINTS")]
+    #[arg(long, default_value_t = 8.0, value_name = "POINTS", value_parser = parse_font_size)]
     pub tick_font_size: f64,
     /// Font size of the plot's axis labels, in points
-    #[arg(long, default_value_t = 9.0, value_name = "POINTS")]
+    #[arg(long, default_value_t = 9.0, value_name = "POINTS", value_parser = parse_font_size)]
     pub axis_label_font_size: f64,
     /// Font size of the plot's legend, in points
-    #[arg(long, default_value_t = 9.0, value_name = "POINTS")]
+    #[arg(long, default_value_t = 9.0, value_name = "POINTS", value_parser = parse_font_size)]
     pub legend_font_size: f64,
     /// Font of the plot's text
     #[arg(long, value_enum, default_value_t = FontArg::Arial)]
@@ -356,7 +426,7 @@ pub struct PlotArgs {
     pub shared_style: SharedStyleArg,
     /// For the shared-features plot: a feature is present in a group if found
     /// in at least this percentage of the group's samples
-    #[arg(long, default_value_t = 50.0, value_name = "PERCENT")]
+    #[arg(long, default_value_t = 50.0, value_name = "PERCENT", value_parser = parse_percent)]
     pub min_prevalence: f64,
     /// For the shared-features plot: a feature is present in a group if found
     /// in any of its samples (no --min-prevalence)
@@ -366,7 +436,7 @@ pub struct PlotArgs {
     /// found in less than this percentage of its samples; features between
     /// this and --min-prevalence in some group are left out [default: absent
     /// whenever not present]
-    #[arg(long, value_name = "PERCENT")]
+    #[arg(long, value_name = "PERCENT", value_parser = parse_percent)]
     pub absent_below: Option<f64>,
 }
 
@@ -588,13 +658,13 @@ pub struct TwoSamplesArgs {
     #[arg(long, value_enum, default_value_t = SampleCiArg::DpNewcombeWilson)]
     pub ci: SampleCiArg,
     /// Nominal coverage of the confidence interval
-    #[arg(long, default_value_t = 0.95)]
+    #[arg(long, default_value_t = 0.95, value_parser = parse_coverage)]
     pub coverage: f64,
     /// Multiple-test correction
     #[arg(long, value_enum, default_value_t = CorrectionArg::None)]
     pub correction: CorrectionArg,
     /// Keep only features with a corrected p-value at or below this level
-    #[arg(long, value_name = "P")]
+    #[arg(long, value_name = "P", value_parser = parse_level)]
     pub significance: Option<f64>,
     /// Sequence-count filter: maximum=N, minimum=N or independent=N1,N2
     #[arg(long, value_name = "FILTER")]
@@ -650,13 +720,13 @@ pub struct TwoGroupsArgs {
     #[arg(long = "type", value_enum, default_value_t = TestTypeArg::TwoSided)]
     pub test_type: TestTypeArg,
     /// Nominal coverage of the confidence interval
-    #[arg(long, default_value_t = 0.95)]
+    #[arg(long, default_value_t = 0.95, value_parser = parse_coverage)]
     pub coverage: f64,
     /// Multiple-test correction
     #[arg(long, value_enum, default_value_t = CorrectionArg::None)]
     pub correction: CorrectionArg,
     /// Keep only features with a corrected p-value at or below this level
-    #[arg(long, value_name = "P")]
+    #[arg(long, value_name = "P", value_parser = parse_level)]
     pub significance: Option<f64>,
     /// Sequence-count filter: maximum=N, minimum=N, independent-minimum=N1,N2
     /// or independent-maximum=N1,N2
@@ -720,10 +790,10 @@ pub struct MultiGroupsArgs {
     #[arg(long, value_enum, default_value_t = CorrectionArg::None)]
     pub correction: CorrectionArg,
     /// Keep only features with a corrected p-value at or below this level
-    #[arg(long, value_name = "P")]
+    #[arg(long, value_name = "P", value_parser = parse_level)]
     pub significance: Option<f64>,
     /// Keep only features with an eta-squared effect size of at least this value
-    #[arg(long, value_name = "MINIMUM")]
+    #[arg(long, value_name = "MINIMUM", value_parser = parse_finite)]
     pub min_effect_size: Option<f64>,
     /// Seed of the random number generator (used by the community tests
     /// and rarefying of the plots of whole communities)
@@ -772,10 +842,10 @@ pub struct CorrelationArgs {
     #[arg(long, value_enum, default_value_t = CorrectionArg::None)]
     pub correction: CorrectionArg,
     /// Keep only features with a corrected p-value at or below this level
-    #[arg(long, value_name = "P")]
+    #[arg(long, value_name = "P", value_parser = parse_level)]
     pub significance: Option<f64>,
     /// Keep only features whose correlation is at least this far from zero
-    #[arg(long, value_name = "MINIMUM")]
+    #[arg(long, value_name = "MINIMUM", value_parser = parse_finite)]
     pub min_correlation: Option<f64>,
     /// Metadata field whose groups colour the points of the scatter plot
     #[arg(long, value_name = "FIELD")]
@@ -808,7 +878,7 @@ pub struct AncomArgs {
     pub test: MultiGroupTestArg,
     /// Significance level of each log-ratio test, after the Holm-Bonferroni
     /// correction of each feature's tests
-    #[arg(long, default_value_t = 0.05)]
+    #[arg(long, default_value_t = 0.05, value_parser = parse_ancom_alpha)]
     pub alpha: f64,
     #[command(flatten)]
     pub plot: PlotArgs,
@@ -834,7 +904,7 @@ pub struct PostHocArgs {
     #[arg(long, value_name = "FIELD")]
     pub pair_field: Option<String>,
     /// Nominal coverage of the confidence intervals
-    #[arg(long, default_value_t = 0.95)]
+    #[arg(long, default_value_t = 0.95, value_parser = parse_coverage)]
     pub coverage: f64,
     #[command(flatten)]
     pub plot: PlotArgs,
@@ -938,7 +1008,7 @@ pub struct HeatmapArgs {
     pub heatmap_statistic: GroupStatisticArg,
     /// Group heatmap, prevalence: a feature counts as present in a sample when
     /// its proportion is above zero and at least this percentage
-    #[arg(long, default_value_t = 0.0, value_name = "PERCENT")]
+    #[arg(long, default_value_t = 0.0, value_name = "PERCENT", value_parser = parse_percent)]
     pub heatmap_min_abundance: f64,
     /// Group heatmap: show only this many features, those of highest mean
     /// abundance across all samples (0: every feature that passes the filters)
@@ -949,7 +1019,7 @@ pub struct HeatmapArgs {
     pub heatmap_scale: ScaleArg,
     /// Group heatmap, log10 scale: smallest value shown; smaller (non-zero)
     /// values take its colour
-    #[arg(long, default_value_t = 0.001, value_name = "VALUE")]
+    #[arg(long, default_value_t = 0.001, value_name = "VALUE", value_parser = parse_size)]
     pub heatmap_log_floor: f64,
     /// Group heatmap: draw cells whose value is zero in the colour scale's
     /// lowest colour instead of grey
@@ -993,10 +1063,10 @@ pub struct HeatmapArgs {
     pub heatmap_color_map: Option<ColorMapArg>,
     /// Group heatmap: width of each cell, in inches; the figure is sized to fit
     /// its cells unless --heatmap-fixed-size is given
-    #[arg(long, default_value_t = 0.22, value_name = "INCHES")]
+    #[arg(long, default_value_t = 0.22, value_name = "INCHES", value_parser = parse_size)]
     pub heatmap_cell_width: f64,
     /// Group heatmap: height of each cell, in inches
-    #[arg(long, default_value_t = 0.16, value_name = "INCHES")]
+    #[arg(long, default_value_t = 0.16, value_name = "INCHES", value_parser = parse_size)]
     pub heatmap_cell_height: f64,
     /// Group heatmap: use --plot-width and --plot-height for the figure
     /// instead of fitting it to its cells
@@ -1046,10 +1116,10 @@ pub struct OrdinationArgs {
     #[arg(long, value_enum, default_value_t = DrawOrderArg::HighOnTop)]
     pub draw_order: DrawOrderArg,
     /// Ordination plot: area of the markers, in square points
-    #[arg(long, default_value_t = 30.0, value_name = "POINTS")]
+    #[arg(long, default_value_t = 30.0, value_name = "POINTS", value_parser = parse_size)]
     pub marker_size: f64,
     /// Ordination plot: opacity of the markers, from 0 to 1
-    #[arg(long, default_value_t = 1.0, value_name = "OPACITY")]
+    #[arg(long, default_value_t = 1.0, value_name = "OPACITY", value_parser = parse_unit)]
     pub opacity: f64,
     /// Ordination plot: outline the samples of each group with an ellipse
     /// (that of their covariance, drawn to hold 95% of a normal
@@ -1106,7 +1176,7 @@ pub struct MapArgs {
     pub map_size_log: bool,
     /// Map: area of the largest markers, in square points (--marker-size is
     /// that of the smallest)
-    #[arg(long, default_value_t = 400.0, value_name = "POINTS")]
+    #[arg(long, default_value_t = 400.0, value_name = "POINTS", value_parser = parse_size)]
     pub map_max_marker_size: f64,
     /// Map: one marker per site for the samples with the same colour and
     /// shape (the default)
@@ -1118,7 +1188,7 @@ pub struct MapArgs {
     /// Map: samples whose coordinates round to the same multiple of this many
     /// degrees are at the same site [default: about 3 points on the map,
     /// e.g. 2 degrees for the world]
-    #[arg(long, value_name = "DEGREES")]
+    #[arg(long, value_name = "DEGREES", value_parser = parse_size)]
     pub map_site_precision: Option<f64>,
     /// Map: how the numbers of the samples at a site colour its marker
     #[arg(long, value_enum, default_value_t = MapSiteValueArg::Mean)]
@@ -1232,7 +1302,7 @@ pub struct BoxArgs {
     pub bar_labels: LabelsArg,
     /// Bar plot: width of each bar, as a percentage of the column given to
     /// its sample (100: no space between bars)
-    #[arg(long, default_value_t = 45.0, value_name = "PERCENT")]
+    #[arg(long, default_value_t = 45.0, value_name = "PERCENT", value_parser = parse_percent)]
     pub bar_width: f64,
 }
 
@@ -1290,7 +1360,7 @@ pub struct PrevalenceArgs {
     pub prevalence_group: Option<String>,
     /// Prevalence-abundance plot: a feature counts as present in a sample when
     /// its proportion is above zero and at least this percentage
-    #[arg(long, default_value_t = 0.0, value_name = "PERCENT")]
+    #[arg(long, default_value_t = 0.0, value_name = "PERCENT", value_parser = parse_percent)]
     pub prevalence_min_abundance: f64,
     /// Prevalence-abundance plot: take the mean proportion over all samples of
     /// the group or only over those where the feature is present
@@ -1299,7 +1369,7 @@ pub struct PrevalenceArgs {
     /// Prevalence-abundance plot, specificity view: colour a feature by its
     /// group when its prevalence there exceeds its prevalence in every other
     /// group by at least this many percentage points
-    #[arg(long, default_value_t = 50.0, value_name = "POINTS")]
+    #[arg(long, default_value_t = 50.0, value_name = "POINTS", value_parser = parse_percent)]
     pub prevalence_specificity: f64,
     /// Prevalence-abundance plot: only the features that pass the filters
     /// [default: every feature of the profile]
@@ -1382,18 +1452,18 @@ pub struct CoOccurrenceArgs {
     #[arg(long, default_value_t = 30, value_name = "N")]
     pub partners: usize,
     /// Mark correlations with a Benjamini-Hochberg q-value below this level
-    #[arg(long, default_value_t = 0.05, value_name = "Q")]
+    #[arg(long, default_value_t = 0.05, value_name = "Q", value_parser = parse_level)]
     pub q_threshold: f64,
     /// Mark only correlations at least this far from zero (with a large number
     /// of samples, weak correlations are significant too)
-    #[arg(long, default_value_t = 0.0, value_name = "R")]
+    #[arg(long, default_value_t = 0.0, value_name = "R", value_parser = parse_unit)]
     pub mark_min_coefficient: f64,
     /// Do not mark significant correlations in the plot
     #[arg(long)]
     pub no_marks: bool,
     /// Leave out features present in fewer than this percentage of the
     /// samples (unless named with --feature or --with)
-    #[arg(long, default_value_t = 0.0, value_name = "PERCENT")]
+    #[arg(long, default_value_t = 0.0, value_name = "PERCENT", value_parser = parse_percent)]
     pub min_feature_prevalence: f64,
     /// Write each correlation in its cell of the heatmap
     #[arg(long)]
@@ -1406,7 +1476,7 @@ pub struct CoOccurrenceArgs {
     pub no_dendrograms: bool,
     /// Size of each cell of the heatmap (or height of each bar), in inches;
     /// the figure is sized to fit unless --fixed-size is given
-    #[arg(long, default_value_t = 0.16, value_name = "INCHES")]
+    #[arg(long, default_value_t = 0.16, value_name = "INCHES", value_parser = parse_size)]
     pub cell_size: f64,
     /// Use --plot-width and --plot-height for the figure instead of fitting
     /// it to its cells

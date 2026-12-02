@@ -634,13 +634,20 @@ impl GroupRun {
                 let Some(mut outcome) = outcome else {
                     return Step::Cancelled;
                 };
-                // The p-values come from the transformed values; the effect
-                // size and its interval stay as they are.
+                // The p-values, and the note about them, come from the
+                // transformed values; the effect size and its interval stay
+                // as they are, and so does the note that a parent count was
+                // zero (which is about the proportions).
                 if let Some(transformed) = &self.transformed {
                     let (values1, values2) = profile.split(&transformed[self.outcomes.len()]);
-                    if let Some((one_sided, two_sided)) = analysis.test.p_values(values1, values2) {
+                    if let Some((one_sided, two_sided, note)) =
+                        analysis.test.p_values_and_note(values1, values2)
+                    {
                         outcome.one_sided = one_sided;
                         outcome.two_sided = two_sided;
+                        if !note.is_empty() || outcome.note != ZERO_PARENT {
+                            outcome.note = note;
+                        }
                     }
                 }
                 self.outcomes.push(outcome);
@@ -2058,6 +2065,17 @@ mod tests {
                 .p_value
         };
         assert!(y(&transformed) < y(&plain));
+        // The note goes with the p-value: the proportions of `rare` (zero
+        // everywhere) have no variance, its log-ratios do.
+        let note = |results: &GroupResults| {
+            let row = results.rows.iter().find(|r| r.feature == "rare").unwrap();
+            row.note.clone()
+        };
+        assert_eq!(
+            note(&plain),
+            "degenerate case: variance of both groups is zero"
+        );
+        assert_eq!(note(&transformed), "");
 
         // White's test works on counts and is not transformed.
         assert!(!Transform::CentredLogRatio.applies_to(GroupTest::White));

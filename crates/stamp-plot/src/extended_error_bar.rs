@@ -490,13 +490,18 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 );
                 if options.show_std_dev && std_dev > 0.0 {
                     let middle = top + bar_height / 2.0;
+                    // A line beyond the end of the axis is cut off there, as
+                    // matplotlib clipped it in STAMP v2, rather than run
+                    // into the effect-size panel; its end cap is not drawn.
+                    let beyond = value + std_dev > x_max;
                     let (from, to) = (
                         x_scale.map((value - std_dev).max(0.0)),
-                        x_scale.map(value + std_dev),
+                        x_scale.map((value + std_dev).min(x_max)),
                     );
                     figure.line(&[(from, middle), (to, middle)], outline);
                     if options.end_cap_size > 0.0 {
-                        for x in [from, to] {
+                        let ends: &[f64] = if beyond { &[from] } else { &[from, to] };
+                        for &x in ends {
                             figure.line(
                                 &[
                                     (x, middle - options.end_cap_size),
@@ -1050,6 +1055,79 @@ mod tests {
         );
         let red_text = highlighted.shapes.iter().any(|s| matches!(s, Shape::Text { text, style, .. } if text == "Beta" && style.color == Color::RED));
         assert!(red_text);
+    }
+
+    #[test]
+    fn standard_deviations_are_cut_off_at_the_end_of_the_bar_axis() {
+        // Beta's first group: 10% with a standard deviation of 30%, far
+        // past the end of the axis (10.5%).
+        let mut wide = data();
+        wide.rows[0].std_dev1 = 30.0;
+        let figure = plot(
+            &wide,
+            &Options {
+                show_std_dev: true,
+                end_cap_size: 2.0,
+                ..Options::default()
+            },
+        );
+        // The bars' axis ends 5% past the longest bar.
+        let bars: Vec<(f64, f64, f64)> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Rect {
+                    x,
+                    y,
+                    width,
+                    height,
+                    fill: Some(fill),
+                    ..
+                } if *fill == SAMPLE1_COLOR || *fill == SAMPLE2_COLOR => {
+                    Some((*x, x + width, y + height / 2.0))
+                }
+                _ => None,
+            })
+            .collect();
+        let left = bars.iter().map(|b| b.0).fold(f64::INFINITY, f64::min);
+        let longest = bars.iter().map(|b| b.1).fold(0.0, f64::max);
+        let right = left + (longest - left) * 1.05;
+        // The standard-deviation lines run along the middles of the bars.
+        let ends: Vec<f64> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Line { points, .. }
+                    if points.len() == 2
+                        && points[0].1 == points[1].1
+                        && bars.iter().any(|b| b.2 == points[0].1) =>
+                {
+                    Some(points[0].0.max(points[1].0))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ends.len(), 6);
+        let farthest = ends.iter().copied().fold(0.0, f64::max);
+        assert!((farthest - right).abs() < 1e-9, "{farthest} {right}");
+        // No end cap where the line is cut off: one cap fewer than two per
+        // line.
+        let caps = figure
+            .shapes
+            .iter()
+            .filter(|s| match s {
+                Shape::Line { points, .. } => {
+                    points.len() == 2
+                        && points[0].0 == points[1].0
+                        && ((points[1].1 - points[0].1).abs() - 4.0).abs() < 1e-9
+                        && bars
+                            .iter()
+                            .any(|b| (b.2 - (points[0].1 + points[1].1) / 2.0).abs() < 1e-9)
+                }
+                _ => false,
+            })
+            .count();
+        assert_eq!(caps, 11);
     }
 
     #[test]

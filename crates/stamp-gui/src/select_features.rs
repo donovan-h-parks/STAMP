@@ -127,13 +127,17 @@ impl FeatureSelection {
             &mut self.marked_filtered
         };
         // Marks on entries that have since been moved are dropped.
-        marked.retain(|name| entries.iter().any(|(entry, _)| entry == name));
+        let present: HashSet<&str> = entries.iter().map(|(entry, _)| entry.as_str()).collect();
+        marked.retain(|name| present.contains(name.as_str()));
+        // Only the rows in view are drawn: a gene-level profile lists tens
+        // of thousands of features.
+        let row_height = ui.spacing().interact_size.y;
         egui::ScrollArea::vertical()
             .id_salt(selected)
             .max_height(300.0)
             .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for (name, count) in &entries {
+            .show_rows(ui, row_height, entries.len(), |ui, rows| {
+                for (name, count) in &entries[rows] {
                     let text = if lowest {
                         name.clone()
                     } else {
@@ -234,6 +238,28 @@ mod tests {
 
     fn names(entries: Vec<(String, usize)>) -> Vec<String> {
         entries.into_iter().map(|(name, _)| name).collect()
+    }
+
+    /// A long list is drawn a screenful at a time (`show_rows`): its
+    /// first entries are shown, and those far below are not.
+    #[test]
+    fn a_long_list_shows_its_first_entries() {
+        let mut spf = String::from("Gene\tS1\tS2\n");
+        for i in 0..5000 {
+            spf.push_str(&format!("gene{i:05}\t1\t2\n"));
+        }
+        let profile = ProfileTree::read(&spf)
+            .unwrap()
+            .sample_profile("S1", "S2", None, "Gene", Unclassified::Retain)
+            .unwrap()
+            .profile;
+        let mut selection = FeatureSelection::new(&profile, None);
+        let mut renderer = crate::headless::Renderer::new(900.0, 700.0, 1.0);
+        renderer.render(|ui| {
+            selection.show(ui);
+        });
+        assert_eq!(renderer.text_rects("gene00000").len(), 1);
+        assert!(renderer.text_rects("gene04999").is_empty());
     }
 
     #[test]

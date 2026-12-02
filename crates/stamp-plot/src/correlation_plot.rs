@@ -268,11 +268,10 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                     let mut outline: Vec<(f64, f64)> =
                         edges.iter().map(|&(px, top, _)| (px, top)).collect();
                     outline.extend(edges.iter().rev().map(|&(px, _, bottom)| (px, bottom)));
-                    figure.shapes.push(crate::figure::Shape::Polygon {
-                        points: outline,
-                        fill: Some(LINE.with_opacity(0.15)),
-                        stroke: None,
-                    });
+                    // An area, which is triangulated: a curved band is not
+                    // star-shaped about its centre, as the screen
+                    // painter's fill of a polygon assumes.
+                    figure.area(vec![outline], LINE.with_opacity(0.15));
                 }
             }
             // The line, in the pieces of it that are inside the frame.
@@ -555,11 +554,7 @@ mod tests {
     fn the_confidence_band_of_the_line() {
         let band = |figure: &Figure| -> Option<Vec<(f64, f64)>> {
             figure.shapes.iter().find_map(|s| match s {
-                Shape::Polygon {
-                    points,
-                    stroke: None,
-                    fill: Some(fill),
-                } if fill.a < 255 => Some(points.clone()),
+                Shape::Area { rings, fill, .. } if fill.a < 255 => Some(rings[0].clone()),
                 _ => None,
             })
         };

@@ -585,7 +585,12 @@ fn panels(
         let categories =
             LinearScale::new(0.5, order.len() as f64 + 0.5, category_start, category_end);
         // Brackets take room beyond the top of the value axis.
-        let brackets = bracket_rows(feature, order, options);
+        let extent = if options.horizontal {
+            frame.width()
+        } else {
+            frame.height()
+        };
+        let brackets = fit_brackets(bracket_rows(feature, order, options), extent);
         let bracket_room = bracket_room(&brackets);
         let values = if options.horizontal {
             LinearScale::new(axis.min, axis.max, frame.left, frame.right - bracket_room)
@@ -954,12 +959,57 @@ fn bracket_row_height() -> f64 {
     fonts().tick * 1.2 + 7.0
 }
 
-/// Room the brackets take beyond the value axis.
-fn bracket_room(brackets: &[Bracket]) -> f64 {
-    match brackets.iter().map(|b| b.row).max() {
-        Some(last) => (last + 1) as f64 * bracket_row_height() + 4.0,
-        None => 0.0,
+/// The brackets drawn for a feature, and how many more did not fit.
+#[derive(Debug, Clone, PartialEq, Default)]
+struct Brackets {
+    shown: Vec<Bracket>,
+    left_out: usize,
+}
+
+impl Brackets {
+    /// Rows of brackets, and one more for the note of those left out.
+    fn rows(&self) -> usize {
+        self.shown.iter().map(|b| b.row + 1).max().unwrap_or(0) + usize::from(self.left_out > 0)
     }
+}
+
+/// The most of a panel's value axis that brackets may take.
+const BRACKET_SHARE: f64 = 0.45;
+
+/// Keep the rows of brackets that fit in [`BRACKET_SHARE`] of `extent`, the
+/// length of the panel's value axis; with many groups, room for every
+/// bracket would leave the boxes none (or less than none, turning the axis
+/// upside down). Those left out are counted, for a note in the last row.
+fn fit_brackets(brackets: Vec<Bracket>, extent: f64) -> Brackets {
+    let all = Brackets {
+        shown: brackets,
+        left_out: 0,
+    };
+    if room_for_rows(all.rows()) <= BRACKET_SHARE * extent {
+        return all;
+    }
+    let rows = ((BRACKET_SHARE * extent - 4.0) / bracket_row_height()).floor();
+    // One row is the note's.
+    let rows = (rows.max(1.0) as usize) - 1;
+    let (shown, left_out): (Vec<Bracket>, Vec<Bracket>) =
+        all.shown.into_iter().partition(|b| b.row < rows);
+    Brackets {
+        shown,
+        left_out: left_out.len(),
+    }
+}
+
+fn room_for_rows(rows: usize) -> f64 {
+    if rows == 0 {
+        0.0
+    } else {
+        rows as f64 * bracket_row_height() + 4.0
+    }
+}
+
+/// Room the brackets take beyond the value axis.
+fn bracket_room(brackets: &Brackets) -> f64 {
+    room_for_rows(brackets.rows())
 }
 
 /// The brackets of a feature whose groups are drawn in `order`: its
@@ -1008,7 +1058,7 @@ fn bracket_rows(feature: &FeatureData, order: &[usize], options: &BoxOptions) ->
 fn draw_brackets(
     figure: &mut Figure,
     frame: &Frame,
-    brackets: &[Bracket],
+    brackets: &Brackets,
     centre: &dyn Fn(usize) -> f64,
     horizontal: bool,
 ) {
@@ -1016,7 +1066,34 @@ fn draw_brackets(
     let (row_height, foot, inset) = (bracket_row_height(), 3.0, 3.0);
     let style = crate::axes::tick_style();
     let room = bracket_room(brackets);
-    for bracket in brackets {
+    if brackets.left_out > 0 {
+        let note = format!(
+            "{} more {} not fit; increase the figure size",
+            brackets.left_out,
+            if brackets.left_out == 1 {
+                "bracket does"
+            } else {
+                "brackets do"
+            }
+        );
+        let out = 4.0 + (brackets.rows() - 1) as f64 * row_height + foot;
+        if horizontal {
+            figure.text(
+                frame.right - room + out + 2.0,
+                (frame.top + frame.bottom) / 2.0,
+                note,
+                style.align(HAlign::Center, VAlign::Top).rotated(90.0),
+            );
+        } else {
+            figure.text(
+                (frame.left + frame.right) / 2.0,
+                frame.top + room - out - 2.0,
+                note,
+                style.align(HAlign::Center, VAlign::Baseline),
+            );
+        }
+    }
+    for bracket in &brackets.shown {
         let (from, to) = (centre(bracket.from) + inset, centre(bracket.to) - inset);
         let middle = (from + to) / 2.0;
         // How far the line of the bracket is from the boxes' end of the
@@ -1766,6 +1843,69 @@ mod tests {
                 .count(),
             2
         );
+    }
+
+    #[test]
+    fn brackets_that_do_not_fit_are_left_out_with_a_note() {
+        // Ten groups, every pair different: 45 brackets in many rows,
+        // whose room would be more than the panel.
+        let mut data = boxes();
+        data.groups = (0..10)
+            .map(|g| Group {
+                name: format!("G{g}"),
+                color: group_color(g),
+                samples: (0..4).map(|i| format!("G{g}.{i}")).collect(),
+                values: (0..4).map(|i| (g * 10 + i) as f64).collect(),
+            })
+            .collect();
+        data.comparisons = (0..10)
+            .flat_map(|a| (a + 1..10).map(move |b| (a, b)))
+            .map(|(first, second)| PairComparison {
+                first,
+                second,
+                p_value: 0.001,
+                text: "0.001".to_string(),
+            })
+            .collect();
+        let options = BoxOptions {
+            show_brackets: true,
+            ..BoxOptions::default()
+        };
+        let figure = plot(&[data], None, &options);
+        let all = texts(&figure);
+        let note = all
+            .iter()
+            .find(|t| t.contains("not fit"))
+            .expect("a note of the brackets left out");
+        assert!(note.ends_with("brackets do not fit; increase the figure size"));
+        // The boxes keep more than half of the panel, the right way up:
+        // the first group's box (values 0 to 3) is below the last's.
+        let frame = &figure.regions[0];
+        let boxes: Vec<(f64, f64)> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Rect {
+                    y,
+                    height,
+                    fill: Some(_),
+                    ..
+                } => Some((*y, *height)),
+                _ => None,
+            })
+            .collect();
+        assert!(boxes.len() >= 10);
+        assert!(boxes.iter().all(|&(_, h)| h >= 0.0));
+        assert!(boxes[0].0 > boxes[boxes.len() - 1].0);
+        let lowest_bracket = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Line { points, .. } if points.len() == 4 => Some(points[0].1),
+                _ => None,
+            })
+            .fold(f64::NEG_INFINITY, f64::max);
+        assert!(lowest_bracket - frame.y <= BRACKET_SHARE * frame.height + 1e-9);
     }
 
     #[test]

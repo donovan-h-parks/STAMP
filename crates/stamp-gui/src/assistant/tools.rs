@@ -536,6 +536,11 @@ pub fn settled_summary(app: &StampApp) -> String {
     out
 }
 
+/// The answer to a request for the ANCOM table while ANCOM has yet to run:
+/// the window asks again once it has (and gives this answer only if it
+/// still has not after several tries).
+pub const ANCOM_PENDING: &str = "ANCOM is running: ask again for its table.";
+
 fn get_results(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
     let rows = optional_count(args, "rows")?.unwrap_or(describe::DEFAULT_RESULT_ROWS);
     let feature = optional_str(args, "feature")?;
@@ -554,7 +559,15 @@ fn get_results(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome,
             };
         }
         "ancom" => {
-            // Asked for, it runs (and the assistant waits for it).
+            if !matches!(app.mode, Mode::TwoGroups | Mode::MultipleGroups) {
+                return Err(
+                    "ANCOM compares groups: switch to the two-group or multiple-group \
+                     analysis (set_analysis) first."
+                        .to_string(),
+                );
+            }
+            // Asked for, it runs (and the window waits for it before
+            // answering: see `ANCOM_PENDING`).
             app.request_ancom();
             return match app.ancom_table() {
                 Some(table) => {
@@ -567,7 +580,10 @@ fn get_results(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome,
                 }
                 None => Err(match app.session.ancom_outcome(app.mode) {
                     Some(Err(message)) => message.clone(),
-                    _ => "ANCOM is running: ask again for its table.".to_string(),
+                    _ if app.session.ancom_settled(app.mode) => {
+                        crate::session::ANCOM_UNAVAILABLE.to_string()
+                    }
+                    _ => ANCOM_PENDING.to_string(),
                 }),
             };
         }
@@ -737,7 +753,7 @@ fn show_plot(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome, S
     };
     let feature = optional_str(args, "feature")?;
     if let Some(feature) = feature {
-        if !app.feature_table().iter().any(|row| row.feature == feature) {
+        if !app.has_feature(feature) {
             return Err(format!(
                 "No feature named {feature} is in the current analysis; get_results lists them."
             ));
@@ -1881,7 +1897,7 @@ fn set_analysis(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome
         rerun = true;
     }
     if let Some(field) = correlation_field {
-        s.correlation.field = Some(field);
+        s.set_correlation_field(Some(field));
         rerun = true;
     }
     match test {

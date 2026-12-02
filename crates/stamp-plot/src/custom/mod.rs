@@ -1256,7 +1256,13 @@ enum NumKind {
 }
 
 impl NumKind {
+    /// The value along the scale, or `None` if it has no place there: a
+    /// missing value (NaN) or an infinite one on any scale, which would
+    /// otherwise put its mark at a corner of the page.
     fn apply(self, v: f64) -> Option<f64> {
+        if !v.is_finite() {
+            return None;
+        }
         match self {
             NumKind::Linear => Some(v),
             NumKind::Log => (v > 0.0).then(|| v.log10()),

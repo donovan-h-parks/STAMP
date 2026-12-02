@@ -48,7 +48,15 @@ pub struct State {
     pub(crate) agent: launch::Agent,
     /// The assistant panel is shown.
     pub(crate) show_terminal: bool,
+    /// How many times the first request waiting has been put back to wait
+    /// for ANCOM ([`tools::ANCOM_PENDING`]).
+    pub(crate) deferred: usize,
 }
+
+/// The most times a request is put back to wait for ANCOM: one frame for
+/// its table to be shown, then the run (during which the window is busy
+/// and requests wait anyway), with room to spare.
+const MAX_DEFERRED: usize = 10;
 
 /// An assistant program in a tab of the assistant panel.
 pub(crate) struct Tab {
@@ -104,7 +112,21 @@ pub fn serve(app: &mut StampApp, ctx: &egui::Context) {
             }
             None => {
                 let outcome = tools::call(app, &request.tool, &request.args);
+                if outcome.is_error
+                    && outcome.joined_text() == tools::ANCOM_PENDING
+                    && app.assistant.deferred < MAX_DEFERRED
+                {
+                    // ANCOM has been asked for: answer once it has run.
+                    app.assistant.deferred += 1;
+                    app.assistant.queue.push_front((request, None));
+                    ctx.request_repaint();
+                    return;
+                }
+                app.assistant.deferred = 0;
                 if tools::changes(&request.tool) && !outcome.is_error {
+                    // Whatever the tool changed, the answer waits for the
+                    // plot and tables to be drawn again with it.
+                    app.redraw_plot();
                     app.assistant.queue.push_front((request, Some(outcome)));
                     ctx.request_repaint();
                     continue;

@@ -146,9 +146,20 @@ impl GroupTest {
     /// nothing. `None` for White's test, which works on all features at
     /// once and on counts.
     pub fn p_values(self, values1: &[f64], values2: &[f64]) -> Option<(f64, f64)> {
+        self.p_values_and_note(values1, values2)
+            .map(|(one_sided, two_sided, _)| (one_sided, two_sided))
+    }
+
+    /// [`GroupTest::p_values`], with the note the test gives about them
+    /// (empty, or a degenerate case such as zero variance).
+    pub fn p_values_and_note(
+        self,
+        values1: &[f64],
+        values2: &[f64],
+    ) -> Option<(f64, f64, &'static str)> {
         let from_tails =
-            |(lower, upper): (f64, f64)| (upper.min(1.0), (2.0 * lower.min(upper)).min(1.0));
-        let of = |outcome: GroupOutcome| (outcome.one_sided, outcome.two_sided);
+            |(lower, upper): (f64, f64)| (upper.min(1.0), (2.0 * lower.min(upper)).min(1.0), "");
+        let of = |outcome: GroupOutcome| (outcome.one_sided, outcome.two_sided, outcome.note);
         match self {
             GroupTest::TTest => Some(of(t_test(values1, values2, 0.95))),
             GroupTest::Welch => Some(of(welch(values1, values2, 0.95))),
@@ -345,9 +356,19 @@ fn t_outcome(t: f64, df: f64, dp: f64, half_width: f64, note: &'static str) -> G
     }
 }
 
-/// With no variance in either group, any difference in means is taken as real.
+/// With no variance in either group, any difference in means is taken as
+/// real. The statistic is then +inf when group 1 has the larger mean (lower
+/// tail 1, one-sided p 0) and -inf when it has the smaller (one-sided p 1).
+/// STAMP v2 gave a lower tail of 0 for any difference, so its one-sided p
+/// was 1 exactly when group 1 had the larger mean.
 fn zero_variance(mean1: f64, mean2: f64) -> GroupOutcome {
-    let p_lower = if mean1 != mean2 { 0.0 } else { 0.5 };
+    let p_lower = if mean1 > mean2 {
+        1.0
+    } else if mean1 < mean2 {
+        0.0
+    } else {
+        0.5
+    };
     outcome(p_lower, mean1 - mean2, 0.0, ZERO_VARIANCE)
 }
 
@@ -1061,6 +1082,12 @@ mod tests {
             let r = run(test, &[5.0, 5.0], &[6.0, 6.0, 6.0], 10.0);
             assert_eq!(r.note, ZERO_VARIANCE, "{test:?}");
             assert_eq!(r.two_sided, 0.0);
+            // Group 1 is smaller: no evidence that it is larger.
+            assert_eq!(r.one_sided, 1.0);
+            // Group 1 is larger: the one-sided p-value is 0, as the
+            // two-sided one (v2 gave 1 here).
+            let larger = run(test, &[6.0, 6.0], &[5.0, 5.0, 5.0], 10.0);
+            assert_eq!((larger.one_sided, larger.two_sided), (0.0, 0.0));
             close(r.effect_size, -10.0);
             close(r.lower_ci, -10.0);
             close(r.upper_ci, -10.0);

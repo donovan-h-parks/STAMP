@@ -283,7 +283,9 @@ the test, and for several groups the p-values of the post-hoc test chosen
 for the analysis. *Significance level* says which pairs get one
 (0.05 by default; 1 gives every pair a bracket). Brackets are drawn where
 the groups lie side by side along the axis: for one feature, or with one
-panel per feature.
+panel per feature. Brackets take at most about half the height of the plot;
+those that do not fit are left out, and a note under the plot says how
+many. Make the figure taller to show them.
 
 *Notched boxes* narrows each box about its median, from the median less
 1.57 × IQR / √n to the median plus as much (IQR: the length of the box;
@@ -386,6 +388,8 @@ Rows can be sorted by p-value, effect size or name in *Configure plot*.
 the column on the right. *Maximum features*, under Sorting,
 keeps a long plot short: it draws the features of largest effect when the
 plot is sorted by effect size, and otherwise those of smallest p-value.
+With *Show standard deviations*, a line that would run past the end of the
+proportion axis stops there, without a cap at that end.
 
 Multiple comparison plots
 ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -601,6 +605,10 @@ strongly correlated with the selected one (by size, positive or negative,
 among the features the plot correlates); the box then shows that
 feature's name. The axes always show proportions, also when centred
 log-ratios are correlated.
+
+*Figure size* in *Configure plot* follows the view: the cells of the
+heatmap, the row height of the bars (with *Fit the figure to its rows*),
+or the width and height of the scatter plot.
 
 **What to look for.** A coefficient is one number for a whole cloud of
 points; the scatter plot shows what it stands for. A strong correlation

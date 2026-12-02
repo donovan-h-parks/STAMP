@@ -1525,6 +1525,10 @@ struct AssistantSnapshot {
     switched_off: Vec<String>,
     custom_plots: Vec<std::sync::Arc<crate::plots::CustomPlot>>,
     shown_custom: usize,
+    /// The level and value highlighted. The features they pick out are
+    /// left out of `plot_settings`, which are worked out from them.
+    highlight_level: Option<String>,
+    highlight_value: String,
 }
 
 impl AssistantSnapshot {
@@ -1541,6 +1545,8 @@ impl AssistantSnapshot {
             && self.other_samples_color == other.other_samples_color
             && self.switched_off == other.switched_off
             && self.shown_custom == other.shown_custom
+            && self.highlight_level == other.highlight_level
+            && self.highlight_value == other.highlight_value
             && self.custom_plots.len() == other.custom_plots.len()
             && self
                 .custom_plots
@@ -1968,7 +1974,7 @@ impl StampApp {
     /// What the wizard knows about the loaded data, found again only when
     /// the data or the choices it depends on change.
     pub fn wizard_facts(&mut self) -> crate::wizard::Facts {
-        let key = crate::wizard::Facts::key(&self.session);
+        let key = crate::wizard::Facts::key(&self.session, &self.plot_settings);
         match &self.wizard_facts {
             Some((found_for, facts)) if *found_for == key => facts.clone(),
             _ => {
@@ -2961,6 +2967,8 @@ impl StampApp {
             switched_off: state.switched_off,
             custom_plots: Vec::new(),
             shown_custom: 0,
+            highlight_level: state.highlight_level,
+            highlight_value: state.highlight_value,
         });
         self.selections = state.selections;
         self.show_community_table = state.show_community_table;
@@ -2980,8 +2988,6 @@ impl StampApp {
         self.profile_table_sort = state.profile_table_sort;
         self.profile_table_search = state.profile_table_search;
         self.metadata_filter = state.metadata_filter;
-        self.highlight_level = state.highlight_level;
-        self.highlight_value = state.highlight_value;
         // A session starts with nothing to undo.
         self.assistant_undo.clear();
         self.history = History::default();
@@ -3332,10 +3338,16 @@ impl StampApp {
 
     /// How the analysis and plots are now.
     fn snapshot(&self) -> AssistantSnapshot {
+        // The features highlighted follow from the level and value, and
+        // are worked out again when the view is refreshed.
+        let plot_settings = PlotSettings {
+            highlighted: Vec::new(),
+            ..self.plot_settings.clone()
+        };
         AssistantSnapshot {
             mode: self.mode,
             plot_kinds: self.plot_kinds,
-            plot_settings: self.plot_settings.clone(),
+            plot_settings,
             selected_feature: self.session.selected_feature.clone(),
             filters: self.filters.clone(),
             analysis: AnalysisSettings::of(&self.session),
@@ -3345,6 +3357,8 @@ impl StampApp {
             switched_off: self.session.switched_off_samples(),
             custom_plots: self.session.custom_plots.clone(),
             shown_custom: self.session.shown_custom,
+            highlight_level: self.highlight_level.clone(),
+            highlight_value: self.highlight_value.clone(),
         }
     }
 
@@ -3464,6 +3478,8 @@ impl StampApp {
         self.session.other_samples_color = snapshot.other_samples_color;
         self.session.custom_plots = snapshot.custom_plots;
         self.session.shown_custom = snapshot.shown_custom;
+        self.highlight_level = snapshot.highlight_level;
+        self.highlight_value = snapshot.highlight_value;
         self.apply_filters();
         self.view_dirty = true;
     }
@@ -3512,6 +3528,13 @@ impl StampApp {
     /// Stop sharing the session, as Assistant > Stop sharing does.
     pub fn assistant_stop_sharing(&mut self) {
         self.assistant.server = None;
+        // Requests already received are not carried out after all; those
+        // still waiting for an answer are told so.
+        for (request, _) in self.assistant.queue.drain(..) {
+            let _ = request.reply.send(assistant::tools::Outcome::error(
+                "STAMP stopped sharing the session; the request was not carried out.",
+            ));
+        }
     }
 
     /// The assistant's tool calls so far, oldest first.
@@ -3756,6 +3779,13 @@ impl StampApp {
 
     /// The features listed beside single-feature plots, honouring the "show
     /// only active features" choice.
+    /// True if the current analysis has a feature of this name, whether or
+    /// not the Feature table shows it (its search box and "only active
+    /// features" hide some).
+    pub fn has_feature(&self, name: &str) -> bool {
+        self.feature_rows.iter().any(|row| row.feature == name)
+    }
+
     pub fn feature_table(&self) -> Vec<&FeatureRow> {
         let rows: Vec<&FeatureRow> = self
             .feature_rows
@@ -5954,10 +5984,15 @@ impl StampApp {
                 }
                 let fields: Vec<(Option<String>, String)> =
                     fields.into_iter().map(|f| (Some(f.clone()), f)).collect();
-                let state = &mut self.session.correlation;
-                changed |= row(ui, "Numeric field:", |ui| {
-                    choose(ui, "correlation-field", &mut state.field, &fields)
+                let mut field = self.session.correlation.field.clone();
+                let picked = row(ui, "Numeric field:", |ui| {
+                    choose(ui, "correlation-field", &mut field, &fields)
                 });
+                if picked {
+                    // Not also a field the correlation is adjusted for.
+                    self.session.set_correlation_field(field);
+                }
+                changed |= picked;
             }
         }
         changed

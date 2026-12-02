@@ -59,7 +59,7 @@ pub(crate) fn menu(app: &mut StampApp, ui: &mut egui::Ui) {
         )
         .clicked()
     {
-        app.assistant.server = None;
+        app.assistant_stop_sharing();
     }
     ui.separator();
     let copy = ui
@@ -449,7 +449,7 @@ fn activity_window(app: &mut StampApp, ctx: &egui::Context) {
         });
     app.assistant.show_window = open;
     if stop {
-        app.assistant.server = None;
+        app.assistant_stop_sharing();
     }
     if reopen {
         let agent = app.assistant.agent;

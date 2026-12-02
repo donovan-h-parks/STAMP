@@ -53,6 +53,13 @@ fn cells(line: &str) -> Vec<&str> {
 
 /// The kind of PICRUSt2 table a file starts like, or `None`.
 pub fn table_kind(start: &str) -> Option<TableKind> {
+    kind_of(start, true)
+}
+
+/// [`table_kind`]; `numbers` asks, as detection does, that the first row
+/// has a number in every sample column. A file chosen as a PICRUSt2 table
+/// is not asked, so that a bad value is reported where it is.
+fn kind_of(start: &str, numbers: bool) -> Option<TableKind> {
     let lines = complete_lines(start.strip_prefix('\u{feff}').unwrap_or(start));
     let mut rows = lines.iter().filter(|l| !l.trim().is_empty());
     let header = cells(rows.next()?);
@@ -64,12 +71,25 @@ pub fn table_kind(start: &str) -> Option<TableKind> {
         return None;
     }
     let skip = match header.get(1).copied() {
-        Some("sequence") => return (header.len() > 2).then_some(TableKind::Contributions),
+        Some("sequence") => 2,
         Some("description") => 2,
         _ => 1,
     };
     if header.len() <= skip {
         return None;
+    }
+    // A STAMP profile whose first level is named `function` or `pathway`
+    // has further levels, whose names are not numbers: PICRUSt2's tables
+    // have a number in every sample column.
+    let mut rows = rows.peekable();
+    if let Some(row) = rows.peek().filter(|_| numbers) {
+        let row = cells(row);
+        if row.len() <= skip || row[skip..].iter().any(|c| c.parse::<f64>().is_err()) {
+            return None;
+        }
+    }
+    if header.get(1) == Some(&"sequence") {
+        return Some(TableKind::Contributions);
     }
     if first == "function" {
         return Some(TableKind::Functions);
@@ -160,11 +180,14 @@ fn read_table(file: &NamedText<'_>, kind: TableKind) -> Result<Table> {
     let lines = text::lines(content);
     let header_at = lines.iter().position(|l| !l.trim().is_empty()).unwrap_or(0);
     let header = cells(lines.get(header_at).copied().unwrap_or(""));
-    let found = table_kind(&format!(
-        "{}\n{}\n",
-        lines.get(header_at).copied().unwrap_or(""),
-        lines.get(header_at + 1).copied().unwrap_or("")
-    ));
+    let found = kind_of(
+        &format!(
+            "{}\n{}\n",
+            lines.get(header_at).copied().unwrap_or(""),
+            lines.get(header_at + 1).copied().unwrap_or("")
+        ),
+        false,
+    );
     // Coverage and abundance are told apart by the whole table below.
     let compatible = match (found, kind) {
         (Some(TableKind::PathAbundance | TableKind::PathCoverage), TableKind::PathAbundance)
@@ -467,6 +490,11 @@ mod tests {
             "sequence\t1.1.1.1\t1.1.1.100\nasv1\t0\t2\n",
             "Function\tA\tB\nx\t1\t2\n",
             "function\n",
+            // STAMP profiles whose first level is named like PICRUSt2's,
+            // which STAMP v2 loaded.
+            "function\tsubsystem\tA\tB\nK00001\tGlycolysis\t1\t2\n",
+            "pathway\tclass\tA\tB\nPWY-1\tBiosynthesis\t0.5\t2\n",
+            "function\tsequence\tdescription\tA\nK1\tasv1\tkinase\t2\n",
         ] {
             assert_eq!(table_kind(text), None, "{text}");
         }

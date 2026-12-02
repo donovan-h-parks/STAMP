@@ -4092,3 +4092,126 @@ fn adjusted_and_community_tests_handle_awkward_data() {
     assert!(failure(&twice).contains("given twice"));
     fs::remove_dir_all(&directory).ok();
 }
+
+/// Numbers out of range are refused when the arguments are read, with the
+/// window's ranges, rather than giving meaningless results.
+#[test]
+fn numbers_out_of_range_are_refused() {
+    let two = |extra: &[&str]| {
+        with(
+            "two-groups",
+            &ENTEROTYPES,
+            &[
+                &["--group1", "Enterotype 1", "--group2", "Enterotype 2"],
+                extra,
+            ]
+            .concat(),
+        )
+        .into_iter()
+        .map(str::to_string)
+        .collect::<Vec<String>>()
+    };
+    for (extra, expected) in [
+        (&["--replicates", "0"][..], "from 10 to 1000000"),
+        (&["--significance", "NaN"], "from 0 to 1"),
+        (&["--significance", "2"], "from 0 to 1"),
+        (&["--coverage", "1"], "between 0 and 1"),
+        (&["--pseudocount=-1"], "from 0 to 10"),
+        (&["--plot-width", "inf"], "above 0"),
+        (&["--plot-dpi", "0"], "above 0"),
+        (&["--tick-font-size=-3"], "from 1 to 72"),
+    ] {
+        let args = two(extra);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let error = failure(&args);
+        assert!(error.contains(expected), "{extra:?}: {error}");
+    }
+    let error = failure(&with("ancom", &ENTEROTYPES, &["--alpha", "0.9"]));
+    assert!(error.contains("from 0.0001 to 0.5"), "{error}");
+}
+
+/// Flags that a command would pass over are refused, or (the p-values of
+/// the bar and box plots) followed.
+#[test]
+fn flags_that_would_be_ignored_are_refused() {
+    let error = failure(&with(
+        "multi-groups",
+        &ENTEROTYPES,
+        &["--test", "chi-square-presence", "--transform", "clr"],
+    ));
+    assert!(error.contains("leave out --transform"), "{error}");
+    let error = failure(&with(
+        "multi-groups",
+        &ENTEROTYPES,
+        &[
+            "--plot",
+            "x.svg",
+            "--plot-type",
+            "alpha-diversity",
+            "--box-pairs",
+        ],
+    ));
+    assert!(error.contains("--box-pairs"), "{error}");
+    let error = failure(&with(
+        "two-groups",
+        &ENTEROTYPES,
+        &[
+            "--group1",
+            "Enterotype 1",
+            "--group2",
+            "Enterotype 2",
+            "--plot",
+            "x.svg",
+            "--plot-type",
+            "alpha-diversity",
+            "--box-pairs",
+        ],
+    ));
+    assert!(error.contains("--box-pairs"), "{error}");
+    let error = failure(&with(
+        "community",
+        &ENTEROTYPES,
+        &["--parent-level", "Phyla"],
+    ));
+    assert!(error.contains("--parent-level"), "{error}");
+    let error = failure(&[
+        "co-occurrence",
+        "--profile",
+        "examples/EnterotypesArumugam/Enterotypes.profile.spf",
+        "--metadata",
+        "examples/EnterotypesArumugam/Enterotypes.metadata.tsv",
+        "--field",
+        "Enterotype",
+    ]);
+    assert!(error.contains("give --group too"), "{error}");
+
+    // The box plot shows the p-value asked for.
+    let directory =
+        std::env::temp_dir().join(format!("stamp-cli-uncorrected-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    let base = [
+        "--group1",
+        "Enterotype 1",
+        "--group2",
+        "Enterotype 2",
+        "--correction",
+        "bonferroni",
+        "--profile-level",
+        "Phyla",
+        "--plot-type",
+        "box",
+        "--plot-feature",
+        "Firmicutes",
+    ];
+    let corrected = svg_plot("two-groups", &ENTEROTYPES, &base, &directory, "corrected");
+    assert!(corrected.contains("Corrected p-value"), "corrected");
+    let uncorrected = svg_plot(
+        "two-groups",
+        &ENTEROTYPES,
+        &[&base[..], &["--plot-uncorrected-p-values"]].concat(),
+        &directory,
+        "uncorrected",
+    );
+    assert!(uncorrected.contains("Uncorrected p-value"), "uncorrected");
+    fs::remove_dir_all(&directory).unwrap();
+}

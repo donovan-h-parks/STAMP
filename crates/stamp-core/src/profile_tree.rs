@@ -96,8 +96,21 @@ impl ProfileTree {
                 return Err(parse_error());
             }
             let mut counts = Vec::with_capacity(num_samples);
-            for cell in &cells[num_levels..] {
-                counts.push(text::parse_float(cell).ok_or_else(parse_error)?);
+            for (j, cell) in cells[num_levels..].iter().enumerate() {
+                let count = text::parse_float(cell).ok_or_else(parse_error)?;
+                // A count must be a finite, non-negative number. STAMP v2
+                // accepted nan, inf and negative values, which then gave
+                // NaN or negative proportions in every analysis.
+                if !count.is_finite() || count < 0.0 {
+                    return Err(StampError::new(format!(
+                        "Line {}: the count '{}' for sample '{}' is not a finite, \
+                         non-negative number.",
+                        i + 1,
+                        cell.trim(),
+                        sample_names[j]
+                    )));
+                }
+                counts.push(count);
             }
 
             // Unclassified entries are named after the last classified level above them.
@@ -386,6 +399,27 @@ mod tests {
             error("A\tS1\tS2\nx\t1\t2\n\ny\t1\t2\t3\n"),
             "Failed to correctly parse line: 4"
         );
+    }
+
+    #[test]
+    fn rejects_counts_that_are_not_finite_and_non_negative() {
+        for (bad, line) in [("nan", 2), ("inf", 3), ("-inf", 2), ("-1", 3), ("NaN", 2)] {
+            let text = if line == 2 {
+                format!("A\tS1\tS2\nx\t1\t{bad}\ny\t1\t2\n")
+            } else {
+                format!("A\tS1\tS2\nx\t1\t2\ny\t1\t{bad}\n")
+            };
+            assert_eq!(
+                error(&text),
+                format!(
+                    "Line {line}: the count '{bad}' for sample 'S2' is not a finite, \
+                     non-negative number."
+                )
+            );
+        }
+        // Zero, negative zero and fractions are fine.
+        let tree = ProfileTree::read("A\tS1\tS2\nx\t0\t-0\ny\t0.5\t2e3\n").unwrap();
+        assert_eq!(tree.sample_total("S2"), Some(2000.0));
     }
 
     #[test]

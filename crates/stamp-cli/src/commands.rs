@@ -313,6 +313,13 @@ fn matched_subjects(profile: &MultiGroupProfile) -> Vec<usize> {
 /// community analysis.
 fn community(args: CommunityCommandArgs) -> CliResult {
     use stamp_core::stats::correlation::CorrelationMethod;
+    if args.profile.parent_level.is_some() {
+        return Err(
+            "--parent-level does not apply to the community tests, which compare whole \
+             samples at --profile-level"
+                .to_string(),
+        );
+    }
     let tree = load_profile(&args.profile.profile, args.profile.profile_format)?;
     let (_, profile_level) = levels(&tree, &args.profile);
     let unclassified = args.profile.unclassified.into();
@@ -964,8 +971,15 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
         use stamp_plot::{composition, feature_plots, heatmap, scatter, volcano};
         let plot = &args.plot;
         let kind = plot.plot_type.unwrap_or(PlotTypeArg::ExtendedErrorBar);
+        if args.boxes.box_pairs && kind == PlotTypeArg::AlphaDiversity && !test.is_paired() {
+            return Err(
+                "--box-pairs joins the pairs of a paired test: use --test paired-t or \
+                 wilcoxon and --pair-field"
+                    .to_string(),
+            );
+        }
         let size = |default: f64| plot.plot_height.unwrap_or(default);
-        // The bar and box plots show features with their corrected p-values.
+        // The bar and box plots show features with their p-values.
         let ranked: Vec<String> = rows.iter().map(|r| r.feature.clone()).collect();
         let feature_data = |name: &str| -> CliResult<feature_plots::FeatureData> {
             let mut data = feature_plots::FeatureData::from_group_profile(
@@ -974,12 +988,18 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
                 feature_plots::Field::Proportion,
             )
             .ok_or_else(|| format!("unknown feature '{name}'"))?;
-            data.p_value = results
-                .rows
-                .iter()
-                .find(|r| r.feature == name)
-                .map(|r| stamp_core::stats::results::format_p_value(r.p_value_corrected, -15));
-            data.p_value_kind = Some(PValueKind::of(results.correction.method));
+            data.p_value = results.rows.iter().find(|r| r.feature == name).map(|r| {
+                let p = if plot.plot_uncorrected_p_values {
+                    r.p_value
+                } else {
+                    r.p_value_corrected
+                };
+                stamp_core::stats::results::format_p_value(p, -15)
+            });
+            data.p_value_kind = Some(PValueKind::shown(
+                results.correction.method,
+                !plot.plot_uncorrected_p_values,
+            ));
             // A paired test's profile holds the samples pair by pair.
             data.paired = test.is_paired();
             Ok(data)
@@ -1415,6 +1435,23 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
             "anova, chi-square-presence or kruskal-wallis",
         ));
     }
+    if test.is_presence()
+        && stamp_core::stats::results::Transform::from(args.transform)
+            != stamp_core::stats::results::Transform::None
+    {
+        return Err(format!(
+            "{} asks only whether each feature is present, which a transform would hide: \
+             leave out --transform",
+            test.name()
+        ));
+    }
+    if args.boxes.box_pairs && args.plot.plot_type == Some(PlotTypeArg::AlphaDiversity) {
+        return Err(
+            "--box-pairs joins the pairs of a paired test: use two-groups with --test \
+             paired-t or wilcoxon and --pair-field"
+                .to_string(),
+        );
+    }
     let (profile, metadata) = multi_group_profile_and_metadata(
         &tree,
         &args.profile,
@@ -1472,12 +1509,18 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
                 feature_plots::Field::Proportion,
             )
             .ok_or_else(|| format!("unknown feature '{name}'"))?;
-            data.p_value = results
-                .rows
-                .iter()
-                .find(|r| r.feature == name)
-                .map(|r| stamp_core::stats::results::format_p_value(r.p_value_corrected, -15));
-            data.p_value_kind = Some(PValueKind::of(results.correction.method));
+            data.p_value = results.rows.iter().find(|r| r.feature == name).map(|r| {
+                let p = if plot.plot_uncorrected_p_values {
+                    r.p_value
+                } else {
+                    r.p_value_corrected
+                };
+                stamp_core::stats::results::format_p_value(p, -15)
+            });
+            data.p_value_kind = Some(PValueKind::shown(
+                results.correction.method,
+                !plot.plot_uncorrected_p_values,
+            ));
             Ok(data)
         };
         let group_samples: Vec<Vec<String>> = profile
@@ -2501,6 +2544,13 @@ fn co_occurrence(args: CoOccurrenceArgs) -> CliResult {
                         .to_vec()
                 }
                 (None, Some(_)) => return Err("--group needs --field".to_string()),
+                (Some(_), None) => {
+                    return Err(
+                        "--field names the field of --group: give --group too, or leave out \
+                         --field to correlate across all samples"
+                            .to_string(),
+                    )
+                }
                 _ => metadata
                     .active_samples()
                     .iter()

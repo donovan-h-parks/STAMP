@@ -603,10 +603,33 @@ impl Session {
         }
     }
 
-    /// Group the samples by another metadata field.
+    /// Group the samples by another metadata field. The field is no longer
+    /// one the group analyses are adjusted for, nor the one that pairs
+    /// their samples: neither can be the field compared.
     pub fn set_group_field(&mut self, field: &str) {
         self.group_field = Some(field.to_string());
+        for mode in [Mode::TwoGroups, Mode::MultipleGroups] {
+            let (adjust_for, pair_field) = match mode {
+                Mode::TwoGroups => (&mut self.groups.adjust_for, &mut self.groups.pair_field),
+                _ => (&mut self.multi.adjust_for, &mut self.multi.pair_field),
+            };
+            adjust_for.retain(|f| f != field);
+            if pair_field.as_deref() == Some(field) {
+                *pair_field = None;
+                self.fit_test_to_pairing(mode, true);
+            }
+        }
         self.reset_groups();
+    }
+
+    /// Correlate with another numeric field (`None` for none), which is
+    /// then no longer one the correlation is adjusted for.
+    pub fn set_correlation_field(&mut self, field: Option<String>) {
+        if let Some(field) = &field {
+            self.correlation.adjust_for.retain(|f| f != field);
+        }
+        self.correlation.field = field;
+        self.invalidate(Mode::Correlation);
     }
 
     /// Start the groups of the group field afresh, and drop the results
@@ -1057,8 +1080,13 @@ impl Session {
             return;
         };
         let mut changed = false;
+        // Only the samples the Sample filter keeps are switched, as the
+        // metadata table's tick boxes do (those it leaves out are greyed
+        // out there); and a sample is compared with whether it is ticked,
+        // not with whether it takes part, or switching on would change
+        // the samples the filter leaves out every time.
         for sample in samples {
-            if metadata.is_active(sample) != active {
+            if metadata.is_selected(sample) && metadata.is_switched_on(sample) != active {
                 metadata.set_active(sample, active);
                 changed = true;
             }
@@ -1629,6 +1657,14 @@ impl Session {
         (slot.seen == Some((self.generation, self.ancom)))
             .then_some(slot.outcome.as_ref())
             .flatten()
+    }
+
+    /// True if ANCOM of `mode` has been looked at for the current results
+    /// and settings and is not running: its outcome, if it has none, will
+    /// not come (its groups cannot be compared).
+    pub fn ancom_settled(&self, mode: Mode) -> bool {
+        let slot = &self.ancom_runs[mode_index(mode)];
+        slot.seen == Some((self.generation, self.ancom)) && slot.job.is_none()
     }
 
     /// What the running ANCOM of `mode` is doing, and how many of how many
@@ -2742,6 +2778,67 @@ mod tests {
             .contains("at least three"));
         // The earlier results are not left on show beside the error.
         assert!(session.correlation.output.is_none());
+    }
+
+    #[test]
+    fn the_field_compared_is_not_adjusted_for_or_pairing() {
+        let mut session = loaded();
+        session.set_group_field("Group");
+        session.set_adjust_for(
+            Mode::TwoGroups,
+            vec!["Site".to_string(), "Depth".to_string()],
+        );
+        session.set_adjust_for(Mode::MultipleGroups, vec!["Site".to_string()]);
+        session.set_pair_field(Mode::TwoGroups, Some("Subject".to_string()));
+        assert_eq!(session.groups.analysis.test, GroupTest::PairedT);
+        session.set_pair_field(Mode::MultipleGroups, Some("Subject".to_string()));
+        // Grouping by a field adjusted for takes it out of Adjust for.
+        session.set_group_field("Site");
+        assert_eq!(session.groups.adjust_for, ["Depth"]);
+        assert!(session.multi.adjust_for.is_empty());
+        assert_eq!(session.groups.pair_field.as_deref(), Some("Subject"));
+        // Grouping by the field that pairs the samples unpairs them, and
+        // the tests with them.
+        session.set_group_field("Subject");
+        assert_eq!(session.groups.pair_field, None);
+        assert_eq!(session.multi.pair_field, None);
+        assert_eq!(session.groups.analysis.test, GroupTest::Welch);
+        assert!(!session.multi.analysis.test.is_matched());
+        // A correlation with a field adjusted for.
+        session.set_adjust_for(Mode::Correlation, vec!["Depth".to_string()]);
+        session.set_correlation_field(Some("Depth".to_string()));
+        assert!(session.correlation.adjust_for.is_empty());
+        assert_eq!(session.correlation.field.as_deref(), Some("Depth"));
+    }
+
+    #[test]
+    fn switching_all_samples_leaves_those_the_sample_filter_hides() {
+        let mut session = loaded();
+        let all: Vec<String> = session.metadata.as_ref().unwrap().samples().to_vec();
+        session
+            .set_sample_filter(Some(("Site", &["gut".to_string()])))
+            .unwrap();
+        let switched_on = |session: &Session| -> Vec<String> {
+            let metadata = session.metadata.as_ref().unwrap();
+            all.iter()
+                .filter(|s| metadata.is_switched_on(s))
+                .cloned()
+                .collect()
+        };
+        // Everything is on already: switching every sample on changes
+        // nothing, so nothing is run again.
+        let generation = session.generation;
+        session.set_samples_active(&all, true);
+        assert_eq!(session.generation, generation);
+        // Remove all: the samples the filter keeps are switched off, the
+        // ones it hides stay as they were.
+        session.set_samples_active(&all, false);
+        assert_eq!(session.generation, generation + 1);
+        assert_eq!(switched_on(&session), ["A3", "B2", "B3", "C3"]);
+        // Without the filter, the skin samples take part again.
+        session.set_sample_filter(None).unwrap();
+        let metadata = session.metadata.as_ref().unwrap();
+        assert_eq!(metadata.active_samples(), ["A3", "B2", "B3", "C3"]);
     }
 
     #[test]

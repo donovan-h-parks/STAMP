@@ -35,7 +35,9 @@ level to the most specific; the remaining columns hold one sample each.
   turns them into proportions itself. Some analyses need counts:
   :ref:`rarefaction <plot-rarefaction>` and rarefying for the diversity
   plots. Profiles of proportions or normalised values can be analysed with
-  every test, but not with those.
+  every test, but not with those. A value must be a number of zero or
+  more: a negative number, ``nan`` or ``inf`` is reported as an error with
+  its line.
 * The hierarchy must be strict: each name must have one parent. A genus
   listed under two different families is reported as an error.
 * Names containing **unclassified** stand for sequences that could not be

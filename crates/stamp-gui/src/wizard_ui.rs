@@ -462,7 +462,7 @@ fn covariate_fields(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
         changed = crate::app::adjust_for_control(
             ui,
             "wizard-adjust-for",
-            &facts.covariate_fields,
+            &facts.covariates_for(app.wizard.comparison),
             &mut app.wizard.covariates,
         );
     });
@@ -811,13 +811,11 @@ fn data_used(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts, mode: Mode, o
         Mode::MultipleGroups => vec!["Groups:"],
         Mode::Correlation => vec!["Numeric field:"],
     };
-    if matches!(mode, Mode::TwoGroups | Mode::MultipleGroups) {
-        if matched {
-            labels.push(PAIRED);
-        }
-        if adjusted {
-            labels.push("Adjust for:");
-        }
+    if matches!(mode, Mode::TwoGroups | Mode::MultipleGroups) && matched {
+        labels.push(PAIRED);
+    }
+    if mode != Mode::TwoSamples && adjusted {
+        labels.push("Adjust for:");
     }
     if feature {
         labels.push("Feature:");
@@ -897,10 +895,10 @@ fn data_used(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts, mode: Mode, o
                     pick(ui, "wizard-numeric-field", &field, &facts.numeric_fields)
                 {
                     app.wizard_will_change();
-                    app.session.correlation.field = Some(chosen);
-                    app.session.invalidate(Mode::Correlation);
+                    app.session.set_correlation_field(Some(chosen));
                 }
             });
+            covariate_row(app, ui, facts, width);
         }
     }
     if feature {
@@ -1004,7 +1002,7 @@ fn covariate_row(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts, width: f3
         changed = crate::app::adjust_for_control(
             ui,
             "wizard-adjust-for-row",
-            &facts.covariate_fields,
+            &facts.covariates_for(app.wizard.comparison),
             &mut app.wizard.covariates,
         );
     });

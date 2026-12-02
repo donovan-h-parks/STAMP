@@ -790,9 +790,15 @@ impl Design {
         Design::new(covariates, interest, groups, sizes.len(), false)
     }
 
-    /// A numeric field.
+    /// A numeric field. It is centred on its mean, which changes no test
+    /// and not the slope (the intercept takes up the shift), but keeps a
+    /// field such as a year from being nearly indistinguishable from the
+    /// intercept and the thresholds of the ordinal model. It is not scaled,
+    /// so the slope stays in the field's units.
     pub fn numeric(covariates: &Covariates, values: &[f64]) -> Design {
-        Design::new(covariates, vec![values.to_vec()], Vec::new(), 0, true)
+        let centre = super::mean(values);
+        let centred = values.iter().map(|v| v - centre).collect();
+        Design::new(covariates, vec![centred], Vec::new(), 0, true)
     }
 
     /// Number of columns of the variable of interest that are not
@@ -2052,6 +2058,32 @@ mod tests {
             two(&[]).linear_model(&Y).p_value,
             1e-12,
         );
+    }
+
+    #[test]
+    fn the_units_of_a_numeric_field_of_interest_do_not_change_a_test() {
+        // A numeric field written as a year (or a date as a number) is
+        // nearly indistinguishable from the thresholds of the ordinal
+        // model unless it is centred; centred, it gives the same test, and
+        // the linear model the same slope.
+        let design = |age: &[f64]| Design::numeric(&covariates(&[C::Sex]), age);
+        let plain = design(&AGE);
+        let rank = plain.rank_test(&Y);
+        let linear = plain.linear_model(&Y);
+        assert_eq!(rank.note, "");
+        for shift in [1e3, 1e6, 1e9] {
+            let age: Vec<f64> = AGE.iter().map(|a| a + shift).collect();
+            let other = design(&age);
+            let fit = other.rank_test(&Y);
+            assert_eq!(fit.note, "", "{shift}");
+            close(fit.statistic, rank.statistic, 1e-6);
+            close(fit.p_value, rank.p_value, 1e-6);
+            close(fit.z, rank.z, 1e-6);
+            let fit = other.linear_model(&Y);
+            close(fit.estimate, linear.estimate, 1e-9);
+            close(fit.p_value, linear.p_value, 1e-9);
+            close(fit.partial_r(), linear.partial_r(), 1e-9);
+        }
     }
 
     #[test]

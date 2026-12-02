@@ -274,6 +274,34 @@ fn logarithmic_and_colour_scales() {
 }
 
 #[test]
+fn missing_values_on_a_linear_scale_are_left_out() {
+    let built = draw(json!({
+        "data": {"values": [{"a": 1, "b": 1}, {"a": null, "b": 2}, {"b": 3}, {"a": 4, "b": 4}]},
+        "mark": "circle",
+        "encoding": {
+            "x": {"field": "a", "type": "quantitative"},
+            "y": {"field": "b", "type": "quantitative"}
+        }
+    }))
+    .unwrap();
+    let circles: Vec<(f64, f64)> = built
+        .figure
+        .shapes
+        .iter()
+        .filter_map(|s| match s {
+            Shape::Circle { cx, cy, .. } => Some((*cx, *cy)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(circles.len(), 2);
+    assert!(circles.iter().all(|(x, y)| x.is_finite() && y.is_finite()));
+    assert!(built
+        .notes
+        .iter()
+        .any(|n| n.contains("2 marks were left out")));
+}
+
+#[test]
 fn histograms_lines_areas_and_heatmaps() {
     let hist = draw(json!({
         "data": {"name": "profile"},
