@@ -2672,6 +2672,9 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     );
                     data.group_colors = vec![stamp_plot::axes::group_color(0)];
                     let mut options = composition_options(settings);
+                    // The samples are one group, so there is nothing to
+                    // average (the dialog does not offer "Bars for").
+                    options.bars = composition::Bars::Samples;
                     let chosen = composition_sort_keys(session, settings, &data.samples);
                     data.sort_keys = if chosen.is_empty() {
                         options.sample_order = composition::SampleOrder::MetadataField;

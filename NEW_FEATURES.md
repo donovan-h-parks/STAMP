@@ -608,11 +608,15 @@ Add an entry here whenever a feature is added that v2 did not have.
   2026-12-02; a remembered 115% becomes 100% once, `ZOOM_VERSION`).
 - **Live plot settings.** Changes in "Configure plot" show at once, and each
   plot's settings can be returned to their defaults [32].
-- **One order for the groups of Configure plot** (2026-12-02): every plot
-  lists Figure size first, then what is plotted (a *Values* group holds
-  "Field to plot" wherever a plot has one, with the features or method),
-  how it is arranged (sorting, layout), what is drawn (elements, markers,
-  limits), Colours, Legend position, Font sizes and Styling last.
+- **One order for the groups of Configure plot** (2026-12-02; group names
+  and placement made the same on every plot 2026-12-03): every plot lists
+  Figure size, Values, Sorting (or Sort rows and Sort columns) and its own
+  groups, Figure elements, Markers or Boxes, Feature names, Significance,
+  Axes, Colours, Legend position, Font sizes and Styling, in that order,
+  showing only those it needs; a setting is in the same group on every
+  plot (log axes and custom limits under Axes, marker size and opacity
+  under Markers, fitted lines and intervals under Figure elements). A unit
+  test checks the order for every plot in every analysis.
   The title of each group is written on the top line of its frame, as on
   v2's group boxes (`plot_config::titled_group`).
 - **Menu icons** (Phosphor Icons) [49].

@@ -635,7 +635,7 @@ pub fn plot_ordination(
             top + padding + main_h + if beneath { gap + beneath_h } else { 0.0 } + bottom_labels;
         if height > 6.0 * width {
             return Figure::message(
-                "The plot would be too tall; switch off \"Fixed pixels per unit distance\"",
+                "The plot would be too tall; untick \"Fixed scale (recommended)\"",
             );
         }
     } else {

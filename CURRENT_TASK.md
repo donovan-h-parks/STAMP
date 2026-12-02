@@ -6,7 +6,21 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-03).** Follow-up to the code review fixes (16e0c6b):
+**Idle (2026-12-03). Configure plot regrouping committed and pushed.**
+From `CONFIGURE_PLOT_ASSESSMENT.md` (untracked), approved by the user with
+the prevalence font named "Feature names". All plots regrouped in
+plot_config.rs (shared order in `SHARED_ORDER`, checked by
+`every_plot_has_settings_and_can_be_reset`); composition in correlation
+mode forces per-sample bars (plots.rs); ordination message relabelled
+(ordination_plot.rs). plots.rst, NEW_FEATURES, CHANGES row 99 (row 92
+corrected), gui_frames.png. Checked in a clean worktree at e27c4e8 plus
+these files (another session's ANCOM detection edits in the shared
+checkout did not compile at the time): fmt, clippy (workspace), stamp-gui,
+stamp-plot and stamp-cli tests, Sphinx. Commit only: plot_config.rs,
+plots.rs, ordination_plot.rs, plots.rst, gui_frames.png, NEW_FEATURES.md,
+CHANGES_FROM_PYTHON.md, CURRENT_TASK.md.
+
+**Earlier (2026-12-03).** Follow-up to the code review fixes (16e0c6b):
 CHANGES_FROM_PYTHON behaviour change 98 records the ANCOM cut-off rule
 (M20), and plots.rst names the ordination plot's "Figure elements" group
 (it said Styling). Committed (not pushed). Checked against 16e0c6b: fmt,

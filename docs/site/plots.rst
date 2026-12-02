@@ -66,10 +66,15 @@ Settings the plots share
 ------------------------
 
 *Configure plot* lists the settings of every plot under the same headings
-in the same order: the figure size, what is plotted, how it is arranged,
-what is drawn, the colours, the legend, the font sizes, and last the other
-options. A setting has the same name, and means the same, on every plot
-that has it:
+in the same order: *Figure size*; *Values* (what is plotted); *Sorting*
+(or *Sort rows* and *Sort columns*), with any groups of the plot's own;
+*Figure elements* (what is drawn besides the data, such as fitted lines,
+confidence intervals and p-values); *Markers* or *Boxes*; *Feature names*;
+*Significance*; *Axes* (log axes and custom limits); *Colours*; *Legend
+position*; *Font sizes*; and last *Styling* (names, label angles,
+truncation, line widths and grid lines). A plot shows only the headings it
+needs. A setting has the same name, and means the same, on every plot that
+has it:
 
 * **Fit to window**, beside each length under *Figure size*, sets that
   length so the plot just fits the plot area at the current zoom, with a
@@ -77,7 +82,7 @@ that has it:
   width* and *Cell width*, down for *Height*, *Row height* and *Cell
   height*, and whichever way is tighter for the square cells of *Cell
   size*, for the *Width* of the map, and for the ordination plot's *Width*
-  while *Fixed pixels per unit distance* is ticked (their heights follow
+  while *Fixed scale (recommended)* is ticked (their heights follow
   from their widths, so the whole plot is fitted). Where the figure does not grow in proportion to the setting (a
   row height, or a plot with labels of a fixed size), the setting is
   adjusted again over the next few redraws until the plot fits. Resize the
@@ -100,7 +105,7 @@ that has it:
   on top of one another.
 * **Custom axis limits**: tick it to set the two ends of an axis yourself.
   What lies beyond them is not drawn.
-* **Log10 axis**: zeros, which have no logarithm, are drawn
+* **Log10 axis** (or *Log10 x-axis*, *Log10 y-axis*), under Axes: zeros, which have no logarithm, are drawn
   on a line labelled 0 below a break in the axis, or left out, as each plot
   says.
 * **Label angle**: tick it to write the names beneath bars or columns at an
@@ -177,7 +182,7 @@ otherwise those with the smallest p-values, in their usual order.
    The proportion of each significant subsystem in the two iron mine
    samples.
 
-For groups, *Sort samples by* orders the samples within each group: as in
+For groups, *Order* orders the samples within each group: as in
 the profile, largest or smallest value first, or by name. *Custom axis
 limits* sets the ends of the value axis (bars end at the limits) and *Label
 angle* the angle of the names beneath the bars.
@@ -275,7 +280,7 @@ points.
 *Show brackets between groups* draws a bracket, with its p-value, above
 each pair of groups that differ: for two groups the corrected p-value of
 the test, and for several groups the p-values of the post-hoc test chosen
-for the analysis. *Brackets for p-values ≤* says which pairs get one
+for the analysis. *Significance level* says which pairs get one
 (0.05 by default; 1 gives every pair a bracket). Brackets are drawn where
 the groups lie side by side along the axis: for one feature, or with one
 panel per feature.
@@ -712,9 +717,9 @@ the PCoA of the same samples in :doc:`statistics`).
 
 Under *Groups*, *Order* arranges the groups as in the analysis,
 alphabetically or by their medians, *Show number of samples* writes the
-size of each group beneath its name, and *Horizontal boxes* lays the boxes
-on their sides. Under *Samples*, boxes can be notched and drawn without
-their outliers, as for the `Box plot`_.
+size of each group beneath its name. Under *Boxes*, *Horizontal boxes* lays
+the boxes on their sides, and boxes can be notched and drawn without their
+outliers, as for the `Box plot`_.
 
 Alpha diversity scatter plot
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1096,8 +1101,8 @@ Enterotype 1 samples.
 
 For a **correlation** the samples form one row in the order of the
 numeric field, smallest first, so that a change in composition along the
-field can be seen; **Sort samples by** with a metadata field chosen orders
-them by that field instead.
+field can be seen; **Order** set to **Metadata field**, with a field
+chosen, orders them by that field instead.
 
 *Configure plot* sets:
 
@@ -1107,7 +1112,7 @@ them by that field instead.
   one to leave that part off the bars. The axis then reaches only as high
   as the tallest bar drawn (40%, say, rather than 100%), so the features
   shown fill the plot.
-* **Sort samples by**, within each group (the groups stay in their order):
+* **Order**, under Bars, within each group (the groups stay in their order):
   **Composition** (the default), so that samples with similar profiles
   stand side by side (the leaf order of an average-linkage clustering of
   their proportions); **Sample name**, alphabetically; **Dominant feature**,
@@ -1417,9 +1422,9 @@ features that differ significantly.
 
    The most abundant subsystems of the two iron mine samples.
 
-*Sort features by* orders the features by their abundance in the first
+*Order* orders the features by their abundance in the first
 sample (the default) or the second, by the difference between the samples,
-by p-value or by name. *Logarithmic axis* draws the bars on a log10 axis (a
+by p-value or by name. *Log10 axis* draws the bars on a log10 axis (a
 feature absent from a sample has no bar there), and *Label angle* sets the
 angle of the feature names.
 
