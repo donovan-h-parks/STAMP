@@ -9,6 +9,19 @@ meaningful step, and when it finishes.
 **Idle (2026-12-03).** **"Fit to window" on every plot** committed as
 475d6c4 on top of 9340e15 (which held part of it), pushed; Windows zip
 packaged. Checked: fmt, clippy, every test suite, Sphinx.
+Also NOT committed: in Configure plot, ANCOM's "Log-ratio tests" group
+comes after Figure size (was above every group): `plot_config::show_with`
+takes the caller's own settings, drawn by `Dialog::own_group`; tests
+`ancom_settings_follow_the_figure_size` and Figure size first in
+`every_plot_has_settings_and_can_be_reset`; plots.rst.
+Since (NOT committed): every Figure size length box has one fixed width
+(`WIDEST_LENGTH` "00.000 in"), so the boxes match and the "Fit to window"
+buttons line up; `fit_to_window_on_every_plot` checks the alignment.
+With the ordination plot's fixed scale ticked, and on the map, the Width
+button fits both ways (`FitAxis::Both`); tested (the map in
+`fit_to_window_fits_the_map_both_ways`). Another session has uncommitted
+changes in app.rs/plot_config.rs (ANCOM "Log-ratio tests" group via
+`plot_config::show_with`); not part of this work.
 `FIT_MARGIN` 0.02; `Rows::fitted`/`fitted_if` with `FitAxis`
 (Across/Down/Both) replace `inches` for every length in a Figure size
 group (Width, Height, Row height, Column width, Cell width/height/size);

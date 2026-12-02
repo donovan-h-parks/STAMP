@@ -656,7 +656,10 @@ Add an entry here whenever a feature is added that v2 did not have.
   length so the plot, at the current zoom, just fits the plot area,
   leaving 2% of the area empty at each side: across for Width, Column
   width and Cell width, down for Height, Row height and Cell height, and
-  whichever is tighter for a square Cell size. The first step scales the
+  whichever is tighter for a square Cell size, the map's Width and the
+  ordination plot's Width while its scale is fixed (their heights follow
+  their widths). Every length box in Figure size has the same width, so the
+  buttons line up. The first step scales the
   setting in proportion; where the figure does not follow it in
   proportion (row heights, fixed labels), the setting is refined by the
   secant method over up to six redraws. Lengths are rounded to a

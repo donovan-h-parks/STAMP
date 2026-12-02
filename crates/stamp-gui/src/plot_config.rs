@@ -141,7 +141,23 @@ impl Rows<'_> {
                 .speed(if *range.end() > 2.0 { 0.05 } else { 0.005 })
                 .range(range.clone())
                 .suffix(" in");
-            changed |= ui.add_enabled(enabled, drag).changed();
+            // Every length box as wide as the widest value any can show, so
+            // that the boxes are the same size and the buttons beside them
+            // line up.
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            let widest = ui
+                .painter()
+                .layout_no_wrap(WIDEST_LENGTH.to_string(), font, egui::Color32::PLACEHOLDER)
+                .size()
+                .x;
+            let size = egui::vec2(
+                widest + 2.0 * ui.spacing().button_padding.x,
+                ui.spacing().interact_size.y,
+            );
+            changed |= ui
+                .add_enabled_ui(enabled, |ui| ui.add_sized(size, drag))
+                .inner
+                .changed();
             let excess = fit.and_then(|f| f.excess(axis));
             let direction = match axis {
                 FitAxis::Across => "across",
@@ -777,6 +793,15 @@ impl Dialog<'_> {
         self.group("Legend position", |rows| rows.legend(value));
     }
 
+    /// The group of settings the caller draws ([`show_with`]), if it gave
+    /// any. Changes to them are the caller's to act on.
+    fn own_group(&mut self, title: &str, own: Option<&mut dyn FnMut(&mut egui::Ui)>) {
+        if let Some(own) = own {
+            self.titles.push(title.to_string());
+            self.grid(title, true, |rows| own(rows.ui));
+        }
+    }
+
     /// The settings of a plot of samples on the axes of an ordination by
     /// `method`. `method_groups` adds the groups that choose the method,
     /// after the figure size; `extra` those of the data and tests, after
@@ -801,8 +826,14 @@ impl Dialog<'_> {
         let fixed = "Fixed pixels per unit distance (recommended)";
         let (width, height) = (&mut o.width, &mut o.height);
         self.group_ticked("Figure size", fixed, &mut o.fixed_scale, |rows, fixed| {
-            rows.fitted("Width:", width, 2.0..=40.0, FitAxis::Across);
-            // The height follows from the width while the scale is fixed.
+            // While the scale is fixed the height follows from the width, so
+            // fitting the width fits the whole plot, across and down.
+            let axis = if fixed {
+                FitAxis::Both
+            } else {
+                FitAxis::Across
+            };
+            rows.fitted("Width:", width, 2.0..=40.0, axis);
             rows.fitted_if(!fixed, "Height:", height, 2.0..=40.0, FitAxis::Down);
         });
         method_groups(self);
@@ -1023,7 +1054,9 @@ impl Dialog<'_> {
         use stamp_plot::map_plot::{Extent, Region, SiteValue, SizeSource};
         let o = &mut settings.map;
         self.group("Figure size", |rows| {
-            rows.fitted("Width:", &mut o.width, 2.0..=40.0, FitAxis::Across);
+            // The height follows from the width (the map keeps its shape),
+            // so fitting the width fits the whole map, across and down.
+            rows.fitted("Width:", &mut o.width, 2.0..=40.0, FitAxis::Both);
         });
         let (lat_field, lon_field) = (&mut settings.map_lat_field, &mut settings.map_lon_field);
         self.group("Sample locations", |rows| {
@@ -1448,6 +1481,10 @@ struct FitInProgress {
     steps: u32,
 }
 
+/// A length as wide as the widest a Figure size box shows: a figure's size
+/// to a hundredth of an inch, or a row or cell to a thousandth.
+const WIDEST_LENGTH: &str = "00.000 in";
+
 /// The most redraws a fit is refined over.
 const FIT_STEPS: u32 = 6;
 
@@ -1489,7 +1526,20 @@ pub fn show(
     settings: &mut PlotSettings,
     context: &Context,
 ) -> bool {
-    show_groups(ui, mode, kind, settings, context).0
+    show_groups(ui, mode, kind, settings, context, None).0
+}
+
+/// [`show`], with settings of the analysis behind the plot, drawn by `own`
+/// in a group of their own after the figure size: ANCOM's log-ratio tests.
+pub fn show_with(
+    ui: &mut egui::Ui,
+    mode: Mode,
+    kind: PlotKind,
+    settings: &mut PlotSettings,
+    context: &Context,
+    own: &mut dyn FnMut(&mut egui::Ui),
+) -> bool {
+    show_groups(ui, mode, kind, settings, context, Some(own)).0
 }
 
 /// [`show`], also returning the titles of the groups shown, in order.
@@ -1499,6 +1549,7 @@ fn show_groups(
     kind: PlotKind,
     settings: &mut PlotSettings,
     context: &Context,
+    own: Option<&mut dyn FnMut(&mut egui::Ui)>,
 ) -> (bool, Vec<String>) {
     let grid_lines: Vec<(Grid, bool)> = [Grid::Horizontal, Grid::Vertical]
         .into_iter()
@@ -2270,6 +2321,8 @@ fn show_groups(
         PlotKind::Ancom => {
             let o = &mut settings.ancom;
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
+            // ANCOM's own settings, which its table has too.
+            dialog.own_group("Log-ratio tests", own);
             dialog.group("Feature names", |rows| {
                 rows.feature_names(
                     &mut o.label_highlighted,
@@ -2885,6 +2938,31 @@ mod tests {
     }
 
     #[test]
+    fn ancom_settings_follow_the_figure_size() {
+        let ctx = egui::Context::default();
+        let mut titles = Vec::new();
+        let mut drawn = false;
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut settings = PlotSettings::default();
+            let mut own = |ui: &mut egui::Ui| {
+                drawn = true;
+                ui.label("Test of log-ratios:");
+            };
+            titles = show_groups(
+                ui,
+                Mode::MultipleGroups,
+                PlotKind::Ancom,
+                &mut settings,
+                &Context::default(),
+                Some(&mut own),
+            )
+            .1;
+        });
+        assert!(drawn);
+        assert_eq!(titles[..2], ["Figure size", "Log-ratio tests"]);
+    }
+
+    #[test]
     fn every_plot_has_settings_and_can_be_reset() {
         let ctx = egui::Context::default();
         for mode in Mode::ALL {
@@ -2895,12 +2973,18 @@ mod tests {
                 let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
                     let before = ui.min_rect();
                     let (changed, shown) =
-                        show_groups(ui, mode, kind, &mut settings, &Context::default());
+                        show_groups(ui, mode, kind, &mut settings, &Context::default(), None);
                     assert!(!changed);
                     titles = shown;
                     drawn = ui.min_rect().height() > before.height() + 40.0;
                 });
                 assert!(drawn, "{mode:?} {kind:?} has no settings");
+                // The figure size comes first.
+                assert_eq!(
+                    titles.first().map(String::as_str),
+                    Some("Figure size"),
+                    "{mode:?} {kind:?}: {titles:?}"
+                );
                 // Other options, where there are any, come last, once; every
                 // plot that can have grid lines has them there.
                 let others = titles.iter().filter(|t| *t == OTHER_OPTIONS).count();

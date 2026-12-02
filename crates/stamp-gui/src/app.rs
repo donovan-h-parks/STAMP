@@ -7607,17 +7607,22 @@ impl StampApp {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 if kind == PlotKind::Ancom {
-                    // ANCOM's own settings, which its table has too.
-                    ui.group(|ui| {
-                        // As wide as the groups of options beneath it.
-                        ui.set_width(ui.available_width());
-                        ui.label("Log-ratio tests");
-                        egui::Grid::new("ancom-plot-settings")
-                            .num_columns(2)
-                            .show(ui, |ui| self.ancom_settings(ui, "plot", true));
-                    });
+                    // ANCOM's own settings, after the figure size. The
+                    // plot settings are set aside while they are drawn,
+                    // which needs the rest of the app.
+                    let mut settings = std::mem::take(&mut self.plot_settings);
+                    changed = plot_config::show_with(
+                        ui,
+                        mode,
+                        kind,
+                        &mut settings,
+                        &context,
+                        &mut |ui| self.ancom_settings(ui, "plot", true),
+                    );
+                    self.plot_settings = settings;
+                } else {
+                    changed = plot_config::show(ui, mode, kind, &mut self.plot_settings, &context);
                 }
-                changed = plot_config::show(ui, mode, kind, &mut self.plot_settings, &context);
             });
         ui.separator();
         if ui.button("Restore defaults").clicked() {

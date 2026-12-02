@@ -76,7 +76,9 @@ that has it:
   margin of 2% of the area at each side: across for *Width*, *Column
   width* and *Cell width*, down for *Height*, *Row height* and *Cell
   height*, and whichever way is tighter for the square cells of *Cell
-  size*. Where the figure does not grow in proportion to the setting (a
+  size*, for the *Width* of the map, and for the ordination plot's *Width*
+  while *Fixed pixels per unit distance* is ticked (their heights follow
+  from their widths, so the whole plot is fitted). Where the figure does not grow in proportion to the setting (a
   row height, or a plot with labels of a fixed size), the setting is
   adjusted again over the next few redraws until the plot fits. Resize the
   window or change the zoom, and press it again to fit the new area. A
@@ -522,8 +524,9 @@ cut-off. See :ref:`the statistics page <ancom>` for how to read
 it, with an example.
 
 ANCOM is an analysis of its own: its test of the log-ratios and its
-significance level are at the top of *Configure plot* (and of the ANCOM
-table, which always shows the same), and the test, correction and filters of the
+significance level are in the *Log-ratio tests* group of *Configure
+plot*, after the figure size (and at the top of the ANCOM table, which
+always shows the same), and the test, correction and filters of the
 Feature statistics section do not apply to it. Choosing the plot runs it (the
 status bar shows its progress, with **Cancel**); the **ANCOM table** lists
 its result for every feature (see :ref:`ancom-analysis`).

@@ -7295,12 +7295,18 @@ fn fit_to_window_on_every_plot() {
                 continue;
             }
             assert!(count > 0, "{mode:?} {kind:?} has no Fit to window");
-            // Every button in full view, not pushed past the panel's edge.
+            // Every button in full view, not pushed past the panel's edge,
+            // and all of them lined up, beside boxes of the same width.
             let panel = frame_rect(&harness, stamp_gui::layout::Frame::ConfigurePlot);
-            for button in harness.renderer.text_rects("Fit to window") {
+            let buttons = harness.renderer.text_rects("Fit to window");
+            for button in &buttons {
                 assert!(
-                    panel.contains_rect(button),
+                    panel.contains_rect(*button),
                     "{mode:?} {kind:?}: {button:?} is outside {panel:?}"
+                );
+                assert!(
+                    (button.min.x - buttons[0].min.x).abs() < 0.5,
+                    "{mode:?} {kind:?}: buttons not aligned: {buttons:?}"
                 );
             }
             let mut any = false;
@@ -7310,6 +7316,15 @@ fn fit_to_window_on_every_plot() {
                 click_and_refine(&mut harness, button.center());
                 let (across, down) = plot_shares(&harness);
                 let fits = |share: f32| (share - 0.96).abs() < 0.01;
+                if kind == PlotKind::Ordination && index == 0 {
+                    // With the scale fixed (the default) the height follows
+                    // the width, and Width fits the whole plot both ways.
+                    assert!(harness.app.plot_settings().ordination.fixed_scale);
+                    assert!(
+                        across < 0.97 && down < 0.97,
+                        "{mode:?} ordination: {across} across, {down} down"
+                    );
+                }
                 if kind == PlotKind::GroupHeatmap && mode == Mode::TwoGroups && index == 0 {
                     // Two columns at the widest cells allowed are narrower
                     // than the plot area: the width stops at its limit.
@@ -7333,4 +7348,37 @@ fn fit_to_window_on_every_plot() {
         }
     }
     assert!(fitted.len() > 20, "{fitted:?}");
+}
+
+/// The map keeps its shape, so "Fit to window" beside its Width fits the
+/// whole map in the plot area, across and down.
+#[test]
+fn fit_to_window_fits_the_map_both_ways() {
+    let mut harness = Harness::new();
+    harness.app.load_profile(
+        "Enterotypes.profile.spf",
+        &example("EnterotypesArumugam/Enterotypes.profile.spf"),
+    );
+    harness.app.load_metadata(
+        "Enterotypes.metadata.locations.tsv",
+        &example("EnterotypesArumugam/Enterotypes.metadata.locations.tsv"),
+    );
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Map);
+    harness.settle();
+    harness.app.show_plot_config(true);
+    harness.settle();
+    // A map much taller than the plot area to start with.
+    let mut settings = harness.app.plot_settings().clone();
+    settings.map.width = 20.0;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    let buttons = harness.renderer.text_rects("Fit to window");
+    assert_eq!(buttons.len(), 1, "one button, beside Width");
+    click_and_refine(&mut harness, buttons[0].center());
+    let (across, down) = plot_shares(&harness);
+    let fits = |share: f32| (share - 0.96).abs() < 0.01;
+    assert!(across < 0.97 && down < 0.97, "{across} across, {down} down");
+    assert!(fits(across) || fits(down), "{across} across, {down} down");
+    harness.screenshot("fit_to_window_map");
 }
