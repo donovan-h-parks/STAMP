@@ -9,7 +9,8 @@ meaningful step, and when it finishes.
 **Idle (2026-12-03).** Everything below is DONE and checked (fmt,
 clippy, every test suite, Sphinx).
 
-- **Plot settings, 2026-12-03** (NOT committed): composition palettes
+- **Plot settings, 2026-12-03** (committed as 28a0c36, pushed, Windows
+  package rebuilt from it): composition palettes
   Paired, Classic 20 and Classic 20 muted (Tableau 20 of v10, values from
   ggthemes; Classic 20 from Tableau's help page), each listed with its
   number of colours; legends Above/Below (shared `LegendPosition`,
@@ -22,7 +23,7 @@ clippy, every test suite, Sphinx).
   bar/post-hoc plots; no Close button in Configure plot;
   p-value inset 5% in from the corner; "Labels beside points" font label
   on volcano/scatter/ANCOM.
-- **No file names in Profile and groups** (NOT committed): the profile's
+- **No file names in Profile and groups** (committed in 28a0c36): the profile's
   and metadata's file names under the Profile and Groups headings are
   removed (`app.rs` `profile_section`, `groups_section`); the drag test's
   pixel positions moved up; guide screenshots gui_main_window, gui_frames,
