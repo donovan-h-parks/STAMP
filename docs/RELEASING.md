@@ -41,6 +41,14 @@ scripts/package.sh windows target/x86_64-pc-windows-msvc/release windows-x86_64
 The executables cannot be run on Linux (without Wine); try them on Windows
 before release.
 
+Packages hold two small example datasets. For a package with every dataset
+in `examples/` (about 40 MB zipped), set `STAMP_EXAMPLES=all`, best with a
+label of its own:
+
+```bash
+STAMP_EXAMPLES=all scripts/package.sh windows target/x86_64-pc-windows-msvc/release windows-x86_64-with-examples
+```
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push to `master` or `rust-port` and

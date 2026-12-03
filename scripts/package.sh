@@ -8,6 +8,9 @@
 # <target-dir> is the directory holding the built binaries, for example
 # target/release or target/aarch64-apple-darwin/release. Build first with
 #   cargo build --release -p stamp-gui -p stamp-cli
+#
+# Packages hold two small example datasets; with STAMP_EXAMPLES=all they
+# hold every dataset in examples/.
 set -euo pipefail
 
 platform="${1:?platform: linux, macos or windows}"
@@ -43,7 +46,12 @@ cp "$root/crates/stamp-plot/fonts/LICENSE-Liberation.txt" \
    "$root/crates/stamp-plot/fonts/LICENSE-DejaVu.txt" \
    "$root/crates/stamp-gui/assets/Phosphor-LICENSE.txt" "$stage/fonts/"
 mkdir -p "$stage/examples"
-cp -r "$root/examples/EnterotypesArumugam" "$root/examples/IronMineEdwards" "$stage/examples/"
+if [ "${STAMP_EXAMPLES:-}" = all ]; then
+  # Every example dataset (about 50 MB), for a package that shows them all.
+  cp -r "$root/examples/." "$stage/examples/"
+else
+  cp -r "$root/examples/EnterotypesArumugam" "$root/examples/IronMineEdwards" "$stage/examples/"
+fi
 assets="$root/crates/stamp-gui/assets"
 # zip and 7-Zip add to an archive that already exists, which would keep
 # files from an earlier package, so start afresh.
