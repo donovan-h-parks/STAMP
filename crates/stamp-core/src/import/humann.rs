@@ -72,7 +72,14 @@ pub fn table_kind(start: &str) -> Option<TableKind> {
     if !header.starts_with('#') {
         return None;
     }
-    let columns: Vec<&str> = header.split('\t').skip(1).map(str::trim).collect();
+    // A trailing tab leaves an empty heading, which says nothing about the
+    // kind of table.
+    let columns: Vec<&str> = header
+        .split('\t')
+        .skip(1)
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .collect();
     if columns.is_empty() {
         return None;
     }
@@ -320,6 +327,11 @@ mod tests {
 
         let coverage = PATHWAYS.replace("_Abundance", "_Coverage");
         assert_eq!(table_kind(&coverage), Some(TableKind::PathCoverage));
+        // A trailing tab on the header leaves an empty heading, which does
+        // not make a coverage table one of abundances.
+        let trailing = coverage.replacen('\n', "\t\n", 1);
+        assert!(trailing.lines().next().unwrap().ends_with('\t'));
+        assert_eq!(table_kind(&trailing), Some(TableKind::PathCoverage));
         assert!(spf(TableKind::PathCoverage, &[("c", &coverage)])
             .unwrap()
             .starts_with("Pathway\tgut\n"));

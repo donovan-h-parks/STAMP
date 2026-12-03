@@ -948,6 +948,33 @@ fn the_assistant_sets_the_design_and_reads_the_community_tests() {
             .contains("above 70% of the other features"),
         "{ancom}"
     );
+    // One feature's row of the ANCOM table: the third line's feature, the
+    // column before W.
+    let heading: Vec<&str> = ancom.lines().nth(1).unwrap().split('\t').collect();
+    let w = heading.iter().position(|&h| h == "W").unwrap();
+    let row = ancom.lines().nth(2).unwrap();
+    let name = row.split('\t').nth(w - 1).unwrap();
+    let one = text(&h.call("get_results", json!({"table": "ancom", "feature": name})));
+    assert_eq!(one.lines().count(), 3, "{one}");
+    assert_eq!(one.lines().nth(2), Some(row), "{one}");
+    let outcome = h.call(
+        "get_results",
+        json!({"table": "ancom", "feature": "No such feature"}),
+    );
+    assert!(outcome.is_error, "{}", text(&outcome));
+    // The community table is returned whole: a feature or a row count is
+    // refused, not passed over.
+    for args in [
+        json!({"table": "community", "feature": name}),
+        json!({"table": "community", "rows": 2}),
+    ] {
+        let outcome = h.call("get_results", args);
+        assert!(
+            outcome.is_error && text(&outcome).contains("one row per test"),
+            "{}",
+            text(&outcome)
+        );
+    }
     // Two samples are not groups: no ANCOM, and no waiting for it.
     let mode = h.app.mode;
     h.app.set_mode(Mode::TwoSamples);

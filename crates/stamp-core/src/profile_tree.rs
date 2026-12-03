@@ -1,6 +1,6 @@
 //! Reading STAMP profile files (`.spf`) into a hierarchy of features.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::error::{Result, StampError};
 use crate::text;
@@ -96,6 +96,7 @@ impl ProfileTree {
         }
 
         check_hierarchy(&lines, num_levels)?;
+        let ambiguous = names_on_several_levels(&lines, num_levels);
 
         let num_samples = sample_names.len();
         let mut builder = Builder::new();
@@ -130,16 +131,29 @@ impl ProfileTree {
                 counts.push(count);
             }
 
-            // Unclassified entries are named after the last classified level above them.
+            // Unclassified entries are named after the last classified level
+            // above them. When that name is used on more than one level (a
+            // phylum and a class both called Actinobacteria), the level's
+            // heading is added, so that the unclassified entries beneath each
+            // stay apart instead of becoming one feature with two parents.
             let mut last_classified = "";
+            let mut last_level = 0;
             let mut node = 0;
-            for category in &cells[..num_levels] {
+            for (level, category) in cells[..num_levels].iter().enumerate() {
                 let name = if is_unclassified(category) {
-                    format!("Unclassified {last_classified}")
-                        .trim_end()
-                        .to_string()
+                    if ambiguous.contains(last_classified) {
+                        format!(
+                            "Unclassified {last_classified} ({})",
+                            hierarchy_headings[last_level]
+                        )
+                    } else {
+                        format!("Unclassified {last_classified}")
+                            .trim_end()
+                            .to_string()
+                    }
                 } else {
                     last_classified = category;
+                    last_level = level;
                     category.to_string()
                 };
                 node = builder.child(node, name);
@@ -259,6 +273,24 @@ fn check_hierarchy(lines: &[&str], num_levels: usize) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Classified names that appear on more than one hierarchical level.
+fn names_on_several_levels<'a>(lines: &[&'a str], num_levels: usize) -> HashSet<&'a str> {
+    let mut level_of: HashMap<&str, usize> = HashMap::new();
+    let mut several = HashSet::new();
+    for &line in lines.iter().skip(1) {
+        let cells = text::cells(line);
+        for (level, &name) in cells[..num_levels.min(cells.len())].iter().enumerate() {
+            if is_unclassified(name) {
+                continue;
+            }
+            if *level_of.entry(name).or_insert(level) != level {
+                several.insert(name);
+            }
+        }
+    }
+    several
 }
 
 /// Incrementally builds the tree while rows are read.

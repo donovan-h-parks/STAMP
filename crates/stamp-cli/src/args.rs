@@ -1958,9 +1958,9 @@ fn name_and_value(text: &str) -> Result<(&str, &str), String> {
 fn numbers(text: &str, expected: usize) -> Result<Vec<f64>, String> {
     let values: Result<Vec<f64>, _> = text.split(',').map(|v| v.trim().parse::<f64>()).collect();
     match values {
-        Ok(v) if v.len() == expected => Ok(v),
+        Ok(v) if v.len() == expected && v.iter().all(|x| x.is_finite()) => Ok(v),
         _ => Err(format!(
-            "'{text}' should be {expected} number{}",
+            "'{text}' should be {expected} finite number{}",
             if expected == 1 {
                 ""
             } else {

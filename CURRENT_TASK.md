@@ -12,7 +12,13 @@ agents): all fixed or deliberately left in the assessment's scope.
 `CODE_REVIEW_STATUS.md` (untracked) has the table and six small items
 outside that scope (Unclassified-name collision, H20 crash via the
 assistant, "p = < 1e-15" in two summary lines, nan filter values,
-get_results feature/rows, HUMAnN trailing tab). Not fixed yet.
+get_results feature/rows, HUMAnN trailing tab). Those six then fixed in
+the working tree, not committed: profile_tree.rs `names_on_several_levels`
+(CHANGES bug 44, input_files.rst), custom `parse_color` non-ASCII, diversity
+summary lines via `p_value_text` (app.rs, commands.rs), CLI `numbers` finite,
+`get_results` feature for ancom / refused for community, HUMAnN empty
+headings. Tests added for each but the summary lines. fmt, clippy, all
+986 tests and Sphinx -W pass.
 Asked: "Remove the review worktree and branch. Do the small fixes and the
 optional hardening (H19 and H17)." Review worktree and branch removed;
 rust-port fast-forwarded to e809bdf. Plan: three subagents in their own

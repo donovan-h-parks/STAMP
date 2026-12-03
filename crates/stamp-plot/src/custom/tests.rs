@@ -496,6 +496,10 @@ fn colours_from_css() {
     assert_eq!(parse_color("steelblue"), Some(Color::rgb(70, 130, 180)));
     assert_eq!(parse_color("rgb(1, 2, 3)"), Some(Color::rgb(1, 2, 3)));
     assert_eq!(parse_color("nonsense"), None);
+    // A character of more than one byte where a hex digit should be is no
+    // colour, not a panic.
+    assert_eq!(parse_color("#abcde\u{e9}"), None);
+    assert_eq!(parse_color("#\u{e9}a"), None);
 }
 
 /// Pictures of example plots, written to the folder named by

@@ -1121,7 +1121,12 @@ fn nominal_scheme(name: &str) -> Option<Vec<Color>> {
 pub fn parse_color(text: &str) -> Option<Color> {
     let text = text.trim();
     if let Some(hex) = text.strip_prefix('#') {
-        if hex.len() == 3 && hex.is_ascii() {
+        // Hex digits are ASCII; slicing by bytes below would panic inside a
+        // character of more than one byte.
+        if !hex.is_ascii() {
+            return None;
+        }
+        if hex.len() == 3 {
             let doubled: String = hex.chars().flat_map(|c| [c, c]).collect();
             return Color::from_hex(&doubled);
         }

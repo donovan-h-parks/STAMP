@@ -113,9 +113,11 @@ pub fn list() -> Vec<ToolInfo> {
                 "type": "object",
                 "properties": {
                     "rows": {"type": "integer", "minimum": 1,
-                             "description": "Most rows to return (default 50)."},
+                             "description": "Most rows to return (default 50; features \
+                                             and ancom tables)."},
                     "feature": {"type": "string",
-                                "description": "Return only the row of this feature."},
+                                "description": "Return only the row of this feature \
+                                                (features and ancom tables)."},
                     "table": {"type": "string", "enum": ["features", "community", "ancom"],
                               "description": "'features' (default): the tests of features. \
                                               'community': the table of the community tests \
@@ -573,6 +575,15 @@ fn get_results(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome,
     match optional_str(args, "table")?.unwrap_or("features") {
         "features" => {}
         "community" => {
+            // One row per test: there is no feature to pick and few rows.
+            for key in ["feature", "rows"] {
+                if args.contains_key(key) {
+                    return Err(format!(
+                        "The community table has one row per test and is returned whole: \
+                         '{key}' applies to the features and ancom tables."
+                    ));
+                }
+            }
             return match app.session.community_outcome(app.mode) {
                 Some(Ok(results)) => Ok(Outcome::text(
                     stamp_core::stats::table::community_table(results).to_tsv(),
@@ -604,8 +615,24 @@ fn get_results(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome,
                         .and_then(|outcome| outcome.as_ref().ok())
                         .map(|result| crate::app::ancom_summary_with_rule(result))
                         .unwrap_or_default();
+                    // The feature's name is the last level of its hierarchy,
+                    // the column before W.
+                    let column = table
+                        .headings
+                        .iter()
+                        .position(|h| h == "W")
+                        .and_then(|w| w.checked_sub(1));
+                    let wanted = |row: &&Vec<String>| match (feature, column) {
+                        (Some(name), Some(c)) => row.get(c).is_some_and(|cell| cell == name),
+                        _ => true,
+                    };
+                    let chosen: Vec<&Vec<String>> =
+                        table.rows.iter().filter(wanted).take(rows.max(1)).collect();
+                    if let (Some(name), true) = (feature, chosen.is_empty()) {
+                        return Err(format!("No feature named {name} is in the ANCOM table."));
+                    }
                     let mut text = format!("{summary}\n{}", table.headings.join("\t"));
-                    for row in table.rows.iter().take(rows.max(1)) {
+                    for row in chosen {
                         text.push('\n');
                         text.push_str(&row.join("\t"));
                     }

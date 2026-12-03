@@ -43,7 +43,12 @@ level to the most specific; the remaining columns hold one sample each.
 * Each level is chosen by its heading, so two levels cannot share one, and
   none can be called *Entire sample*, STAMP's name for the whole sample.
 * Names containing **unclassified** stand for sequences that could not be
-  assigned at that level. How they are treated is a choice (below).
+  assigned at that level. How they are treated is a choice (below). A cell
+  that is just *unclassified* is named after the last classified name above
+  it (*Unclassified Bacteroidetes*). When that name is used on more than one
+  level, as when a phylum and a class are both *Actinobacteria*, the level is
+  added (*Unclassified Actinobacteria (Class)*), so the sequences under each
+  stay apart.
 
 Unclassified sequences
 ^^^^^^^^^^^^^^^^^^^^^^

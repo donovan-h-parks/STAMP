@@ -756,6 +756,42 @@ mod tests {
     }
 
     #[test]
+    fn unclassified_entries_under_a_name_used_on_two_levels_stay_apart() {
+        // A phylum and a class both named Actinobacteria: the genus left
+        // unclassified under the class and the one under an unclassified
+        // class were one feature, "Unclassified Actinobacteria", whose 100
+        // reads were set against one parent of 90.
+        let spf = "Phylum\tClass\tGenus\tS1\tS2\n\
+            Actinobacteria\tActinobacteria\tunclassified\t10\t10\n\
+            Actinobacteria\tunclassified\tunclassified\t90\t90\n\
+            Firmicutes\tBacilli\tBacillus\t50\t50\n";
+        let t = ProfileTree::read(spf).unwrap();
+        let p = t
+            .sample_profile("S1", "S2", Some("Class"), "Genus", Unclassified::Retain)
+            .unwrap();
+        assert_eq!(
+            names(&p.profile),
+            [
+                "Unclassified Actinobacteria (Class)",
+                "Unclassified Actinobacteria (Phylum)",
+                "Bacillus"
+            ]
+        );
+        for feature in p.profile.features() {
+            let counts = p.counts(feature);
+            assert_eq!(counts.seq1, counts.parent_seq1, "{}", feature.name);
+        }
+        // Names used on one level only are unchanged.
+        let spf =
+            "Phylum\tGenus\tS1\tS2\nFirmicutes\tunclassified\t5\t5\nProteobacteria\tE\t1\t1\n";
+        let t = ProfileTree::read(spf).unwrap();
+        let p = t
+            .sample_profile("S1", "S2", None, "Genus", Unclassified::Retain)
+            .unwrap();
+        assert_eq!(names(&p.profile), ["Unclassified Firmicutes", "E"]);
+    }
+
+    #[test]
     fn rejects_bad_levels_and_samples() {
         let t = tree();
         assert!(t

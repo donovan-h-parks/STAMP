@@ -2863,9 +2863,12 @@ fn community_figure(
             );
             if !test.p_value.is_nan() {
                 eprintln!(
-                    "{}: p = {} ({})",
+                    "{}: {} ({})",
                     metric.name(),
-                    stamp_core::stats::results::format_p_value(test.p_value, -15),
+                    stamp_plot::p_values::p_value_text(
+                        &stamp_core::stats::results::format_p_value(test.p_value, -15),
+                        None
+                    ),
                     test.test
                 );
             }

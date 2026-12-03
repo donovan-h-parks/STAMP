@@ -4176,6 +4176,12 @@ fn numbers_out_of_range_are_refused() {
         (&["--plot-width", "inf"], "above 0"),
         (&["--plot-dpi", "0"], "above 0"),
         (&["--tick-font-size=-3"], "from 1 to 72"),
+        (
+            &["--effect-size-filter", "diff-between-prop=nan"],
+            "finite number",
+        ),
+        (&["--sequence-filter", "maximum=inf"], "finite number"),
+        (&["--sequence-filter", "independent=5,NaN"], "finite number"),
     ] {
         let args = two(extra);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();

@@ -8180,9 +8180,9 @@ pub(crate) fn community_summary_lines(results: &CommunityResults) -> Vec<String>
                 lines.push(format!("{}:", test.test));
             }
             lines.push(format!(
-                "\u{2022} {}: p = {}",
+                "\u{2022} {}: {}",
                 test.metric.name(),
-                format_p_value(test.p_value, -15)
+                stamp_plot::p_values::p_value_text(&format_p_value(test.p_value, -15), None)
             ));
         }
     }
