@@ -72,6 +72,19 @@ impl Task {
         }));
         let stop = Arc::new(AtomicBool::new(false));
         let delay = if forced() { Duration::ZERO } else { DELAY };
+        if delay.is_zero() {
+            // Drawn once here, before the step goes on, so that the first
+            // stage is shown however soon the drawing thread first runs (it
+            // may not be scheduled before the step has moved on).
+            let first = line(
+                &state.lock().unwrap_or_else(|e| e.into_inner()),
+                0,
+                Duration::ZERO,
+            );
+            let mut stderr = std::io::stderr().lock();
+            let _ = write!(stderr, "\r\x1b[2K{first}");
+            let _ = stderr.flush();
+        }
         let drawer = {
             let (state, stop) = (Arc::clone(&state), Arc::clone(&stop));
             std::thread::spawn(move || draw_until_stopped(&state, &stop, delay))

@@ -74,6 +74,11 @@ impl Harness {
                 let app = &mut self.app;
                 self.renderer.run(3, |ui| app.draw(ui));
                 if !self.app.is_busy() {
+                    // Let animations (a table scrolled to the selected row)
+                    // finish, so that what is seen next does not depend on
+                    // how long the analyses took.
+                    let app = &mut self.app;
+                    self.renderer.run_until_still(120, |ui| app.draw(ui));
                     return;
                 }
             }

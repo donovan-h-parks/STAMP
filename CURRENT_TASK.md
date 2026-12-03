@@ -6,6 +6,15 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-04). CI fixed (committed in the commit that adds this text,
+pushed).** Windows and macOS CI had failed since d10a699 on two timing-
+dependent tests: `singlem_and_sandpiper_profiles_are_read_without_converting`
+(the progress thread could first draw after "Converting" had ended; with
+STAMP_FORCE_PROGRESS the first line is now drawn at once, progress.rs) and,
+once, `a_saved_session_is_loaded_as_it_was` (the test harness's `settle`
+returned while a scroll animation was still running; it now runs frames
+until the interface is still, `Renderer::run_until_still`).
+
 **Idle (2026-12-04). Follow-up review: the "fix now" group of
 `CODE_REVIEW_FOLLOWUP_ASSESSMENT.md` (untracked) fixed, committed in the
 commit that adds this text, and pushed.** N1 (IMG/COG crash), N3, N10,

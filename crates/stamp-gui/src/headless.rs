@@ -90,6 +90,22 @@ impl Renderer {
         most
     }
 
+    /// Run frames of `ui`, without waiting, for as long as the last one
+    /// asked to be followed at once (an animation, such as a scroll to a
+    /// row, still under way), up to `most`. Returns the number run. The
+    /// renderer's clock moves one sixtieth of a second a frame, so a test
+    /// that stopped as soon as its analyses had finished would otherwise
+    /// catch an animation at a point that depends on how long they took.
+    pub fn run_until_still(&mut self, most: usize, mut ui: impl FnMut(&mut egui::Ui)) -> usize {
+        for run in 0..most {
+            if self.repaint_delay > std::time::Duration::from_millis(1) {
+                return run;
+            }
+            self.frame(Vec::new(), &mut ui);
+        }
+        most
+    }
+
     /// Put the pointer at a position, in points, for the following frames.
     pub fn move_pointer(&mut self, position: Pos2) {
         self.pointer = Some(position);
