@@ -54,7 +54,10 @@ fn parse_replicates(value: &str) -> Result<usize, String> {
 }
 
 fn parse_pseudocount(value: &str) -> Result<f64, String> {
-    number_in(value, 0.0, 10.0, "the pseudocount")
+    let range = stamp_core::stats::PSEUDOCOUNT_RANGE;
+    number_in(value, *range.start(), *range.end(), "the pseudocount").map_err(|message| {
+        format!("{message} (with 0, a ratio with a count of zero would be infinite)")
+    })
 }
 
 /// A p-value or q-value threshold.

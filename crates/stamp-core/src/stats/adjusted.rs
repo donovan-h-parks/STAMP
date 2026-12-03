@@ -645,6 +645,19 @@ impl LinearFit {
         }
     }
 
+    /// The note, if it is about the design (the groups or field aliased
+    /// with the covariates, too few samples) and so holds for any values
+    /// fitted to it; empty if it is about the values of this fit (no
+    /// residual variance), which other values, such as the centred
+    /// log-ratios or the ranks a p-value was taken from, need not share.
+    pub fn design_note(&self) -> &'static str {
+        if self.note == NO_RESIDUAL_VARIANCE {
+            ""
+        } else {
+            self.note
+        }
+    }
+
     /// One-sided p-value (the variable of interest raises the value) and
     /// two-sided p-value of the coefficient.
     pub fn p_values(&self) -> (f64, f64) {

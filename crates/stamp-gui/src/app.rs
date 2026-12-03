@@ -2103,7 +2103,8 @@ impl StampApp {
     /// wizard stays open. Assistant > Undo assistant's last change puts
     /// back what was there before. Returns false if the wizard has no
     /// recommendation yet, or it is an adjusted test with no field chosen
-    /// to adjust for.
+    /// to adjust for and no unadjusted counterpart (a notice then asks for
+    /// a field).
     pub fn apply_wizard(&mut self, plot: Option<PlotKind>) -> bool {
         let facts = self.wizard_facts();
         let Some(mut recommendation) = self.wizard.recommendation(&facts) else {
@@ -2112,14 +2113,18 @@ impl StampApp {
         // "Adjust for: None" is a choice like any other. For the community
         // tests it leaves them unadjusted. A test of the features has no
         // adjusted form without a field, so its unadjusted counterpart is
-        // set up: the test the same answers lead to for different
-        // subjects in each group.
+        // set up (see `Wizard::without_adjustment`), as the result page
+        // says.
         if self.wizard.needs_covariates() && !recommendation.change.sets_design {
-            let mut unadjusted = self.wizard.clone();
-            unadjusted.design = Some(crate::wizard::Design::Independent);
-            match unadjusted.recommendation(&facts) {
+            match self.wizard.without_adjustment(&facts) {
                 Some(plain) => recommendation = plain,
-                None => return false,
+                None => {
+                    self.show_notice(
+                        "Choose a field to adjust for (Adjust for, on the wizard's result \
+                         page): this test has no form without one.",
+                    );
+                    return false;
+                }
             }
         }
         let before = self.wizard_before.take().unwrap_or_else(|| self.snapshot());
@@ -2838,7 +2843,7 @@ impl StampApp {
         self.zoom_fit = saved.zoom_fit;
         self.session.seed = saved.seed;
         self.session.stats.replicates = saved.replicates.clamp(10, 1_000_000);
-        self.session.stats.pseudocount = saved.pseudocount.clamp(0.0, 10.0);
+        self.session.stats.pseudocount = stamp_core::stats::clamp_pseudocount(saved.pseudocount);
         self.session.other_samples_color = saved.other_samples_color;
         self.session.community = CommunitySettings {
             permutations: saved
@@ -6316,8 +6321,12 @@ impl StampApp {
                 }
                 Some(Ok(results)) => {
                     let results = Arc::clone(results);
+                    // Tests refused for the data say why, as errors.
+                    let refusals = results.refusals();
                     for line in community_summary_lines(&results) {
-                        if line.ends_with(':') {
+                        if refusals.contains(&line) {
+                            ui.colored_label(ui.visuals().error_fg_color, line);
+                        } else if line.ends_with(':') {
                             // The name of the diversity test, set apart
                             // from the tests of composition above it.
                             ui.add_space(6.0);
@@ -7301,8 +7310,15 @@ impl StampApp {
             .map(str::to_string)
             .collect();
         if metadata.is_numeric(&filter.field) {
-            let number = |text: &String| text.trim().parse::<f64>().unwrap_or(f64::NAN);
-            values.sort_by(|a, b| number(a).total_cmp(&number(b)));
+            // In numeric order, with the missing values ("NA" and the like)
+            // after the numbers.
+            use stamp_core::metadata::number;
+            values.sort_by(|a, b| match (number(a), number(b)) {
+                (Some(a), Some(b)) => a.total_cmp(&b),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => a.to_lowercase().cmp(&b.to_lowercase()),
+            });
         } else {
             values.sort_by_key(|value| value.to_lowercase());
         }
@@ -8151,7 +8167,7 @@ impl StampApp {
                             let pseudocount =
                                 egui::DragValue::new(&mut self.session.stats.pseudocount)
                                     .speed(0.05)
-                                    .range(0.0..=10.0);
+                                    .range(stamp_core::stats::PSEUDOCOUNT_RANGE);
                             ui.add(pseudocount).changed()
                         });
                     });
@@ -8503,19 +8519,24 @@ pub(crate) fn community_summary_lines(results: &CommunityResults) -> Vec<String>
             )
         });
     }
-    if let Some(model) = &results.model {
-        for term in &model.terms {
-            let label = stamp_core::stats::community_analysis::marginal_label(term);
-            lines.push(if term.statistic.is_nan() {
-                format!("PERMANOVA of {label}: adds nothing")
-            } else {
-                format!(
-                    "PERMANOVA of {label}: R\u{b2} = {}, p = {}",
-                    format_fixed(term.r2, 3),
-                    format_p_value(term.p_value, -15)
-                )
-            });
+    match &results.model {
+        // Refused for the data: why, where its results would be.
+        Some(Err(refusal)) => lines.push(refusal.clone()),
+        Some(Ok(model)) => {
+            for term in &model.terms {
+                let label = stamp_core::stats::community_analysis::marginal_label(term);
+                lines.push(if term.statistic.is_nan() {
+                    format!("PERMANOVA of {label}: adds nothing")
+                } else {
+                    format!(
+                        "PERMANOVA of {label}: R\u{b2} = {}, p = {}",
+                        format_fixed(term.r2, 3),
+                        format_p_value(term.p_value, -15)
+                    )
+                });
+            }
         }
+        None => {}
     }
     // The measures of diversity under the name of the test that compared
     // them (a line ending in a colon), each as an item beneath it.

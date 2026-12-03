@@ -394,7 +394,8 @@ Rows can be sorted by p-value, effect size or name in *Configure plot*.
 the column on the right. *Maximum features*, under Sorting,
 keeps a long plot short: it draws the features of largest effect when the
 plot is sorted by effect size, and otherwise those of smallest p-value.
-With *Show standard deviations*, a line that would run past the end of the
+Sorted by effect size, features whose effect is not a finite number (a
+ratio of zero, whose logarithm is infinite, or no ratio at all) come last. With *Show standard deviations*, a line that would run past the end of the
 proportion axis stops there, without a cap at that end.
 
 Multiple comparison plots
@@ -968,7 +969,10 @@ Above the plot are what the variables explain together (R², with the
 adjusted R² for db-RDA, which allows for the number of variables) and,
 unless *Show permutation tests* is unticked, permutation tests (see
 :ref:`constrained-tests`): of the whole model, and, with more than one
-variable, of each variable given the others. These tests are the
+variable, of each variable given the others. When the variables account
+for all the variation among the samples, nothing is left to test them
+against: the ordination is drawn, and in place of the tests the plot says
+why they cannot be run. These tests are the
 ordination's own, of the variables chosen for it, and are not among the
 community tests; they use the community tests' number of permutations.
 

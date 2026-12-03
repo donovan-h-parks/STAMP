@@ -661,8 +661,13 @@ impl ConstrainedModel {
         }
     }
 
-    /// The permutation tests, all at once.
-    pub fn tests(&self, permutations: usize, rng: &mut StampRng) -> ConstrainedTests {
+    /// The permutation tests, all at once. `Err` holds why they cannot be
+    /// run (the variables fit the samples exactly).
+    pub fn tests(
+        &self,
+        permutations: usize,
+        rng: &mut StampRng,
+    ) -> Result<ConstrainedTests, String> {
         match self
             .test_run(permutations)
             .advance(rng, &mut |_, _, _| Control::Continue)
@@ -729,6 +734,63 @@ struct MarginBases {
 /// compares permuted statistics with the observed one.
 pub(crate) const EPS: f64 = 1.490_116_119_384_765_6e-8;
 
+/// Does a permuted statistic reach the observed one? An order of the
+/// samples that only rearranges them within what the variables tell apart
+/// gives the observed statistic again, but computed it differs by rounding,
+/// which grows with the statistic: a pseudo-F of 1e6 (samples that vary
+/// little beyond what the variables account for) comes out some 1e-4 either
+/// way, where vegan allows an absolute [`EPS`] and so counts some such
+/// orders and not others. A statistic within 1e-9 of the observed one, or
+/// within `EPS` of it if that is more, reaches it, as in the one-way
+/// PERMANOVA ([`super::community::CommunityTest::Permanova`]). An undefined
+/// statistic, permuted or observed, reaches nothing.
+pub(crate) fn reaches(permuted: f64, observed: f64) -> bool {
+    permuted >= observed - EPS.max(1e-9 * observed.abs())
+}
+
+/// Names in words: "pH", "pH and Temp", "Site, pH and Temp".
+pub(crate) fn names_in_words(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// A model fits the data exactly when what it leaves is within this share
+/// of the total sum of squares of zero (rounding leaves some 1e-17 of
+/// either sign), the rule of the one-way PERMANOVA
+/// ([`super::community::CommunityTest::Permanova`]).
+const EXACT_FIT: f64 = 1e-12;
+
+/// Does a model that leaves `left` of `total` fit the data exactly?
+pub(crate) fn fits_exactly(left: f64, total: f64) -> bool {
+    left.abs() <= EXACT_FIT * total.abs()
+}
+
+/// The pseudo-F ratio of `added` over its `df` columns to what the whole
+/// model leaves, `left`, over its `residual_df` degrees of freedom, of a
+/// `total` sum of squares.
+///
+/// When the model fits exactly, the ratio has nothing below the line:
+/// computed, it would be some 1e16 of either sign made by rounding. The
+/// samples as they are are then not tested (see
+/// [`ConstrainedTestRun::advance`] and
+/// [`super::permanova::ModelRun::refusal`]); for a permuted order of them
+/// the ratio is infinite if the columns add something, more extreme than
+/// any observed one, and undefined if they add nothing, as in the one-way
+/// PERMANOVA.
+pub(crate) fn pseudo_f(added: f64, df: usize, left: f64, residual_df: usize, total: f64) -> f64 {
+    if fits_exactly(left, total) {
+        return if added > EXACT_FIT * total.abs() {
+            f64::INFINITY
+        } else {
+            f64::NAN
+        };
+    }
+    (added / df as f64) / (left / residual_df as f64)
+}
+
 /// The weights of the samples taken in `order`.
 fn weights_in(data: &TestData, order: &[usize]) -> Vec<f64> {
     order.iter().map(|&i| data.weights[i]).collect()
@@ -785,10 +847,10 @@ impl OneTest {
             &self.q
         };
         let fitted = squares(&project(q, &data.response, Some(&self.shuffled)));
-        let left = squares(&data.response) - fitted;
+        let total = squares(&data.response);
         (
             fitted,
-            (fitted / self.df as f64) / (left / self.residual_df as f64),
+            pseudo_f(fitted, self.df, total - fitted, self.residual_df, total),
         )
     }
 
@@ -877,7 +939,8 @@ impl Margins {
             &self.bases
         };
         let fitted = squares(&project(&bases.full, &data.response, Some(order)));
-        let left = squares(&data.response) - fitted;
+        let total = squares(&data.response);
+        let left = total - fitted;
         let added: Vec<f64> = bases
             .added
             .iter()
@@ -890,7 +953,7 @@ impl Margins {
                 if df == 0 || self.residual_df == 0 {
                     f64::NAN
                 } else {
-                    (added / df as f64) / (left / self.residual_df as f64)
+                    pseudo_f(added, df, left, self.residual_df, total)
                 }
             })
             .collect();
@@ -918,14 +981,51 @@ impl Margins {
 }
 
 impl ConstrainedTestRun {
+    /// Why the tests cannot be run, if the variables fit the samples
+    /// exactly: there is then no residual variation to test them against.
+    /// (vegan's `anova` of such a model declines too: "No residual
+    /// component".)
+    pub fn refusal(&self) -> Option<String> {
+        let data = &self.data;
+        let columns: Vec<&[f64]> = data
+            .terms
+            .iter()
+            .flat_map(|t| t.columns.iter().map(Vec::as_slice))
+            .collect();
+        let q = basis(&columns, &data.weights, &[]);
+        let total = squares(&data.response);
+        let fitted = squares(&project(&q, &data.response, None));
+        if !fits_exactly(total - fitted, total) {
+            return None;
+        }
+        let names: Vec<String> = data.terms.iter().map(|t| t.name.clone()).collect();
+        let one = names.len() == 1;
+        let (method, what) = if data.weighted {
+            ("CCA", "inertia (the variation in composition)")
+        } else {
+            ("db-RDA", "variation")
+        };
+        Some(format!(
+            "The {method} cannot be tested: {} {} for all the {what} among the samples, so \
+             there is no residual variation to test {} against.",
+            names_in_words(&names),
+            if one { "accounts" } else { "account" },
+            if one { "it" } else { "them" }
+        ))
+    }
+
     /// Make further permutations, drawing on `rng`, which must be the same
     /// on every call. `pace` is asked before each, with what is being done
-    /// and how many of how many permutations are made.
+    /// and how many of how many permutations are made. `Err` holds why the
+    /// tests cannot be run ([`refusal`](Self::refusal)).
     pub fn advance(
         &mut self,
         rng: &mut StampRng,
         pace: &mut dyn FnMut(&str, usize, usize) -> Control,
-    ) -> Step<ConstrainedTests> {
+    ) -> Step<Result<ConstrainedTests, String>> {
+        if let Some(refusal) = self.refusal() {
+            return Step::Done(Err(refusal));
+        }
         let data = &self.data;
         // The whole model first.
         if self.overall.is_none() {
@@ -944,7 +1044,7 @@ impl ConstrainedTestRun {
                     for i in (1..current.shuffled.len()).rev() {
                         current.shuffled.swap(i, random_index(rng, i + 1));
                     }
-                    if current.statistic(data).1 >= current.observed - EPS {
+                    if reaches(current.statistic(data).1, current.observed) {
                         current.as_extreme += 1;
                     }
                     current.done += 1;
@@ -959,10 +1059,10 @@ impl ConstrainedTestRun {
         // Then each variable given the others, if there are several, all
         // on the same permutations.
         if data.terms.len() < 2 {
-            return Step::Done(ConstrainedTests {
+            return Step::Done(Ok(ConstrainedTests {
                 overall,
                 variables: Vec::new(),
-            });
+            }));
         }
         let margins = self.margins.get_or_insert_with(|| Margins::new(data));
         if margins.observed.iter().any(|f| !f.is_nan()) {
@@ -981,17 +1081,17 @@ impl ConstrainedTestRun {
                 }
                 let (_, statistics) = margins.statistics(data);
                 for (t, f) in statistics.iter().enumerate() {
-                    if *f >= margins.observed[t] - EPS {
+                    if reaches(*f, margins.observed[t]) {
                         margins.as_extreme[t] += 1;
                     }
                 }
                 margins.done += 1;
             }
         }
-        Step::Done(ConstrainedTests {
+        Step::Done(Ok(ConstrainedTests {
             overall,
             variables: margins.results(data, self.permutations),
-        })
+        }))
     }
 }
 
@@ -1121,7 +1221,7 @@ mod tests {
             }
         }
 
-        let tests = model.tests(999, &mut rng_from_seed(1));
+        let tests = model.tests(999, &mut rng_from_seed(1)).unwrap();
         close(tests.overall.statistic, 1.943387961130544, 1e-9);
         assert_eq!(tests.overall.df, 4);
         // Permutation p-values agree only roughly (vegan's 0.056).
@@ -1171,7 +1271,7 @@ mod tests {
         // A single numeric variable lies along the constrained axis.
         close(o.arrows[0].correlations[0].abs(), 1.0, 1e-12);
         assert_eq!(&o.arrows[0].correlations[1..], [0.0, 0.0]);
-        let tests = model.tests(199, &mut rng_from_seed(1));
+        let tests = model.tests(199, &mut rng_from_seed(1)).unwrap();
         close(tests.overall.statistic, 3.7659451984773269, 1e-9);
         assert!(tests.variables.is_empty());
     }
@@ -1227,7 +1327,7 @@ mod tests {
                 close(arrow.correlations[k] * signs[k], vegan[k], 1e-9);
             }
         }
-        let tests = model.tests(999, &mut rng_from_seed(1));
+        let tests = model.tests(999, &mut rng_from_seed(1)).unwrap();
         close(tests.overall.statistic, 1.6825165371740565, 1e-9);
         close(tests.overall.p_value, 0.116, 0.04);
         let vegan = [
@@ -1263,7 +1363,7 @@ mod tests {
                 0.80062387098523569,
             ],
         );
-        let tests = model.tests(99, &mut rng_from_seed(1));
+        let tests = model.tests(99, &mut rng_from_seed(1)).unwrap();
         close(tests.overall.statistic, 4.1090926261191667, 1e-9);
     }
 
@@ -1278,7 +1378,7 @@ mod tests {
             &mut rng_from_seed(1),
         );
         let model = db_rda(&matrix, &[site()], 2).unwrap();
-        let tests = model.tests(0, &mut rng_from_seed(1));
+        let tests = model.tests(0, &mut rng_from_seed(1)).unwrap();
         close(tests.overall.statistic, permanova.statistic, 1e-9);
         assert!(tests.overall.p_value.is_nan());
     }
@@ -1344,7 +1444,7 @@ mod tests {
     #[test]
     fn the_tests_do_not_depend_on_where_they_pause() {
         let model = cca(&table(), &[ph(), site()], 2).unwrap();
-        let whole = model.tests(50, &mut rng_from_seed(7));
+        let whole = model.tests(50, &mut rng_from_seed(7)).unwrap();
         let mut run = model.test_run(50);
         let mut rng = rng_from_seed(7);
         let mut calls = 0;
@@ -1361,7 +1461,7 @@ mod tests {
                 break tests;
             }
         };
-        assert_eq!(whole, paused);
+        assert_eq!(Ok(whole), paused);
     }
 
     #[test]
@@ -1477,10 +1577,143 @@ mod tests {
         }
         // The p-values are no longer pinned at one.
         let model = db_rda(&bray_curtis(), &[site(), batch], 2).unwrap();
-        let tests = model.tests(199, &mut rng_from_seed(1));
+        let tests = model.tests(199, &mut rng_from_seed(1)).unwrap();
         assert!(
             tests.variables.iter().all(|t| t.p_value < 0.95),
             "{tests:?}"
         );
+    }
+
+    // Two profiles, each in four identical samples, the group of a sample
+    // its profile: a model with the group fits exactly.
+    const PROFILE_A: [f64; 8] = [30.0, 20.0, 10.0, 5.0, 5.0, 2.0, 1.0, 0.0];
+    const PROFILE_B: [f64; 8] = [10.0, 25.0, 5.0, 15.0, 2.0, 6.0, 1.0, 2.0];
+
+    fn two_profiles() -> Vec<Vec<f64>> {
+        (0..8)
+            .map(|i| if i < 4 { PROFILE_A } else { PROFILE_B }.to_vec())
+            .collect()
+    }
+
+    fn categories(name: &str, values: &str) -> Variable {
+        Variable {
+            name: name.to_string(),
+            values: Values::Categories(values.chars().map(|c| c.to_string()).collect()),
+        }
+    }
+
+    fn numbers(name: &str, values: &[f64]) -> Variable {
+        Variable {
+            name: name.to_string(),
+            values: Values::Numbers(values.to_vec()),
+        }
+    }
+
+    const PH8: [f64; 8] = [4.9, 5.6, 5.4, 6.3, 6.1, 7.2, 7.0, 6.6];
+
+    #[test]
+    fn pseudo_f_of_an_exact_fit_is_infinite_or_undefined() {
+        // What rounding leaves of an exact fit, of either sign.
+        for left in [0.0, 1e-17, -1e-17, -4.6e-33] {
+            assert_eq!(pseudo_f(0.1, 1, left, 5, 0.25), f64::INFINITY);
+            assert!(pseudo_f(4.7e-35, 1, left, 5, 0.25).is_nan());
+        }
+        // Nothing to account for at all.
+        assert!(pseudo_f(0.0, 1, 0.0, 5, 0.0).is_nan());
+        // Otherwise vegan's ratio, however small what is left.
+        close(pseudo_f(0.1, 1, 1e-6, 5, 0.25), 0.1 / (1e-6 / 5.0), 1e-3);
+        close(
+            pseudo_f(0.1, 2, 0.15, 5, 0.25),
+            (0.1 / 2.0) / (0.15 / 5.0),
+            1e-12,
+        );
+    }
+
+    #[test]
+    fn a_permuted_statistic_reaches_the_observed_one_within_rounding() {
+        // vegan's absolute tolerance for small statistics...
+        assert!(reaches(2.0 - 1e-8, 2.0));
+        assert!(!reaches(2.0 - 2e-8, 2.0));
+        // ...and 1e-9 of large ones, whose rounding exceeds it.
+        assert!(reaches(1.5e5 - 1e-4, 1.5e5));
+        assert!(!reaches(1.5e5 - 1e-3, 1.5e5));
+        assert!(reaches(f64::INFINITY, 1e12));
+        assert!(!reaches(f64::NAN, 2.0) && !reaches(2.0, f64::NAN));
+    }
+
+    #[test]
+    fn names_are_listed_in_words() {
+        let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(names_in_words(&names(&["pH"])), "pH");
+        assert_eq!(names_in_words(&names(&["pH", "Temp"])), "pH and Temp");
+        assert_eq!(
+            names_in_words(&names(&["Site", "pH", "Temp"])),
+            "Site, pH and Temp"
+        );
+    }
+
+    /// vegan's anova of a model without residual variation declines: "No
+    /// residual component" (capscale and cca of these data, vegan 2.7.5).
+    /// STAMP refuses, saying why, without making a permutation.
+    #[test]
+    fn a_model_that_fits_exactly_is_not_tested() {
+        let table = two_profiles();
+        let variables = [categories("Group", "aaaabbbb"), numbers("pH", &PH8)];
+        for (model, refusal) in [
+            (
+                db_rda(&distances(&table, Distance::BrayCurtis), &variables, 2).unwrap(),
+                "The db-RDA cannot be tested: Group and pH account for all the variation among \
+                 the samples, so there is no residual variation to test them against.",
+            ),
+            (
+                cca(&table, &variables, 2).unwrap(),
+                "The CCA cannot be tested: Group and pH account for all the inertia (the \
+                 variation in composition) among the samples, so there is no residual variation \
+                 to test them against.",
+            ),
+        ] {
+            // The ordination itself is drawn: the variables explain it all.
+            close(model.ordination.explained, 1.0, 1e-12);
+            let mut asked = 0;
+            let tests = match model
+                .test_run(99)
+                .advance(&mut rng_from_seed(1), &mut |_, _, _| {
+                    asked += 1;
+                    Control::Continue
+                }) {
+                Step::Done(tests) => tests,
+                Step::Paused | Step::Cancelled => unreachable!(),
+            };
+            assert_eq!(asked, 0);
+            assert_eq!(tests, Err(refusal.to_string()));
+        }
+    }
+
+    /// The same samples against variables that do not fit them exactly,
+    /// though some orders of the samples do fit exactly (those that give
+    /// the profiles to the samples by soil): such an order gives an infinite
+    /// ratio, more extreme than the observed one, where it gave some 1e16 of
+    /// either sign.
+    #[test]
+    fn permuted_orders_that_fit_exactly_are_infinitely_extreme() {
+        let table = two_profiles();
+        let variables = [categories("Soil", "pqpqpqpq"), numbers("pH", &PH8)];
+        let by_soil = [0, 4, 1, 5, 2, 6, 3, 7];
+        for model in [
+            db_rda(&distances(&table, Distance::BrayCurtis), &variables, 2).unwrap(),
+            cca(&table, &variables, 2).unwrap(),
+        ] {
+            let mut test = OneTest::new(&model.data);
+            assert!(test.observed.is_finite());
+            test.shuffled = by_soil.to_vec();
+            assert_eq!(test.statistic(&model.data).1, f64::INFINITY);
+            let mut margins = Margins::new(&model.data);
+            assert!(margins.observed.iter().all(|f| f.is_finite()));
+            margins.shuffled = by_soil.to_vec();
+            let permuted = margins.statistics(&model.data).1;
+            // Soil accounts for everything; pH adds nothing to it.
+            assert_eq!(permuted[0], f64::INFINITY);
+            assert!(permuted[1].is_nan());
+        }
     }
 }

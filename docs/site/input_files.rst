@@ -443,6 +443,9 @@ HUMAnN tables
   tested.
 * Sample names are the column headings without ``_Abundance-RPKs``,
   ``_Abundance``, ``_Coverage`` and the like.
+* Empty columns at the end of the lines (a tab at the end of the header or
+  of every row, as some editors leave) are ignored. A row with more or
+  fewer values than the header has samples is an error naming its line.
 
 .. _picrust2-tables:
 
@@ -509,6 +512,11 @@ and loads it as it is, like a profiler's output: one file, several together
 * **Other functions** (Pfam, KO, EC, TIGRFAM): one level, *Functions*, each
   feature named ``<id>: <name>``.
 * An identifier the COG tables do not know is an error, naming it.
+* Blank lines, also before the header, are skipped, and empty columns at
+  the end of the lines (a tab at the end of the header or of every row)
+  are ignored. A row with more or fewer counts than the header has samples
+  is an error naming the file and line, rather than a count put under
+  another file's sample.
 
 STAMP v2 could not load these tables, nor the profiles its *Append COG
 categories* wrote from them, because COGs that share an annotation broke

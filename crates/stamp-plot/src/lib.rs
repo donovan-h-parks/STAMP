@@ -50,3 +50,35 @@ pub mod text;
 pub mod volcano;
 
 pub use figure::{Color, Figure, HAlign, Region, Shape, Stroke, TextStyle, VAlign};
+
+/// Order for sorting by magnitude, largest first: finite values by their
+/// absolute value, descending, then infinities and NaN (an effect that
+/// could not be measured, such as the logarithm of a zero ratio), which
+/// would otherwise come before them all.
+pub(crate) fn larger_magnitude_first(a: f64, b: f64) -> std::cmp::Ordering {
+    match (a.is_finite(), b.is_finite()) {
+        (true, true) => b.abs().total_cmp(&a.abs()),
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        (false, false) => std::cmp::Ordering::Equal,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn non_finite_magnitudes_come_last() {
+        let mut values = [
+            0.5,
+            f64::NAN,
+            -3.0,
+            f64::INFINITY,
+            2.0,
+            f64::NEG_INFINITY,
+            -f64::NAN,
+        ];
+        values.sort_by(|a, b| super::larger_magnitude_first(*a, *b));
+        assert_eq!(values[..3], [-3.0, 2.0, 0.5]);
+        assert!(values[3..].iter().all(|v| !v.is_finite()));
+    }
+}

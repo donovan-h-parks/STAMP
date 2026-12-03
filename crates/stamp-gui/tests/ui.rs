@@ -620,6 +620,23 @@ fn colour_schemes() {
     assert_eq!(ctx.theme(), egui::Theme::Light);
 }
 
+/// A pseudocount below STAMP v2's smallest, 0.01, remembered from an
+/// earlier build (which allowed 0), is raised to it: with 0, ratios with a
+/// count of zero are infinite.
+#[test]
+fn a_remembered_pseudocount_of_zero_becomes_the_smallest_allowed() {
+    let harness = Harness::enterotypes();
+    let mut saved = harness.app.saved();
+    saved.pseudocount = 0.0;
+    let mut again = Harness::enterotypes();
+    let ctx = again.renderer.ctx.clone();
+    again.app.restore(&ctx, saved.clone());
+    assert_eq!(again.app.session.stats.pseudocount, 0.01);
+    saved.pseudocount = 0.25;
+    again.app.restore(&ctx, saved);
+    assert_eq!(again.app.session.stats.pseudocount, 0.25);
+}
+
 /// Dark, the default of earlier versions, saved by one of them becomes
 /// Classic light once; any other scheme, and Dark chosen since, is kept.
 #[test]
@@ -6291,6 +6308,76 @@ fn the_wizard_leads_to_an_analysis() {
     assert!(harness.app.session.error(Mode::Correlation).is_none());
 }
 
+/// Adjusted for nothing, a test of features absent from most samples is set
+/// up as the test of presence that the adjusted test is (Fisher's exact test
+/// for two groups, the chi-square test for more), as the result page says,
+/// not White's test, and not silently nothing.
+#[test]
+fn the_wizard_without_a_field_to_adjust_for_tests_rare_features_by_presence() {
+    use stamp_core::stats::multi_group::MultiGroupTest;
+    use stamp_core::stats::two_group::GroupTest;
+    use stamp_gui::wizard::{Choice, Comparison, Data, Design, Question};
+    let mut harness = coal_with_pairs_and_depths();
+    harness.app.show_wizard(true);
+    harness.settle();
+    // "Environment" has four groups.
+    let facts = harness.app.wizard_facts();
+    for choice in [
+        Choice::Comparison(Comparison::MultipleGroups),
+        Choice::Question(Question::Differ),
+        Choice::Design(Design::Adjusted),
+        Choice::Data(Data::MostlyAbsent),
+    ] {
+        assert!(harness.app.wizard.choose(choice, &facts), "{choice:?}");
+    }
+    assert!(harness.app.wizard.needs_covariates());
+    let shown = harness.app.wizard.recommendation(&facts).unwrap();
+    assert!(
+        shown
+            .heading
+            .starts_with("Logistic regression (Firth), adjusted"),
+        "{}",
+        shown.heading
+    );
+    let plain = harness.app.wizard.without_adjustment(&facts).unwrap();
+    assert_eq!(
+        plain.change.multi_test.map(|t| t.0),
+        Some(MultiGroupTest::ChiSquarePresence)
+    );
+    harness.settle();
+    harness.screenshot("wizard_adjusted_without_a_field");
+    assert!(harness.app.apply_wizard(None));
+    harness.settle();
+    assert_eq!(harness.app.mode, Mode::MultipleGroups);
+    assert_eq!(
+        harness.app.session.multi.analysis.test,
+        MultiGroupTest::ChiSquarePresence
+    );
+    assert!(harness.app.session.multi.adjust_for.is_empty());
+    assert!(harness.app.notice().is_none());
+
+    // Two groups: Fisher's exact test, not White's test.
+    harness.app.session.set_group_field("Core vs. Water");
+    harness.settle();
+    harness.app.wizard.restart();
+    let facts = harness.app.wizard_facts();
+    for choice in [
+        Choice::Comparison(Comparison::TwoGroups),
+        Choice::Question(Question::Differ),
+        Choice::Design(Design::Adjusted),
+        Choice::Data(Data::MostlyAbsent),
+    ] {
+        assert!(harness.app.wizard.choose(choice, &facts), "{choice:?}");
+    }
+    assert!(harness.app.apply_wizard(None));
+    harness.settle();
+    assert_eq!(
+        harness.app.session.groups.analysis.test,
+        GroupTest::FisherPresence
+    );
+    assert!(harness.app.session.groups.adjust_for.is_empty());
+}
+
 /// The wizard's result page lets the data used be chosen (here the numeric
 /// field the features are correlated with), and its first page the profile
 /// level. Undoing the analysis the wizard set up puts those choices back
@@ -6906,7 +6993,9 @@ fn the_wizard_sets_the_design_for_the_community_tests() {
     let model = community
         .model
         .as_ref()
-        .expect("the multi-factor PERMANOVA");
+        .expect("the multi-factor PERMANOVA")
+        .as_ref()
+        .expect("residual variation to test against");
     assert_eq!(model.terms[0].name, "Environment");
     assert_eq!(model.terms[0].given, ["Depth"]);
     assert!(figure_texts(&harness.app)

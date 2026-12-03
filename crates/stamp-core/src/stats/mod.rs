@@ -40,6 +40,21 @@ pub fn rng_from_seed(seed: u64) -> StampRng {
     StampRng::seed_from_u64(seed)
 }
 
+/// The values the pseudocount may take: from 0.01, the smallest STAMP v2's
+/// preferences allowed (with zero, a ratio of proportions or odds ratio
+/// with a zero count is infinite or undefined), to 10.
+pub const PSEUDOCOUNT_RANGE: std::ops::RangeInclusive<f64> = 0.01..=10.0;
+
+/// A pseudocount brought into [`PSEUDOCOUNT_RANGE`], for a value remembered
+/// from an earlier run; anything that is not a number becomes the default.
+pub fn clamp_pseudocount(pseudocount: f64) -> f64 {
+    if pseudocount.is_nan() {
+        StatsSettings::default().pseudocount
+    } else {
+        pseudocount.clamp(*PSEUDOCOUNT_RANGE.start(), *PSEUDOCOUNT_RANGE.end())
+    }
+}
+
 /// Settings shared by the statistical methods.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StatsSettings {
@@ -98,4 +113,19 @@ pub(crate) fn mean(values: &[f64]) -> f64 {
 pub(crate) fn population_std(values: &[f64]) -> f64 {
     let m = mean(values);
     (values.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / values.len() as f64).sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pseudocount_is_kept_from_0_01_to_10() {
+        assert_eq!(clamp_pseudocount(0.0), 0.01);
+        assert_eq!(clamp_pseudocount(-3.0), 0.01);
+        assert_eq!(clamp_pseudocount(0.5), 0.5);
+        assert_eq!(clamp_pseudocount(50.0), 10.0);
+        assert_eq!(clamp_pseudocount(f64::NAN), 0.5);
+        assert!(PSEUDOCOUNT_RANGE.contains(&StatsSettings::default().pseudocount));
+    }
 }

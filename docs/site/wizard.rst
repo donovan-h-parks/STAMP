@@ -97,7 +97,11 @@ The questions
    a change in either shows in the other at once. *None* is a valid
    choice: the analysis is then set up unadjusted (for a test of features,
    the test the same answers lead to with different subjects in each
-   group). For communities the adjusted design leads to the
+   group; features absent from most samples, which the adjusted test
+   compares by their presence, are then compared by presence too, with
+   Fisher's exact test for two groups and the chi-square test for more).
+   The result page says so beneath **Set up this analysis**, and *What will
+   be set* lists the unadjusted test. For communities the adjusted design leads to the
    multi-factor PERMANOVA, and for diversity to the adjusted rank test.
 
    For samples along a measured variable there are no groups to pair, so

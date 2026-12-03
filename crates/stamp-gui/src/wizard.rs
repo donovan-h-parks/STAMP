@@ -949,6 +949,24 @@ impl Wizard {
             && self.covariates.is_empty()
     }
 
+    /// What *Set up this analysis* sets up while the answers lead to an
+    /// adjusted test of the features but no field to adjust for is chosen
+    /// ([`Wizard::needs_covariates`]): a test of the features has no
+    /// adjusted form without a field, so it is the unadjusted test the same
+    /// answers lead to for independent groups. Adjusted, features absent
+    /// from most samples are tested by their presence (logistic
+    /// regression), so here they are tested by presence too: Fisher's exact
+    /// test for two groups, the chi-square test of presence for more. `None`
+    /// if there is no such test.
+    pub fn without_adjustment(&self, facts: &Facts) -> Option<Recommendation> {
+        let mut plain = self.clone();
+        plain.design = Some(Design::Independent);
+        if plain.data == Some(Data::MostlyAbsent) {
+            plain.data = Some(Data::Presence);
+        }
+        plain.recommendation(facts)
+    }
+
     /// The fields of an adjusted design, as the settings list them.
     fn covariates_text(&self) -> String {
         if self.covariates.is_empty() {

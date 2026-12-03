@@ -463,7 +463,22 @@ fn community(args: CommunityCommandArgs) -> CliResult {
     if let Some(depth) = results.depth {
         eprintln!("Samples rarefied to {depth} sequences.");
     }
-    write_table(args.profile.output.as_deref(), &community_table(&results))
+    // Tests the data are not suitable for were not run; the others were,
+    // and the table gives the reason in the row of each refused test. The
+    // table is still written, but the exit status says that not every test
+    // was run.
+    let refused = results.refusals().len();
+    for refusal in results.refusals() {
+        eprintln!("error: {refusal}");
+    }
+    write_table(args.profile.output.as_deref(), &community_table(&results))?;
+    match refused {
+        0 => Ok(()),
+        1 => Err("one test could not be run on these data; the other results were written".into()),
+        n => Err(format!(
+            "{n} tests could not be run on these data; the other results were written"
+        )),
+    }
 }
 
 /// Read the metadata, report its warnings, apply the sample filter and

@@ -705,6 +705,29 @@ fn result(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
     {
         show_plot = Some(None);
     }
+    // An adjusted test of the features with no field chosen yet: what the
+    // button sets up instead, said rather than done silently.
+    let unadjusted = (app.wizard.needs_covariates() && !recommendation.change.sets_design)
+        .then(|| app.wizard.without_adjustment(facts));
+    match &unadjusted {
+        Some(Some(plain)) => {
+            ui.label(
+                RichText::new(format!(
+                    "No field to adjust for is chosen, so this sets up {}, not adjusted. \
+                     Choose a field under Adjust for to adjust.",
+                    plain.heading
+                ))
+                .color(ui.visuals().warn_fg_color),
+            );
+        }
+        Some(None) => {
+            ui.label(
+                RichText::new("Choose a field to adjust for (Adjust for, below).")
+                    .color(ui.visuals().warn_fg_color),
+            );
+        }
+        None => {}
+    }
     ui.add_space(6.0);
 
     // The single-feature plots show the feature chosen here.
@@ -717,7 +740,11 @@ fn result(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
     });
     // The data compared are chosen above; the rest is shown as it will be
     // set.
-    let settings: Vec<&(&str, String)> = recommendation
+    let shown = match &unadjusted {
+        Some(Some(plain)) => plain,
+        _ => &recommendation,
+    };
+    let settings: Vec<&(&str, String)> = shown
         .settings
         .iter()
         .filter(|(label, _)| !DATA_ROWS.contains(label))

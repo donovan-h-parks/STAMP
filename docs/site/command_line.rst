@@ -124,7 +124,8 @@ Options common to the analyses
 
 A number outside the values an option allows is refused with a message
 that gives the range: ``--replicates`` from 10 to 1,000,000,
-``--pseudocount`` from 0 to 10, ``--coverage`` and significance levels
+``--pseudocount`` from 0.01 to 10 (with 0, a ratio with a count of zero
+would be infinite), ``--coverage`` and significance levels
 between 0 and 1, font sizes from 1 to 72 points, and figure sizes above 0.
 So is an option the command would otherwise ignore, such as
 ``--parent-level`` for ``community``, ``--field`` for ``co-occurrence``
@@ -389,7 +390,15 @@ Greenland``, which is also how the comparison of just two groups is named, a
 field given others, or the numeric field), ``Statistic``,
 ``Value``, ``R-squared`` (PERMANOVA), ``p-value``, ``p-value (Holm)``
 (pairs), ``Permutations`` and ``Note``, which says why a test could not be
-run. For the glacier-fed streams::
+run. A test that the data do not suit is refused rather than run (a
+PERMANOVA of groups whose samples do not vary within them, or PERMDISP when
+every sample is as far from its group's centre as the others; see
+:ref:`community-analysis`): its row has no value, its ``Note`` gives the
+reason, and the reason is also written to the standard error as a line
+starting ``error:``. The other tests are still run and written, and
+the command then ends with a non-zero exit status, so that a script can
+tell that not every test was run. For the
+glacier-fed streams::
 
    Measure               Test       Comparison                    Statistic  Value   R-squared  p-value  p-value (Holm)
    Bray-Curtis distance  PERMANOVA  All groups                    pseudo-F   6.8499  0.2689     0.001

@@ -221,7 +221,13 @@ Tables
   *Profile and groups*) shows the metadata along the bottom of the
   window. Untick a sample to leave it out of every analysis, or use the
   filter to tick or untick all samples matching a condition (for example,
-  *Remove all samples where Nationality = american*). Samples left out by
+  *Remove all samples where Nationality = american*). A field of numbers
+  (some of them perhaps missing: empty, *NA*, *N/A*, *NaN*, *null* or
+  *None*) is compared as numbers, so that *Age > 30* takes 100 and not 4,
+  and its values are listed in numeric order, the missing ones last; a
+  sample with a missing value matches no comparison, and choosing the
+  missing value itself with *=* (*Age = NA*) picks out the samples marked
+  with it. Other fields are compared as text. Samples left out by
   the *Sample filter* are greyed out here.
 * **View > Profile table** (also the **Profile table** button of *Profile
   and groups*) shows the profile itself along the bottom of
@@ -421,7 +427,7 @@ Preferences
   the community tests have their own number of permutations, in the
   Community statistics section). The same seed gives the same results every time;
 * the **pseudocount** added where a ratio would otherwise be undefined
-  (a feature absent from a sample);
+  (a feature absent from a sample), from 0.01 (as in STAMP 2) to 10;
 * the **smallest p-value reported**: smaller ones are shown as a bound, such
   as "< 1e-15";
 * the colours of the two samples, of "All other samples", of axes and of

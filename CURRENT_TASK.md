@@ -6,6 +6,22 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-04). Follow-up review: the "fix now" group of
+`CODE_REVIEW_FOLLOWUP_ASSESSMENT.md` (untracked) fixed, committed in the
+commit that adds this text, and pushed.** N1 (IMG/COG crash), N3, N10,
+N13, N14, M18, M35, N7, "NA" in numeric metadata (bug 47), pseudocount
+minimum 0.01 (#103), H9. CHANGES: bug 44 amended, bugs 46-47, behaviour 18,
+85 (j, k), 103 amended, 117-119. H9 as asked: community tests refuse data
+that fit exactly (PERMANOVA one-way and multi-factor, PERMDISP with no
+spread, db-RDA, CCA; vegan gives noise or declines); ties use
+max(EPS, 1e-9·|F|); vegan's margin bug (partner explains nothing) checked
+against the definition (STAMP already right). 369 stored vegan cases
+unchanged, 18 added. `stamp-cli community` exits 1 when a test is refused
+(table still written). fmt, clippy, 1053 tests, Sphinx -W pass.
+Left (not asked): the rest of the follow-up assessment ("worth doing" and
+latent guards); saturated designs still give "no statistic" rather than a
+refusal; residual shares 1e-12 to ~1e-7 neither refused nor reliably tied.
+
 **Idle (2026-12-03). Windows GUI findings (W-1 to W-28) fixed and committed
 in the commit that adds this text; pushed; Windows package built from it.**
 Report: `~/.claude/uploads/local_f2cd221f-…/stamp_windows_findings.md`;

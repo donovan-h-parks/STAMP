@@ -716,7 +716,8 @@ pub fn community_table(results: &CommunityResults) -> Table {
     let distance = format!("{} distance", results.settings.distance.name());
     let permutations = results.settings.permutations.to_string();
     // Paired or matched groups are permuted within subjects, which the
-    // note of a test of the groups says.
+    // note of a test of the groups says. A test refused for its data says
+    // why.
     let undefined = |statistic: f64, why: &str| {
         if statistic.is_nan() {
             why.to_string()
@@ -742,10 +743,19 @@ pub fn community_table(results: &CommunityResults) -> Table {
             optional(test.r2),
             number(test.result.p_value),
             String::new(),
-            permutations.clone(),
-            undefined(
-                test.result.statistic,
-                "Needs at least two groups, and more samples than groups",
+            if test.result.refused.is_some() {
+                String::new()
+            } else {
+                permutations.clone()
+            },
+            test.result.refused.map_or_else(
+                || {
+                    undefined(
+                        test.result.statistic,
+                        "Needs at least two groups, and more samples than groups",
+                    )
+                },
+                str::to_string,
             ),
         ]);
     }
@@ -762,8 +772,15 @@ pub fn community_table(results: &CommunityResults) -> Table {
             optional(pair.r2),
             number(pair.result.p_value),
             number(pair.p_value_corrected),
-            permutations.clone(),
-            undefined(pair.result.statistic, "Too few samples"),
+            if pair.result.refused.is_some() {
+                String::new()
+            } else {
+                permutations.clone()
+            },
+            pair.result.refused.map_or_else(
+                || undefined(pair.result.statistic, "Too few samples"),
+                str::to_string,
+            ),
         ]);
     }
     if let Some(mantel) = &results.mantel {
@@ -786,21 +803,40 @@ pub fn community_table(results: &CommunityResults) -> Table {
             },
         ]);
     }
-    if let Some(model) = &results.model {
-        for term in &model.terms {
-            rows.push(vec![
-                distance.clone(),
-                "PERMANOVA (multi-factor)".to_string(),
-                marginal_label(term),
-                "pseudo-F".to_string(),
-                number(term.statistic),
-                number(term.r2),
-                number(term.p_value),
-                String::new(),
-                permutations.clone(),
-                undefined(term.statistic, MODEL_UNDEFINED),
-            ]);
+    match &results.model {
+        // Refused: one row, of every variable, saying why.
+        Some(Err(refusal)) => rows.push(vec![
+            distance.clone(),
+            "PERMANOVA (multi-factor)".to_string(),
+            std::iter::once(results.field.as_str())
+                .chain(results.adjusted_for.iter().map(String::as_str))
+                .collect::<Vec<_>>()
+                .join(" + "),
+            "pseudo-F".to_string(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            refusal.clone(),
+        ]),
+        Some(Ok(model)) => {
+            for term in &model.terms {
+                rows.push(vec![
+                    distance.clone(),
+                    "PERMANOVA (multi-factor)".to_string(),
+                    marginal_label(term),
+                    "pseudo-F".to_string(),
+                    number(term.statistic),
+                    number(term.r2),
+                    number(term.p_value),
+                    String::new(),
+                    permutations.clone(),
+                    undefined(term.statistic, MODEL_UNDEFINED),
+                ]);
+            }
         }
+        None => {}
     }
     let comparison = if results.groups.is_empty() {
         results.field.clone()

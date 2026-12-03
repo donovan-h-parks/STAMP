@@ -28,7 +28,8 @@ use std::collections::HashMap;
 
 use reference_support::{Case, Suite, Tol};
 use stamp_core::stats::community::{
-    mantel, permanova_r2, CommunityTest, PairwiseRun, PermutationTest,
+    mantel, permanova_r2, CommunityTest, PairwiseRun, PermutationTest, PERMANOVA_NO_RESIDUAL,
+    PERMDISP_NO_VARIATION,
 };
 use stamp_core::stats::community_analysis::alpha_values;
 use stamp_core::stats::constrained::{self, ConstrainedModel, Values, Variable};
@@ -638,35 +639,28 @@ fn check_one_way(suite: &mut Suite, method: &str, test: CommunityTest, within: b
         let reference = expected_or_nan(case, "statistic");
         match test {
             CommunityTest::Permanova => {
-                if expected_or_nan(case, "statistic_definition") == f64::INFINITY {
-                    // No spread within any group, and groups that differ:
-                    // the pseudo-F ratio has nothing below the line. adonis2
-                    // divides by a rounding error instead (an F of 1e32 or
-                    // so, of either sign, and a p-value to match), so the
-                    // reference is the definition: an infinite ratio, which
-                    // only the groupings without spread reach.
+                let definition = expected_or_nan(case, "statistic_definition");
+                if definition == f64::INFINITY || (reference.is_nan() && n > present.len()) {
+                    // No spread within any group: the pseudo-F ratio has
+                    // nothing below the line (the definition's is infinite,
+                    // or 0/0 if nothing differs at all). adonis2 divides by
+                    // a rounding error instead (an F of 1e32 or so, of
+                    // either sign, and a p-value to match).
+                    // DELIBERATE: STAMP refuses to run the test on such
+                    // data, saying why (`PERMANOVA_NO_RESIDUAL`).
                     suite.holds(
                         case,
                         &format!(
-                            "groups without spread that differ: an infinite pseudo-F ({})",
-                            ours.statistic
+                            "no spread within the groups: refused ({:?}), no statistic ({}) or \
+                             p-value",
+                            ours.refused, ours.statistic
                         ),
-                        ours.statistic == f64::INFINITY,
-                    );
-                    let r2 = permanova_r2(ours.statistic, n, present.len());
-                    suite.close(case, "R2", r2, case.expected("r2"), STATISTIC);
-                    suite.close_estimate(
-                        case,
-                        "p",
-                        ours.p_value,
-                        case.expected("p_exact_definition"),
-                        PERMUTATIONS,
+                        declined && ours.refused == Some(PERMANOVA_NO_RESIDUAL),
                     );
                     return;
                 }
                 if reference.is_nan() {
-                    // No residual degrees of freedom, or no differences at
-                    // all.
+                    // No residual degrees of freedom.
                     suite.holds(
                         case,
                         &format!("no statistic ({}) and no p-value", ours.statistic),
@@ -699,13 +693,18 @@ fn check_one_way(suite: &mut Suite, method: &str, test: CommunityTest, within: b
                     // ratio then has nothing below the line; what
                     // betadisper gives is a ratio of rounding errors, so
                     // the reference is the definition: no statistic.
+                    // DELIBERATE: with more samples than groups STAMP
+                    // refuses to run the test, saying why
+                    // (`PERMDISP_NO_VARIATION`).
                     suite.holds(
                         case,
                         &format!(
-                            "no variation within the groups: no statistic (STAMP: F = {}, p = {})",
-                            ours.statistic, ours.p_value
+                            "no variation within the groups: no statistic (STAMP: F = {}, p = {}, \
+                             refused {:?})",
+                            ours.statistic, ours.p_value, ours.refused
                         ),
-                        declined,
+                        declined
+                            && (n <= present.len() || ours.refused == Some(PERMDISP_NO_VARIATION)),
                     );
                     return;
                 }
@@ -1002,37 +1001,57 @@ fn permanova_of_several_variables() {
         let given = matrix(case, "distances");
         let ours = permanova_model(&given, terms(case), PERMUTATIONS, &mut rng_from_seed(SEED));
         if !case.ran() {
+            // The variables fit the samples exactly. adonis2 divides by
+            // what rounding leaves (an F of 1e31, or -5) and gives a
+            // p-value to match (the reference script's refusal message
+            // says what); the definition's pseudo-F has nothing below the
+            // line. DELIBERATE: STAMP refuses to run the test, saying why.
             suite.holds(
                 case,
                 &format!(
-                    "the reference refuses ({:?}), so no statistics",
+                    "the variables fit exactly ({:?}): STAMP refuses ({ours:?})",
                     case.refused
                 ),
-                ours.terms
-                    .iter()
-                    .all(|t| t.statistic.is_nan() && t.p_value.is_nan()),
+                ours.is_err(),
             );
             return;
         }
+        let total = case.expected("total_ss");
+        if case.expected_flag("no_test") || total == 0.0 {
+            // No residual degrees of freedom, no variable that varies, or
+            // no differences between the samples to account for (which
+            // STAMP refuses: nothing varies within the groups).
+            suite.holds(
+                case,
+                &format!("nothing can be tested: no statistics ({ours:?})"),
+                match &ours {
+                    Ok(tests) => tests
+                        .terms
+                        .iter()
+                        .all(|t| t.statistic.is_nan() && t.p_value.is_nan()),
+                    Err(_) => total == 0.0,
+                },
+            );
+            return;
+        }
+        let ours = match ours {
+            Ok(tests) => tests,
+            Err(refusal) => {
+                suite.holds(
+                    case,
+                    &format!("the reference tests; STAMP: {refusal}"),
+                    false,
+                );
+                return;
+            }
+        };
         suite.close(
             case,
             "total sum of squares",
             ours.total_sum_of_squares,
-            case.expected("total_ss"),
+            total,
             STATISTIC,
         );
-        if case.expected_flag("no_test") || case.expected("total_ss") == 0.0 {
-            // No residual degrees of freedom, no variable that varies, or
-            // no differences between the samples to account for.
-            suite.holds(
-                case,
-                "nothing can be tested: no statistics",
-                ours.terms
-                    .iter()
-                    .all(|t| t.statistic.is_nan() && t.p_value.is_nan()),
-            );
-            return;
-        }
         suite.holds(
             case,
             "residual degrees of freedom",
@@ -1045,9 +1064,23 @@ fn permanova_of_several_variables() {
             case.expected("residual_ss"),
             STATISTIC,
         );
+        // Where the reference script gives the definition, from every order
+        // ("..._definition"), it is the reference: vegan gets the p-value
+        // wrong when the model fits nearly exactly, or some orders fit
+        // exactly, and the degrees of freedom and statistic of a variable
+        // whose partner explains nothing (README.md).
+        let definition = case.has("p_exact_definition");
+        let reference = |field: &str, k: usize| {
+            let defined = format!("{field}_definition");
+            if case.has(&defined) {
+                term_value(case, &defined, k)
+            } else {
+                term_value(case, field, k)
+            }
+        };
         for (k, term) in ours.terms.iter().enumerate() {
             let name = &term.name;
-            let df = term_value(case, "df", k);
+            let df = reference("df", k);
             if df.is_nan() || df == 0.0 {
                 // A variable that adds nothing to the others (constant, or
                 // a combination of them). vegan's table gives it no degrees
@@ -1064,20 +1097,28 @@ fn permanova_of_several_variables() {
                 &format!("{name}: degrees of freedom"),
                 term.df as f64 == df,
             );
+            let ss = reference("ss", k);
             suite.close(
                 case,
                 &format!("{name}: sum of squares"),
                 term.sum_of_squares,
-                term_value(case, "ss", k),
+                ss,
                 STATISTIC,
             );
-            suite.close(
-                case,
-                &format!("{name}: R2"),
-                term.r2,
-                term_value(case, "r2", k),
-                STATISTIC,
-            );
+            suite.close(case, &format!("{name}: R2"), term.r2, ss / total, STATISTIC);
+            if definition {
+                check_definition(
+                    suite,
+                    case,
+                    name,
+                    (term.statistic, term.p_value),
+                    (
+                        term_value(case, "statistic_definition", k),
+                        term_value(case, "p_exact_definition", k),
+                    ),
+                );
+                continue;
+            }
             suite.close(
                 case,
                 &format!("{name}: pseudo-F"),
@@ -1089,6 +1130,50 @@ fn permanova_of_several_variables() {
         }
     });
     suite.finish();
+}
+
+/// A test against the definition, from every order of the samples (the
+/// reference script's `definition_by_orders`): `ours` is STAMP's
+/// (statistic, p); `reference` the definition's statistic and exact
+/// p-value. The definition decides which orders tie with the observed one
+/// by what the statistic depends on, not by the computed values, whose
+/// rounding grows with the statistic; an order that fits exactly has an
+/// infinite statistic, more extreme than any other.
+/// DELIBERATE: where some orders fit exactly or the model nearly does, the
+/// p-value is the definition's, not vegan's (vegan decides such orders by
+/// the sign of a rounding error, and ties by an absolute tolerance that the
+/// rounding of a large statistic exceeds).
+fn check_definition(
+    suite: &mut Suite,
+    case: &Case,
+    name: &str,
+    ours: (f64, f64),
+    reference: (f64, f64),
+) {
+    let (statistic, p) = ours;
+    let (definition, p_definition) = reference;
+    if definition.is_nan() {
+        suite.holds(
+            case,
+            &format!("{name} adds nothing: no statistic ({statistic}) or p-value ({p})"),
+            statistic.is_nan() && p.is_nan(),
+        );
+        return;
+    }
+    suite.close(
+        case,
+        &format!("{name}: pseudo-F of the definition"),
+        statistic,
+        definition,
+        STATISTIC,
+    );
+    suite.close_estimate(
+        case,
+        &format!("{name}: p of the definition"),
+        p,
+        p_definition,
+        PERMUTATIONS,
+    );
 }
 
 /// As `check_p`, for the p-value of term `k` of a list.
@@ -1288,11 +1373,70 @@ fn check_constrained(
         }
         // The permutation tests.
         let tests = model.tests(PERMUTATIONS, &mut rng_from_seed(SEED));
+        if case.has("no_residual_component") && case.expected_flag("no_residual_component") {
+            // The model fits the data exactly: vegan's anova declines to
+            // test it or its variables ("No residual component"), and STAMP
+            // refuses to, saying why.
+            suite.holds(
+                case,
+                &format!("no residual component: the tests are refused ({tests:?})"),
+                tests.is_err(),
+            );
+            return;
+        }
+        let tests = match tests {
+            Ok(tests) => tests,
+            Err(refusal) => {
+                suite.holds(
+                    case,
+                    &format!("the reference tests; STAMP: {refusal}"),
+                    false,
+                );
+                return;
+            }
+        };
         suite.holds(
             case,
             "degrees of freedom of the model",
             tests.overall.df as f64 == case.expected("df"),
         );
+        if case.has("p_exact_definition") {
+            // The definition, from every order (see `check_definition`):
+            // some orders fit exactly, the model nearly does, or a
+            // variable's partner explains nothing.
+            check_definition(
+                suite,
+                case,
+                "the model",
+                (tests.overall.statistic, tests.overall.p_value),
+                (
+                    case.expected("statistic_definition"),
+                    case.expected("p_exact_definition"),
+                ),
+            );
+            for (k, test) in tests.variables.iter().enumerate() {
+                let df = term_value(case, "term_df_definition", k);
+                suite.holds(
+                    case,
+                    &format!(
+                        "{}: degrees of freedom ({} where the definition has {df})",
+                        test.name, test.df
+                    ),
+                    test.df as f64 == df,
+                );
+                check_definition(
+                    suite,
+                    case,
+                    &test.name,
+                    (test.statistic, test.p_value),
+                    (
+                        term_value(case, "term_statistic_definition", k),
+                        term_value(case, "term_p_exact_definition", k),
+                    ),
+                );
+            }
+            return;
+        }
         suite.close(
             case,
             "pseudo-F of the model",
@@ -1904,7 +2048,8 @@ fn glacier_data_set() {
             terms(case),
             GLACIER_PERMUTATIONS,
             &mut rng_from_seed(SEED),
-        );
+        )
+        .expect("the glacier data leave residual variation");
         suite.close(
             case,
             "total sum of squares",
@@ -2018,7 +2163,9 @@ fn glacier_data_set() {
                 tol,
             );
         }
-        let tests = model.tests(n, &mut rng_from_seed(SEED));
+        let tests = model
+            .tests(n, &mut rng_from_seed(SEED))
+            .expect("the glacier data leave residual variation");
         suite.holds(
             case,
             "db-RDA: degrees of freedom",

@@ -167,15 +167,26 @@ impl Metadata {
         values
     }
 
-    /// True if every value of the field is a number.
+    /// True if the field holds numbers and nothing else: at least one of
+    /// its values is a number, and every value that is not missing (by
+    /// [`is_missing`]: empty, "NA" and the like) is a finite number.
+    /// (Compare [`Metadata::holds_numbers`], which allows a few other
+    /// values.)
     pub fn is_numeric(&self, field: &str) -> bool {
-        match self.field_index(field) {
-            Some(f) => self
-                .values
-                .iter()
-                .all(|row| text::parse_float(&row[f]).is_some()),
-            None => false,
+        let Some(f) = self.field_index(field) else {
+            return false;
+        };
+        let mut any = false;
+        for row in &self.values {
+            if is_missing(&row[f]) {
+                continue;
+            }
+            if number(&row[f]).is_none() {
+                return false;
+            }
+            any = true;
         }
+        any
     }
 
     /// True if a sample takes part in group analyses: it is switched on
@@ -679,6 +690,24 @@ mod tests {
             warnings,
             ["Field(s) named more than once in metadata file (first column used): Group"]
         );
+    }
+
+    /// A field of numbers with missing values is numeric; one with no
+    /// number at all, or with text that is not a missing-value marker, is
+    /// not.
+    #[test]
+    fn missing_values_do_not_stop_a_field_being_numeric() {
+        let text = "Id\tAge\tNone\tMixed\tInf\n\
+            S1\t100\tNA\t1\t1\n\
+            S2\tNA\t\t2\tinf\n\
+            S3\t30\tn/a\tlow\t3\n\
+            S4\t\tnull\t4\t4\n";
+        let (meta, _) = Metadata::read(text, &tree()).unwrap();
+        assert!(meta.is_numeric("Age"));
+        assert!(!meta.is_numeric("None"), "no number at all");
+        assert!(!meta.is_numeric("Mixed"));
+        assert!(!meta.is_numeric("Inf"), "infinity is not a usable number");
+        assert!(!meta.is_numeric("Nope"));
     }
 
     #[test]

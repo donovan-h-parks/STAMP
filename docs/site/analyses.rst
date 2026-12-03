@@ -338,7 +338,11 @@ diversity measure. With fields chosen in *Adjust for*, the diversity tests
 are adjusted for them and a multi-factor PERMANOVA tests the group field (or
 the numeric field) and each of them given the others; the PERMANOVA, ANOSIM
 and PERMDISP of the groups alone are not adjusted, nor is the Mantel test.
-See :ref:`community-tests` for what each test asks.
+See :ref:`community-tests` for what each test asks. A test the data do not
+suit is not run, and its line, in red, says why (for example, *PERMANOVA
+cannot be run: the samples do not vary within groups, so there is no
+residual variation to compare the groups with*); the other tests are run as
+usual.
 
 With a field chosen in *Samples paired by*, the design is paired and the
 community tests respect it: the permutations of PERMANOVA, ANOSIM and

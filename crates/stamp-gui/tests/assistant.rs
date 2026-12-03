@@ -341,6 +341,94 @@ fn samples_are_switched_off_by_metadata_and_undone() {
     assert_eq!(on(&h), 44);
 }
 
+/// A field of numbers with some missing ("NA") is compared as numbers
+/// (100 > 30), and a sample with no value matches no comparison; the rule
+/// of `where` takes only its three keys, and null counts as left out.
+#[test]
+fn switch_samples_compares_numbers_and_checks_its_rule() {
+    let mut h = Harness::coal();
+    // The coal metadata with a depth for each sample: 10, 20, ... 440 m,
+    // missing for every tenth sample.
+    let metadata = example("CoalSeamGas/coal.metadata.tsv");
+    let mut with_depth = String::new();
+    for (i, line) in metadata.lines().enumerate() {
+        let depth = match i {
+            0 => "Depth".to_string(),
+            i if i % 10 == 0 => "NA".to_string(),
+            i => (i * 10).to_string(),
+        };
+        with_depth.push_str(&format!("{line}\t{depth}\n"));
+    }
+    h.app.load_metadata("coal.depth.tsv", &with_depth);
+    h.settle();
+    let on = |h: &Harness| {
+        h.app
+            .session
+            .metadata
+            .as_ref()
+            .unwrap()
+            .active_samples()
+            .len()
+    };
+    assert_eq!(on(&h), 44);
+    let session = text(&h.call("get_session", json!({})));
+    assert!(session.contains("Depth (numeric)"), "{session}");
+
+    // Samples 4 to 44 are deeper than 30 m, but for the four with no depth.
+    // ("samples": null is the same as leaving it out.)
+    let outcome = h.call(
+        "switch_samples",
+        json!({"samples": null, "where": {"field": "Depth", "relation": ">", "value": 30}}),
+    );
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert_eq!(on(&h), 7, "{}", text(&outcome));
+    let outcome = h.call(
+        "switch_samples",
+        json!({"all": true, "active": true, "where": null}),
+    );
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert_eq!(on(&h), 44);
+    // "=" compares numbers as numbers too.
+    let outcome = h.call(
+        "switch_samples",
+        json!({"where": {"field": "Depth", "relation": "=", "value": "30.0"}}),
+    );
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert_eq!(on(&h), 43);
+
+    for (args, expected) in [
+        (
+            json!({"where": {"field": "Depth", "operator": ">", "value": 7}}),
+            "'where' does not take 'operator': give only 'field', 'relation'",
+        ),
+        (
+            json!({"where": {"field": "Depth", "relation": 5, "value": 7}}),
+            "'relation' must be a string",
+        ),
+        (
+            json!({"where": {"field": "Depth", "relation": ">=", "value": 7}}),
+            "Unknown relation '>='",
+        ),
+        (
+            json!({"where": {"field": "Depth", "relation": ">", "value": "NA"}}),
+            "Depth holds numbers",
+        ),
+        (
+            json!({"where": {"field": "Depth", "relation": ">", "value": 1000}}),
+            "No sample has Depth > 1000",
+        ),
+        (json!({"samples": null, "where": null}), "exactly one of"),
+    ] {
+        let outcome = h.call("switch_samples", args.clone());
+        assert!(
+            outcome.is_error && text(&outcome).contains(expected),
+            "{args}: {}",
+            text(&outcome)
+        );
+    }
+    assert_eq!(on(&h), 43, "a refused rule changes nothing");
+}
+
 #[test]
 fn plot_fonts_are_changed_and_undone() {
     let mut h = Harness::enterotypes();
@@ -975,6 +1063,13 @@ fn the_assistant_sets_the_design_and_reads_the_community_tests() {
             text(&outcome)
         );
     }
+    // Given as null, they are left out, as with every other tool.
+    let outcome = h.call(
+        "get_results",
+        json!({"table": "community", "feature": null, "rows": null}),
+    );
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert_eq!(text(&outcome), table);
     // Two samples are not groups: no ANCOM, and no waiting for it.
     let mode = h.app.mode;
     h.app.set_mode(Mode::TwoSamples);

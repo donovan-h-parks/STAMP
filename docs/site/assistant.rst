@@ -280,7 +280,10 @@ of STAMP's (OpenCode names them ``stamp_get_session`` and so on):
    * - ``switch_samples``
      - Switch samples off (leave them out of every analysis) or back on, by
        name or by a metadata value, as the metadata table does: *Remove the
-       samples from the QS company*.
+       samples from the QS company*. A rule names a field, a relation
+       (=, < or >) and a value, and nothing else; a field of numbers is
+       compared as numbers, and a sample with no value matches no
+       comparison.
    * - ``set_plot_fonts``
      - Change the size of the tick labels, axis labels and legends of every
        plot, and their font (Arial, Times New Roman, Courier New, DejaVu

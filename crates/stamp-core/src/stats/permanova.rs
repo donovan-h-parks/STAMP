@@ -14,7 +14,7 @@
 //! samples of the distances are permuted against the variables as they are,
 //! and every variable is judged on the same permutations.
 
-use super::constrained::{basis, EPS};
+use super::constrained::{basis, fits_exactly, names_in_words, pseudo_f, reaches};
 use super::diversity::DistanceMatrix;
 use super::results::{Control, Step};
 use super::two_sample::random_index;
@@ -78,6 +78,9 @@ pub struct ModelRun {
     full: Vec<Vec<f64>>,
     added: Vec<Vec<Vec<f64>>>,
     residual_df: usize,
+    /// Whether the variables fit the samples as they are exactly, leaving
+    /// no residual variation to test them against.
+    fits: bool,
     /// For each variable: the sum of squares it adds, and its pseudo-F.
     sums: Vec<f64>,
     observed: Vec<f64>,
@@ -166,6 +169,7 @@ impl ModelRun {
             permutations,
             total,
             residual_df: n.saturating_sub(full.len() + 1),
+            fits: false,
             full,
             added,
             sums: Vec::new(),
@@ -177,6 +181,10 @@ impl ModelRun {
         };
         let (fitted, sums, observed) = run.statistics();
         run.residual = total - fitted;
+        // A model with no residual degrees of freedom tests nothing (every
+        // statistic is undefined); one with some that leaves no residual
+        // variation is refused.
+        run.fits = run.residual_df > 0 && fits_exactly(total - fitted, total);
         run.sums = sums;
         run.observed = observed;
         run
@@ -190,7 +198,9 @@ impl ModelRun {
     /// With the samples in their current order: what the whole model
     /// accounts for, and for each variable the sum of squares the model
     /// loses without it and its pseudo-F ratio (`NaN` for a variable that
-    /// adds nothing to the others, or with no degrees of freedom left).
+    /// adds nothing to the others, or with no degrees of freedom left;
+    /// infinite where an order of the samples fits exactly, see
+    /// [`pseudo_f`]).
     fn statistics(&self) -> (f64, Vec<f64>, Vec<f64>) {
         let order = &self.shuffled;
         let of = |q: &[Vec<f64>]| -> f64 {
@@ -210,21 +220,44 @@ impl ModelRun {
                 if q.is_empty() || self.residual_df == 0 {
                     f64::NAN
                 } else {
-                    (sum / q.len() as f64) / (left / self.residual_df as f64)
+                    pseudo_f(sum, q.len(), left, self.residual_df, self.total)
                 }
             })
             .collect();
         (fitted, sums, statistics)
     }
 
+    /// Why the test cannot be run, if the variables fit the samples exactly
+    /// (no residual variation to test them against).
+    pub fn refusal(&self) -> Option<String> {
+        self.fits.then(|| {
+            let names: Vec<String> = self.terms.iter().map(|t| t.name.clone()).collect();
+            format!(
+                "PERMANOVA cannot be run: {} {} for all the variation among the samples, so \
+                 there is no residual variation to test {} against.",
+                names_in_words(&names),
+                if names.len() == 1 {
+                    "accounts"
+                } else {
+                    "account"
+                },
+                if names.len() == 1 { "it" } else { "them" }
+            )
+        })
+    }
+
     /// Make further permutations, drawing on `rng`, which must be the same
     /// on every call. `pace` is asked before each, with what is being done
-    /// and how many of how many permutations are made.
+    /// and how many of how many permutations are made. `Err` holds why the
+    /// test cannot be run ([`refusal`](Self::refusal)).
     pub fn advance(
         &mut self,
         rng: &mut StampRng,
         pace: &mut dyn FnMut(&str, usize, usize) -> Control,
-    ) -> Step<ModelTests> {
+    ) -> Step<Result<ModelTests, String>> {
+        if let Some(refusal) = self.refusal() {
+            return Step::Done(Err(refusal));
+        }
         if self.observed.iter().any(|f| !f.is_nan()) {
             while self.done < self.permutations {
                 match pace("Multi-factor PERMANOVA", self.done, self.permutations) {
@@ -237,7 +270,7 @@ impl ModelRun {
                 }
                 let (_, _, statistics) = self.statistics();
                 for (t, f) in statistics.iter().enumerate() {
-                    if *f >= self.observed[t] - EPS {
+                    if reaches(*f, self.observed[t]) {
                         self.as_extreme[t] += 1;
                     }
                 }
@@ -269,12 +302,12 @@ impl ModelRun {
                 permutations: self.permutations,
             })
             .collect();
-        Step::Done(ModelTests {
+        Step::Done(Ok(ModelTests {
             terms,
             residual_df: self.residual_df,
             residual_sum_of_squares: self.residual,
             total_sum_of_squares: self.total,
-        })
+        }))
     }
 }
 
@@ -284,7 +317,7 @@ pub fn permanova_model(
     terms: Vec<Term>,
     permutations: usize,
     rng: &mut StampRng,
-) -> ModelTests {
+) -> Result<ModelTests, String> {
     match ModelRun::new(distances, terms, permutations)
         .advance(rng, &mut |_, _, _| Control::Continue)
     {
@@ -352,7 +385,7 @@ mod tests {
 
     #[test]
     fn marginal_tests_match_vegan_adonis2() {
-        let tests = permanova_model(&bray_curtis(), terms(), 0, &mut rng_from_seed(1));
+        let tests = permanova_model(&bray_curtis(), terms(), 0, &mut rng_from_seed(1)).unwrap();
         let f = [1.53808904737791, 4.51629449194679, 1.27579062824628];
         let r2 = [0.223993465696127, 0.328856270409076, 0.0928973406353475];
         let ss = [0.23090438348525, 0.339002542498628, 0.0957635219409665];
@@ -440,7 +473,8 @@ mod tests {
             vec![site(), batch],
             199,
             &mut rng_from_seed(1),
-        );
+        )
+        .unwrap();
         assert_eq!(tests.terms.iter().map(|t| t.df).collect::<Vec<_>>(), [1, 1]);
         assert_eq!(tests.residual_df, 6);
         close(tests.terms[0].r2, 0.117011934483671, 1e-9);
@@ -455,7 +489,7 @@ mod tests {
         let d = bray_curtis();
         let groups: Vec<usize> = SITE.bytes().map(|b| usize::from(b - b'A')).collect();
         let one_way = CommunityTest::Permanova.run(&d, &groups, 99, &mut rng_from_seed(3));
-        let model = permanova_model(&d, vec![site()], 99, &mut rng_from_seed(3));
+        let model = permanova_model(&d, vec![site()], 99, &mut rng_from_seed(3)).unwrap();
         close(model.terms[0].statistic, one_way.statistic, 1e-9);
         close(model.terms[0].statistic, 0.938211958762242, 1e-9);
         close(model.terms[0].r2, 0.211394130672366, 1e-9);
@@ -465,7 +499,7 @@ mod tests {
     #[test]
     fn the_tests_do_not_depend_on_where_they_pause() {
         let d = bray_curtis();
-        let whole = permanova_model(&d, terms(), 49, &mut rng_from_seed(7));
+        let whole = permanova_model(&d, terms(), 49, &mut rng_from_seed(7)).unwrap();
         let mut run = ModelRun::new(&d, terms(), 49);
         let mut rng = rng_from_seed(7);
         let mut calls = 0;
@@ -478,7 +512,7 @@ mod tests {
                     Control::Continue
                 }
             }) {
-                Step::Done(tests) => break tests,
+                Step::Done(tests) => break tests.unwrap(),
                 Step::Paused => {}
                 Step::Cancelled => unreachable!(),
             }
@@ -498,11 +532,169 @@ mod tests {
             vec![number("pH", &PH), number("pH again", &doubled)],
             19,
             &mut rng_from_seed(1),
-        );
+        )
+        .unwrap();
         assert!(tests
             .terms
             .iter()
             .all(|t| t.df == 0 && t.statistic.is_nan()));
         assert!(tests.terms.iter().all(|t| t.p_value.is_nan()));
+    }
+
+    // Two profiles, each in four identical samples, the group of a sample
+    // its profile: with the group among the variables, the model fits
+    // exactly.
+    fn two_profiles() -> DistanceMatrix {
+        let a = [30.0, 20.0, 10.0, 5.0, 5.0, 2.0, 1.0, 0.0];
+        let b = [10.0, 25.0, 5.0, 15.0, 2.0, 6.0, 1.0, 2.0];
+        let table: Vec<Vec<f64>> = (0..8).map(|i| if i < 4 { a } else { b }.to_vec()).collect();
+        distances(&table, Distance::BrayCurtis)
+    }
+
+    fn indicator(name: &str, values: &str) -> Term {
+        Term {
+            name: name.to_string(),
+            columns: vec![values
+                .chars()
+                .map(|c| f64::from(u8::from(c == 'b')))
+                .collect()],
+        }
+    }
+
+    const PH8: [f64; 8] = [4.9, 5.6, 5.4, 6.3, 6.1, 7.2, 7.0, 6.6];
+    const TEMP8: [f64; 8] = [14.0, 9.0, 17.0, 12.0, 20.0, 11.0, 16.0, 13.0];
+
+    /// The group given another variable, when the model fits exactly: no
+    /// residual variation to test the variables against, so the test is
+    /// refused, saying why. adonis2 gives a pseudo-F of 1e31 or -5 made by
+    /// rounding, and STAMP gave -4e15 with p = 0.996.
+    #[test]
+    fn a_model_that_fits_exactly_is_refused() {
+        let given = [
+            number("pH", &PH8),
+            number("Temp", &TEMP8),
+            indicator("Soil", "abababab"),
+        ];
+        for other in given {
+            let name = other.name.clone();
+            let terms = vec![indicator("Group", "aaaabbbb"), other];
+            let mut run = ModelRun::new(&two_profiles(), terms.clone(), 99);
+            // What rounding leaves of the exact fit is no residual.
+            assert!(run.residual.abs() < 1e-15, "{}", run.residual);
+            let mut asked = 0;
+            let refused = match run.advance(&mut rng_from_seed(5), &mut |_, _, _| {
+                asked += 1;
+                Control::Continue
+            }) {
+                Step::Done(tests) => tests.unwrap_err(),
+                Step::Paused | Step::Cancelled => unreachable!(),
+            };
+            // No permutations were made.
+            assert_eq!(asked, 0);
+            assert_eq!(
+                refused,
+                format!(
+                    "PERMANOVA cannot be run: Group and {name} account for all the variation \
+                     among the samples, so there is no residual variation to test them against."
+                )
+            );
+            assert_eq!(
+                permanova_model(&two_profiles(), terms, 99, &mut rng_from_seed(5)),
+                Err(refused)
+            );
+        }
+    }
+
+    /// Orders of the samples that fit exactly while the samples as they
+    /// are do not: an infinite ratio, which counts as more extreme.
+    #[test]
+    fn permuted_orders_that_fit_exactly_are_infinitely_extreme() {
+        let terms = vec![indicator("Soil", "abababab"), number("pH", &PH8)];
+        let mut run = ModelRun::new(&two_profiles(), terms, 0);
+        assert!(run.observed.iter().all(|f| f.is_finite()));
+        run.shuffled = vec![0, 4, 1, 5, 2, 6, 3, 7];
+        let permuted = run.statistics().2;
+        assert_eq!(permuted[0], f64::INFINITY);
+        assert!(permuted[1].is_nan());
+    }
+
+    /// With the group alone, the multi-factor test is the one-way test,
+    /// exact fit included: both refuse.
+    #[test]
+    fn an_exact_fit_of_one_grouping_is_refused_as_by_the_one_way_permanova() {
+        let d = two_profiles();
+        let groups = [0, 0, 0, 0, 1, 1, 1, 1];
+        let one_way = CommunityTest::Permanova.run(&d, &groups, 999, &mut rng_from_seed(3));
+        assert!(one_way.statistic.is_nan() && one_way.refused.is_some());
+        let model = permanova_model(
+            &d,
+            vec![indicator("Group", "aaaabbbb")],
+            999,
+            &mut rng_from_seed(3),
+        );
+        assert_eq!(
+            model.unwrap_err(),
+            "PERMANOVA cannot be run: Group accounts for all the variation among the samples, \
+             so there is no residual variation to test it against."
+        );
+    }
+
+    /// Samples that vary a little within their groups: a large pseudo-F,
+    /// and orders that only move samples within the groups give it again
+    /// but for rounding, which an absolute tolerance (vegan's) does not
+    /// allow for. With the group alone, 1 order in 35 keeps the groups
+    /// together (2 x 4! x 4! of the 8!), and no other gives a pseudo-F as
+    /// large, so the p-value is 1/35.
+    #[test]
+    fn a_nearly_exact_fit_counts_the_orders_that_keep_the_groups() {
+        let a = [30.0, 20.0, 10.0, 5.0, 5.0, 2.0, 1.0, 0.0];
+        let b = [10.0, 25.0, 5.0, 15.0, 2.0, 6.0, 1.0, 2.0];
+        let table: Vec<Vec<f64>> = (0..8)
+            .map(|i| {
+                let profile = if i < 4 { a } else { b };
+                (0..8)
+                    .map(|j| profile[j] * (0.01 * ((7 * i + 3 * j) as f64).sin()).exp())
+                    .collect()
+            })
+            .collect();
+        let d = distances(&table, Distance::BrayCurtis);
+        let mut run = ModelRun::new(&d, vec![indicator("Group", "aaaabbbb")], 0);
+        let observed = run.observed[0];
+        assert!(observed > 1e4, "{observed}");
+        // Every order of the samples within their groups, and with the
+        // groups exchanged, ties the observed statistic.
+        let mut largest = 0.0f64;
+        let mut reached = 0;
+        let mut rng = rng_from_seed(11);
+        for k in 0..200 {
+            let mut first: Vec<usize> = (0..4).collect();
+            let mut second: Vec<usize> = (4..8).collect();
+            for i in (1..4).rev() {
+                first.swap(i, random_index(&mut rng, i + 1));
+                second.swap(i, random_index(&mut rng, i + 1));
+            }
+            run.shuffled = if k % 2 == 1 {
+                [second, first].concat()
+            } else {
+                [first, second].concat()
+            };
+            let f = run.statistics().2[0];
+            largest = largest.max((f - observed).abs());
+            if reaches(f, observed) {
+                reached += 1;
+            }
+        }
+        assert_eq!(reached, 200, "rounding of {largest}");
+        let p = permanova_model(
+            &d,
+            vec![indicator("Group", "aaaabbbb")],
+            3499,
+            &mut rng_from_seed(5),
+        )
+        .unwrap()
+        .terms[0]
+            .p_value;
+        // 3500 / 35 = 100 orders expected, with a standard deviation of 9.8.
+        close(p, 1.0 / 35.0, 5.0 * 9.8 / 3500.0);
     }
 }

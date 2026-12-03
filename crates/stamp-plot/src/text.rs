@@ -244,6 +244,30 @@ pub fn descent(size: f64) -> f64 {
     crate::axes::fonts().family.descent(size)
 }
 
+/// Text broken into lines at spaces, each no wider than `max_width` at the
+/// given font size in the font in force (a word wider than that has a line
+/// of its own).
+pub fn wrap(text: &str, size: f64, max_width: f64) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for word in text.split(' ').filter(|w| !w.is_empty()) {
+        let longer = if line.is_empty() {
+            word.to_string()
+        } else {
+            format!("{line} {word}")
+        };
+        if line.is_empty() || width(&longer, size) <= max_width {
+            line = longer;
+        } else {
+            lines.push(std::mem::replace(&mut line, word.to_string()));
+        }
+    }
+    if !line.is_empty() || lines.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
 /// Shorten text to `max_chars` characters followed by an ellipsis, if it is
 /// more than three characters longer than that.
 pub fn truncate(text: &str, max_chars: usize) -> String {
@@ -259,6 +283,24 @@ pub fn truncate(text: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_is_wrapped_at_spaces() {
+        let text = "PERMANOVA cannot be run: the samples do not vary within groups";
+        let lines = wrap(text, 8.0, width("PERMANOVA cannot be run: the", 8.0));
+        assert_eq!(lines[0], "PERMANOVA cannot be run: the");
+        assert_eq!(lines.join(" "), text);
+        assert!(lines
+            .iter()
+            .all(|l| width(l, 8.0) <= width("PERMANOVA cannot be run: the", 8.0)));
+        // Short text, a word longer than the line, and nothing.
+        assert_eq!(wrap("Model", 8.0, 1000.0), ["Model"]);
+        assert_eq!(
+            wrap("a Pseudomonadaceae b", 8.0, 5.0),
+            ["a", "Pseudomonadaceae", "b"]
+        );
+        assert_eq!(wrap("", 8.0, 100.0), [""]);
+    }
 
     use crate::axes::{with_fonts, Fonts};
 

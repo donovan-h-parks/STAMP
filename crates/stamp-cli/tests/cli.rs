@@ -4157,6 +4157,110 @@ fn adjusted_and_community_tests_handle_awkward_data() {
     fs::remove_dir_all(&directory).ok();
 }
 
+/// Samples that do not vary within their groups: PERMANOVA and PERMDISP
+/// cannot be run, and say so (an error on standard error, and the note of
+/// their rows); ANOSIM and the diversity tests still run. With a covariate
+/// the multi-factor PERMANOVA is refused too.
+#[test]
+fn community_tests_that_the_data_do_not_suit_are_refused() {
+    let directory =
+        std::env::temp_dir().join(format!("stamp-cli-no-residual-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    // Two profiles, each in four identical samples, the group of a sample
+    // its profile.
+    let a = [30, 20, 10, 5, 5, 2, 1, 0];
+    let b = [10, 25, 5, 15, 2, 6, 1, 2];
+    let samples: Vec<String> = (1..=8).map(|i| format!("S{i}")).collect();
+    let mut profile = format!("Phylum\tGenus\t{}\n", samples.join("\t"));
+    for feature in 0..a.len() {
+        let counts: Vec<String> = (0..8)
+            .map(|s| if s < 4 { a[feature] } else { b[feature] }.to_string())
+            .collect();
+        profile += &format!("P{}\tG{feature}\t{}\n", feature % 3, counts.join("\t"));
+    }
+    let ph = [4.9, 5.6, 5.4, 6.3, 6.1, 7.2, 7.0, 6.6];
+    let mut metadata = "Sample\tSite\tpH\n".to_string();
+    for (i, sample) in samples.iter().enumerate() {
+        metadata += &format!("{sample}\t{}\t{}\n", if i < 4 { "A" } else { "B" }, ph[i]);
+    }
+    let (profile_file, metadata_file) = (directory.join("p.spf"), directory.join("m.tsv"));
+    fs::write(&profile_file, profile).unwrap();
+    fs::write(&metadata_file, metadata).unwrap();
+    let mut args = vec![
+        "community",
+        "--profile",
+        profile_file.to_str().unwrap(),
+        "--metadata",
+        metadata_file.to_str().unwrap(),
+        "--field",
+        "Site",
+        "--profile-level",
+        "Genus",
+        "--permutations",
+        "99",
+    ];
+    for adjusted in [false, true] {
+        if adjusted {
+            args.extend(["--adjust-for", "pH"]);
+        }
+        let output = stamp(&args);
+        // The table is written, but the exit status says not every test ran.
+        assert_eq!(output.status.code(), Some(1));
+        let err = String::from_utf8(output.stderr).unwrap();
+        let refused = if adjusted { 3 } else { 2 };
+        assert!(
+            err.contains(&format!(
+                "error: {refused} tests could not be run on these data; the other results were \
+                 written"
+            )),
+            "{err}"
+        );
+        let table = Table::parse(&String::from_utf8(output.stdout).unwrap());
+        let (test, value, permutations, note) = (
+            table.column("Test"),
+            table.column("Value"),
+            table.column("Permutations"),
+            table.column("Note"),
+        );
+        let row = |name: &str| {
+            table
+                .rows
+                .iter()
+                .find(|r| r[test] == name)
+                .unwrap_or_else(|| panic!("no {name}"))
+        };
+        for (name, message) in [
+            (
+                "PERMANOVA",
+                "PERMANOVA cannot be run: the samples do not vary within groups, so there is no \
+                 residual variation to compare the groups with.",
+            ),
+            (
+                "PERMDISP",
+                "PERMDISP cannot be run: within every group the samples are all equally far \
+                 from the group's centre",
+            ),
+        ] {
+            assert!(err.contains(&format!("error: {message}")), "{err}");
+            assert!(row(name)[note].starts_with(message), "{:?}", row(name));
+            assert!(row(name)[value].is_empty());
+            assert!(row(name)[permutations].is_empty(), "none are run");
+        }
+        // ANOSIM: every distance within the groups is smaller than every
+        // distance between them.
+        assert_eq!(row("ANOSIM")[value], "1");
+        let model = "PERMANOVA cannot be run: the samples do not vary within groups once pH is \
+                     taken into account, so there is no residual variation to compare the \
+                     groups with.";
+        assert_eq!(err.contains(model), adjusted, "{err}");
+        if adjusted {
+            assert_eq!(row("PERMANOVA (multi-factor)")[note], model);
+            assert!(row("PERMANOVA (multi-factor)")[permutations].is_empty());
+        }
+    }
+    fs::remove_dir_all(&directory).ok();
+}
+
 /// Numbers out of range are refused when the arguments are read, with the
 /// window's ranges, rather than giving meaningless results.
 #[test]
@@ -4180,7 +4284,12 @@ fn numbers_out_of_range_are_refused() {
         (&["--significance", "NaN"], "from 0 to 1"),
         (&["--significance", "2"], "from 0 to 1"),
         (&["--coverage", "1"], "between 0 and 1"),
-        (&["--pseudocount=-1"], "from 0 to 10"),
+        (&["--pseudocount=-1"], "from 0.01 to 10"),
+        (
+            &["--pseudocount", "0"],
+            "the pseudocount must be a number from 0.01 to 10",
+        ),
+        (&["--pseudocount", "0.001"], "from 0.01 to 10"),
         (&["--plot-width", "inf"], "above 0"),
         (&["--plot-dpi", "0"], "above 0"),
         (&["--tick-font-size=-3"], "from 1 to 72"),
@@ -4198,6 +4307,10 @@ fn numbers_out_of_range_are_refused() {
     }
     let error = failure(&with("ancom", &ENTEROTYPES, &["--alpha", "0.9"]));
     assert!(error.contains("from 0.0001 to 0.5"), "{error}");
+    // STAMP v2's smallest pseudocount is accepted.
+    let args = two(&["--pseudocount", "0.01"]);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    assert!(stdout(&args).contains("p-values"));
 }
 
 /// Flags that a command would pass over are refused, or (the p-values of

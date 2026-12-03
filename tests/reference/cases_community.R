@@ -20,7 +20,10 @@
 #   * the reference's own estimate from 99,999 random permutations
 #     ("p_random", with "p_random_n").
 # vegan counts a permuted statistic as extreme if it is at least the observed
-# one less sqrt(.Machine$double.eps); the exact p-values here do the same.
+# one less sqrt(.Machine$double.eps); the exact p-values here do the same,
+# except those from the definition ("p_exact_definition"), which decide ties
+# by what the statistic depends on (see "Models that fit the data exactly,
+# or nearly").
 source("common.R")
 suppressMessages({library(vegan); library(permute); library(MASS)})
 num <- function(x) as.numeric(unname(x))
@@ -424,7 +427,10 @@ ordination_ref <- function(m, env, exact, real, const) { n <- nrow(env); rank <-
   eig <- c(m$CCA$eig, m$CA$eig); axes <- seq_len(min(AXES, length(eig)))
   scaled <- function(display) if (is.null(const)) scores(m, display = display, scaling = "sites", choices = axes) else scores(m, display = display, scaling = "sites", choices = axes, const = const)
   out <- list(rank = rank, explained = sum(m$CCA$eig) / real, fractions = v(eig[axes] / real), eigenvalues = v(eig[axes]), sites = rows(matrix(scaled("sites"), nrow = n)))
-  out$adjusted <- 1 - (1 - out$explained) * (n - 1) / (n - rank - 1)
+  # Ezekiel's formula, for the explanatory columns (qrank), which can be
+  # more than the constrained axes (rank) when the response has fewer
+  # dimensions.
+  out$adjusted <- 1 - (1 - out$explained) * (n - 1) / (n - m$CCA$qrank - 1)
   out$vegan_r2 <- RsquareAdj(m)$r.squared; out$vegan_adjusted <- { a <- RsquareAdj(m)$adj.r.squared; if (is.null(a) || is.na(a)) NA_real_ else a }
   # Arrows and centroids are named by the place of their variable among the
   # variables (from zero), and centroids by the place of their category among
@@ -481,6 +487,193 @@ local({ env <- env7[c("pH", "Temp")]
   for (w in list(list("violated_empty_feature", cbind(Y7, 0)), list("violated_empty_sample", { y <- Y7; y[3, ] <- 0; y }))) {
     case("cca", "violated", w[[1]], "m <- cca(Y ~ pH + Temp); scores(m, scaling = 'sites'); anova(m); anova(m, by = 'margin'), permutations = every order",
          c(list(counts = rows(w[[2]])), variables_input(env)), cca_ref(w[[2]], env, TRUE)) } })
+
+# Models that fit the data exactly, or nearly, and a variable whose partner
+# explains nothing. The reference for these is the definition, computed from
+# every order of the samples ("..._definition"); vegan's values are kept
+# beside it for the record (README.md).
+#
+# Exactly. Two profiles, each in four identical samples; the group of a
+# sample is its profile. With the group among the variables the model leaves
+# no residual variation, so the pseudo-F has nothing below the line and there
+# is nothing to test the variables against:
+#   * adonis2 divides by what rounding leaves (F of 1e31, or -5 for the other
+#     variable) and its p-value follows the noise (1/40320 here);
+#   * capscale and cca find no residual component, and anova declines to test
+#     ("no_residual_component").
+# STAMP refuses: the multi-factor PERMANOVA is a refused case here, its
+# message saying what adonis2 gives; db-RDA and CCA keep vegan's ordination
+# and no test. A third set of variables (soil and pH) does not fit the
+# samples, but the orders that give the profiles by soil do: their statistic
+# is infinite, more extreme than the observed (vegan decides them by the
+# sign of a rounding error).
+#
+# Nearly. The same samples, each perturbed by about 2% (a fixed pattern), so
+# that the residual variation is small and the pseudo-F large (5e4 or so).
+# Orders that only rearrange the samples within the cells of the variables
+# give the observed statistic exactly, but computed it differs by more than
+# vegan's tolerance (an absolute sqrt(.Machine$double.eps)), so vegan counts
+# some of them and not others.
+#
+# A partner that explains nothing. Four profiles, each in two identical
+# samples, one of each pair in either soil: soil accounts for none of the
+# variation. anova.cca(by = "margin") and adonis2(by = "margin") then give pH,
+# tested given soil, the degrees of freedom and, for every order, the
+# statistic of the whole model (vegan fits the model without pH, finds no
+# constrained component in it and compares pH with nothing); the definition
+# gives pH the one column it adds.
+#
+# The definition, from every order: the samples of the response, with their
+# weights in CCA, are taken in that order against the variables as they are;
+# what the model and each model without one variable account for are found
+# by least squares (the quadratic forms of Gower's centred matrix, of its
+# positive part for db-RDA, or of the chi-square residuals for CCA, on an
+# orthonormal basis of the weighted, centred columns). A model fits exactly
+# when the samples of each profile, so ordered, are a combination of its
+# columns (decided by the rank of the columns, without rounding); its
+# statistic is then infinite.
+# Ties are decided by the structure, not by comparing statistics, whose
+# rounding grows with them. The statistic of an order depends only on which
+# sample stands against which row of the variables, so an order o gives
+# exactly the statistic of the samples as they are when, for some order p of
+# the rows of the variables that leaves the spaces the statistic depends on
+# as they are (of the columns of the model, and for a variable of the
+# columns of the others: moving rows within the cells of categories,
+# exchanging whole categories), o[p] leaves
+# the response as it is (the distances, or the counts, of the samples taken
+# in that order are those of the samples as they are: identical samples
+# exchanged). Every other order is compared by its value, and must differ
+# from the observed by more than rounding could explain (1e-7 of it).
+design_matrix <- function(env) do.call(cbind, lapply(names(env), function(t) { x <- env[[t]]
+  if (is.numeric(x)) matrix(x) else sapply(sort(unique(x))[-1], function(l) as.numeric(x == l)) }))
+design_terms <- function(env) rep(seq_along(env), sapply(env, function(x) if (is.numeric(x)) 1 else length(unique(x)) - 1))
+# Orthonormal basis of the weighted, centred columns.
+wbasis <- function(X, w) { if (ncol(X) == 0) return(matrix(0, length(w), 0))
+  q <- qr(sweep(X, 2, colSums(X * w)) * sqrt(w), tol = 1e-10); qr.Q(q)[, seq_len(q$rank), drop = FALSE] }
+# The response as a matrix G whose quadratic forms are the variation fitted,
+# and the weights of the samples.
+model_response <- function(Y, method) {
+  if (method == "cca") { P <- Y[, colSums(Y) > 0, drop = FALSE] / sum(Y); r <- rowSums(P); k <- colSums(P); Z <- (P - outer(r, k)) / sqrt(outer(r, k)); return(list(G = tcrossprod(Z), w = r)) }
+  a <- -0.5 * as.matrix(bray(Y))^2; n <- nrow(a); J <- diag(n) - 1 / n; G <- J %*% a %*% J
+  if (method == "db_rda") { e <- eigen(G, symmetric = TRUE); keep <- e$values > 1e-12 * sum(e$values[e$values > 0])
+    G <- e$vectors[, keep, drop = FALSE] %*% (e$values[keep] * t(e$vectors[, keep, drop = FALSE])) }
+  list(G = G, w = rep(1 / n, n)) }
+same_span <- function(A, B) { r <- qr(A, tol = 1e-9)$rank; r == qr(B, tol = 1e-9)$rank && r == qr(cbind(A, B), tol = 1e-9)$rank }
+# Which orders p (rows of `orders`) of the rows of the variables leave the
+# space of the columns `cols` (and the constant) as it is; only those where
+# `among` holds are looked at.
+span_kept <- function(X, cols, orders, among = rep(TRUE, nrow(orders))) { base <- cbind(1, X[, cols, drop = FALSE])
+  kept <- rep(FALSE, nrow(orders)); kept[among] <- apply(orders[among, , drop = FALSE], 1, function(p) same_span(base, base[p, , drop = FALSE])); kept }
+# The orders that leave the response as it is: the distances (PERMANOVA,
+# db-RDA) or the counts (CCA) of the samples taken in that order are those
+# of the samples as they are.
+response_automorphisms <- function(Y, method, orders) {
+  keep <- if (method == "cca") { key <- apply(Y, 1, paste, collapse = " "); apply(orders, 1, function(o) all(key[o] == key)) } else {
+    D <- as.matrix(bray(Y)); apply(orders, 1, function(o) all(D[o, o] == D)) }
+  orders[keep, , drop = FALSE] }
+# Which orders give exactly the statistic of the samples as they are.
+tied_orders <- function(orders, design, response) { n <- ncol(orders); pw <- n^(0:(n - 1)); keys <- ((response - 1) %*% pw)[, 1]
+  Reduce(`|`, lapply(seq_len(nrow(design)), function(i) ((orders[, design[i, ], drop = FALSE] - 1) %*% pw)[, 1] %in% keys)) }
+# The share of the orders whose statistic reaches the observed one: the ties,
+# and the others that exceed it (an infinite one exceeds any finite one; an
+# order in which the variable adds nothing has no statistic).
+p_by_definition <- function(f, tie) { if (!is.finite(f[1])) return(NaN)
+  other <- !tie & !is.na(f)
+  near <- other & is.finite(f) & abs(f - f[1]) <= 1e-7 * abs(f[1])
+  if (any(near)) stop("an order that is not a tie gives nearly the observed statistic")
+  (sum(tie) + sum(other & f > f[1])) / length(f) }
+# The definition from every order (the samples as they are first). vegan's
+# statistic of every order that does not fit exactly must be the
+# definition's, for the model and for each variable to which vegan gives the
+# definition's degrees of freedom (`vegan_model`, `vegan_terms`: anova tables
+# with "F.perm" from the same orders).
+definition_by_orders <- function(Y, env, method, vegan_model = NULL, vegan_terms = NULL, vegan_term_df = NULL) {
+  X <- design_matrix(env); tt <- design_terms(env); R <- model_response(Y, method); n <- nrow(Y)
+  profile <- as.integer(factor(apply(Y, 1, paste, collapse = " ")))
+  in_span <- function(o, cols) { base <- cbind(1, X[, cols, drop = FALSE]); r <- qr(base, tol = 1e-9)$rank
+    all(sapply(unique(profile)[-1], function(p) qr(cbind(base, as.numeric(profile[o] == p)), tol = 1e-9)$rank == r)) }
+  of_order <- function(o) { G <- R$G[o, o]; w <- R$w[o]; total <- sum(diag(G)); ss <- function(Q) if (ncol(Q) == 0) 0 else sum(diag(crossprod(Q, G %*% Q)))
+    Qf <- wbasis(X, w); fitted <- ss(Qf); rdf <- n - ncol(Qf) - 1; exact <- in_span(o, seq_along(tt))
+    reduced <- lapply(seq_along(env), function(t) wbasis(X[, tt != t, drop = FALSE], w))
+    df <- sapply(reduced, function(Qm) ncol(Qf) - ncol(Qm)); added <- sapply(reduced, function(Qm) fitted - ss(Qm))
+    terms <- sapply(seq_along(env), function(t) if (df[t] == 0) NaN else if (exact) { if (in_span(o, which(tt != t))) NaN else Inf } else (added[t] / df[t]) / ((total - fitted) / rdf))
+    c(if (exact) Inf else (fitted / ncol(Qf)) / ((total - fitted) / rdf), terms, exact, ncol(Qf), df, added) }
+  orders <- rbind(seq_len(n), all_orders(n)); s <- t(apply(orders, 1, of_order)); k <- length(env)
+  fits <- s[, k + 2] == 1; first <- s[1, ]; s <- s[, seq_len(k + 1), drop = FALSE]
+  term_df <- first[k + 3 + seq_len(k)]
+  out <- list(model = s[1, 1], terms = s[1, -1], df = first[k + 3], term_df = term_df, term_ss = first[k + 3 + k + seq_len(k)],
+              fits = fits[1], fitting_exactly = sum(fits), orders = nrow(s))
+  ties <- rep(list(rep(FALSE, nrow(s))), k + 1)
+  if (!fits[1]) {
+    # The statistic of the model depends on the space of all the columns;
+    # that of a variable also on the space of the others.
+    response <- response_automorphisms(Y, method, orders); full <- span_kept(X, seq_along(tt), orders)
+    ties <- c(list(tied_orders(orders, orders[full, , drop = FALSE], response)),
+              lapply(seq_len(k), function(t) tied_orders(orders, orders[span_kept(X, which(tt != t), orders, full), , drop = FALSE], response)))
+    p <- sapply(seq_len(k + 1), function(j) p_by_definition(s[, j], ties[[j]]))
+    out <- c(out, list(p_model = p[1], p_terms = p[-1], ties = sapply(ties, sum))) }
+  # Every order that neither fits exactly nor ties gives vegan's statistic.
+  # (vegan's own rounding reaches 1e-7 of a pseudo-F of 1e5; that of the ties,
+  # whose statistic is the observed one, is what the cases of a nearly exact
+  # fit are about.)
+  same <- function(ours, vegan, tie) { other <- !fits[-1] & !tie[-1]
+    stopifnot(isTRUE(all.equal(ours[-1][other], vegan[other], tolerance = 1e-6))) }
+  if (!is.null(vegan_model)) same(s[, 1], attr(vegan_model, "F.perm")[, 1], ties[[1]])
+  if (!is.null(vegan_terms)) for (t in seq_len(k)) if (!is.nan(s[1, t + 1]) && isTRUE(vegan_term_df[t] == term_df[t])) same(s[, t + 1], attr(vegan_terms, "F.perm")[, t], ties[[t + 1]])
+  out }
+factors_of <- function(env) as.data.frame(lapply(env, function(c) if (is.numeric(c)) c else factor(c)))
+# A multi-factor PERMANOVA case against the definition; refused if the
+# variables fit the samples exactly, the message saying what adonis2 gives.
+definition_model_case <- function(name, Y, env) { d <- bray(Y); orders <- all_orders(nrow(Y)); formula_text <- paste(names(env), collapse = " + ")
+  e <- factors_of(env); f <- as_formula("d", e); environment(f) <- environment(); a <- suppressWarnings(adonis2(f, e, by = "margin", permutations = orders))
+  vegan_df <- term_rows(a, env, list(df = "Df"))$df
+  def <- definition_by_orders(Y, env, "permanova", vegan_terms = a, vegan_term_df = vegan_df)
+  call <- paste0("adonis2(d ~ ", formula_text, ", by = 'margin', permutations = every order); the definition from every order")
+  input <- c(list(distances = rows(d)), variables_input(env))
+  if (def$fits) {
+    rows_of <- names(env)[names(env) %in% rownames(a)]
+    noise <- paste(sprintf("%s F = %.3g, p = %.3g", rows_of, a[rows_of, "F"], a[rows_of, "Pr(>F)"]), collapse = "; ")
+    refusal <- paste0("no residual variation: ", formula_text, " fit the distances exactly, so the pseudo-F has nothing below the line (adonis2 divides by rounding error: ", noise, ")")
+    case("permanova_model", "violated", name, call, input, stop(refusal))
+    return(invisible(NULL)) }
+  case("permanova_model", "violated", name, call, input,
+       c(model_ref(d, env, TRUE), list(statistic_definition = v(def$terms), df_definition = v(def$term_df), ss_definition = v(def$term_ss),
+                                       p_exact_definition = v(def$p_terms), orders_fitting_exactly = def$fitting_exactly, orders_tied = v(def$ties[-1])))) }
+# db-RDA or CCA against the definition: vegan's ordination, and the tests of
+# the definition unless the model leaves no residual component (vegan's
+# anova then declines, and so does STAMP).
+definition_ordination_case <- function(method, name, Y, env) { d <- bray(Y); orders <- all_orders(nrow(Y)); formula_text <- paste(names(env), collapse = " + ")
+  case(method, "violated", name, paste0("m <- ", if (method == "cca") "cca(Y ~ " else "capscale(d ~ ", formula_text, "); anova(m); anova(m, by = 'margin'), permutations = every order; the definition from every order"),
+       c(if (method == "cca") list(counts = rows(Y)) else list(distances = rows(d)), variables_input(env)),
+       { e <- factors_of(env); f <- as_formula(if (method == "cca") "Y" else "d", e); environment(f) <- environment()
+         m <- suppressWarnings(if (method == "cca") cca(f, e) else capscale(f, e))
+         out <- ordination_ref(m, e, TRUE, real = if (method == "cca") m$tot.chi else sum(m$CCA$eig) + sum(m$CA$eig), const = if (method == "cca") NULL else sqrt(m$tot.chi))
+         out$no_residual_component <- m$CA$rank == 0
+         if (!out$no_residual_component) {
+           a <- anova(m, permutations = orders); b <- if (ncol(env) > 1) suppressWarnings(anova(m, by = "margin", permutations = orders))
+           def <- definition_by_orders(Y, env, method, vegan_model = a, vegan_terms = b, vegan_term_df = out$term_df)
+           out <- c(out, list(statistic_definition = def$model, df_definition = def$df, p_exact_definition = def$p_model, term_statistic_definition = v(def$terms),
+                              term_df_definition = v(def$term_df), term_p_exact_definition = v(def$p_terms), orders_fitting_exactly = def$fitting_exactly, orders_tied = def$ties[1], term_orders_tied = v(def$ties[-1]))) }
+         out }) }
+Y2 <- T8[c(1, 1, 1, 1, 5, 5, 5, 5), ]
+# (Soil is not orthogonal to the profiles here; see "a partner that explains
+# nothing" below.)
+env2 <- data.frame(Group = G8, pH = c(4.9, 5.6, 5.4, 6.3, 6.1, 7.2, 7.0, 6.6), Soil = c("p", "p", "p", "q", "p", "q", "q", "q"), stringsAsFactors = FALSE)
+# About 2% (or 5%) of each count, by a fixed pattern (which leaves the
+# random numbers of the script alone). (Given Group and Soil, 2% leaves a
+# residual axis whose eigenvalue, below sqrt(.Machine$double.eps), vegan's
+# capscale drops as zero, putting its pseudo-F 1.5e-4 off for 2303 orders;
+# with 5% the smallest is 1.7e-8, which it keeps.)
+nearly <- function(Y, by) signif(Y * exp(by * sin(outer(seq_len(nrow(Y)), seq_len(ncol(Y)), function(i, j) 7 * i + 3 * j))), 12)
+Y4 <- T8[c(1, 1, 2, 2, 5, 5, 6, 6), ]
+env4 <- data.frame(Soil = rep(c("p", "q"), 4), pH = c(4.9, 5.6, 5.4, 6.3, 6.1, 7.2, 7.0, 6.6), stringsAsFactors = FALSE)
+DEF <- list(violated_exact_fit_given_a_number = list(Y2, env2[c("Group", "pH")]), violated_exact_fit_given_a_category = list(Y2, env2[c("Group", "Soil")]),
+            violated_orders_that_fit_exactly = list(Y2, env2[c("Soil", "pH")]),
+            violated_nearly_exact_fit_one_grouping = list(nearly(Y2, 0.02), env2["Group"]), violated_nearly_exact_fit_given_a_category = list(nearly(Y2, 0.05), env2[c("Group", "Soil")]),
+            violated_partner_explains_nothing = list(Y4, env4))
+for (name in names(DEF)) { Y <- DEF[[name]][[1]]; env <- DEF[[name]][[2]]
+  definition_model_case(name, Y, env)
+  for (method in c("db_rda", "cca")) definition_ordination_case(method, name, Y, env) }
 
 # ---------------------------------------------------------------- rarefaction
 # The number of features expected in a random subsample of a sample.

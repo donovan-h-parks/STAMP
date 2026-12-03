@@ -610,10 +610,15 @@ pub fn plot_ordination(
     } else {
         legend_width + 0.2 * INCH
     };
-    // Room above the plot for the notes.
+    let left = padding + y_axis_width(&ticks[1], true);
+    // Room above the plot for the notes, each wrapped to the width from
+    // the left of the plot to the right of the figure.
+    let notes: Vec<String> = notes
+        .iter()
+        .flat_map(|note| crate::text::wrap(note, options.note_font_size, width - left - padding))
+        .collect();
     let note_line = options.note_font_size + 3.0;
     let top = padding + note_line * notes.len() as f64;
-    let left = padding + y_axis_width(&ticks[1], true);
     let bottom_labels = crate::axes::x_axis_room();
     let gap = 0.35 * INCH;
     let inner_width = width - left - padding - legend_room;

@@ -515,8 +515,10 @@ pub fn stat_bar<'a>(
             BarField::PValues | BarField::CorrectedPValues => {
                 rows.sort_by(|a, b| values(a).0.total_cmp(&values(b).0))
             }
+            // Largest effects first, those that could not be measured
+            // (NaN, or the logarithm of a zero ratio) last.
             BarField::EffectSize => {
-                rows.sort_by(|a, b| values(b).0.abs().total_cmp(&values(a).0.abs()))
+                rows.sort_by(|a, b| crate::larger_magnitude_first(values(a).0, values(b).0))
             }
             _ => rows.sort_by(|a, b| values(b).0.total_cmp(&values(a).0)),
         }
@@ -1218,6 +1220,46 @@ mod tests {
             },
         );
         assert!(has_text(&effect, "log10(Ratio of proportions)"));
+    }
+
+    #[test]
+    fn stat_bar_puts_effects_that_could_not_be_measured_last() {
+        // A ratio of zero (log10 = -inf) and NaN sorted before every
+        // finite effect.
+        let (profile, results) = setup(SampleCi::RatioProportions);
+        let mut rows = results.rows.clone();
+        rows[0].effect_size = 0.0;
+        rows[1].effect_size = f64::NAN;
+        let odd = [rows[0].feature.clone(), rows[1].feature.clone()];
+        let drawn = |max_features| -> Vec<String> {
+            stat_bar(
+                &profile,
+                &results,
+                &rows,
+                &StatBarOptions {
+                    field: BarField::EffectSize,
+                    max_features,
+                    ..Default::default()
+                },
+            )
+            .regions
+            .iter()
+            .map(|r| r.item.clone())
+            .collect()
+        };
+        let all = drawn(None);
+        assert_eq!(all.len(), rows.len());
+        assert_eq!(all[all.len() - 2..], odd);
+        let size = |name: &str| {
+            let row = rows.iter().find(|r| r.feature == name).unwrap();
+            row.effect_size.log10().abs()
+        };
+        assert!(all[..all.len() - 2]
+            .windows(2)
+            .all(|w| size(&w[0]) >= size(&w[1])));
+        let five = drawn(Some(5));
+        assert_eq!(five, all[..5]);
+        assert!(five.iter().all(|f| !odd.contains(f)));
     }
 
     #[test]

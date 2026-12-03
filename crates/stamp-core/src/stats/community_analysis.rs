@@ -274,8 +274,9 @@ pub struct CommunityResults {
     /// The Mantel test of the distances against the differences in the
     /// numeric field.
     pub mantel: Option<PermutationTest>,
-    /// The multi-factor PERMANOVA, when there are covariates.
-    pub model: Option<ModelTests>,
+    /// The multi-factor PERMANOVA, when there are covariates; `Err` holds
+    /// why it cannot be run (the variables fit the samples exactly).
+    pub model: Option<Result<ModelTests, String>>,
     pub diversity: Vec<DiversityResult>,
     /// The value of each diversity measure ([`AlphaMetric::ALL`]) for each
     /// sample, which the diversity tests were run on.
@@ -335,6 +336,26 @@ impl CommunityResults {
     /// The diversity test of `metric`.
     pub fn diversity_of(&self, metric: AlphaMetric) -> Option<&DiversityResult> {
         self.diversity.iter().find(|d| d.metric == metric)
+    }
+
+    /// Why each test that was refused for the data was not run: the tests
+    /// of all the groups, of each pair of groups ("A vs B: ..."), and the
+    /// multi-factor PERMANOVA.
+    pub fn refusals(&self) -> Vec<String> {
+        let groups = self
+            .tests
+            .iter()
+            .filter_map(|t| t.result.refused.map(str::to_string));
+        let pairs = self.pairwise.iter().filter_map(|p| {
+            p.result.refused.map(|refusal| {
+                format!(
+                    "{} vs {}: {refusal}",
+                    self.groups[p.first], self.groups[p.second]
+                )
+            })
+        });
+        let model = self.model.iter().filter_map(|m| m.as_ref().err().cloned());
+        groups.chain(pairs).chain(model).collect()
     }
 }
 
@@ -613,7 +634,7 @@ pub struct CommunityAnalysisRun {
     pair_run: Option<PairwiseRun>,
     mantel: Option<PermutationTest>,
     mantel_run: Option<MantelRun>,
-    model: Option<ModelTests>,
+    model: Option<Result<ModelTests, String>>,
     model_run: Option<ModelRun>,
 }
 
@@ -777,6 +798,7 @@ impl CommunityAnalysisRun {
                             statistic: f64::NAN,
                             p_value: f64::NAN,
                             permutations,
+                            refused: None,
                         });
                     } else {
                         let method = self.settings.correlation;
@@ -804,7 +826,11 @@ impl CommunityAnalysisRun {
                 ModelRun::new(matrix, model_terms(design, covariates), permutations)
             });
             match run.advance(&mut self.rng, pace) {
-                Step::Done(tests) => self.model = Some(tests),
+                Step::Done(tests) => {
+                    self.model = Some(tests.map_err(|refusal| {
+                        model_refusal(&self.design, &self.covariates).unwrap_or(refusal)
+                    }))
+                }
                 Step::Paused => return Step::Paused,
                 Step::Cancelled => return Step::Cancelled,
             }
@@ -836,6 +862,23 @@ impl CommunityAnalysisRun {
             }),
         })
     }
+}
+
+/// Why the multi-factor PERMANOVA of groups cannot be run, when the groups
+/// and covariates fit the samples exactly, in the words of the one-way
+/// test ([`crate::stats::community::PERMANOVA_NO_RESIDUAL`]); `None` for a
+/// numeric field, whose message is [`ModelRun::refusal`]'s.
+fn model_refusal(design: &CommunityDesign, covariates: &Covariates) -> Option<String> {
+    let CommunityDesign::Groups { .. } = design else {
+        return None;
+    };
+    let names = covariates.names();
+    Some(format!(
+        "PERMANOVA cannot be run: the samples do not vary within groups once {} {} taken \
+         into account, so there is no residual variation to compare the groups with.",
+        super::constrained::names_in_words(names),
+        if names.len() == 1 { "is" } else { "are" }
+    ))
 }
 
 /// [`CommunityAnalysisRun`] carried out in one piece.
@@ -1067,7 +1110,7 @@ mod tests {
             settings(49),
             rng_from_seed(1),
         );
-        let model = results.model.as_ref().unwrap();
+        let model = results.model.as_ref().unwrap().as_ref().unwrap();
         assert_eq!(model.terms.len(), 2);
         assert_eq!(marginal_label(&model.terms[0]), "Site, given Age");
         assert_eq!(model.terms[0].df, 2);

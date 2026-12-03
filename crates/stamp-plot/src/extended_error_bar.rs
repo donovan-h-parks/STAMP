@@ -297,7 +297,9 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         }
     };
     let by_p = |a: &&Row, b: &&Row| a.p_value.total_cmp(&b.p_value);
-    let by_effect = |a: &&Row, b: &&Row| size(b).total_cmp(&size(a));
+    // Effects that could not be measured (NaN, or the logarithm of a zero
+    // ratio) last.
+    let by_effect = |a: &&Row, b: &&Row| crate::larger_magnitude_first(size(a), size(b));
     // With a limit on their number, the features kept are chosen before
     // they are put in order: names say nothing about which matter.
     if let Some(limit) = options.max_features.filter(|&n| n < rows.len()) {
@@ -907,6 +909,40 @@ mod tests {
 
     fn texts_of(figure: &Figure) -> Vec<String> {
         texts(figure).into_iter().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn effects_that_could_not_be_measured_sort_last() {
+        // NaN and infinite sizes sorted before every finite one, and so
+        // were kept first when the number of features was limited.
+        let mut data = data();
+        data.is_ratio = true;
+        data.rows = vec![
+            row("Zero", 1.0, 0.0, 0.0, 0.0, 0.3),
+            row("Double", 2.0, 1.0, 2.0, 0.5, 0.2),
+            row("Unknown", 0.0, 0.0, f64::NAN, 0.0, 0.5),
+            row("Quarter", 1.0, 4.0, 0.25, 0.1, 0.1),
+            row("Same", 1.1, 1.0, 1.1, 0.1, 0.6),
+        ];
+        let items = |max_features| -> Vec<String> {
+            plot(
+                &data,
+                &Options {
+                    sort_by: SortBy::EffectSizes,
+                    max_features,
+                    ..Options::default()
+                },
+            )
+            .regions
+            .iter()
+            .map(|r| r.item.clone())
+            .collect()
+        };
+        assert_eq!(
+            items(None),
+            ["Quarter", "Double", "Same", "Zero", "Unknown"]
+        );
+        assert_eq!(items(Some(2)), ["Quarter", "Double"]);
     }
 
     #[test]

@@ -792,6 +792,31 @@ mod tests {
     }
 
     #[test]
+    fn empty_cells_and_blank_lines_name_nothing() {
+        // An empty cell on the second level and a blank line at the end
+        // (read as an empty name on the first) made "" a name used on two
+        // levels, and the top-level Unclassified became
+        // "Unclassified  (Phylum)".
+        let spf = "Phylum\tClass\tS1\tS2\n\
+            Unclassified\tUnclassified\t1\t1\n\
+            Firmicutes\t\t2\t2\n\
+            Firmicutes\tBacilli\t3\t3\n\n";
+        let t = ProfileTree::read(spf).unwrap();
+        let p = t
+            .sample_profile("S1", "S2", None, "Phylum", Unclassified::Retain)
+            .unwrap();
+        assert_eq!(names(&p.profile), ["Unclassified", "Firmicutes"]);
+        let p = t
+            .sample_profile("S1", "S2", None, "Class", Unclassified::Retain)
+            .unwrap();
+        assert!(
+            names(&p.profile).contains(&"Unclassified"),
+            "{:?}",
+            names(&p.profile)
+        );
+    }
+
+    #[test]
     fn rejects_bad_levels_and_samples() {
         let t = tree();
         assert!(t

@@ -293,8 +293,10 @@ pub fn list() -> Vec<ToolInfo> {
                           on, as the Metadata table does. Give either 'samples' (names, from \
                           get_samples) or 'where' (a metadata field, a relation and a value: \
                           for example {\"field\": \"Company\", \"relation\": \"=\", \
-                          \"value\": \"QS\"} for every sample of the QS company), or 'all': \
-                          true. 'active' false switches them off (the default), true on. \
+                          \"value\": \"QS\"} for every sample of the QS company; a field \
+                          of numbers is compared as numbers, and a sample with no value \
+                          (NA) matches no comparison), or 'all': true. 'active' false switches \
+                          them off (the default), true on. \
                           Answers once the analyses have run again, with how many samples \
                           are switched on.",
             input_schema: json!({
@@ -572,14 +574,19 @@ pub fn settled_summary(app: &StampApp) -> String {
 pub const ANCOM_PENDING: &str = "ANCOM is running: ask again for its table.";
 
 fn get_results(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
-    let rows = optional_count(args, "rows")?.unwrap_or(describe::DEFAULT_RESULT_ROWS);
+    let rows_given = optional_count(args, "rows")?;
+    let rows = rows_given.unwrap_or(describe::DEFAULT_RESULT_ROWS);
     let feature = optional_str(args, "feature")?;
     match optional_str(args, "table")?.unwrap_or("features") {
         "features" => {}
         "community" => {
             // One row per test: there is no feature to pick and few rows.
-            for key in ["feature", "rows"] {
-                if args.contains_key(key) {
+            // (A key given as null is left out, as everywhere.)
+            for (key, given) in [
+                ("feature", feature.is_some()),
+                ("rows", rows_given.is_some()),
+            ] {
+                if given {
                     return Err(format!(
                         "The community table has one row per test and is returned whole: \
                          '{key}' applies to the features and ancom tables."
@@ -973,17 +980,21 @@ fn switch_samples(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outco
     };
     let all_samples: Vec<String> = metadata.samples().to_vec();
     let fields: Vec<String> = metadata.fields().to_vec();
-    let given = [
-        args.contains_key("samples"),
-        args.contains_key("where"),
-        matches!(args.get("all"), Some(Value::Bool(true))),
-    ];
+    // As everywhere else, null is the same as leaving a key out.
+    let samples = args.get("samples").filter(|v| !v.is_null());
+    let rule = args.get("where").filter(|v| !v.is_null());
+    let all = match args.get("all") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err("'all' must be true or false.".to_string()),
+    };
+    let given = [samples.is_some(), rule.is_some(), all];
     if given.iter().filter(|g| **g).count() != 1 {
         return Err("Give exactly one of 'samples', 'where' or 'all'.".to_string());
     }
-    let chosen: Vec<String> = if given[2] {
+    let chosen: Vec<String> = if all {
         all_samples.clone()
-    } else if let Some(samples) = args.get("samples") {
+    } else if let Some(samples) = samples {
         let Some(samples) = samples.as_array() else {
             return Err("'samples' must be a list of sample names.".to_string());
         };
@@ -996,28 +1007,51 @@ fn switch_samples(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outco
         }
         chosen
     } else {
-        let Some(Value::Object(rule)) = args.get("where") else {
+        let Some(Value::Object(rule)) = rule else {
             return Err("'where' must be an object with field, relation and value.".to_string());
         };
-        let field = rule
-            .get("field")
-            .and_then(Value::as_str)
-            .ok_or("'where' needs a 'field'.")?;
+        const RULE_KEYS: [&str; 3] = ["field", "relation", "value"];
+        let unknown: Vec<&str> = rule
+            .keys()
+            .map(String::as_str)
+            .filter(|key| !RULE_KEYS.contains(key))
+            .collect();
+        if !unknown.is_empty() {
+            return Err(format!(
+                "'where' does not take {}: give only 'field', 'relation' (=, < or >) and \
+                 'value'.",
+                unknown
+                    .iter()
+                    .map(|key| format!("'{key}'"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        let field = optional_str(rule, "field")?.ok_or("'where' needs a 'field'.")?;
         let field = choose_string("metadata field", field, &fields)?;
         let value = match rule.get("value") {
             Some(Value::String(s)) => s.clone(),
             Some(Value::Number(n)) => n.to_string(),
-            _ => return Err("'where' needs a 'value'.".to_string()),
+            None | Some(Value::Null) => return Err("'where' needs a 'value'.".to_string()),
+            Some(_) => return Err("The 'value' of 'where' must be a string or a number.".into()),
         };
-        let relation = match rule.get("relation").and_then(Value::as_str).unwrap_or("=") {
+        let relation = match optional_str(rule, "relation")?.unwrap_or("=") {
             "=" | "==" => crate::session::Relation::Equal,
             "<" => crate::session::Relation::Less,
             ">" => crate::session::Relation::Greater,
             other => return Err(format!("Unknown relation '{other}': use =, < or >.")),
         };
+        let numeric = metadata.is_numeric(&field);
+        let is_number = stamp_core::metadata::number(&value).is_some();
+        if numeric && !is_number && relation != crate::session::Relation::Equal {
+            return Err(format!(
+                "{field} holds numbers: compare it with a number, not '{value}'. Samples \
+                 with no value for {field} match no comparison."
+            ));
+        }
         // "=" takes the value as the metadata spells it, if it only differs
-        // in case or punctuation.
-        let value = if relation == crate::session::Relation::Equal {
+        // in case or punctuation (a number is compared as a number).
+        let value = if relation == crate::session::Relation::Equal && !(numeric && is_number) {
             let values: Vec<String> = metadata
                 .unique_values(&field)
                 .into_iter()

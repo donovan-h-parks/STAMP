@@ -333,6 +333,10 @@ mod tests {
         assert_eq!(kept(&gt), ["S2", "S3"]);
         let le = SampleSelection::parse(&strings(&["Age<=3"]), &[]).unwrap();
         assert_eq!(kept(&le), ["S1", "S5"]);
+        // "NA" is missing, not text that sorts after the numbers.
+        let gt = SampleSelection::parse(&strings(&["Age>0"]), &[]).unwrap();
+        assert_eq!(kept(&gt), ["S1", "S2", "S3", "S5"]);
+        assert!(metadata().is_numeric("Age"));
     }
 
     #[test]

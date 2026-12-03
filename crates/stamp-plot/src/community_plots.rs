@@ -460,7 +460,7 @@ pub use stamp_core::stats::community::permanova_r2;
 /// also gives R squared, the size of the difference its p-value is about.
 pub fn groups_test_line(test: &GroupsTest) -> String {
     let line = groups_test_summary(test);
-    if test.result.statistic.is_nan() {
+    if test.result.statistic.is_nan() || test.result.refused.is_some() {
         line
     } else {
         format!("{line} ({} permutations)", test.result.permutations)
@@ -471,7 +471,10 @@ pub fn groups_test_line(test: &GroupsTest) -> String {
 /// number is shown beside it (the Statistics panel).
 pub fn groups_test_summary(test: &GroupsTest) -> String {
     let (name, result) = (test.test.name(), &test.result);
-    if result.statistic.is_nan() {
+    if let Some(refusal) = result.refused {
+        // The data are not suitable for the test (it says why).
+        refusal.to_string()
+    } else if result.statistic.is_nan() {
         format!("{name}: needs at least two groups, and more samples than groups")
     } else {
         let size = test
@@ -499,6 +502,7 @@ pub fn pairwise_permanova(results: &CommunityResults) -> Vec<Pairwise> {
             statistic: p.result.statistic,
             p_value: p.result.p_value,
             p_value_corrected: p.p_value_corrected,
+            refused: p.result.refused.is_some(),
         })
         .collect()
 }
@@ -532,20 +536,24 @@ pub fn community_test_lines(results: &CommunityResults) -> Vec<String> {
             )
         });
     }
-    if let Some(model) = &results.model {
-        for term in &model.terms {
-            let label = stamp_core::stats::community_analysis::marginal_label(term);
-            lines.push(if term.statistic.is_nan() {
-                format!("PERMANOVA of {label}: adds nothing to the other variables")
-            } else {
-                format!(
-                    "PERMANOVA of {label}: pseudo-F = {}, R\u{b2} = {}, {}",
-                    format_fixed(term.statistic, 3),
-                    format_fixed(term.r2, 3),
-                    p_is(term.p_value)
-                )
-            });
+    match &results.model {
+        Some(Err(refusal)) => lines.push(refusal.clone()),
+        Some(Ok(model)) => {
+            for term in &model.terms {
+                let label = stamp_core::stats::community_analysis::marginal_label(term);
+                lines.push(if term.statistic.is_nan() {
+                    format!("PERMANOVA of {label}: adds nothing to the other variables")
+                } else {
+                    format!(
+                        "PERMANOVA of {label}: pseudo-F = {}, R\u{b2} = {}, {}",
+                        format_fixed(term.statistic, 3),
+                        format_fixed(term.r2, 3),
+                        p_is(term.p_value)
+                    )
+                });
+            }
         }
+        None => {}
     }
     lines
 }
@@ -595,11 +603,16 @@ pub struct Layout {
 pub struct Pairwise {
     pub first: String,
     pub second: String,
-    /// The pseudo-F ratio; `NaN` if the two groups have too few samples.
+    /// The pseudo-F ratio; `NaN` if the two groups have too few samples,
+    /// or the test was refused.
     pub statistic: f64,
     pub p_value: f64,
     /// Corrected for the number of pairs by Holm's method.
     pub p_value_corrected: f64,
+    /// Whether the test was refused because the samples of the two groups
+    /// do not vary within them (see
+    /// [`stamp_core::stats::community::PERMANOVA_NO_RESIDUAL`]).
+    pub refused: bool,
 }
 
 /// Pairs of groups beyond which a plot counts those that differ instead of
@@ -609,7 +622,12 @@ const LISTED_PAIRS: usize = 6;
 impl Pairwise {
     /// "A vs B: pseudo-F = 3.21, p = 0.012".
     pub fn line(&self) -> String {
-        if self.statistic.is_nan() {
+        if self.refused {
+            format!(
+                "{} vs {}: cannot be run, the samples do not vary within the groups",
+                self.first, self.second
+            )
+        } else if self.statistic.is_nan() {
             format!("{} vs {}: too few samples", self.first, self.second)
         } else {
             format!(
@@ -869,7 +887,7 @@ fn constrained_result(
     community: &Community,
     distance: Distance,
     ordination: &ConstrainedOrdination,
-    tests: Option<&ConstrainedTests>,
+    tests: Option<&Result<ConstrainedTests, String>>,
     notes: &[String],
 ) -> Layout {
     let explained_of = match ordination.method {
@@ -902,11 +920,13 @@ fn constrained_result(
         joined_names(&ordination.variables),
         ordination.explained * 100.0
     ));
-    let test_lines = tests.map(|tests| {
-        std::iter::once(&tests.overall)
+    // Tests refused for the data say why, in their place.
+    let test_lines = tests.map(|tests| match tests {
+        Ok(tests) => std::iter::once(&tests.overall)
             .chain(&tests.variables)
             .map(|t| constrained_test_line(t, explained_of))
-            .collect()
+            .collect(),
+        Err(refusal) => vec![refusal.clone()],
     });
     let axis_names = &ordination.axis_names;
     let correlations = |values: &[f64]| -> String {
@@ -967,6 +987,17 @@ pub fn draw_constrained(
     let mut notes = layout.notes.clone();
     if let Some(tests) = &layout.tests {
         notes.extend(tests.iter().cloned());
+    }
+    if layout.variance_fractions.len().min(layout.axis_names.len()) < 2 {
+        // No plot of a single direction (variables that fit two groups of
+        // identical samples exactly), but what its tests say, a refusal
+        // included.
+        let mut lines =
+            vec!["Degenerate plot: the samples vary along a single direction.".to_string()];
+        for test in layout.tests.iter().flatten() {
+            lines.extend(crate::text::wrap(test, 8.0, 5.5 * 72.0));
+        }
+        return Figure::message(&lines.join("\n"));
     }
     ordination_plot::plot_ordination(
         &data,
@@ -1572,6 +1603,139 @@ mod tests {
         .unwrap()
     }
 
+    /// Samples that do not vary within their groups: PERMANOVA and
+    /// PERMDISP say why they were not run where their results would be,
+    /// ANOSIM is run; db-RDA and CCA of the groups are drawn, and say why
+    /// they are not tested.
+    #[test]
+    fn tests_refused_for_the_data_say_why() {
+        let spf = "Phylum\tGenus\tA1\tA2\tA3\tB1\tB2\tB3\n\
+            P1\ta\t50\t50\t50\t5\t5\t5\n\
+            P1\tb\t30\t30\t30\t10\t10\t10\n\
+            P2\tc\t15\t15\t15\t60\t60\t60\n";
+        let tree = ProfileTree::read(spf).unwrap();
+        let samples: Vec<String> = ["A1", "A2", "A3", "B1", "B2", "B3"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let community = Community::from_tree(
+            &tree,
+            &samples,
+            "Genus",
+            Unclassified::ProportionsOnly,
+            vec![0, 0, 0, 1, 1, 1],
+            vec!["A".into(), "B".into()],
+            Normalisation::Proportions,
+            &mut rng_from_seed(1),
+        )
+        .unwrap();
+        let lines = community_test_lines(&results(&community, 99, 3));
+        assert_eq!(
+            lines[0],
+            stamp_core::stats::community::PERMANOVA_NO_RESIDUAL
+        );
+        assert!(
+            lines[1].starts_with("ANOSIM: R = 1.000, p = "),
+            "{}",
+            lines[1]
+        );
+        assert_eq!(
+            lines[2],
+            stamp_core::stats::community::PERMDISP_NO_VARIATION
+        );
+        let groups = [Variable {
+            name: "Group".to_string(),
+            values: constrained::Values::Categories(
+                ["A", "A", "A", "B", "B", "B"].map(String::from).to_vec(),
+            ),
+        }];
+        for (method, refusal) in [
+            (
+                ConstrainedMethod::DbRda,
+                "The db-RDA cannot be tested: Group accounts for all the variation among the \
+                 samples, so there is no residual variation to test it against.",
+            ),
+            (
+                ConstrainedMethod::Cca,
+                "The CCA cannot be tested: Group accounts for all the inertia (the variation \
+                 in composition) among the samples, so there is no residual variation to test \
+                 it against.",
+            ),
+        ] {
+            let layout = constrained_layout(
+                &community,
+                Distance::BrayCurtis,
+                method,
+                &groups,
+                Some((99, &mut rng_from_seed(1))),
+            )
+            .unwrap();
+            assert_eq!(layout.tests, Some(vec![refusal.to_string()]));
+            let figure = draw_constrained(&community, &layout, &Default::default());
+            // Two groups of identical samples vary along a single
+            // direction, which is no plot; the refusal is shown instead,
+            // wrapped to the figure.
+            let shown = texts(&figure);
+            assert!(shown[0].starts_with("Degenerate plot"), "{shown:?}");
+            assert_eq!(shown[1..].join(" "), refusal);
+        }
+        // Three groups of identical samples: a plot of two directions, the
+        // refusal above it, wrapped to its width.
+        let spf = "Phylum\tGenus\tA1\tA2\tB1\tB2\tC1\tC2\n\
+            P1\ta\t50\t50\t5\t5\t20\t20\n\
+            P1\tb\t30\t30\t10\t10\t40\t40\n\
+            P2\tc\t15\t15\t60\t60\t10\t10\n";
+        let tree = ProfileTree::read(spf).unwrap();
+        let samples: Vec<String> = ["A1", "A2", "B1", "B2", "C1", "C2"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let community = Community::from_tree(
+            &tree,
+            &samples,
+            "Genus",
+            Unclassified::ProportionsOnly,
+            vec![0, 0, 1, 1, 2, 2],
+            vec!["A".into(), "B".into(), "C".into()],
+            Normalisation::Proportions,
+            &mut rng_from_seed(1),
+        )
+        .unwrap();
+        let groups = [Variable {
+            name: "Group".to_string(),
+            values: constrained::Values::Categories(
+                ["A", "A", "B", "B", "C", "C"].map(String::from).to_vec(),
+            ),
+        }];
+        let layout = constrained_layout(
+            &community,
+            Distance::BrayCurtis,
+            ConstrainedMethod::DbRda,
+            &groups,
+            Some((99, &mut rng_from_seed(1))),
+        )
+        .unwrap();
+        let refusal = layout.tests.as_ref().unwrap()[0].clone();
+        assert!(
+            refusal.starts_with("The db-RDA cannot be tested"),
+            "{refusal}"
+        );
+        let options = ordination_plot::Options {
+            width: 5.0,
+            ..Default::default()
+        };
+        let shown = texts(&draw_constrained(&community, &layout, &options));
+        assert!(
+            shown.len() > 3 && !shown[0].starts_with("Degenerate"),
+            "{shown:?}"
+        );
+        let at = shown
+            .iter()
+            .position(|t| refusal.starts_with(t.as_str()))
+            .unwrap_or_else(|| panic!("{shown:?}"));
+        assert!(shown[at] != refusal && shown[at..].join(" ").starts_with(&refusal));
+    }
+
     fn texts(figure: &Figure) -> Vec<String> {
         figure
             .shapes
@@ -1784,6 +1948,7 @@ mod tests {
                 statistic: 2.0,
                 p_value: 0.01,
                 p_value_corrected: if i < 3 { 0.02 } else { 0.5 },
+                refused: false,
             })
             .collect();
         assert_eq!(

@@ -913,20 +913,32 @@ PERMANOVA
    only whether there is one. An R² of 0.27 means that the grouping
    accounts for 27% of the variation and the other 73% is among samples of
    the same group. With many samples a small R² can be highly significant.
+   If the samples do not vary at all within their groups (each group a set
+   of identical samples), the pseudo-F has nothing below the line and there
+   is nothing to compare the groups with: STAMP does not run the test and
+   says why where its result would be ("PERMANOVA cannot be run: the
+   samples do not vary within groups, ..."). vegan's ``adonis2`` divides by
+   rounding error there instead, giving a pseudo-F of 10\ :sup:`32` or so of
+   either sign.
 
 ANOSIM
    Analysis of similarities: compares the ranks of distances between and
    within groups. Its statistic *R* runs from about 0 (groups no more
    different than samples within them) to 1 (every sample closer to all of
-   its own group than to any other).
+   its own group than to any other). Being about ranks, it has a result
+   for samples that do not vary within their groups, where PERMANOVA and
+   PERMDISP cannot be run, and is run as usual.
 
 PERMDISP
    Tests whether the groups differ in their **spread** (how variable the
    samples within each group are), not in their position: an analysis of
    variance of the distances of the samples to the centroid of their group
    (Anderson 2006), as vegan's ``betadisper`` computes them. Its p-value
-   comes from shuffling the samples between the groups. With groups of two
-   samples there is nothing to compare, and it gives no result.
+   comes from shuffling the samples between the groups. When the samples of
+   every group are all equally far from its centroid (groups of two
+   samples, or of identical samples) the distances do not vary within the
+   groups and there is nothing to compare: STAMP does not run the test and
+   says why.
 
 Pairwise tests
    With three or more groups, the tests above say only that *some* groups
@@ -960,7 +972,25 @@ Multi-factor PERMANOVA
    of the environments) is tested on the columns it still adds. The
    PERMANOVA, ANOSIM and PERMDISP of the groups alone are still reported,
    unadjusted. In a correlation analysis the numeric field takes the place
-   of the groups.
+   of the groups. When the fields account for all the variation (the
+   samples of each group identical once pH is taken into account, say),
+   nothing is left below the line of the pseudo-F and nothing to test the
+   fields against: STAMP does not run the test and says why ("PERMANOVA
+   cannot be run: the samples do not vary within groups once pH is taken
+   into account, ..."), where vegan's ``adonis2`` gives a pseudo-F of
+   rounding error, of either sign. A shuffle of the samples that the
+   fields happen to fit exactly counts as more extreme than the data.
+   When the fields leave little variation (a pseudo-F of 10\ :sup:`5`, say),
+   shuffles that only move samples within what the fields tell apart give
+   the observed pseudo-F again but for rounding, which grows with it; STAMP
+   counts a shuffled pseudo-F within a billionth of the observed one (or
+   within 1.5 × 10\ :sup:`-8`, if that is more) as reaching it, where
+   ``adonis2``'s fixed tolerance of 1.5 × 10\ :sup:`-8` counts some such
+   shuffles and not others.
+   A field whose partner accounts for none of the variation on its own (a
+   soil type whose samples are, on average, like the others) is tested on
+   the column it adds; vegan then gives it the degrees of freedom and
+   statistic of the whole model.
 
 .. _paired-community-tests:
 
@@ -1075,7 +1105,13 @@ Tests
    vegan 2.7, and the tests use the same seed as the other permutation
    tests. A variable partly nested in another is tested on the columns it
    still adds; one that adds nothing to the others (a combination of them)
-   is said to.
+   is said to. A model that accounts for all the variation leaves nothing
+   to test it against: the ordination is drawn (its variables explain
+   100%), but in place of the tests the plot says why they cannot be run
+   (vegan's ``anova`` declines too: "No residual component"). Ties between
+   shuffled and observed statistics, and a variable whose partner explains
+   nothing, are treated as in the :ref:`multi-factor PERMANOVA
+   <multi-factor-permanova>`.
 
 .. tip::
 

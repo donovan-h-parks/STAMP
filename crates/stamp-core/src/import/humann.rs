@@ -160,10 +160,15 @@ fn read_table(file: &NamedText<'_>, kind: TableKind) -> Result<Table> {
             }
         )));
     }
-    let samples: Vec<String> = header
-        .split('\t')
-        .skip(1)
-        .map(|c| sample_of_column(c.trim(), file.name))
+    // Empty columns at the end of the header (a trailing tab) and of the
+    // rows, beyond their values, are left out.
+    let mut columns: Vec<&str> = header.split('\t').skip(1).map(str::trim).collect();
+    while columns.last().is_some_and(|c| c.is_empty()) {
+        columns.pop();
+    }
+    let samples: Vec<String> = columns
+        .iter()
+        .map(|c| sample_of_column(c, file.name))
         .collect();
     let mut clades = Vec::new();
     for (number, line) in lines.iter().enumerate().skip(header_at + 1) {
@@ -172,7 +177,10 @@ fn read_table(file: &NamedText<'_>, kind: TableKind) -> Result<Table> {
         }
         let bad =
             |what: &str| StampError::new(format!("Line {} of {}: {what}.", number + 1, file.name));
-        let cells: Vec<&str> = line.split('\t').collect();
+        let mut cells: Vec<&str> = line.split('\t').collect();
+        while cells.len() > samples.len() + 1 && cells.last().is_some_and(|c| c.trim().is_empty()) {
+            cells.pop();
+        }
         if cells.len() != samples.len() + 1 {
             return Err(bad("the number of columns differs from the header's"));
         }
@@ -332,9 +340,25 @@ mod tests {
         let trailing = coverage.replacen('\n', "\t\n", 1);
         assert!(trailing.lines().next().unwrap().ends_with('\t'));
         assert_eq!(table_kind(&trailing), Some(TableKind::PathCoverage));
-        assert!(spf(TableKind::PathCoverage, &[("c", &coverage)])
-            .unwrap()
-            .starts_with("Pathway\tgut\n"));
+        let expected = spf(TableKind::PathCoverage, &[("c", &coverage)]).unwrap();
+        assert!(expected.starts_with("Pathway\tgut\n"));
+        // and loads as the table without it: the header alone ending in a
+        // tab, or every line.
+        assert_eq!(
+            spf(TableKind::PathCoverage, &[("c", &trailing)]).unwrap(),
+            expected
+        );
+        let every_line = coverage.replace('\n', "\t\n");
+        assert_eq!(
+            spf(TableKind::PathCoverage, &[("c", &every_line)]).unwrap(),
+            expected
+        );
+        // An extra value that is not empty is still an error.
+        let extra = trailing.replacen("4.7291449", "4.7291449\t3", 1);
+        assert!(spf(TableKind::PathCoverage, &[("c", &extra)])
+            .unwrap_err()
+            .0
+            .contains("Line 2 of c: the number of columns"));
 
         // Strata alone (humann_split_stratified_table).
         let stratified: String = PATHWAYS

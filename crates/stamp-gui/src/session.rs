@@ -1160,14 +1160,18 @@ impl Session {
     }
 
     /// Samples whose value of a metadata field stands in `relation` to
-    /// `value`. Numbers are compared as numbers when the whole field is
-    /// numeric, and as text otherwise.
+    /// `value`. In a numeric field ([`Metadata::is_numeric`]: numbers,
+    /// some of them perhaps missing) a number is compared as a number, and
+    /// a sample with a missing value never matches; `= NA` (a missing
+    /// value as `value`) picks out the samples with that marker. Values of
+    /// other fields are compared as text.
     pub fn samples_matching(&self, field: &str, relation: Relation, value: &str) -> Vec<String> {
+        use stamp_core::metadata::number;
         let Some(metadata) = &self.metadata else {
             return Vec::new();
         };
-        let number = |text: &str| text.trim().parse::<f64>().ok();
         let numeric = metadata.is_numeric(field);
+        let limit = number(value);
         metadata
             .samples()
             .iter()
@@ -1175,9 +1179,13 @@ impl Session {
                 let Some(own) = metadata.value(sample, field) else {
                     return false;
                 };
-                let ordering = match (numeric, number(own), number(value)) {
-                    (true, Some(a), Some(b)) => a.partial_cmp(&b),
-                    _ => Some(own.cmp(value)),
+                let ordering = match (numeric, limit) {
+                    (true, Some(b)) => number(own).and_then(|a| a.partial_cmp(&b)),
+                    // Only the very marker chosen is equal to a missing value.
+                    (true, None) => {
+                        (own.trim() == value.trim()).then_some(std::cmp::Ordering::Equal)
+                    }
+                    (false, _) => Some(own.cmp(value)),
                 };
                 ordering == Some(relation.ordering())
             })
@@ -2406,6 +2414,37 @@ mod tests {
         session.run_to_completion(Mode::TwoGroups);
         let (profile, _) = session.groups.output.as_ref().unwrap();
         assert_eq!(profile.samples_in_group1().len(), 3);
+    }
+
+    /// A numeric field with missing values is still compared as numbers
+    /// ("100" is more than "30"), and a sample with a missing value matches
+    /// no comparison; "= NA" picks out the samples marked "NA".
+    #[test]
+    fn numbers_with_missing_values_are_compared_as_numbers() {
+        let mut session = Session::default();
+        session.load_profile("test.spf", SPF).unwrap();
+        let meta = "Id\tAge\nA1\t100\nA2\t30\nA3\t5\nB1\tNA\nB2\t\nB3\t40\n\
+            C1\t30.0\nC2\tn/a\nC3\t7\n";
+        session.load_metadata("ages.tsv", meta).unwrap();
+        assert_eq!(
+            session.samples_matching("Age", Relation::Greater, "30"),
+            ["A1", "B3"]
+        );
+        assert_eq!(
+            session.samples_matching("Age", Relation::Less, "30"),
+            ["A3", "C3"]
+        );
+        assert_eq!(
+            session.samples_matching("Age", Relation::Equal, "30"),
+            ["A2", "C1"]
+        );
+        assert_eq!(
+            session.samples_matching("Age", Relation::Equal, "NA"),
+            ["B1"]
+        );
+        assert!(session
+            .samples_matching("Age", Relation::Greater, "NA")
+            .is_empty());
     }
 
     #[test]

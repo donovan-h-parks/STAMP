@@ -190,7 +190,7 @@ impl ProfileTree {
             let mut node = 0;
             for (level, category) in cells[..num_levels].iter().enumerate() {
                 let name = if is_unclassified(category) {
-                    if ambiguous.contains(last_classified) {
+                    if !last_classified.is_empty() && ambiguous.contains(last_classified) {
                         format!(
                             "Unclassified {last_classified} ({})",
                             hierarchy_headings[last_level]
@@ -324,14 +324,15 @@ fn check_hierarchy(lines: &[&str], num_levels: usize) -> Result<()> {
     Ok(())
 }
 
-/// Classified names that appear on more than one hierarchical level.
+/// Classified names that appear on more than one hierarchical level. Empty
+/// cells (and blank lines) name nothing.
 fn names_on_several_levels<'a>(lines: &[&'a str], num_levels: usize) -> HashSet<&'a str> {
     let mut level_of: HashMap<&str, usize> = HashMap::new();
     let mut several = HashSet::new();
     for &line in lines.iter().skip(1) {
         let cells = text::cells(line);
         for (level, &name) in cells[..num_levels.min(cells.len())].iter().enumerate() {
-            if is_unclassified(name) {
+            if name.is_empty() || is_unclassified(name) {
                 continue;
             }
             if *level_of.entry(name).or_insert(level) != level {

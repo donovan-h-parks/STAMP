@@ -773,7 +773,15 @@ fn adjusted_group_outcome(
             lower_ci,
             upper_ci,
             effect_size,
-            note: if note.is_empty() { fit.note } else { note },
+            // The p-value's own note, else what the fit of the proportions
+            // says about the design; not that the proportions leave no
+            // residual variance (a feature absent from every sample), when
+            // the p-value is from the centred log-ratios or the ranks.
+            note: if note.is_empty() {
+                fit.design_note()
+            } else {
+                note
+            },
         }
     };
     if (zero1 || zero2) && outcome.note.is_empty() {
@@ -1076,9 +1084,15 @@ fn adjusted_multi_group(
             (rank.p_value, rank.note)
         }
     };
+    // As for two groups: a note of the p-value's own fit, else only what
+    // the fit of the proportions says about the design.
     (
         p_value,
-        if note.is_empty() { fit.note } else { note },
+        if note.is_empty() {
+            fit.design_note()
+        } else {
+            note
+        },
         fit.partial_r2,
     )
 }
@@ -2253,7 +2267,11 @@ mod tests {
         B4\tB\t44\tN\tR\nB5\tB\t36\tS\tR\nB6\tB\t\tN\tP\n";
 
     fn adjusted_group_profile(fields: &[&str]) -> GroupProfile {
-        let tree = ProfileTree::read(ADJ_SPF).unwrap();
+        adjusted_group_profile_of(ADJ_SPF, fields)
+    }
+
+    fn adjusted_group_profile_of(spf: &str, fields: &[&str]) -> GroupProfile {
+        let tree = ProfileTree::read(spf).unwrap();
         let (meta, _) = Metadata::read(ADJ_META, &tree).unwrap();
         let fields: Vec<String> = fields.iter().map(|f| f.to_string()).collect();
         let (meta, left_out) = meta.leave_out_missing(&fields);
@@ -2467,5 +2485,104 @@ mod tests {
         let spearman = correlate(CorrelationMethod::Spearman);
         assert_eq!(spearman.adjustment, None);
         assert!(spearman.rows.iter().all(|r| r.note == CANNOT_ADJUST));
+    }
+
+    #[test]
+    fn a_note_on_the_proportions_is_not_given_to_other_p_values() {
+        // A feature absent from every sample leaves the linear model of
+        // its proportions no residual variance. The p-value of the centred
+        // log-ratio, or of a rank test, comes from other values, which do
+        // vary; it was given the proportions' note, "no variance is left
+        // once the covariates are taken into account", beside p = 0.076.
+        let spf = format!("{ADJ_SPF}absent\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\n");
+        let profile = adjusted_group_profile_of(&spf, &["Age", "Site"]);
+        let samples = profile.profile.sample_names.len();
+        let design = Design::two_groups(&profile.covariates, profile.size1(), samples);
+        let index = profile
+            .profile
+            .features()
+            .iter()
+            .position(|f| f.name == "absent")
+            .unwrap();
+        let raw = design.linear_model(&vec![0.0; samples]);
+        assert!(!raw.note.is_empty());
+        assert_eq!(raw.design_note(), "");
+        let clr = clr_values(&profile.profile);
+        let row = |test, transform| {
+            group_run(&profile, group_analysis(test, transform))
+                .rows
+                .into_iter()
+                .find(|r| r.feature == "absent")
+                .unwrap()
+        };
+        // On the proportions the note belongs to the p-value.
+        let plain = row(GroupTest::TTest, Transform::None);
+        assert_eq!((plain.p_value, plain.note.as_str()), (1.0, raw.note));
+        // On the centred log-ratios: the same p-value as before, no note.
+        let clr_row = row(GroupTest::TTest, Transform::CentredLogRatio);
+        let clr_fit = design.linear_model(&clr[index]);
+        assert_eq!(clr_fit.note, "");
+        assert_eq!(clr_row.p_value, clr_fit.p_values().1);
+        assert!(clr_row.p_value < 1.0);
+        assert_eq!(clr_row.note, "");
+        assert_eq!(clr_row.effect_size, plain.effect_size);
+        // Rank tests: their own note, or none.
+        let rank_row = row(GroupTest::MannWhitney, Transform::CentredLogRatio);
+        let rank_fit = design.rank_test(&clr[index]);
+        assert_eq!(rank_row.p_value, rank_fit.p_values().1);
+        assert_eq!(rank_row.note, rank_fit.note);
+        assert_ne!(rank_row.note, raw.note);
+        let rank_row = row(GroupTest::MannWhitney, Transform::None);
+        assert_ne!(rank_row.note, raw.note);
+
+        // Several groups.
+        let tree = ProfileTree::read(&spf).unwrap();
+        let (meta, _) = Metadata::read(ADJ_META, &tree).unwrap();
+        let fields = vec!["Site".to_string()];
+        let groups = meta.groups("Trio").unwrap();
+        let mut profile = tree
+            .multi_group_profile(&groups, None, None, "Feature", Unclassified::Retain)
+            .unwrap();
+        profile.covariates =
+            Covariates::from_metadata(&meta, &fields, &profile.profile.sample_names).unwrap();
+        let design = Design::groups(&profile.covariates, profile.group_sizes());
+        let index = profile
+            .profile
+            .features()
+            .iter()
+            .position(|f| f.name == "absent")
+            .unwrap();
+        let samples = profile.profile.sample_names.len();
+        let raw = design.linear_model(&vec![0.0; samples]);
+        assert!(!raw.note.is_empty());
+        let clr = clr_values(&profile.profile);
+        let row = |test, transform| {
+            run_multi_group_analysis(
+                &profile,
+                MultiGroupAnalysis {
+                    test,
+                    effect_size: MultiGroupEffectSize::EtaSquared,
+                    correction: Correction::None,
+                    transform,
+                },
+                &mut rng_from_seed(1),
+                &mut |_, _| true,
+            )
+            .unwrap()
+            .rows
+            .into_iter()
+            .find(|r| r.feature == "absent")
+            .unwrap()
+        };
+        assert_eq!(row(MultiGroupTest::Anova, Transform::None).note, raw.note);
+        let clr_row = row(MultiGroupTest::Anova, Transform::CentredLogRatio);
+        let clr_fit = design.linear_model(&clr[index]);
+        assert_eq!(clr_row.p_value, clr_fit.p_value);
+        assert_eq!(clr_row.note, clr_fit.note);
+        assert_ne!(clr_row.note, raw.note);
+        for transform in [Transform::None, Transform::CentredLogRatio] {
+            let rank_row = row(MultiGroupTest::KruskalWallis, transform);
+            assert_ne!(rank_row.note, raw.note, "{transform:?}");
+        }
     }
 }

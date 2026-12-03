@@ -18,7 +18,22 @@ pub struct PermutationTest {
     /// asked for or the statistic is undefined.
     pub p_value: f64,
     pub permutations: usize,
+    /// Why the test was not run, if the data are not suitable for it (the
+    /// statistic and p-value are then `NaN`): a message to show where the
+    /// result would be.
+    pub refused: Option<&'static str>,
 }
+
+/// PERMANOVA of samples that do not vary within their groups: the pseudo-F
+/// ratio would have nothing below the line.
+pub const PERMANOVA_NO_RESIDUAL: &str = "PERMANOVA cannot be run: the samples do not vary within \
+     groups, so there is no residual variation to compare the groups with.";
+
+/// PERMDISP of samples all as far from the centre of their group as the
+/// others of the group: the F ratio would have nothing below the line.
+pub const PERMDISP_NO_VARIATION: &str = "PERMDISP cannot be run: within every group the samples \
+     are all equally far from the group's centre (as with identical samples, or groups of two), \
+     so there is no variation within groups to compare the groups' dispersions with.";
 
 /// Tests of whether groups of samples differ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -150,6 +165,7 @@ impl CommunityTest {
             statistic: f64::NAN,
             p_value: f64::NAN,
             permutations,
+            refused: None,
         };
         if groups.len() != n || group_count < 2 || n <= group_count {
             return PermutationRun::finished(undefined);
@@ -182,7 +198,9 @@ impl CommunityTest {
                     let between = total - within;
                     // No distance at all within the groups: the ratio is
                     // infinite if the groups differ and undefined if not
-                    // (rounding would make it +-1e32).
+                    // (rounding would make it +-1e32). The samples as they
+                    // are grouped are then refused; a permuted grouping
+                    // without spread is more extreme than any other.
                     if within <= 1e-12 * total {
                         return if between > 1e-12 * total {
                             f64::INFINITY
@@ -318,11 +336,25 @@ impl CommunityTest {
         };
 
         let observed = statistic(groups);
+        // Data the test cannot be run on: PERMANOVA of samples that do not
+        // vary within their groups (an infinite or undefined ratio), or
+        // PERMDISP of samples whose distances to the centre of their group
+        // do not vary within it (an undefined ratio).
+        let refused = match self {
+            CommunityTest::Permanova if !observed.is_finite() => Some(PERMANOVA_NO_RESIDUAL),
+            CommunityTest::Permdisp if observed.is_nan() => Some(PERMDISP_NO_VARIATION),
+            _ => None,
+        };
+        if refused.is_some() {
+            return PermutationRun::finished(PermutationTest {
+                refused,
+                ..undefined
+            });
+        }
         if observed.is_nan() || permutations == 0 {
             return PermutationRun::finished(PermutationTest {
                 statistic: observed,
-                p_value: f64::NAN,
-                permutations,
+                ..undefined
             });
         }
         PermutationRun {
@@ -331,12 +363,7 @@ impl CommunityTest {
             // A permutation that only swaps samples within their groups
             // gives the observed statistic again, up to rounding; it must
             // count.
-            // (An infinite statistic is matched by infinite ones only.)
-            threshold: if observed.is_infinite() {
-                observed
-            } else {
-                observed - 1e-9 * observed.abs().max(1e-300)
-            },
+            threshold: observed - 1e-9 * observed.abs().max(1e-300),
             shuffled: groups.to_vec(),
             blocks: None,
             as_extreme: 1,
@@ -425,6 +452,7 @@ impl PermutationRun {
             statistic: self.observed,
             p_value: self.as_extreme as f64 / (self.permutations + 1) as f64,
             permutations: self.permutations,
+            refused: None,
         };
         self.result = Some(result);
         Step::Done(result)
@@ -583,10 +611,6 @@ pub fn pairwise_permanova(
 /// samples in `groups` groups: the sum of squares between the groups over
 /// the total, which is F (k - 1) / (F (k - 1) + (n - k)).
 pub fn permanova_r2(pseudo_f: f64, samples: usize, groups: usize) -> f64 {
-    if pseudo_f == f64::INFINITY {
-        // No variation within the groups: they account for all of it.
-        return 1.0;
-    }
     let between = pseudo_f * (groups as f64 - 1.0);
     between / (between + (samples as f64 - groups as f64))
 }
@@ -664,6 +688,7 @@ impl MantelRun {
             statistic: f64::NAN,
             p_value: f64::NAN,
             permutations,
+            refused: None,
         };
         let finished = |result: PermutationTest| MantelRun {
             n,
@@ -753,6 +778,7 @@ impl MantelRun {
             statistic: self.observed,
             p_value: self.as_extreme as f64 / (self.permutations + 1) as f64,
             permutations: self.permutations,
+            refused: None,
         };
         self.result = Some(result);
         Step::Done(result)

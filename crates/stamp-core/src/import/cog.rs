@@ -100,30 +100,16 @@ fn class_and_name(
 pub fn append_categories(text: &str, treatment: MultiCodeTreatment) -> Result<String> {
     let functions = functions();
     let codes = codes();
-    let lines = text::lines(text);
-    let header = lines
-        .first()
-        .ok_or_else(|| StampError::new("The IMG/M profile is empty."))?;
+    let table = read_table(text, "IMG/M profile")?;
 
     let mut out = String::from("COG classes\tCOG category names\tCOG category codes\tCOGs");
-    for sample in text::strip(header).split('\t').skip(2) {
+    for sample in &table.samples {
         out.push('\t');
         out.push_str(sample);
     }
     out.push('\n');
 
-    for (i, line) in lines.iter().enumerate().skip(1) {
-        let line = text::strip(line);
-        if line.is_empty() {
-            continue;
-        }
-        let cells: Vec<&str> = line.split('\t').collect();
-        if cells.len() < 3 {
-            return Err(StampError::new(format!(
-                "Line {} of the IMG/M profile does not have a COG id, an annotation and counts.",
-                i + 1
-            )));
-        }
+    for cells in &table.rows {
         let (cog_id, annotation, counts) = (cells[0], cells[1], cells[2..].join("\t"));
         let code = *codes
             .get(cog_id)
@@ -162,13 +148,79 @@ fn leaf_name(id: &str, name: &str) -> String {
     }
 }
 
+/// An IMG/M function table: the sample names of its header, and its rows,
+/// each an id, a name and one count per sample.
+struct Table<'a> {
+    samples: Vec<&'a str>,
+    rows: Vec<Vec<&'a str>>,
+}
+
+/// Whether a line holds nothing but white space.
+fn is_blank(line: &str) -> bool {
+    text::strip(line).is_empty()
+}
+
+/// Read an IMG/M function table (`what` names it in messages). The header
+/// is the first line that is not blank. Empty cells at the end of the
+/// header, and of a row after its counts, are left out, so a table whose
+/// lines all end in a tab reads as if they did not; any other row must
+/// have an id, a name and one count for each sample.
+fn read_table<'a>(text: &'a str, what: &str) -> Result<Table<'a>> {
+    let lines = text::lines(text);
+    let Some(header_at) = lines.iter().position(|l| !is_blank(l)) else {
+        return Err(StampError::new(format!("The {what} is empty.")));
+    };
+    let mut header = text::cells(lines[header_at]);
+    while header.last().is_some_and(|c| c.is_empty()) {
+        header.pop();
+    }
+    if header.len() < 3 {
+        return Err(StampError::new(format!(
+            "The header of the {what} names no samples: it should have an id column, a \
+             name column and one column of counts for each sample."
+        )));
+    }
+    let samples = header.split_off(2);
+    let mut rows = Vec::new();
+    for (i, line) in lines.iter().enumerate().skip(header_at + 1) {
+        if is_blank(line) {
+            continue;
+        }
+        let mut cells = text::cells(line);
+        while cells.len() > samples.len() + 2 && cells.last().is_some_and(|c| c.is_empty()) {
+            cells.pop();
+        }
+        if cells.len() < 3 {
+            return Err(StampError::new(format!(
+                "Line {} of the {what} does not have an id, a name and counts.",
+                i + 1
+            )));
+        }
+        let counts = cells.len() - 2;
+        if counts != samples.len() {
+            let plural = |n: usize, word: &str| {
+                if n == 1 {
+                    format!("{n} {word}")
+                } else {
+                    format!("{n} {word}s")
+                }
+            };
+            return Err(StampError::new(format!(
+                "Line {} of the {what} has {}, but its header names {}.",
+                i + 1,
+                plural(counts, "count"),
+                plural(samples.len(), "sample"),
+            )));
+        }
+        rows.push(cells);
+    }
+    Ok(Table { samples, rows })
+}
+
 /// Whether `text` is an IMG/M function table: a header starting with the
 /// columns `Func_id` and `Func_name`, then one count column per sample.
 pub fn is_img_function_table(text: &str) -> bool {
-    let Some(header) = text::lines(text)
-        .into_iter()
-        .find(|l| !text::strip(l).is_empty())
-    else {
+    let Some(header) = text::lines(text).into_iter().find(|l| !is_blank(l)) else {
         return false;
     };
     let mut cells = text::strip(header).split('\t');
@@ -183,39 +235,20 @@ pub fn is_img_function_table(text: &str) -> bool {
 /// table (Pfam, KO, EC, TIGRFAM and so on) has one level of features named
 /// `id: name`.
 pub fn img_function_table_to_spf(text: &str) -> Result<String> {
-    let lines = text::lines(text);
-    let rows: Vec<&str> = lines
-        .iter()
-        .skip(1)
-        .map(|l| text::strip(l))
-        .filter(|l| !l.is_empty())
-        .collect();
-    let all_cogs = !rows.is_empty() && rows.iter().all(|l| l.starts_with("COG"));
+    let table = read_table(text, "IMG/M function table")?;
+    let all_cogs =
+        !table.rows.is_empty() && table.rows.iter().all(|cells| cells[0].starts_with("COG"));
     if all_cogs {
         return append_categories(text, MultiCodeTreatment::AsFeature);
     }
 
-    let header = lines
-        .first()
-        .ok_or_else(|| StampError::new("The IMG/M function table is empty."))?;
     let mut out = String::from("Functions");
-    for sample in text::strip(header).split('\t').skip(2) {
+    for sample in &table.samples {
         out.push('\t');
         out.push_str(sample);
     }
     out.push('\n');
-    for (i, line) in lines.iter().enumerate().skip(1) {
-        let line = text::strip(line);
-        if line.is_empty() {
-            continue;
-        }
-        let cells: Vec<&str> = line.split('\t').collect();
-        if cells.len() < 3 {
-            return Err(StampError::new(format!(
-                "Line {} of the IMG/M function table does not have an id, a name and counts.",
-                i + 1
-            )));
-        }
+    for cells in &table.rows {
         out.push_str(&leaf_name(cells[0], cells[1]));
         for count in &cells[2..] {
             out.push('\t');
@@ -279,7 +312,11 @@ pub fn img_function_tables_to_spf(files: &[NamedText<'_>]) -> Result<String> {
     for (key, values) in rows.iter() {
         let mut counts = vec!["0"; offset];
         for (i, count) in values {
-            counts[*i] = count;
+            *counts.get_mut(*i).ok_or_else(|| {
+                StampError::new(format!(
+                    "The row '{key}' has more counts than the files have samples."
+                ))
+            })? = count;
         }
         out.push_str(key);
         for count in counts {
@@ -386,5 +423,93 @@ mod tests {
         assert!(mixed.unwrap_err().0.contains("mix COG tables"));
         let twice = img_function_tables_to_spf(&[named("a", a), named("a2", a)]);
         assert!(twice.unwrap_err().0.contains("'S1'"));
+    }
+
+    fn named<'a>(name: &'a str, text: &'a str) -> NamedText<'a> {
+        NamedText { name, text }
+    }
+
+    #[test]
+    fn a_blank_line_before_the_header_is_passed_over() {
+        // The header was taken from the first line, blank here, which gave
+        // no samples, and adding the tables up panicked.
+        for text in [
+            "\nFunc_id\tFunc_name\tS1\tS2\nCOG0001\tx\t5\t7\n",
+            "  \t\r\nFunc_id\tFunc_name\tS1\tS2\npfam00001\tx\t5\t7\n",
+        ] {
+            assert!(is_img_function_table(text));
+            let spf = img_function_tables_to_spf(&[named("a", text)]).unwrap();
+            assert!(spf.lines().next().unwrap().ends_with("\tS1\tS2"), "{spf}");
+            assert!(spf.lines().nth(1).unwrap().ends_with("\t5\t7"), "{spf}");
+        }
+    }
+
+    #[test]
+    fn lines_ending_in_a_tab_load() {
+        let cogs = "Func_id\tFunc_name\tS1\tS2\t\nCOG0001\tx\t5\t7\t\nCOG0002\ty\t1\t2\t\n";
+        let others = "Func_id\tFunc_name\tS1\tS2\t\npfam00001\tx\t5\t7\t\n";
+        for text in [cogs, others] {
+            let expected = img_function_table_to_spf(&text.replace("\t\n", "\n")).unwrap();
+            assert_eq!(img_function_table_to_spf(text).unwrap(), expected);
+            assert_eq!(
+                img_function_tables_to_spf(&[named("a", text)]).unwrap(),
+                expected
+            );
+        }
+        // A header ending in a tab, rows that do not.
+        let header_only = "Func_id\tFunc_name\tS1\tS2\t\npfam00001\tx\t5\t7\n";
+        assert!(img_function_table_to_spf(header_only).is_ok());
+        let with_categories = append_categories(cogs, MultiCodeTreatment::AsFeature).unwrap();
+        assert!(with_categories.ends_with("\tS1\tS2\nMetabolism\tCoenzyme transport and metabolism\tH\tCOG0001: x\t5\t7\nMetabolism\tAmino acid transport and metabolism\tE\tCOG0002: y\t1\t2\n"), "{with_categories}");
+    }
+
+    #[test]
+    fn a_count_without_a_sample_is_an_error() {
+        // The header's trailing empty column was dropped but the row's
+        // value kept: adding the tables up indexed past the samples.
+        for text in [
+            "Func_id\tFunc_name\tS1\t\nCOG0001\tx\t5\t7\n",
+            "Func_id\tFunc_name\tS1\npfam00001\tx\t5\t7\n",
+            "Func_id\tFunc_name\tS1\n\npfam00001\tx\t5\t\npfam00002\tx\t5\t7\t\t\n",
+        ] {
+            let err = img_function_table_to_spf(text).unwrap_err().0;
+            assert!(
+                err.contains("has 2 counts, but its header names 1 sample"),
+                "{err}"
+            );
+            let err = img_function_tables_to_spf(&[named("a", text)])
+                .unwrap_err()
+                .0;
+            assert!(err.starts_with("a: Line "), "{err}");
+        }
+        let err = img_function_table_to_spf("Func_id\tFunc_name\tS1\n\npfam1\tx\t5\t7\n")
+            .unwrap_err()
+            .0;
+        assert!(err.starts_with("Line 3 of"), "{err}");
+        // Too few counts as well: they were taken as zeros.
+        let err = img_function_table_to_spf("Func_id\tFunc_name\tS1\tS2\npfam1\tx\t5\n")
+            .unwrap_err()
+            .0;
+        assert!(err.contains("Line 2") && err.contains("1 count,"), "{err}");
+        // A header with no samples.
+        let err = append_categories("Func_id\tFunc_name\t\n", MultiCodeTreatment::AsFeature)
+            .unwrap_err()
+            .0;
+        assert!(err.contains("names no samples"), "{err}");
+        assert!(append_categories("\n \n", MultiCodeTreatment::AsFeature)
+            .unwrap_err()
+            .0
+            .contains("empty"));
+    }
+
+    #[test]
+    fn an_extra_column_does_not_move_into_the_next_file() {
+        // The 9 of file a was put under file b's sample S2.
+        let a = "Func_id\tFunc_name\tS1\nCOG0001\tx\t5\t9\n";
+        let b = "Func_id\tFunc_name\tS2\nCOG0001\tx\t3\n";
+        let err = img_function_tables_to_spf(&[named("a", a), named("b", b)])
+            .unwrap_err()
+            .0;
+        assert!(err.starts_with("a: Line 2 of the IMG/M"), "{err}");
     }
 }

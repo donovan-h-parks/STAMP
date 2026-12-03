@@ -125,9 +125,58 @@ better source, named in the test.
   p-value is compared with relabelling: by complete enumeration for small
   designs, otherwise by `betadisper`'s F over random groupings.
 * **vegan with no variation within groups**: `adonis2` gives F = ±1.5e32
-  with p = 1, and `betadisper` an arbitrary F from rounding. The reference
-  is the definition (an infinite pseudo-F if the groups differ; no
-  statistic for PERMDISP).
+  with p = 1, and `betadisper` an arbitrary F from rounding. By the
+  definition the pseudo-F is infinite if the groups differ (nothing within
+  them to compare them with) and PERMDISP has no statistic; STAMP refuses
+  both tests with a message, which the cases check. ANOSIM is defined
+  there (R = 1) and is compared as usual.
+* **vegan with a model that fits the data exactly** (two profiles, each in
+  four identical samples, and the group among the variables):
+  `adonis2(by = "margin")` divides by what rounding leaves, giving the
+  group F = 4e31 (or Inf) with p = 1/40320 (impossible: the 1 in 35 orders
+  that keep the samples of a profile together leave the data as they are,
+  and must count) and the other variable F = −5 (or NaN). `capscale` and
+  `cca` find no residual component and `anova` declines to test. There is
+  nothing to test the variables against, and STAMP refuses: these cases
+  (`*/violated_exact_fit_*`) are refusals, which STAMP must match with a
+  message instead of a result. The same holds for the one-way PERMANOVA of
+  groups with no variation within them (above), and for PERMDISP when every
+  sample is as far from its group's centroid as the others.
+* **vegan with orders of the samples that fit exactly** when the samples as
+  they are do not (`*/violated_orders_that_fit_exactly`): such an order has
+  an infinite pseudo-F and is more extreme than the observed one, but vegan
+  counts it by the sign of a rounding error (db-RDA model p = 0.075 where
+  every order gives 0.0857; CCA, a variable, 0.214 for 0.243). The
+  reference is the definition, from every order ("`p_exact_definition`").
+* **vegan with a model that nearly fits** (`*/violated_nearly_exact_fit_*`:
+  the counts of those samples moved by 2% or 5% in a fixed pattern): the
+  pseudo-F is then 5e3 to 5e4, and vegan computes it, for an order that leaves the
+  data as they are (one that keeps the samples of each profile together,
+  and the design's columns), up to 1e-4 away from the observed one, so its
+  absolute tolerance of `sqrt(.Machine$double.eps)` loses some of these
+  ties. For one grouping, `adonis2` gives p = 0.0026 and `anova.cca` of a
+  CCA 0.0237 where the definition gives 1/35 (1152 tied orders of 40,320);
+  given a soil type, db-RDA's model 0.0064 for 0.0071 and group 0.0019 for
+  0.0036, and CCA's group 0.0018 for 0.0036. The definition decides ties by
+  structure (an order ties when, after relabelling by a symmetry of the
+  design, it leaves the distances or counts as they are) and stops if any
+  other order comes within 1e-7 of the observed statistic. STAMP counts a
+  permuted statistic within 1e-9 of the observed one, or within vegan's
+  1.5e-8 if that is more, as reaching it, and agrees with the definition.
+  (With a 2% change given the soil type, one residual axis has eigenvalue
+  1e-9, which `capscale` drops as zero, putting its pseudo-F 1.5e-4 off;
+  that case uses 5%.)
+* **vegan's marginal tests of a variable whose partner explains nothing**:
+  when the model without a variable accounts for none of the variation
+  (its constrained component is empty), `anova.cca(by = "margin")` and
+  `adonis2(by = "margin")` give the variable the degrees of freedom of the
+  whole model and, for every permutation, the statistic of the whole model
+  (`*/violated_partner_explains_nothing`: two samples of each of four
+  profiles against soil, which takes one sample of each, and pH): pH is
+  given 2 degrees of freedom and F = 3.15, p = 0.101, where it adds one
+  column, F = 6.31 and p = 0.0389 (CCA: F = 3.00, p = 0.093 for 5.99 and
+  0.0298). The reference is the definition, from every order; STAMP gives
+  the variable the columns it adds and agrees with it.
 * **`vegan::rarefy`** loses digits on large samples (`lchoose`): 2.64799740133
   where exact arithmetic gives 2.64799740160. **`diversity(x, "simpson")`**
   is 1 for an empty sample; **`wcmdscale`** drops real axes when one sample
