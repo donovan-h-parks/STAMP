@@ -6,7 +6,13 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-03). Code review: the "Cheap fixes worth doing when nearby" table of `CODE_REVIEW_ASSESSMENT.md` plus H19 and H17 — done, not committed. fmt, clippy, all 985 tests and Sphinx -W pass.**
+**Idle (2026-12-03). Code review: the "Cheap fixes worth doing when nearby" table of `CODE_REVIEW_ASSESSMENT.md` plus H19 and H17 — committed as c01cd66, pushed; Windows zip packaged from c01cd66. fmt, clippy, all 985 tests and Sphinx -W pass.**
+Then every finding H1–L10 was re-checked against c01cd66 (three read-only
+agents): all fixed or deliberately left in the assessment's scope.
+`CODE_REVIEW_STATUS.md` (untracked) has the table and six small items
+outside that scope (Unclassified-name collision, H20 crash via the
+assistant, "p = < 1e-15" in two summary lines, nan filter values,
+get_results feature/rows, HUMAnN trailing tab). Not fixed yet.
 Asked: "Remove the review worktree and branch. Do the small fixes and the
 optional hardening (H19 and H17)." Review worktree and branch removed;
 rust-port fast-forwarded to e809bdf. Plan: three subagents in their own
