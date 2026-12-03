@@ -265,17 +265,15 @@ pub fn profile_bar<'a>(
         for (s, bar) in pair.iter().enumerate() {
             let shown = bar.shown;
             let x = start + bar_width * s as f64;
-            // On a logarithmic axis a feature absent from a sample has no
-            // bar.
-            if axis.log && shown <= 0.0 {
-                continue;
-            }
-            let top = y.map(axis.coord(shown));
+            // On a logarithmic axis a feature absent from a sample is a
+            // stub up to the zero line, and other bars rise from the break.
+            let (base, top) = axis.bar_ends(shown);
+            let (base, top) = (y.map(base), y.map(top));
             figure.rect(
                 x,
                 top,
                 bar_width,
-                frame.bottom - top,
+                base - top,
                 Some(group_color(s)),
                 Some(outline),
             );
@@ -697,7 +695,7 @@ pub fn multiple_comparison(results: &SampleResults, options: &MultCompOptions) -
         .map(|r| (r.p_value_corrected, r.p_value))
         .filter(|(c, p)| c.is_finite() && p.is_finite())
         .collect();
-    if pairs.is_empty() || options.bin_width <= 0.0 {
+    if pairs.is_empty() || !(options.bin_width.is_finite() && options.bin_width > 0.0) {
         return Figure::message(NOTHING);
     }
     pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -1053,6 +1051,94 @@ mod tests {
     }
 
     #[test]
+    fn profile_bar_draws_absent_features_up_to_the_zero_line_of_a_log_axis() {
+        // f1 is absent from B: on a logarithmic axis its bar is a stub up
+        // to the zero line, with its interval, and the other bars rise
+        // from the break; none runs through it.
+        let tree = ProfileTree::read("F\tA\tB\nf1\t20\t0\nf2\t5\t20\n").unwrap();
+        let profile = tree
+            .sample_profile("A", "B", None, "F", Unclassified::Retain)
+            .unwrap();
+        let analysis = SampleAnalysis {
+            test: SampleTest::Fisher,
+            test_type: TestType::TwoSided,
+            ci_method: SampleCi::DiffBetweenPropAsymptotic,
+            coverage: 0.95,
+            correction: Correction::None,
+        };
+        let results = run_sample_analysis(
+            &profile,
+            analysis,
+            &StatsSettings::default(),
+            &mut rng_from_seed(1),
+            &mut |_, _| true,
+        )
+        .unwrap();
+        let figure = profile_bar(
+            &profile,
+            PValueKind::Corrected,
+            &results.rows,
+            &ProfileBarOptions {
+                log_scale: true,
+                show_p_values: false,
+                legend: LegendPosition::None,
+                ..Default::default()
+            },
+        );
+        let zero = figure
+            .shapes
+            .iter()
+            .find_map(|s| match s {
+                Shape::Text { y, text, .. } if text == "0" => Some(*y),
+                _ => None,
+            })
+            .unwrap();
+        let broken = figure
+            .shapes
+            .iter()
+            .find_map(|s| match s {
+                Shape::Line { points, stroke } if stroke.dash.is_some() => Some(points[0].1),
+                _ => None,
+            })
+            .unwrap();
+        assert!(zero > broken);
+        let bars: Vec<(f64, f64)> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Rect {
+                    y,
+                    height,
+                    fill: Some(c),
+                    ..
+                } if *c == group_color(0) || *c == group_color(1) => Some((*y, y + height)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(bars.len(), 4);
+        let is_stub = |top: f64| (top - zero).abs() < 1e-9;
+        assert_eq!(bars.iter().filter(|b| is_stub(b.0)).count(), 1);
+        for &(top, bottom) in &bars {
+            if is_stub(top) {
+                assert!(bottom > zero);
+            } else {
+                assert!(
+                    (bottom - broken).abs() < 1e-9 && top < broken,
+                    "{top} {bottom}"
+                );
+            }
+        }
+        // The stub's interval runs from the zero line to above the break.
+        assert!(figure.shapes.iter().any(|s| match s {
+            Shape::Line { points, .. } if points.len() == 2 && points[0].0 == points[1].0 => {
+                let (low, high) = (points[0].1.max(points[1].1), points[0].1.min(points[1].1));
+                (low - zero).abs() < 1e-9 && high < broken
+            }
+            _ => false,
+        }));
+    }
+
+    #[test]
     fn profile_bar_order_log_axis_and_slanted_names() {
         let (profile, results) = setup(SampleCi::DiffBetweenPropAsymptotic);
         let plot = |options: ProfileBarOptions| {
@@ -1351,6 +1437,18 @@ mod tests {
         );
         let svg = crate::svg::to_svg(&odd);
         assert!(!svg.contains("NaN"));
+        // A bin width that is not a number gives a message, not NaN bars.
+        for bin_width in [f64::NAN, f64::INFINITY, -1.0] {
+            let figure = multiple_comparison(
+                &results,
+                &MultCompOptions {
+                    bin_width,
+                    ..Default::default()
+                },
+            );
+            assert!(!crate::svg::to_svg(&figure).contains("NaN"));
+            assert!(has_text(&figure, NOTHING), "{bin_width}");
+        }
         assert_eq!(
             odd.shapes
                 .iter()

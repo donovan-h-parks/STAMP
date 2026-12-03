@@ -914,7 +914,11 @@ impl PlotSettings {
         ] {
             fix(&mut boxes.value_limits);
         }
-        for options in [&mut self.correlation, &mut self.mantel] {
+        for options in [
+            &mut self.correlation,
+            &mut self.mantel,
+            &mut self.co_occurrence_pair_options,
+        ] {
             fix(&mut options.x_limits);
             fix(&mut options.y_limits);
         }
@@ -1735,7 +1739,9 @@ fn community_plot(
                 }
             }
             (PlotKind::Ordination, None) => match method {
-                community_plots::OrdinationMethod::Nmds => community_plots::CommunityJob::Nmds,
+                community_plots::OrdinationMethod::Nmds => community_plots::CommunityJob::Nmds {
+                    random_starts: stamp_core::stats::diversity::NMDS_RANDOM_STARTS,
+                },
                 _ => community_plots::CommunityJob::Pcoa,
             },
             _ => community_plots::CommunityJob::Distances,
@@ -3052,6 +3058,23 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restored_settings_have_usable_limits() {
+        let mut settings = PlotSettings::default();
+        settings.co_occurrence_pair_options.x_limits = Some((f64::NAN, 2.0));
+        settings.co_occurrence_pair_options.y_limits = Some((3.0, 1.0));
+        settings.mantel.x_limits = Some((0.0, f64::INFINITY));
+        let settings = settings.with_finite_limits();
+        // Limits that are not numbers are dropped (automatic limits) and
+        // reversed ones made one unit wide.
+        assert_eq!(settings.co_occurrence_pair_options.x_limits, None);
+        assert_eq!(
+            settings.co_occurrence_pair_options.y_limits,
+            Some((3.0, 4.0))
+        );
+        assert_eq!(settings.mantel.x_limits, None);
+    }
 
     fn session() -> Session {
         let spf = "F\tA1\tA2\tA3\tB1\tB2\tB3\tC1\tC2\tC3\n\

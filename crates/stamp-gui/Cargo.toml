@@ -7,6 +7,8 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+# Not published on crates.io (this also leaves it out of THIRD-PARTY-LICENSES.txt).
+publish = false
 build = "build.rs"
 
 [lib]

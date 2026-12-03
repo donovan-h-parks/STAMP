@@ -53,15 +53,7 @@ fn log_ticks(low: f64, high: f64) -> (Ticks, Vec<(f64, String)>) {
     let last = last.max(first + 1);
     let ticks = Ticks::within(first as f64, last as f64, 1.0);
     let labels = (first..=last)
-        .map(|k| {
-            let value = 10f64.powi(k);
-            let text = if k < 0 {
-                format!("{value:.*}", (-k) as usize)
-            } else {
-                format!("{value:.0}")
-            };
-            (k as f64, text)
-        })
+        .map(|k| (k as f64, crate::axis::format_power(1.0, k)))
         .collect();
     (ticks, labels)
 }

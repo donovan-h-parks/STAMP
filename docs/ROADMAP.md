@@ -49,6 +49,10 @@ ordination on them, and tests on them), which is where most studies begin.
 - [x] **Shared-feature plot** (UpSet or Venn) for "core" features.
 - [x] **NMDS** ordination.
 - [x] **Rank-abundance curves**.
+- [x] **Constrained ordination**: db-RDA (on any of the distances, which
+  with the Euclidean distance is an ordinary RDA) and CCA, with permutation
+  tests of the whole model and of each explanatory variable; drawn by the
+  ordination plot.
 
 ## Considered and left out
 
@@ -56,6 +60,5 @@ ordination on them, and tests on them), which is where most studies begin.
   branch lengths, and a STAMP profile carries a hierarchy only.
 - **Negative-binomial models** (DESeq2, edgeR): a large amount of numerical
   work for something its users already do in R.
-- **Constrained ordination** (CCA, RDA): worthwhile, but after PCoA.
 - **Sequence, alignment and tree handling** from scikit-bio: outside what
   STAMP does.

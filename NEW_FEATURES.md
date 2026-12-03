@@ -300,8 +300,9 @@ Add an entry here whenever a feature is added that v2 did not have.
   samples. The statistic agrees with scikit-bio.
 - **NMDS** (non-metric multidimensional scaling) of the samples by
   Bray-Curtis, Jaccard or Aitchison distance, in two dimensions, with
-  Kruskal's stress. It starts from the PCoA layout, so it is the same
-  every time.
+  Kruskal's stress. It keeps the best of the PCoA layout and 20 random
+  starts (as vegan's `metaMDS`), each run until its stress no longer
+  falls, from a fixed seed, so it is the same every time.
 - **Correlation with a numeric metadata field**, as a fourth kind of
   analysis beside multiple groups, two groups and two samples. Every
   feature's proportion is correlated with a number known for each sample
@@ -428,7 +429,8 @@ Add an entry here whenever a feature is added that v2 did not have.
   H-test.
 - **A stated normalisation** for these analyses: the proportions of each
   sample as they are, or every sample rarefied (randomly subsampled,
-  seeded) to the depth of the smallest sample, which the plot then states.
+  seeded; an exact draw without replacement, made feature by feature, so
+  samples of millions of sequences take milliseconds) to the depth of the smallest sample, which the plot then states.
   Rarefying needs counts of sequences, as does Chao1; a profile of
   fractional values is refused with a message. Unclassified features are
   treated as the "Unclassified" setting says, as everywhere else.
@@ -474,7 +476,11 @@ Add an entry here whenever a feature is added that v2 did not have.
   control or assistant made them: changes are found by comparing the
   settings with how they were at the last frame (`History`,
   `StampApp::undo`, `redo`), changes within 0.75 s of each other are one
-  step, selecting a feature is none, and loading data clears the history.
+  step, selecting a feature is none, a step that in the end changed
+  nothing is passed over, and loading data clears the history. Undo covers
+  the analysis settings, filters (including the Sample filter), the
+  unclassified choice, ANCOM's settings and features selected by hand
+  (follow-up review, 2026-12-04).
   *Copy image* puts the plot on the clipboard as a picture (it was "Copy
   plot image" in the Assistant menu), *Copy feature name* the name of the
   selected feature, and *Copy feature statistics* its row of the results
@@ -946,7 +952,8 @@ Add an entry here whenever a feature is added that v2 did not have.
   `two-groups` and `multi-groups`.
 - **NMDS**, for two groups and multiple groups, as a method of the
   ordination plot, with the stress written above it. On the command line:
-  `--plot-type ordination --ordination nmds`.
+  `--plot-type ordination --ordination nmds`; `--nmds-starts N` sets the
+  number of random starts (default 20).
 - **Two-sample bar plot: which features to show.** *Only active
   features* (ticked by default, as in v2, which always showed only the
   features that pass the filters) can be unticked to show every feature,

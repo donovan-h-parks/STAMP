@@ -152,22 +152,22 @@ fn read_hdf5(bytes: &[u8], metadata_field: Option<&str>) -> Result<Table> {
         let dataset = file.dataset(&path).map_err(|_| not_found(field))?;
         let shape = dataset.shape().map_err(|e| unreadable(&path, e))?;
         let values = dataset.read_string().map_err(|e| unreadable(&path, e))?;
+        let is_rows = |n: &u64| usize::try_from(*n).ok() == Some(rows.len());
         let per_row = match shape.as_slice() {
             // One string per observation, split on ';' as QIIME writes it.
-            [n] if *n as usize == rows.len() => 1,
+            [n] if is_rows(n) => Some(1),
             // A row of levels per observation, padded with empty strings.
-            [n, levels] if *n as usize == rows.len() => *levels as usize,
-            _ => {
-                return Err(invalid(format_args!(
-                    "'{field}' does not have one entry per row"
-                )))
-            }
+            [n, levels] if is_rows(n) => usize::try_from(*levels).ok(),
+            _ => None,
         };
-        if values.len() != rows.len() * per_row {
+        // (A shape whose product overflows describes no real file.)
+        let Some(per_row) =
+            per_row.filter(|&per_row| rows.len().checked_mul(per_row) == Some(values.len()))
+        else {
             return Err(invalid(format_args!(
                 "'{field}' does not have one entry per row"
             )));
-        }
+        };
         for (row, lineage) in lineages.iter_mut().enumerate() {
             let levels = &values[row * per_row..(row + 1) * per_row];
             *lineage = if shape.len() == 1 {

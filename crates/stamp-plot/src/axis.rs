@@ -158,8 +158,15 @@ pub fn format_tick(value: f64, decimals: usize) -> String {
 
 /// `mantissa` times ten to the power `k`, written as a plain decimal with
 /// just enough decimals: `format_power(1.0, -3)` is "0.001",
-/// `format_power(5.0, 1)` is "50".
+/// `format_power(5.0, 1)` is "50". Above a million or below a millionth it
+/// is written as "1e9" or "2e−7" rather than a long run of zeros.
 pub fn format_power(mantissa: f64, k: i32) -> String {
+    if k > 6 {
+        return format!("{mantissa}e{k}");
+    }
+    if k < -6 {
+        return format!("{mantissa}e\u{2212}{}", -i64::from(k));
+    }
     let value = mantissa * 10f64.powi(k);
     if k >= 0 {
         format!("{value:.0}")
@@ -179,10 +186,11 @@ pub fn log_ticks(low: i32, high: i32) -> Vec<(f64, String)> {
 
 /// [`log_ticks`] with at most `labels` labelled ticks (at least two).
 pub fn log_ticks_at_most(low: i32, high: i32, labels: usize) -> Vec<(f64, String)> {
-    // The powers of ten a double can hold (the logarithm of zero cast to
-    // an integer would otherwise be i32::MIN).
-    let low = low.clamp(-330, 310);
-    let high = high.clamp(-330, 310).max(low + 1);
+    // The powers of ten a double holds as normal numbers (the logarithm of
+    // zero cast to an integer would otherwise be i32::MIN, and
+    // `10f64.powi(k)` is zero below -308 and infinite above 308).
+    let low = low.clamp(-308, 307);
+    let high = high.clamp(-308, 308).max(low + 1);
     let span = high - low;
     let intervals = labels.max(2) as i32 - 1;
     let step = (span + intervals - 1) / intervals;
@@ -203,6 +211,30 @@ pub fn log_ticks_at_most(low: i32, high: i32, labels: usize) -> Vec<(f64, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_ticks_stay_within_what_a_double_holds() {
+        for (low, high) in [
+            (i32::MIN, -300),
+            (-400, -330),
+            (300, i32::MAX),
+            (-330, -329),
+            (-309, -308),
+        ] {
+            for labels in [2, 4, 9] {
+                for (position, label) in log_ticks_at_most(low, high, labels) {
+                    assert!(position.is_finite(), "{low} {high}: {position}");
+                    assert!(label.chars().count() < 8, "{low} {high}: {label}");
+                    assert!(!label.contains("inf"), "{low} {high}: {label}");
+                }
+            }
+        }
+        assert_eq!(format_power(1.0, -6), "0.000001");
+        assert_eq!(format_power(1.0, 6), "1000000");
+        assert_eq!(format_power(1.0, -7), "1e\u{2212}7");
+        assert_eq!(format_power(2.0, -12), "2e\u{2212}12");
+        assert_eq!(format_power(1.0, 9), "1e9");
+    }
 
     #[test]
     fn scale_maps_both_directions() {

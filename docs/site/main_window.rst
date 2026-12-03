@@ -180,11 +180,11 @@ bar at the bottom of the window, with a **Cancel** button:
 * **Slow plots.** The ordination plot (PCoA, NMDS, and db-RDA and CCA with
   their tests) and the distance box plot compute distances,
   ordinations and permutation tests that take several seconds for hundreds
-  of samples (NMDS of 1,300 samples takes about ten seconds on the
-  desktop). If the plot is still being computed after a moment, the plot
+  of samples (NMDS, which makes 21 starts, takes a minute or more for
+  1,300 samples). If the plot is still being computed after a moment, the plot
   shown before is greyed out and a box in the middle of the plot area says
   what is being done, with a progress bar where the work can be counted
-  (for example *NMDS iterations 120/500* or *Permutation test of the model
+  (for example *NMDS starts 3/21* or *Permutation test of the model
   412/999*; steps that cannot be counted, such as finding the principal
   coordinates, show a moving bar). **Cancel**
   stops the calculation; the plot area then offers **Compute again**.
@@ -203,7 +203,7 @@ bar at the bottom of the window, with a **Cancel** button:
 
    An NMDS of the large example dataset (600 samples) being computed: the
    plot before is greyed out, and the box says what is being done and how
-   far it has got (iterations done of the most it may take).
+   far it has got (the starts made of the 21 it makes).
 
 Tables
 ------
@@ -376,8 +376,10 @@ The Edit menu
 -------------
 
 * **Undo** (Ctrl+Z) puts the analysis and the plot back as they were
-  before the last change to them: the kind of analysis, the samples or
-  groups compared, the test and its settings, the filters, the plot and
+  before the last change to them: the kind of analysis, the profile level
+  and the treatment of unclassified features, the samples or groups
+  compared, the test and its settings, the filters and the features
+  selected by hand, the Sample filter, the settings of ANCOM, the plot and
   its options, group colours, and samples switched off. **Redo**
   (Ctrl+Shift+Z or Ctrl+Y) makes the change again. Up to 50 changes are
   kept; changes made within a moment of each other (a number being typed

@@ -52,6 +52,14 @@ impl Metadata {
         while header.len() > 1 && header.last() == Some(&"") {
             header.pop();
         }
+        // A field without a name could not be told apart or chosen.
+        if let Some(i) = header.iter().skip(1).position(|h| h.is_empty()) {
+            return Err(StampError::new(format!(
+                "Column {} of the metadata file has no heading; every column after the \
+                 sample names needs the name of its field.",
+                i + 2
+            )));
+        }
         let fields: Vec<String> = header.iter().skip(1).map(|s| s.to_string()).collect();
 
         let mut metadata = Metadata {
@@ -380,7 +388,7 @@ impl Metadata {
                 .ok_or_else(|| StampError::new(format!("Unknown group '{group}'.")))?;
             let mut map: BTreeMap<&str, Vec<&String>> = BTreeMap::new();
             for sample in samples {
-                if let Some(i) = self.samples.iter().position(|s| s == sample) {
+                if let Some(&i) = self.sample_index.get(sample.as_str()) {
                     map.entry(self.values[i][f].as_str())
                         .or_default()
                         .push(sample);
@@ -436,7 +444,7 @@ impl Metadata {
                 .ok_or_else(|| StampError::new(format!("Unknown group '{name}'.")))?;
             let mut map: BTreeMap<&str, Vec<&String>> = BTreeMap::new();
             for sample in samples {
-                if let Some(i) = self.samples.iter().position(|s| s == sample) {
+                if let Some(&i) = self.sample_index.get(sample.as_str()) {
                     map.entry(self.values[i][f].as_str())
                         .or_default()
                         .push(sample);
@@ -673,6 +681,23 @@ mod tests {
                 "Missing metadata for the following samples: S4",
             ]
         );
+    }
+
+    /// A column without a heading is refused, naming the column; a tab at
+    /// the end of the header and an empty first heading are not.
+    #[test]
+    fn a_field_without_a_name_is_refused() {
+        let text = "Id\tGroup\t\tAge\nS1\tA\tx\t10\nS2\tB\ty\t20\n";
+        let error = Metadata::read(text, &tree()).unwrap_err();
+        assert_eq!(
+            error.0,
+            "Column 3 of the metadata file has no heading; every column after the sample \
+             names needs the name of its field."
+        );
+        let error = Metadata::read("Id\t \tGroup\nS1\tA\tB\n", &tree()).unwrap_err();
+        assert!(error.0.starts_with("Column 2 of"), "{error}");
+        let (meta, _) = Metadata::read("\tGroup\t\nS1\tA\nS2\tB\n", &tree()).unwrap();
+        assert_eq!(meta.fields(), ["Group"]);
     }
 
     /// A field named twice is read from its first column (STAMP v2 took the

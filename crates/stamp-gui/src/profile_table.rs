@@ -152,19 +152,25 @@ impl ProfileTable {
             return order;
         };
         let names = self.name_columns(higher_levels);
+        // Descending order reverses the comparison, not the rows, so that
+        // rows that tie keep their order (a stable sort).
+        let directed = |ordering: std::cmp::Ordering| {
+            if descending {
+                ordering.reverse()
+            } else {
+                ordering
+            }
+        };
         if column < names {
             let keys: Vec<String> = (0..self.rows.len())
                 .map(|row| self.name(row, column, higher_levels).to_lowercase())
                 .collect();
-            order.sort_by(|&a, &b| keys[a].cmp(&keys[b]));
+            order.sort_by(|&a, &b| directed(keys[a].cmp(&keys[b])));
         } else if column - names < self.samples.len() {
             let sample = column - names;
             order.sort_by(|&a, &b| {
-                self.rows[a].values[sample].total_cmp(&self.rows[b].values[sample])
+                directed(self.rows[a].values[sample].total_cmp(&self.rows[b].values[sample]))
             });
-        }
-        if descending {
-            order.reverse();
         }
         order
     }
@@ -285,6 +291,11 @@ mod tests {
             features(table.order(Some((1, true)), true, "")),
             ["Ruminococcaceae", "Lachnospiraceae", "Bacteroidaceae"]
         );
+        // Rows that tie keep the order of the file in descending order
+        // too: S2 is 10 in the first two rows, and both are Firmicutes.
+        assert_eq!(table.order(Some((2, true)), false, ""), [2, 0, 1]);
+        assert_eq!(table.order(Some((2, false)), false, ""), [0, 1, 2]);
+        assert_eq!(table.order(Some((0, true)), true, ""), [0, 1, 2]);
         // The search looks at every level, whatever the case.
         assert_eq!(
             features(table.order(None, false, "firmi")),

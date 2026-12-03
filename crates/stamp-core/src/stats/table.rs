@@ -698,7 +698,7 @@ pub const COMMUNITY_HEADINGS: [&str; 10] = [
 ];
 
 /// Why a term of the multi-factor PERMANOVA has no statistic.
-const MODEL_UNDEFINED: &str = "Adds nothing to the other variables, or too few samples";
+const MODEL_UNDEFINED: &str = "Adds nothing to the other variables";
 
 /// Table of the community analysis: the tests of composition (of all the
 /// groups, of each pair of groups, the Mantel test and the multi-factor
@@ -749,12 +749,7 @@ pub fn community_table(results: &CommunityResults) -> Table {
                 permutations.clone()
             },
             test.result.refused.map_or_else(
-                || {
-                    undefined(
-                        test.result.statistic,
-                        "Needs at least two groups, and more samples than groups",
-                    )
-                },
+                || undefined(test.result.statistic, "Needs at least two groups"),
                 str::to_string,
             ),
         ]);

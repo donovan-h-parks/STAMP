@@ -6,6 +6,36 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-04). Pre-release work chosen from `RELEASE_PENDING.md`
+done; committed in the commit that adds this text, and pushed.**
+Runner macos-15-intel; README for v3; THIRD-PARTY-LICENSES.txt
+(scripts/third_party_licenses.sh, cargo-about 0.9.3, CR stripped; release
+workflow checks it); clippy on Windows in CI; package.sh leaves out
+rejected examples; ROADMAP; H10 rarefying by hypergeometric draws; NMDS
+PCoA + 20 random starts (--nmds-starts); saturated community designs
+refused (row 119 e); CHANGES 130; NEW_FEATURES NMDS/rarefying/CLI lines;
+docs images gui_profile_table, gui_metadata_table, mg_pcoa, mg_nmds redrawn,
+3 unused deleted. Not releasing yet; stays on rust-port. New open items
+are listed in RELEASE_PENDING.md.
+
+**Idle (2026-12-04). Latent guards done (all 19 of group 3; N4 visible:
+log-axis labels 1e−7/1e9, CHANGES behaviour 129); Windows-target clippy fixed
+(tests/assistant.rs); committed with the pre-release work above.
+fmt, clippy (Linux and Windows target), 1086 tests, Sphinx -W pass.
+Pre-release survey in `RELEASE_PENDING.md` (untracked), awaiting the
+user's decisions.**
+
+**Idle (2026-12-04). Follow-up review: the "worth doing" group of
+`CODE_REVIEW_FOLLOWUP_ASSESSMENT.md` (untracked) fixed; committed with the pre-release work above.**
+Stats (H1, N9, L2; reference case white/violated_tied_proportions now
+deliberate for the constant feature), import (N2, M13, L1, M29), window
+(M44+L9 Undo, M48, N16, L10, N8), assistant/CLI (M51, M52 a/b, M40 b/c),
+plots (N12+H32, N15, H36, H33, M33). CHANGES: bugs 48-49, #32 and #103
+amended, behaviour 120-128; NEW_FEATURES Undo line. fmt, clippy (Linux),
+1074 tests, Sphinx -W pass; Windows packages rebuilt from the uncommitted
+tree. Windows-target clippy shows a pre-existing dead-code warning in
+tests/assistant.rs (CI does not run it). Left: latent guards (group 3).
+
 **Idle (2026-12-04). CI fixed (committed in the commit that adds this text,
 pushed).** Windows and macOS CI had failed since d10a699 on two timing-
 dependent tests: `singlem_and_sandpiper_profiles_are_read_without_converting`

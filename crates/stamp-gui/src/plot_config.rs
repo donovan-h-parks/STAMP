@@ -69,6 +69,9 @@ struct Rows<'a> {
     changed: bool,
     /// Tells apart controls with the same label in different groups.
     salt: &'a str,
+    /// The plot whose settings these are, which tells apart the state of
+    /// "Fit to window" of the plots.
+    plot: egui::Id,
     /// Controls added while this is set are switched off.
     disabled: bool,
     /// The plot area and the figure shown, for "Fit to window".
@@ -167,7 +170,7 @@ impl Rows<'_> {
         self.text(label);
         let enabled = !self.disabled;
         let fit = self.fit;
-        let id = egui::Id::unique(("fit-to-window", self.salt, label));
+        let id = egui::Id::unique(("fit-to-window", self.plot, self.salt, label));
         let mut changed = false;
         self.ui.horizontal(|ui| {
             let drag = egui::DragValue::new(value)
@@ -237,7 +240,7 @@ impl Rows<'_> {
             } else if let Some(progress) = ui.data(|d| d.get_temp::<FitInProgress>(id)) {
                 // A later step, once the figure is drawn from the last one.
                 let redrawn = fit.filter(|f| f.generation > progress.generation);
-                if *value != progress.set || progress.steps >= FIT_STEPS || changed {
+                if !enabled || *value != progress.set || progress.steps >= FIT_STEPS || changed {
                     ui.data_mut(|d| d.remove::<FitInProgress>(id));
                 } else if let (Some(fit), Some(excess)) = (redrawn, excess) {
                     if (excess - 1.0).abs() < 0.002 {
@@ -830,6 +833,8 @@ struct Dialog<'a> {
     titles: Vec<String>,
     /// The plot area and the figure shown, for "Fit to window".
     fit: Option<Fit>,
+    /// The plot whose settings are shown (see [`Rows::plot`]).
+    plot: egui::Id,
 }
 
 impl Dialog<'_> {
@@ -844,6 +849,7 @@ impl Dialog<'_> {
                         ui,
                         changed: false,
                         salt: ui_id,
+                        plot: self.plot,
                         disabled: false,
                         fit: self.fit,
                     };
@@ -1001,16 +1007,17 @@ impl Dialog<'_> {
     }
 
     /// The explanatory variables of db-RDA and CCA: a tick box for each
-    /// metadata field. None ticked stands for the field that defines the
-    /// groups.
-    fn explanatory_variables(&mut self, chosen: &mut Vec<String>, context: &Context) {
+    /// metadata field. None ticked stands for the field of the analysis:
+    /// the one that defines the groups, or the numeric field of a
+    /// correlation.
+    fn explanatory_variables(&mut self, chosen: &mut Vec<String>, context: &Context, mode: Mode) {
         let changed = &mut self.changed;
         titled_group(self.ui, "Explanatory variables", |ui| {
             if context.fields.is_empty() {
                 ui.weak("Load metadata to choose its fields.");
                 return;
             }
-            let default = context.group_field.as_deref();
+            let default = context.ordination_default(mode);
             for field in &context.fields {
                 let mut on = if chosen.is_empty() {
                     Some(field.as_str()) == default
@@ -1042,7 +1049,11 @@ impl Dialog<'_> {
                 }
             }
             if chosen.is_empty() {
-                ui.weak("None ticked: the field that defines the groups.");
+                ui.weak(if mode == Mode::Correlation {
+                    "None ticked: the field of the correlation."
+                } else {
+                    "None ticked: the field that defines the groups."
+                });
             }
         });
     }
@@ -1550,6 +1561,8 @@ pub struct Context {
     pub numeric_fields: Vec<String>,
     /// The field that defines the groups of the analysis, if any.
     pub group_field: Option<String>,
+    /// The numeric field of the correlation, if one is chosen.
+    pub correlation_field: Option<String>,
     /// The coverage of the post-hoc confidence intervals, whose complement
     /// is the significance level of the post-hoc plot.
     pub post_hoc_coverage: Option<f64>,
@@ -1564,6 +1577,18 @@ pub struct Context {
     /// The room for the plot and the size of the plot shown, for the "Fit
     /// to window" buttons; None if no plot is shown.
     pub fit: Option<Fit>,
+}
+
+impl Context {
+    /// The explanatory variable of the constrained ordinations when none
+    /// is ticked, as `plots::ordination_fields` uses it: the numeric field
+    /// of a correlation, otherwise the field that defines the groups.
+    pub fn ordination_default(&self, mode: Mode) -> Option<&str> {
+        match mode {
+            Mode::Correlation => self.correlation_field.as_deref(),
+            _ => self.group_field.as_deref(),
+        }
+    }
 }
 
 /// The room for the plot in the window and the size of the figure shown,
@@ -1704,6 +1729,7 @@ fn show_groups(
         grid_lines,
         titles: Vec::new(),
         fit: context.fit,
+        plot: egui::Id::unique(format!("{mode:?}/{kind:?}")),
     };
     match kind {
         PlotKind::ExtendedErrorBar => dialog.error_bar(
@@ -2487,7 +2513,7 @@ fn show_groups(
                         rows.choice("Method:", chosen, &methods);
                     });
                     if method.constrained().is_some() {
-                        dialog.explanatory_variables(variables, context);
+                        dialog.explanatory_variables(variables, context, mode);
                     }
                 },
                 (tests, show_tests),

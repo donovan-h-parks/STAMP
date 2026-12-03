@@ -41,7 +41,7 @@ pub fn looks_like_motus(start: &str) -> bool {
 fn is_column_header(line: &str) -> bool {
     let first = line.split('\t').next().unwrap_or("");
     matches!(first, "#consensus_taxonomy" | "#mOTU")
-        || is_clade_column(&first[1.min(first.len())..])
+        || first.strip_prefix('#').is_some_and(is_clade_column)
 }
 
 /// `mOTUs2_clade`, `mOTUs3_clade`, ...: the column of `-A` profiles.
@@ -71,7 +71,13 @@ fn read_table(file: &NamedText<'_>) -> Result<Table> {
             file.name
         ))
     };
-    let first = lines.first().map_or("", |l| l.trim_end());
+    // Blank lines before the first are passed over, as when the format is
+    // told.
+    let start = lines
+        .iter()
+        .position(|l| !l.trim().is_empty())
+        .unwrap_or(lines.len());
+    let first = lines.get(start).map_or("", |l| l.trim_end());
     let version4 = first.starts_with("#tool_version=");
 
     // The line naming the columns, and the lines of data after it.
@@ -82,12 +88,13 @@ fn read_table(file: &NamedText<'_>) -> Result<Table> {
             .ok_or_else(|| invalid("it has no line naming the columns mOTU and Taxonomy"))?;
         (at, lines[at].trim_end())
     } else {
-        let at = lines
-            .iter()
-            .take_while(|l| l.starts_with('#'))
-            .count()
-            .checked_sub(1)
-            .ok_or_else(|| invalid("it has no header lines starting with #"))?;
+        let at = start
+            + lines[start..]
+                .iter()
+                .take_while(|l| l.starts_with('#'))
+                .count()
+                .checked_sub(1)
+                .ok_or_else(|| invalid("it has no header lines starting with #"))?;
         (at, lines[at].trim_end().trim_start_matches('#'))
     };
     let cells: Vec<&str> = header.split('\t').map(str::trim).collect();
@@ -129,6 +136,8 @@ fn read_table(file: &NamedText<'_>) -> Result<Table> {
     };
 
     let mut clades = Vec::new();
+    // Every value a whole number: read counts (`-c`, or mOTUs 4's counts
+    // file), not relative abundances, which are printed with decimals.
     let mut counts = true;
     let mut lineages = None;
     for (number, line) in lines.iter().enumerate().skip(header_at + 1) {
@@ -215,13 +224,31 @@ pub fn to_spf(files: &[NamedText<'_>]) -> Result<String> {
         }
     }
 
+    // Read counts and relative abundances cannot be put side by side. A
+    // file without values says nothing either way.
+    let kind_of = |counts: bool| {
+        tables
+            .iter()
+            .position(|t| t.counts == counts && !t.clades.is_empty())
+    };
+    if let (Some(counts), Some(relative)) = (kind_of(true), kind_of(false)) {
+        return Err(StampError::new(format!(
+            "{} gives read counts (motus profile -c) and {} relative abundances; load \
+             profiles of one kind.",
+            files[counts].name, files[relative].name
+        )));
+    }
+
     let ranks = if first.lineages {
         lineage_ranks(&tables)?
     } else {
         let level = &first.level;
         let mut heading = level.to_string();
         if level != "mOTU" {
-            heading[..1].make_ascii_uppercase();
+            // A first letter that is not ASCII is left as it is.
+            if let Some(initial) = heading.get_mut(..1) {
+                initial.make_ascii_uppercase();
+            }
         }
         Ranks::single(&heading)
     };
@@ -333,6 +360,26 @@ mod tests {
     }
 
     #[test]
+    fn blank_lines_before_the_header_are_passed_over() {
+        // The format was told, but reading the file found no `#` lines.
+        let expected = spf(&[("a.motus", V3)]).unwrap();
+        for text in [format!("\n{V3}"), format!(" \r\n\t\n{V3}")] {
+            assert!(looks_like_motus(&text));
+            assert_eq!(spf(&[("a.motus", &text)]).unwrap(), expected);
+        }
+        // and errors still give the line of the file.
+        let bad = format!("\n{}", V3.replace("0.7000000000", "lots"));
+        assert_eq!(
+            spf(&[("x", &bad)]).unwrap_err().0,
+            "Line 6 of x: 'lots' is not a number."
+        );
+        let v4 = "\n#tool_version=4.1.0\tvalue_type=counts\nmOTU\tTaxonomy\tS1\n\
+            mOTUv4.0_000255\td__Bacteria;p__Bacillota\t48\n";
+        assert!(looks_like_motus(v4));
+        assert!(spf(&[("v4", v4)]).unwrap().ends_with("\tBacillota\t48\n"));
+    }
+
+    #[test]
     fn options_change_the_columns() {
         // -k genus, -p (NCBI ids), unnamed sample, -1 for unassigned.
         let text = "# git tag version 2.5.1 | motus version 2.5.1 | calc_motu 2.5.1 -k genus -c\n\
@@ -342,6 +389,11 @@ mod tests {
             -1\tNA\t3\n";
         let genus = spf(&[("runs/S7.motus", text)]).unwrap();
         assert_eq!(genus, "Genus\tS7\nEscherichia\t12\nunclassified Root\t3\n");
+        // A level edited to start with a letter that is not ASCII.
+        let edited = text.replace("-k genus -c\n", "-k \u{e9}tage -c\n");
+        assert!(spf(&[("S7", &edited)])
+            .unwrap()
+            .starts_with("\u{e9}tage\tS7\n"));
 
         // -u: the mOTU id in a column of its own goes with the name.
         let text = "# motus version 3.0.3 | merge 3.0.3\n# call: motus merge\n\
@@ -438,6 +490,19 @@ mod tests {
             spf(&[("x", &bad)]).unwrap_err().0,
             "Line 5 of x: 'lots' is not a number."
         );
+        // Read counts (-c) with relative abundances.
+        let counts = "# motus version 3.1.0 | calc_motu 3.1.0 -k mOTU -c\n# call: x\n\
+            #consensus_taxonomy\tgut2\n\
+            Escherichia coli [ref_mOTU_v31_00095]\t70\n\
+            unassigned\t23\n";
+        assert_eq!(
+            spf(&[("rel.motus", V3), ("counts.motus", counts)])
+                .unwrap_err()
+                .0,
+            "counts.motus gives read counts (motus profile -c) and rel.motus relative \
+             abundances; load profiles of one kind."
+        );
+        assert!(spf(&[("counts.motus", counts)]).is_ok());
         for other in [
             "sample\tcoverage\ttaxonomy\n",
             "#mpa_vJan21_CHOCOPhlAnSGB_202103\n",

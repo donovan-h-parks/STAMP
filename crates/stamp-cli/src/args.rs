@@ -1105,6 +1105,10 @@ pub struct OrdinationArgs {
     /// out [default: --field]
     #[arg(long, value_name = "FIELDS", value_delimiter = ',')]
     pub constrain: Vec<String>,
+    /// NMDS: random starts besides the start from the PCoA layout; the
+    /// layout of lowest stress is kept (0: the PCoA start alone)
+    #[arg(long, value_name = "N", default_value_t = stamp_core::stats::diversity::NMDS_RANDOM_STARTS)]
+    pub nmds_starts: usize,
     /// Ordination plot: what colours the samples: group (the groups
     /// of the analysis), field:NAME (a metadata field; a colour scale if its
     /// values are numbers, else a colour per value), category:NAME (a colour

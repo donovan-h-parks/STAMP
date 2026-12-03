@@ -21,7 +21,11 @@ unpack it, and run it.
        ``stamp-<version>-macos-x86_64.zip`` (Intel)
      - ``STAMP.app``, ``stamp-cli``, example data
 
-Each package also holds the licences of STAMP and of the fonts it uses.
+Each package also holds STAMP's licence (``LICENSE.txt``), the licences of
+the libraries and fonts built into the programs
+(``THIRD-PARTY-LICENSES.txt``, with those of STAMP's plot fonts in the
+``fonts`` folder), and a list of the differences from STAMP v2
+(``CHANGES_FROM_PYTHON.md``).
 
 Desktop application
 -------------------
@@ -31,6 +35,20 @@ OpenGL, and a desktop environment that provides file dialogs (an "XDG
 desktop portal"), as current GNOME, KDE and similar desktops do. The
 programs are built against Ubuntu 22.04 and need a Linux distribution of
 that age or newer; on older systems, build STAMP from source (below).
+
+Nothing is installed for you. To start STAMP from the desktop's
+applications menu, copy the programs, the desktop entry and the icon to
+their usual places in your home folder, from the unpacked folder::
+
+   mkdir -p ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/64x64/apps
+   cp stamp stamp-cli ~/.local/bin/
+   cp stamp.desktop ~/.local/share/applications/
+   cp stamp.png ~/.local/share/icons/hicolor/64x64/apps/
+
+The desktop entry runs ``stamp``, so ``~/.local/bin`` must be on your
+``PATH``. Most distributions add it once the folder exists, from the next
+login; otherwise change the ``Exec=`` line of the copied ``stamp.desktop``
+to the program's full path, such as ``Exec=/home/you/.local/bin/stamp %F``.
 
 **Windows.** Unpack the zip file and run ``stamp.exe``. The program is not
 yet signed, so Windows SmartScreen may warn the first time it is run;
@@ -48,6 +66,9 @@ A profile and its metadata can also be named when starting the
 application::
 
    stamp my_profile.spf my_metadata.tsv
+
+The profile can be in any format that **File > Load profile file** reads
+(a BIOM table, a profiler's output and so on).
 
 Command line program
 --------------------

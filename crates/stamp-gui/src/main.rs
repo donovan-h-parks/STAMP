@@ -16,15 +16,13 @@ fn main() -> eframe::Result {
             app.restore_from(&cc.egui_ctx, cc.storage);
             // A file that cannot be read is reported in the window: on
             // Windows there is no console to write to.
-            let read = |path: &String| -> Result<(String, String), String> {
-                let failed =
-                    |error: &dyn std::fmt::Display| format!("Could not read {path}: {error}");
-                let bytes = std::fs::read(path).map_err(|e| failed(&e))?;
+            let read = |path: &String| -> Result<stamp_gui::platform::OpenedFile, String> {
+                let bytes =
+                    std::fs::read(path).map_err(|e| format!("Could not read {path}: {e}"))?;
                 let name = std::path::Path::new(path)
                     .file_name()
                     .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
-                let bytes = stamp_core::text::decompress(&bytes).map_err(|e| failed(&e))?;
-                Ok((name, stamp_core::text::decode(&bytes).into_owned()))
+                stamp_gui::platform::OpenedFile::new(name, bytes)
             };
             // A session file holds its own data and metadata.
             let session = arguments.first().filter(|path| {
@@ -44,16 +42,24 @@ fn main() -> eframe::Result {
                     }
                     Err(error) => app.show_notice(format!("Could not read {path}: {error}")),
                 }
-            } else {
-                match arguments.first().map(read) {
-                    Some(Ok((name, text))) => app.load_profile(&name, &text),
-                    Some(Err(error)) => app.show_notice(error),
-                    None => {}
-                }
-                match arguments.get(1).map(read) {
-                    Some(Ok((name, text))) => app.load_metadata(&name, &text),
-                    Some(Err(error)) => app.show_notice(error),
-                    None => {}
+            } else if let Some(path) = arguments.first() {
+                // The profile is opened as File > Load profile opens it, so
+                // that its format is detected; its metadata is not read
+                // when it could not be.
+                match read(path) {
+                    Ok(profile) => match arguments.get(1).map(read).transpose() {
+                        Ok(metadata) => app.open_files_at_start(profile, metadata),
+                        Err(error) => {
+                            app.open_files_at_start(profile, None);
+                            // Said after anything the profile had to say.
+                            let notice = match app.notice() {
+                                Some(notice) => format!("{notice}\n\n{error}"),
+                                None => error,
+                            };
+                            app.show_notice(notice);
+                        }
+                    },
+                    Err(error) => app.show_notice(error),
                 }
             }
             Ok(Box::new(app))

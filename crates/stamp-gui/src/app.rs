@@ -1564,7 +1564,15 @@ struct AssistantSnapshot {
     plot_settings: PlotSettings,
     selected_feature: Option<String>,
     filters: [FilterUi; 4],
+    /// The features chosen by hand for each kind of analysis.
+    selections: [SelectionUi; 4],
     analysis: AnalysisSettings,
+    /// How unclassified features are treated (Profile panel).
+    unclassified: stamp_core::Unclassified,
+    /// The settings of ANCOM.
+    ancom: crate::session::AncomSettings,
+    /// The field and values of the Sample filter, if one is set.
+    sample_filter: Option<(String, Vec<String>)>,
     group_colors: std::collections::HashMap<String, stamp_plot::Color>,
     group_order: Vec<String>,
     other_samples_color: stamp_plot::Color,
@@ -1585,7 +1593,11 @@ impl AssistantSnapshot {
             && self.plot_kinds == other.plot_kinds
             && self.plot_settings == other.plot_settings
             && self.filters == other.filters
+            && self.selections == other.selections
             && self.analysis == other.analysis
+            && self.unclassified == other.unclassified
+            && self.ancom == other.ancom
+            && self.sample_filter == other.sample_filter
             && self.group_colors == other.group_colors
             && self.group_order == other.group_order
             && self.other_samples_color == other.other_samples_color
@@ -1599,6 +1611,12 @@ impl AssistantSnapshot {
                 .iter()
                 .zip(&other.custom_plots)
                 .all(|(a, b)| std::sync::Arc::ptr_eq(a, b))
+    }
+
+    /// Whether nothing at all that Undo puts back differs, the selected
+    /// feature included (the assistant can select one).
+    fn same_state(&self, other: &AssistantSnapshot) -> bool {
+        self.same_settings(other) && self.selected_feature == other.selected_feature
     }
 }
 
@@ -2639,6 +2657,8 @@ impl StampApp {
     pub fn open_profile_file(&mut self, file: OpenedFile) {
         use stamp_core::import::biom;
         self.pending_profile = None;
+        // Metadata waiting for another profile is not for this one.
+        self.pending_metadata = None;
         if let Some(converted) = profile_text(std::slice::from_ref(&file)) {
             match converted {
                 Ok((name, spf, hint)) => {
@@ -2741,9 +2761,16 @@ impl StampApp {
                 return;
             }
         };
+        // Metadata named on the command line with this profile waits for
+        // it, and is not for any other.
+        let metadata = self.pending_metadata.take();
+        let epoch = self.table_epoch;
         match converted {
             Ok(spf) => self.load_profile(&name, &spf),
             Err(error) => self.notice = Some(format!("Could not load {name}:\n{error}")),
+        }
+        if let Some((name, text)) = metadata.filter(|_| self.table_epoch != epoch) {
+            self.load_metadata(&name, &text);
         }
     }
 
@@ -2765,6 +2792,27 @@ impl StampApp {
     /// dialog's Cancel button does.
     pub fn cancel_pending_profile(&mut self) {
         self.pending_profile = None;
+        self.pending_metadata = None;
+    }
+
+    /// Open the files named on the command line: a profile, opened as
+    /// File > Load profile opens it (its format detected, the same
+    /// choices asked for and the same errors), then its metadata. The
+    /// metadata waits for a profile that needs choices first, and is left
+    /// alone when the profile could not be loaded, whose error is then the
+    /// one shown.
+    pub fn open_files_at_start(&mut self, profile: OpenedFile, metadata: Option<OpenedFile>) {
+        let epoch = self.table_epoch;
+        self.open_profile_file(profile);
+        let Some(metadata) = metadata else {
+            return;
+        };
+        let text = metadata.text();
+        if self.pending_profile.is_some() {
+            self.pending_metadata = Some((metadata.name, text));
+        } else if self.table_epoch != epoch || self.loading.is_some() {
+            self.load_metadata(&metadata.name, &text);
+        }
     }
 
     /// What would be remembered for the next run.
@@ -3028,17 +3076,17 @@ impl StampApp {
         let state = file.state;
         self.restore(ctx, state.saved);
         self.metadata_to_front = false;
-        self.session.unclassified = state.unclassified;
-        if let Some((field, values)) = &state.sample_filter {
-            self.set_sample_filter(Some((field.as_str(), values.as_slice())));
-        }
         self.restore_snapshot(AssistantSnapshot {
             mode: state.mode,
             plot_kinds: state.plot_kinds,
             plot_settings: self.plot_settings.clone(),
             selected_feature: state.selected_feature,
             filters: state.filters,
+            selections: state.selections,
             analysis: state.analysis,
+            unclassified: state.unclassified,
+            ancom: self.session.ancom,
+            sample_filter: state.sample_filter,
             group_colors: state.group_colors,
             group_order: state.group_order,
             other_samples_color: self.session.other_samples_color,
@@ -3048,7 +3096,6 @@ impl StampApp {
             highlight_level: state.highlight_level,
             highlight_value: state.highlight_value,
         });
-        self.selections = state.selections;
         self.show_community_table = state.show_community_table;
         self.show_ancom_table = state.show_ancom_table;
         self.show_only_active_features = state.show_only_active_features;
@@ -3428,7 +3475,11 @@ impl StampApp {
             plot_settings,
             selected_feature: self.session.selected_feature.clone(),
             filters: self.filters.clone(),
+            selections: self.selections.clone(),
             analysis: AnalysisSettings::of(&self.session),
+            unclassified: self.session.unclassified,
+            ancom: self.session.ancom,
+            sample_filter: self.session.sample_filter(),
             group_colors: self.session.chosen_group_colors(),
             group_order: self.session.chosen_group_order(),
             other_samples_color: self.session.other_samples_color,
@@ -3443,17 +3494,25 @@ impl StampApp {
     /// Whether there is a change by the assistant (or the analysis wizard)
     /// to undo.
     pub fn can_undo_assistant_change(&self) -> bool {
-        !self.assistant_undo.is_empty()
+        if self.assistant_undo.is_empty() {
+            return false;
+        }
+        let current = self.snapshot();
+        self.assistant_undo.iter().any(|s| !s.same_state(&current))
     }
 
     /// Undo the last change the assistant made, or the last analysis the
-    /// wizard set up. False if there was none.
+    /// wizard set up. False if there was none. A request that changed
+    /// nothing is passed over, so that Undo always changes something.
     pub fn undo_assistant_change(&mut self) -> bool {
-        let Some(snapshot) = self.assistant_undo.pop() else {
-            return false;
-        };
-        self.restore_snapshot(snapshot);
-        true
+        let current = self.snapshot();
+        while let Some(snapshot) = self.assistant_undo.pop() {
+            if !snapshot.same_state(&current) {
+                self.restore_snapshot(snapshot);
+                return true;
+            }
+        }
+        false
     }
 
     /// Look for a change since the last frame, for Edit > Undo.
@@ -3493,7 +3552,11 @@ impl StampApp {
 
     /// Whether there is a change to the analysis or the plot to undo.
     pub fn can_undo(&self) -> bool {
-        !self.history.undo.is_empty()
+        let tracked = self.history.tracked.as_ref();
+        self.history
+            .undo
+            .iter()
+            .any(|s| tracked.is_none_or(|t| !s.same_settings(t)))
     }
 
     /// Whether a change has been undone and can be made again.
@@ -3505,12 +3568,17 @@ impl StampApp {
     /// the last change to them. False if there is nothing to undo.
     pub fn undo(&mut self) -> bool {
         self.note_change();
-        let Some(before) = self.history.undo.pop() else {
-            return false;
-        };
-        self.history.redo.push(self.snapshot());
-        self.step_to(before);
-        true
+        let current = self.snapshot();
+        // A step whose changes were all taken back (a box ticked and
+        // unticked at once) leaves nothing to undo.
+        while let Some(before) = self.history.undo.pop() {
+            if !before.same_settings(&current) {
+                self.history.redo.push(current);
+                self.step_to(before);
+                return true;
+            }
+        }
+        false
     }
 
     /// Edit > Redo: make the change last undone again. False if there is
@@ -3538,21 +3606,29 @@ impl StampApp {
         self.plot_kinds = snapshot.plot_kinds;
         self.plot_settings = snapshot.plot_settings;
         self.session.selected_feature = snapshot.selected_feature;
-        if snapshot.analysis != AnalysisSettings::of(&self.session) {
-            if snapshot.analysis.profile_level != self.session.profile_level
-                || snapshot.analysis.parent_level != self.session.parent_level
-            {
-                self.selections = Default::default();
-                self.select_dialog = None;
-            }
+        // The samples first: keeping or switching off samples settles the
+        // groups compared afresh, which the analysis settings then put
+        // back as they were.
+        if snapshot.sample_filter != self.session.sample_filter() {
+            let filter = snapshot.sample_filter.as_ref();
+            self.set_sample_filter(filter.map(|(f, v)| (f.as_str(), v.as_slice())));
+        }
+        self.session
+            .set_switched_off_samples(&snapshot.switched_off);
+        let unclassified_changed = snapshot.unclassified != self.session.unclassified;
+        if unclassified_changed || snapshot.analysis != AnalysisSettings::of(&self.session) {
+            self.session.unclassified = snapshot.unclassified;
             snapshot.analysis.restore(&mut self.session);
             self.session.invalidate_all();
+        }
+        self.session.ancom = snapshot.ancom;
+        if snapshot.selections != self.selections {
+            self.selections = snapshot.selections;
+            self.select_dialog = None;
         }
         self.filters = snapshot.filters;
         self.session.set_chosen_group_colors(snapshot.group_colors);
         self.session.set_group_order(snapshot.group_order);
-        self.session
-            .set_switched_off_samples(&snapshot.switched_off);
         self.session.other_samples_color = snapshot.other_samples_color;
         self.session.custom_plots = snapshot.custom_plots;
         self.session.shown_custom = snapshot.shown_custom;
@@ -4446,6 +4522,7 @@ impl StampApp {
                 .unwrap_or_default(),
             groups,
             group_field: self.session.group_field.clone(),
+            correlation_field: self.session.correlation.field.clone(),
             post_hoc_coverage: Some(self.session.multi.post_hoc_coverage),
             lat_field: metadata.and_then(|m| stamp_plot::map_plot::coordinate_fields(m).0),
             lon_field: metadata.and_then(|m| stamp_plot::map_plot::coordinate_fields(m).1),
@@ -5856,9 +5933,17 @@ impl StampApp {
         if self.session.ancom_outcome(mode).is_some_and(|o| {
             o.as_ref()
                 .is_err_and(|m| m == crate::session::ANCOM_CANCELLED)
-        }) && ui.button("Run again").clicked()
-        {
-            self.session.rerun_ancom(mode);
+        }) {
+            // In a grid the button goes in the column of the controls.
+            if grid {
+                ui.label("");
+            }
+            if ui.button("Run again").clicked() {
+                self.session.rerun_ancom(mode);
+            }
+            if grid {
+                ui.end_row();
+            }
         }
     }
 

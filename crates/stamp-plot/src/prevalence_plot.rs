@@ -455,7 +455,8 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 .map(|&g| {
                     (
                         shorten(&data.groups[g], options.truncate_names),
-                        data.group_colors[g],
+                        // As the points are coloured.
+                        data.group_colors.get(g).copied().unwrap_or(Color::BLACK),
                     )
                 })
                 .collect();
@@ -805,6 +806,19 @@ mod tests {
         );
         assert_eq!(one.regions.len(), 2);
         assert!(texts(&one).iter().any(|t| t == "Tapir (n=2)"));
+        // Fewer colours than groups: the legend does not index past them.
+        let mut short = data();
+        short.group_colors.truncate(1);
+        for view in [View::Combined, View::Specificity, View::Panels] {
+            let figure = plot(
+                &short,
+                &Options {
+                    view,
+                    ..options.clone()
+                },
+            );
+            assert!(!figure.regions.is_empty());
+        }
     }
 
     #[test]

@@ -328,7 +328,9 @@ pub(crate) fn parse_value(text: &str) -> Option<(f64, f64)> {
     let slack = if decimals == 0 && exponent == 0 {
         0.0
     } else {
-        0.5 * 10f64.powi(exponent - decimals)
+        // Bounded, so that an absurd exponent ("0e-2147483648", "0e400")
+        // neither overflows nor gives an infinite rounding.
+        0.5 * 10f64.powi(exponent.saturating_sub(decimals).clamp(-330, 300))
     };
     Some((value, slack))
 }
@@ -562,6 +564,16 @@ mod tests {
         let mut deep = Lineages::new();
         let s = deep.sample("A");
         assert!(deep.add(s, &["a"; 8], 1.0).is_err());
+    }
+
+    #[test]
+    fn rounding_of_absurd_exponents_is_finite() {
+        assert_eq!(parse_value("1.25"), Some((1.25, 0.005)));
+        assert_eq!(parse_value("3e2"), Some((300.0, 50.0)));
+        for text in ["0.0e-2147483648", "0e400", "0e2147483647", "1.5e-400"] {
+            let (value, slack) = parse_value(text).unwrap();
+            assert!(value.is_finite() && slack.is_finite(), "{text}");
+        }
     }
 
     /// Children written "0.0" (absent from the sample) leave the parent's

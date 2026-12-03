@@ -87,7 +87,18 @@ pub fn pearson(x: &[f64], y: &[f64]) -> Option<f64> {
     if xx <= 0.0 || yy <= 0.0 {
         return None;
     }
-    Some((xy / (xx * yy).sqrt()).clamp(-1.0, 1.0))
+    // The product of two sums of squares of about 1e-160 underflows (or of
+    // 1e160 overflows), which made the coefficient infinite (clamped to ±1)
+    // or NaN; the square roots are then taken apart. Otherwise the product
+    // is kept, as it is exact for a perfect line where the separate roots
+    // can be a rounding error off.
+    let product = xx * yy;
+    let denominator = if product.is_normal() {
+        product.sqrt()
+    } else {
+        xx.sqrt() * yy.sqrt()
+    };
+    Some((xy / denominator).clamp(-1.0, 1.0))
 }
 
 /// Two-sided p-value of a correlation coefficient from `n` pairs, against
@@ -250,6 +261,20 @@ mod tests {
         let r = CorrelationMethod::Pearson.coefficient(&X, &Y).unwrap();
         close(r, 0.7792411393358121);
         close(correlation_p_value(r, X.len()), 0.007883406586610691);
+    }
+
+    /// Tiny values, whose sums of squares multiplied together underflow,
+    /// have the coefficient of the same values at ordinary size.
+    #[test]
+    fn pearson_of_tiny_values() {
+        let scale = |values: &[f64]| values.iter().map(|v| v * 1e-85).collect::<Vec<_>>();
+        let r = pearson(&scale(&X), &scale(&Y)).unwrap();
+        close(r, 0.7792411393358121);
+        let r = pearson(&scale(&X), &scale(&Y.map(|v| -v))).unwrap();
+        close(r, -0.7792411393358121);
+        // And huge values, whose product overflows.
+        let huge = |values: &[f64]| values.iter().map(|v| v * 1e85).collect::<Vec<_>>();
+        close(pearson(&huge(&X), &huge(&Y)).unwrap(), 0.7792411393358121);
     }
 
     #[test]

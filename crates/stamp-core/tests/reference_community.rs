@@ -28,8 +28,9 @@ use std::collections::HashMap;
 
 use reference_support::{Case, Suite, Tol};
 use stamp_core::stats::community::{
-    mantel, permanova_r2, CommunityTest, PairwiseRun, PermutationTest, PERMANOVA_NO_RESIDUAL,
-    PERMDISP_NO_VARIATION,
+    mantel, permanova_r2, CommunityTest, PairwiseRun, PermutationTest, ANOSIM_ONE_SAMPLE_EACH,
+    PERMANOVA_NO_RESIDUAL, PERMANOVA_ONE_SAMPLE_EACH, PERMDISP_NO_VARIATION,
+    PERMDISP_ONE_SAMPLE_EACH,
 };
 use stamp_core::stats::community_analysis::alpha_values;
 use stamp_core::stats::constrained::{self, ConstrainedModel, Values, Variable};
@@ -478,23 +479,18 @@ fn stress(points: &[Vec<f64>], given: &DistanceMatrix, ties: Ties) -> f64 {
 }
 
 /// STAMP's layout may be this much worse (in stress) than the best the
-/// reference found from 61 starts. STAMP makes one run from the PCoA
-/// layout, of at most 500 iterations, and this is what that reaches on the
-/// cases here (measured with a copy of its iteration in this test file,
-/// which gave STAMP's stress to 15 digits at STAMP's number of iterations):
-/// * where a layout without stress exists (`ordinary_bray_curtis`,
-///   `ordinary_euclidean`, `outlier_sample`), the 500 iterations end the run
-///   at a stress of 0.0020, 0.0031 and 0.0004; the same run comes within
-///   0.0001 of zero after 1254, 1276 and 618 iterations, and its own
-///   stopping rule would end it after 7249, 6428 and 2890;
-/// * on `ordinary_gradient` the stopping rule ends the run after 171
-///   iterations in a local minimum (0.07461) that more iterations do not
-///   leave; the best of monoMDS is 0.07289, which one of ten random starts
-///   of the same iteration reached (the others: 0.0742 to 0.0815).
-///
-/// So the claim tested is: within 0.005 of the best known, which is less
-/// than the two decimals a stress is quoted to.
-const STRESS_MARGIN: f64 = 5e-3;
+/// reference found from 61 starts. STAMP, as `metaMDS`, keeps the best of
+/// the PCoA layout and 20 random starts, each run until an iteration lowers
+/// its stress by less than a part in a million; on the cases here it
+/// reaches the best of monoMDS to within 8e-7 (on `ordinary_gradient`,
+/// 0.0728958 against 0.0728950, from its 17th start; the PCoA start alone
+/// stops in a local minimum at 0.07461).
+const STRESS_MARGIN: f64 = 1e-5;
+/// A stress below this is zero to STAMP (monoMDS's `smin`): a start stops
+/// there, so where a layout without stress exists (`ordinary_bray_curtis`,
+/// `ordinary_euclidean`, `outlier_sample`, ...), STAMP's stress is between
+/// it and zero, after 1254, 1276 and 618 iterations from the PCoA layout.
+const STRESS_ZERO: f64 = 1e-4;
 /// monoMDS and isoMDS stop when the stress no longer falls by a part in
 /// 1e12, and report the stress of their layout before it is scaled and
 /// turned to its principal axes.
@@ -508,8 +504,8 @@ const STRESS_REPORTED: Tol = Tol::new(1e-6, 1e-7);
 /// 2. the stress STAMP reports must be that function of STAMP's layout;
 /// 3. STAMP's stress must not exceed the best the reference reached (from
 ///    the classical-scaling start and 60 random ones, with the same
-///    treatment of ties) by more than `STRESS_MARGIN` (see there for
-///    what a single run of 500 iterations reaches).
+///    treatment of ties) by more than `STRESS_MARGIN`, a stress below
+///    `STRESS_ZERO` counting as zero.
 #[test]
 fn nonmetric_scaling() {
     let mut suite = Suite::load(FILE);
@@ -559,10 +555,10 @@ fn nonmetric_scaling() {
         suite.holds(
             case,
             &format!(
-                "STAMP's stress {} is within {STRESS_MARGIN} of the best of monoMDS, {reference}",
+                "STAMP's stress {} is within {STRESS_MARGIN} of the best of monoMDS, {reference} (below {STRESS_ZERO} counting as zero)",
                 ours.stress
             ),
-            ours.stress <= reference + STRESS_MARGIN,
+            ours.stress <= reference.max(STRESS_ZERO) + STRESS_MARGIN,
         );
         let iso = case.expected("isomds_stress");
         if !iso.is_nan() && !case.expected_flag("has_ties") {
@@ -585,7 +581,7 @@ fn nonmetric_scaling() {
                     "STAMP's stress {} is within {STRESS_MARGIN} of isoMDS's, {iso}",
                     ours.stress
                 ),
-                ours.stress <= iso + STRESS_MARGIN,
+                ours.stress <= iso.max(STRESS_ZERO) + STRESS_MARGIN,
             );
         }
     });
@@ -637,6 +633,28 @@ fn check_one_way(suite: &mut Suite, method: &str, test: CommunityTest, within: b
         let n = groups.len();
         let declined = ours.statistic.is_nan() && ours.p_value.is_nan();
         let reference = expected_or_nan(case, "statistic");
+        if n <= present.len() && present.len() >= 2 {
+            // Every group a single sample: the groups take every degree of
+            // freedom. adonis2 gives the model alone ("No residual
+            // component"), anosim stops ("there should be replicates within
+            // groups") and betadisper gives F = NaN. DELIBERATE: STAMP
+            // refuses to run the test, saying why.
+            let message = match test {
+                CommunityTest::Permanova => PERMANOVA_ONE_SAMPLE_EACH,
+                CommunityTest::Anosim => ANOSIM_ONE_SAMPLE_EACH,
+                CommunityTest::Permdisp => PERMDISP_ONE_SAMPLE_EACH,
+            };
+            suite.holds(
+                case,
+                &format!(
+                    "a group per sample: the reference has no statistic ({reference}); STAMP \
+                     refuses ({:?})",
+                    ours.refused
+                ),
+                reference.is_nan() && declined && ours.refused == Some(message),
+            );
+            return;
+        }
         match test {
             CommunityTest::Permanova => {
                 let definition = expected_or_nan(case, "statistic_definition");
@@ -660,7 +678,7 @@ fn check_one_way(suite: &mut Suite, method: &str, test: CommunityTest, within: b
                     return;
                 }
                 if reference.is_nan() {
-                    // No residual degrees of freedom.
+                    // Fewer than two groups.
                     suite.holds(
                         case,
                         &format!("no statistic ({}) and no p-value", ours.statistic),
@@ -693,9 +711,9 @@ fn check_one_way(suite: &mut Suite, method: &str, test: CommunityTest, within: b
                     // ratio then has nothing below the line; what
                     // betadisper gives is a ratio of rounding errors, so
                     // the reference is the definition: no statistic.
-                    // DELIBERATE: with more samples than groups STAMP
-                    // refuses to run the test, saying why
-                    // (`PERMDISP_NO_VARIATION`).
+                    // DELIBERATE: STAMP refuses to run the test, saying
+                    // why (`PERMDISP_NO_VARIATION`; a group per sample is
+                    // refused above).
                     suite.holds(
                         case,
                         &format!(
@@ -703,8 +721,7 @@ fn check_one_way(suite: &mut Suite, method: &str, test: CommunityTest, within: b
                              refused {:?})",
                             ours.statistic, ours.p_value, ours.refused
                         ),
-                        declined
-                            && (n <= present.len() || ours.refused == Some(PERMDISP_NO_VARIATION)),
+                        declined && ours.refused == Some(PERMDISP_NO_VARIATION),
                     );
                     return;
                 }
@@ -801,6 +818,7 @@ fn check_pairwise(suite: &mut Suite, method: &str, test: CommunityTest) {
             .fold(0.0, f64::max);
         let raw: Vec<f64> = ours.iter().map(|t| t.test.p_value).collect();
         let own = holm(&raw);
+        let size = |g: usize| groups.iter().filter(|&&s| s == g).count();
         for (k, pair) in ours.iter().enumerate() {
             let what = format!("groups {} and {}", pair.first + 1, pair.second + 1);
             suite.holds(
@@ -808,6 +826,24 @@ fn check_pairwise(suite: &mut Suite, method: &str, test: CommunityTest) {
                 &format!("{what}: the pair the reference has"),
                 pair.first == first[k] as usize && pair.second == second[k] as usize,
             );
+            if size(pair.first) == 1 && size(pair.second) == 1 {
+                // Two groups of a single sample. DELIBERATE: STAMP refuses
+                // the test of the pair, saying why.
+                let message = match test {
+                    CommunityTest::Permanova => PERMANOVA_ONE_SAMPLE_EACH,
+                    CommunityTest::Anosim => ANOSIM_ONE_SAMPLE_EACH,
+                    CommunityTest::Permdisp => PERMDISP_ONE_SAMPLE_EACH,
+                };
+                suite.holds(
+                    case,
+                    &format!("{what}: a sample each, no statistic; refused ({:?})", pair.test.refused),
+                    statistics[k].is_nan()
+                        && pair.test.statistic.is_nan()
+                        && pair.p_value_corrected.is_nan()
+                        && pair.test.refused == Some(message),
+                );
+                continue;
+            }
             if statistics[k].is_nan() {
                 // Two samples; or (PERMDISP) no variation of the distances
                 // to the centroid within either group, where the reference
@@ -1017,6 +1053,19 @@ fn permanova_of_several_variables() {
             return;
         }
         let total = case.expected("total_ss");
+        if case.expected("residual_df") == 0.0 {
+            // A saturated design: the variables take every degree of
+            // freedom of the samples. adonis2 gives the model alone ("No
+            // residual component"). DELIBERATE: STAMP refuses to run the
+            // test, saying why.
+            suite.holds(
+                case,
+                &format!("no residual degrees of freedom: STAMP refuses ({ours:?})"),
+                matches!(&ours, Err(refusal) if refusal.starts_with("PERMANOVA cannot be run: with ")
+                    && refusal.contains("no residual degrees of freedom to test")),
+            );
+            return;
+        }
         if case.expected_flag("no_test") || total == 0.0 {
             // No residual degrees of freedom, no variable that varies, or
             // no differences between the samples to account for (which
@@ -1221,6 +1270,30 @@ fn check_constrained(
                 &format!("the reference refuses ({:?}), so does STAMP", case.refused),
                 model.is_err(),
             );
+            if case.refused.as_deref() == Some("No residual component") {
+                // A saturated design. vegan fits the ordination ("overfitted
+                // with no unconstrained (residual) component") and its
+                // anova declines. DELIBERATE: STAMP refuses the analysis,
+                // saying why (with fewer than three samples, that it needs
+                // three).
+                let input = if method == "db_rda" {
+                    "distances"
+                } else {
+                    "counts"
+                };
+                let samples = case.input_vecs(input).len();
+                let error = model.as_ref().err().cloned().unwrap_or_default();
+                suite.holds(
+                    case,
+                    &format!("a saturated design is refused, saying why ({error})"),
+                    if samples >= 3 {
+                        error.contains("cannot be run: with ")
+                            && error.contains("no residual degrees of freedom to test")
+                    } else {
+                        error.contains("needs at least 3 samples")
+                    },
+                );
+            }
             return;
         }
         let model = match model {

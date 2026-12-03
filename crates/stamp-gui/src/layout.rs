@@ -543,20 +543,22 @@ impl egui_tiles::Behavior<Frame> for Behavior<'_> {
     }
 }
 
-/// Whether `frame` is the open tab of its tabs (or not in tabs at all), so
-/// that it is in view when it is shown.
+/// Whether `frame` is the open tab of its tabs (or not in tabs at all),
+/// and so is every set of tabs that holds it, so that it is in view when
+/// it is shown.
 pub fn is_in_front(tree: &Tree<Frame>, frame: Frame) -> bool {
-    let Some(tile) = tile_of(tree, frame) else {
+    let Some(mut tile) = tile_of(tree, frame) else {
         return false;
     };
-    match tree
-        .tiles
-        .parent_of(tile)
-        .and_then(|parent| tree.tiles.get(parent))
-    {
-        Some(Tile::Container(Container::Tabs(tabs))) => tabs.active == Some(tile),
-        _ => true,
+    while let Some(parent) = tree.tiles.parent_of(tile) {
+        if let Some(Tile::Container(Container::Tabs(tabs))) = tree.tiles.get(parent) {
+            if tabs.active != Some(tile) {
+                return false;
+            }
+        }
+        tile = parent;
     }
+    true
 }
 
 /// Open the tab of `frame`, and those of the tabs that hold it, leaving

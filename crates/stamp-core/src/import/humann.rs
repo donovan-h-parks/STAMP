@@ -216,10 +216,21 @@ pub fn to_spf(files: &[NamedText<'_>], kind: TableKind) -> Result<String> {
         .map(|f| read_table(f, kind))
         .collect::<Result<Vec<Table>>>()?;
     check_unique(tables.iter().map(|t| t.samples.as_slice()))?;
-    let stratified = tables
+    // A table without strata among tables with them would have all of its
+    // features unclassified at the genus and species.
+    let has_strata = |t: &Table| t.clades.iter().any(|c| c.path.len() > 1);
+    let with = tables.iter().position(has_strata);
+    let without = tables
         .iter()
-        .flat_map(|t| &t.clades)
-        .any(|c| c.path.len() > 1);
+        .position(|t| !t.clades.is_empty() && !has_strata(t));
+    if let (Some(with), Some(without)) = (with, without) {
+        return Err(StampError::new(format!(
+            "{} is stratified (it gives the values of single organisms) and {} is not; \
+             load stratified and unstratified tables separately.",
+            files[with].name, files[without].name
+        )));
+    }
+    let stratified = with.is_some();
     let ranks = if stratified {
         Ranks::new(&[kind.heading(), "Genus", "Species"], &["", "g__", "s__"])
     } else {
@@ -398,6 +409,33 @@ mod tests {
         ] {
             assert_eq!(table_kind(other), None, "{other}");
         }
+        // A table without strata and one with them: the first table's
+        // families were all unclassified at the genus and species.
+        let plain = "# Gene Family\tsoil_Abundance-RPKs\nUNMAPPED\t5.0\nUniRef90_X\t7.0\n";
+        let error = spf(
+            TableKind::GeneFamilies,
+            &[("soil.tsv", plain), ("gut.tsv", GENES)],
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.0,
+            "gut.tsv is stratified (it gives the values of single organisms) and soil.tsv is \
+             not; load stratified and unstratified tables separately."
+        );
+        // A pathway table of strata alone with one of community values.
+        let strata: String = PATHWAYS
+            .replace("gut_", "lake_")
+            .lines()
+            .filter(|l| l.contains('|') || l.starts_with('#'))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        assert!(spf(
+            TableKind::PathAbundance,
+            &[("gut.tsv", PATHWAYS), ("lake.tsv", &strata)]
+        )
+        .unwrap_err()
+        .0
+        .starts_with("lake.tsv is stratified"));
         assert_eq!(organism("unclassified"), (None, None));
         assert_eq!(
             organism("g__Bacteroides.s__Bacteroides_dorei"),

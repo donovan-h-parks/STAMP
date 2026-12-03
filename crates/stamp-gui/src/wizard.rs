@@ -967,6 +967,20 @@ impl Wizard {
         plain.recommendation(facts)
     }
 
+    /// The fields an adjusted design adjusts for: those chosen, less the
+    /// field of the analysis, which is not adjusted for itself.
+    fn adjusted_for(&self, comparison: Comparison, facts: &Facts) -> Vec<String> {
+        let own = match comparison {
+            Comparison::Variable => facts.variable.as_ref(),
+            _ => facts.group_field.as_ref(),
+        };
+        self.covariates
+            .iter()
+            .filter(|f| Some(*f) != own)
+            .cloned()
+            .collect()
+    }
+
     /// The fields of an adjusted design, as the settings list them.
     fn covariates_text(&self) -> String {
         if self.covariates.is_empty() {
@@ -1284,17 +1298,7 @@ impl Wizard {
                 );
             }
             (Design::Adjusted, _) => {
-                // The field of the analysis is not adjusted for itself.
-                let own = match comparison {
-                    Comparison::Variable => facts.variable.as_ref(),
-                    _ => facts.group_field.as_ref(),
-                };
-                let fields: Vec<String> = self
-                    .covariates
-                    .iter()
-                    .filter(|f| Some(*f) != own)
-                    .cloned()
-                    .collect();
+                let fields = self.adjusted_for(comparison, facts);
                 r.settings.push(("Adjust for", self.covariates_text()));
                 r.change.adjust_for = Some(fields);
                 match question {
@@ -1674,7 +1678,7 @@ impl Wizard {
                     two_groups: Some((first, second)),
                     show_pairs: design == Design::Matched,
                     adjust_for: Some(if adjusted {
-                        self.covariates.clone()
+                        self.adjusted_for(comparison, facts)
                     } else {
                         Vec::new()
                     }),
@@ -1949,7 +1953,7 @@ impl Wizard {
                     .then(|| self.subject_field.clone())
                     .flatten(),
                 adjust_for: Some(if adjusted {
-                    self.covariates.clone()
+                    self.adjusted_for(comparison, facts)
                 } else {
                     Vec::new()
                 }),
@@ -3087,6 +3091,44 @@ mod tests {
     /// what to report and what the plots show for that test, not for the
     /// tests of features; ANCOM beside the log-ratio tests is not called a
     /// method for sparse data.
+    #[test]
+    fn the_group_field_is_not_adjusted_for_itself() {
+        use Choice as C;
+        let facts = facts();
+        let mut checked = 0;
+        for comparison in [Comparison::TwoGroups, Comparison::MultipleGroups] {
+            for data in [
+                Data::Typical,
+                Data::SmallOrExtreme,
+                Data::MostlyAbsent,
+                Data::Presence,
+                Data::Dominated,
+            ] {
+                let mut wizard = walk(
+                    &[
+                        C::Comparison(comparison),
+                        C::Question(Question::Differ),
+                        C::Design(Design::Adjusted),
+                        C::Data(data),
+                    ],
+                    &facts,
+                );
+                wizard.covariates = vec!["Time".to_string(), "pH".to_string()];
+                let Some(recommendation) = wizard.recommendation(&facts) else {
+                    continue;
+                };
+                if let Some(fields) = recommendation.change.adjust_for {
+                    assert!(
+                        !fields.iter().any(|f| f == "Time"),
+                        "{comparison:?} {data:?}: {fields:?}"
+                    );
+                    checked += usize::from(!fields.is_empty());
+                }
+            }
+        }
+        assert!(checked > 0);
+    }
+
     #[test]
     fn adjusted_recommendations_describe_their_own_test() {
         use Choice as C;

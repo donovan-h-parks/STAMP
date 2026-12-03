@@ -4844,7 +4844,7 @@ fn constrained_ordinations_relate_samples_to_metadata() {
     harness.settle();
     let shown = figure_texts(&harness.app);
     assert!(
-        shown[0].contains("no field") || shown[0].contains("Too many"),
+        shown[0].contains("no field") || shown[0].contains("no residual degrees of freedom"),
         "{shown:?}"
     );
 }
@@ -5465,9 +5465,9 @@ fn settings_switched_off_come_back_as_they_were() {
 }
 
 /// The picture of a plot being computed in the documentation: the NMDS of
-/// the large example dataset part-way through its iterations. Taken only if
-/// a frame falls in the middle of them, which depends on the speed of the
-/// machine.
+/// the large example dataset while it runs from its first start. Taken
+/// only if a frame falls in the middle of it, which depends on the speed
+/// of the machine.
 #[test]
 fn a_plot_part_way_through_its_calculation() {
     let mut harness = Harness::new();
@@ -5496,7 +5496,7 @@ fn a_plot_part_way_through_its_calculation() {
             continue;
         };
         seen.push(stage.clone());
-        if stage == "NMDS iterations" && fraction.is_some_and(|f| (0.3..0.7).contains(&f)) {
+        if stage == "NMDS starts" && fraction.is_some() {
             harness.screenshot("gui_plot_progress");
             break;
         }
@@ -8901,4 +8901,250 @@ fn a_frame_dropped_at_an_edge_takes_the_band_its_preview_shows() {
     );
     let share = results.width() / row.width();
     assert!((share - EDGE_DROP_SHARE).abs() < 0.02, "{share}");
+}
+
+/// Edit > Undo takes back the Sample filter, the treatment of unclassified
+/// features, the settings of ANCOM and the features chosen by hand, each a
+/// step of its own, rather than an earlier, unrelated step.
+#[test]
+fn undo_takes_back_the_sample_filter_unclassified_ancom_and_chosen_features() {
+    use stamp_core::Unclassified;
+    use stamp_gui::session::AncomSettings;
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    fn wait(harness: &mut Harness) {
+        let app = &mut harness.app;
+        harness.renderer.run(60, |ui| app.draw(ui));
+        harness.settle();
+    }
+    wait(&mut harness);
+    assert!(!harness.app.can_undo());
+    let samples = harness
+        .app
+        .session
+        .metadata
+        .as_ref()
+        .unwrap()
+        .num_selected();
+    let features = harness.app.feature_table().len();
+
+    let japanese = ["japanese".to_string()];
+    harness
+        .app
+        .set_sample_filter(Some(("Nationality", &japanese)));
+    wait(&mut harness);
+    harness.app.session.unclassified = Unclassified::Remove;
+    harness.app.session.invalidate_all();
+    wait(&mut harness);
+    harness.app.session.ancom = AncomSettings {
+        alpha: 0.01,
+        ..AncomSettings::default()
+    };
+    wait(&mut harness);
+    harness.app.set_selected_features(Some(&["Firmicutes"]));
+    wait(&mut harness);
+    assert!(harness.app.feature_table().len() < features);
+
+    assert!(harness.app.undo());
+    wait(&mut harness);
+    assert_eq!(harness.app.session.ancom.alpha, 0.01);
+    assert!(harness.app.feature_table().len() > 1, "every feature again");
+    assert!(harness.app.undo());
+    wait(&mut harness);
+    assert_eq!(harness.app.session.ancom, AncomSettings::default());
+    assert_eq!(harness.app.session.unclassified, Unclassified::Remove);
+    assert!(harness.app.undo());
+    wait(&mut harness);
+    assert_eq!(harness.app.session.unclassified, Unclassified::Retain);
+    assert!(harness.app.session.sample_filter().is_some());
+    assert!(harness.app.undo());
+    wait(&mut harness);
+    assert_eq!(harness.app.session.sample_filter(), None);
+    let metadata = harness.app.session.metadata.as_ref().unwrap();
+    assert_eq!(metadata.num_selected(), samples);
+    assert_eq!(harness.app.feature_table().len(), features);
+    assert!(!harness.app.can_undo());
+
+    // And Redo makes them again, in order.
+    assert!(harness.app.redo());
+    wait(&mut harness);
+    assert_eq!(
+        harness.app.session.sample_filter(),
+        Some(("Nationality".to_string(), japanese.to_vec()))
+    );
+    assert!(harness.app.redo() && harness.app.redo() && harness.app.redo());
+    wait(&mut harness);
+    assert_eq!(harness.app.session.unclassified, Unclassified::Remove);
+    assert_eq!(harness.app.session.ancom.alpha, 0.01);
+    assert!(harness.app.feature_table().len() < features);
+}
+
+/// A step that changed nothing in the end, and a request of the assistant
+/// that changed nothing, are not left for Undo, which would then seem to
+/// do nothing.
+#[test]
+fn undo_passes_over_steps_that_changed_nothing() {
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    fn wait(harness: &mut Harness) {
+        let app = &mut harness.app;
+        harness.renderer.run(60, |ui| app.draw(ui));
+        harness.settle();
+    }
+    wait(&mut harness);
+    let plot = harness.app.plot_kind();
+    let other = *PlotKind::available(harness.app.mode)
+        .iter()
+        .find(|kind| **kind != plot)
+        .unwrap();
+
+    // A change taken back at once (within one step).
+    harness.app.set_plot_kind(other);
+    let app = &mut harness.app;
+    harness.renderer.run(1, |ui| app.draw(ui));
+    harness.app.set_plot_kind(plot);
+    wait(&mut harness);
+    assert!(!harness.app.can_undo());
+    assert!(!harness.app.undo());
+
+    // The assistant: a request that changed nothing, after one that did.
+    assert!(!harness.app.can_undo_assistant_change());
+    harness.app.remember_for_undo("show_plot");
+    harness.app.set_plot_kind(other);
+    harness.settle();
+    harness.app.remember_for_undo("show_plot");
+    assert!(harness.app.can_undo_assistant_change());
+    assert!(harness.app.undo_assistant_change());
+    harness.settle();
+    assert_eq!(harness.app.plot_kind(), plot);
+    assert!(!harness.app.can_undo_assistant_change());
+    assert!(!harness.app.undo_assistant_change());
+}
+
+/// A frame is in front only when every set of tabs holding it shows it: in
+/// tabs of its own inside other tabs that show something else, it is out
+/// of sight.
+#[test]
+fn a_frame_in_nested_tabs_is_in_front_only_when_every_tab_is() {
+    use stamp_gui::layout::{bring_to_front, is_in_front, Frame};
+    let mut tiles = egui_tiles::Tiles::default();
+    let ancom = tiles.insert_pane(Frame::Ancom);
+    let results = tiles.insert_pane(Frame::Results);
+    let inner = tiles.insert_tab_tile(vec![ancom, results]);
+    let metadata = tiles.insert_pane(Frame::Metadata);
+    let outer = tiles.insert_tab_tile(vec![inner, metadata]);
+    let mut tree = egui_tiles::Tree::new(egui::Id::unique("nested"), outer, tiles);
+    let set_active = |tree: &mut egui_tiles::Tree<Frame>, tabs, tile| {
+        if let Some(egui_tiles::Tile::Container(egui_tiles::Container::Tabs(tabs))) =
+            tree.tiles.get_mut(tabs)
+        {
+            tabs.active = Some(tile);
+        }
+    };
+    set_active(&mut tree, inner, ancom);
+    set_active(&mut tree, outer, metadata);
+    assert!(
+        !is_in_front(&tree, Frame::Ancom),
+        "its outer tabs show Metadata"
+    );
+    assert!(is_in_front(&tree, Frame::Metadata));
+    bring_to_front(&mut tree, Frame::Ancom);
+    assert!(is_in_front(&tree, Frame::Ancom));
+    assert!(!is_in_front(&tree, Frame::Metadata));
+    assert!(!is_in_front(&tree, Frame::Results));
+}
+
+/// Files named on the command line are opened as File > Load profile opens
+/// them, so that a profiler's output loads with its metadata; a profile
+/// that cannot be loaded says why, rather than its metadata saying that a
+/// profile is needed; and metadata waits for a profile that asks for
+/// choices first.
+#[test]
+fn files_named_at_start_are_opened_as_load_profile_opens_them() {
+    // An IMG/M function table, which is not a STAMP profile.
+    let mut harness = Harness::new();
+    harness.app.open_files_at_start(
+        opened("../../examples/MouseGut-IMG-M/MouseGut.COG.profile.tsv"),
+        Some(opened(
+            "../../examples/MouseGut-IMG-M/MouseGut.metadata.tsv",
+        )),
+    );
+    harness.settle();
+    assert!(harness.app.session.tree.is_some());
+    assert!(harness.app.session.metadata.is_some());
+
+    // A profile that cannot be loaded.
+    let mut harness = Harness::new();
+    harness.app.open_files_at_start(
+        text_file("broken.spf", "Phylum\tS1\nFirmicutes\tnot a number\n"),
+        Some(opened(
+            "../../examples/MouseGut-IMG-M/MouseGut.metadata.tsv",
+        )),
+    );
+    harness.settle();
+    let notice = harness.app.notice().unwrap();
+    assert!(notice.starts_with("Could not load broken.spf"), "{notice}");
+    assert!(!notice.contains("before its metadata"), "{notice}");
+    assert!(harness.app.session.metadata.is_none());
+
+    // A BIOM table that asks which field gives the hierarchy.
+    let mut harness = Harness::new();
+    let metadata = text_file(
+        "biom.metadata.tsv",
+        "Sample Id\tSite\nS1\ta\nS2\ta\nS3\tb\nS4\tb\n",
+    );
+    harness.app.open_files_at_start(
+        opened("../stamp-core/tests/data/otu_table_v2.biom"),
+        Some(metadata),
+    );
+    assert_eq!(harness.app.pending_profile(), Some("BIOM"));
+    assert!(harness.app.session.metadata.is_none());
+    assert_eq!(harness.app.notice(), None);
+    harness.app.accept_pending_profile();
+    harness.settle();
+    assert_eq!(harness.app.notice(), None);
+    assert!(harness.app.session.tree.is_some());
+    assert!(harness.app.session.metadata.is_some());
+}
+
+/// In a correlation the constrained ordinations explain the samples by
+/// the correlation's field when no field is ticked, as they are plotted:
+/// the settings show that field ticked, and ticking a second adds to it.
+#[test]
+fn ordination_variables_of_a_correlation_start_from_its_field() {
+    use stamp_gui::plot_config::{show, Context};
+    use stamp_gui::plots::PlotSettings;
+    let context = Context {
+        fields: vec!["Environment".into(), "Depth".into(), "Temperature".into()],
+        numeric_fields: vec!["Depth".into(), "Temperature".into()],
+        group_field: Some("Environment".into()),
+        correlation_field: Some("Depth".into()),
+        ..Context::default()
+    };
+    assert_eq!(context.ordination_default(Mode::Correlation), Some("Depth"));
+    assert_eq!(
+        context.ordination_default(Mode::MultipleGroups),
+        Some("Environment")
+    );
+    let mut renderer = Renderer::new(420.0, 1400.0, 1.0);
+    let mut settings = PlotSettings {
+        ordination_method: OrdinationMethod::DbRda,
+        ..PlotSettings::default()
+    };
+    let mut ui = |ui: &mut egui::Ui| {
+        show(
+            ui,
+            Mode::Correlation,
+            PlotKind::Ordination,
+            &mut settings,
+            &context,
+        );
+    };
+    renderer.run(2, &mut ui);
+    assert!(!renderer
+        .text_rects("None ticked: the field of the correlation.")
+        .is_empty());
+    let at = renderer.text_rects("Temperature (number)")[0].center();
+    renderer.click(at, &mut ui);
+    assert_eq!(settings.ordination_variables, ["Depth", "Temperature"]);
 }

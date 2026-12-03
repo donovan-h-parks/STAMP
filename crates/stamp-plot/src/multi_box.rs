@@ -220,6 +220,21 @@ impl ValueAxis {
         }
     }
 
+    /// The ends of a bar for `value`, in axis units: its base, then its
+    /// top (kept within the axis). A bar rises from the bottom of the
+    /// axis, except on a logarithmic axis with a zero line: there a zero
+    /// is a stub from the bottom to the zero line, and any other bar rises
+    /// from the break, so that no bar runs through the break or the zero
+    /// line.
+    pub fn bar_ends(&self, value: f64) -> (f64, f64) {
+        let top = self.clamped(value);
+        match (self.log, self.zero, self.break_at) {
+            (true, Some(_), Some(at)) if value > 0.0 => (at, top.max(at)),
+            (true, Some(zero), Some(_)) => (self.min, zero),
+            _ => (self.min, top),
+        }
+    }
+
     /// Where a value goes, in axis units, however far beyond the axis: on
     /// a logarithmic axis a value of zero or less goes far below it.
     pub fn coord_unclamped(&self, value: f64) -> f64 {
@@ -1464,13 +1479,32 @@ fn draw_box(
                     point(c + half, s.q1),
                 ]
             });
+            // A notched box is not convex, and is not star-shaped about
+            // the mean of its corners (which the screen fills from) when
+            // the median is near a quartile, so it is filled as its two
+            // halves, either side of the median, which are convex.
             let outline =
                 |figure: &mut Figure, fill: Option<Color>, stroke: Option<Stroke>| match &notched {
-                    Some(points) => figure.shapes.push(crate::figure::Shape::Polygon {
-                        points: points.clone(),
-                        fill,
-                        stroke,
-                    }),
+                    Some(points) => {
+                        if let Some(fill) = fill {
+                            let lower = [0, 1, 2, 7, 8, 9].map(|i| points[i]).to_vec();
+                            let upper = [2, 3, 4, 5, 6, 7].map(|i| points[i]).to_vec();
+                            for half in [lower, upper] {
+                                figure.shapes.push(crate::figure::Shape::Polygon {
+                                    points: half,
+                                    fill: Some(fill),
+                                    stroke: None,
+                                });
+                            }
+                        }
+                        if stroke.is_some() {
+                            figure.shapes.push(crate::figure::Shape::Polygon {
+                                points: points.clone(),
+                                fill: None,
+                                stroke,
+                            });
+                        }
+                    }
                     None => figure.rect(bx, by, bw, bh, fill, stroke),
                 };
             if notched.is_some() {
@@ -1742,6 +1776,72 @@ mod tests {
         assert!(!plot(&data, None, &BoxOptions::default()).regions[1]
             .tooltip
             .contains("Notch"));
+    }
+
+    #[test]
+    fn a_notched_box_is_filled_in_pieces_the_screen_can_fill() {
+        // The screen fills a polygon as a fan of triangles from the mean of
+        // its corners. With the median near the lower quartile (and the
+        // notch cut off there) that point lies above the notches, outside
+        // what the fan needs, so the box is filled as its two halves.
+        let mut data = boxes();
+        data.groups[0].values = vec![0.0, 1.0, 1.0, 1.0, 1.2, 8.0, 9.0, 10.0];
+        let area = |points: &[(f64, f64)]| -> f64 {
+            (0..points.len())
+                .map(|i| {
+                    let (a, b) = (points[i], points[(i + 1) % points.len()]);
+                    a.0 * b.1 - b.0 * a.1
+                })
+                .sum::<f64>()
+                / 2.0
+        };
+        for horizontal in [false, true] {
+            let options = BoxOptions {
+                notches: true,
+                show_averages: false,
+                horizontal,
+                ..BoxOptions::default()
+            };
+            let figure = plot(std::slice::from_ref(&data), None, &options);
+            let (mut filled, mut outlines) = (Vec::new(), Vec::new());
+            for shape in &figure.shapes {
+                if let Shape::Polygon {
+                    points,
+                    fill,
+                    stroke,
+                } = shape
+                {
+                    if fill.is_some() {
+                        assert!(stroke.is_none());
+                        filled.push(points.clone());
+                    } else {
+                        assert!(stroke.is_some() && points.len() == 10);
+                        outlines.push(points.clone());
+                    }
+                }
+            }
+            assert_eq!((filled.len(), outlines.len()), (6, 3));
+            // Every triangle of the fan turns the same way.
+            for points in &filled {
+                let n = points.len() as f64;
+                let centre = (
+                    points.iter().map(|p| p.0).sum::<f64>() / n,
+                    points.iter().map(|p| p.1).sum::<f64>() / n,
+                );
+                let turns: Vec<f64> = (0..points.len())
+                    .map(|i| area(&[centre, points[i], points[(i + 1) % points.len()]]))
+                    .collect();
+                assert!(
+                    turns.iter().all(|&t| t >= -1e-9) || turns.iter().all(|&t| t <= 1e-9),
+                    "{points:?}"
+                );
+            }
+            // The two halves of each box cover its outline.
+            for (b, outline) in outlines.iter().enumerate() {
+                let halves = area(&filled[2 * b]).abs() + area(&filled[2 * b + 1]).abs();
+                assert!((halves - area(outline).abs()).abs() < 1e-6);
+            }
+        }
     }
 
     #[test]

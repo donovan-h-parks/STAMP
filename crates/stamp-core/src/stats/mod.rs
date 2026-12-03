@@ -93,6 +93,10 @@ impl TestType {
 
 /// Sample variance (n - 1 in the denominator). NaN for fewer than two values.
 pub(crate) fn sample_variance(values: &[f64]) -> f64 {
+    // Without this, no values gave an empty sum over -1, a variance of 0.
+    if values.len() < 2 {
+        return f64::NAN;
+    }
     let n = values.len() as f64;
     let mean = mean(values);
     values.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / (n - 1.0)
@@ -118,6 +122,13 @@ pub(crate) fn population_std(values: &[f64]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sample_variance_needs_two_values() {
+        assert!(sample_variance(&[]).is_nan());
+        assert!(sample_variance(&[3.0]).is_nan());
+        assert_eq!(sample_variance(&[1.0, 3.0]), 2.0);
+    }
 
     #[test]
     fn the_pseudocount_is_kept_from_0_01_to_10() {

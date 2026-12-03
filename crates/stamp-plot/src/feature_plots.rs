@@ -441,14 +441,17 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
         }
         for (sample, &value) in group.samples.iter().zip(&group.values) {
             let x = frame.left + column * column_index as f64 + (column - bar_width) / 2.0;
-            // On a logarithmic axis a sample without the feature has no bar.
-            if !(axis.log && value <= 0.0) {
-                let top = y.map(axis.clamped(value.max(0.0)));
+            // On a logarithmic axis a sample without the feature is a stub
+            // up to the zero line (and has no bar if the axis has none),
+            // and other bars rise from the break.
+            if !(axis.log && value <= 0.0 && axis.zero.is_none()) {
+                let (base, top) = axis.bar_ends(value.max(0.0));
+                let (base, top) = (y.map(base), y.map(top));
                 figure.rect(
                     x,
                     top,
                     bar_width,
-                    frame.bottom - top,
+                    base - top,
                     Some(group.color),
                     Some(outline),
                 );
@@ -1149,8 +1152,7 @@ mod tests {
                 ..BarOptions::default()
             },
         );
-        // No bar for the sample without the feature.
-        assert_eq!(rect_count(&figure, group_color(0)), 2);
+        assert_eq!(rect_count(&figure, group_color(0)), 3);
         assert_eq!(figure.regions.len(), 5);
         let texts = texts(&figure);
         for expected in ["0", "0.01", "1", "100"] {
@@ -1158,6 +1160,51 @@ mod tests {
                 texts.iter().any(|t| t == expected),
                 "missing {expected} in {texts:?}"
             );
+        }
+        // The sample without the feature is a stub up to the zero line,
+        // and the other bars rise from the break: none runs through it.
+        let zero = figure
+            .shapes
+            .iter()
+            .find_map(|s| match s {
+                Shape::Text { y, text, .. } if text == "0" => Some(*y),
+                _ => None,
+            })
+            .unwrap();
+        let broken = figure
+            .shapes
+            .iter()
+            .find_map(|s| match s {
+                Shape::Line { points, stroke } if stroke.dash.is_some() => Some(points[0].1),
+                _ => None,
+            })
+            .unwrap();
+        assert!(zero > broken);
+        let bars: Vec<(f64, f64)> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Rect {
+                    y,
+                    height,
+                    fill: Some(c),
+                    ..
+                } if *c == group_color(0) || *c == group_color(1) => Some((*y, y + height)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(bars.len(), 5);
+        let is_stub = |top: f64| (top - zero).abs() < 1e-9;
+        assert_eq!(bars.iter().filter(|b| is_stub(b.0)).count(), 1);
+        for &(top, bottom) in &bars {
+            if is_stub(top) {
+                assert!(bottom > zero);
+            } else {
+                assert!(
+                    (bottom - broken).abs() < 1e-9 && top < broken,
+                    "{top} {bottom}"
+                );
+            }
         }
     }
 

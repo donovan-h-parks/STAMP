@@ -2,11 +2,12 @@
 //! samples (distances, also called beta diversity), and the ordination of
 //! samples by their distances.
 
+use rand::RngExt;
+
 use super::pca::symmetric_eigen;
 use super::rarefaction::{chao1, whole_counts};
 use super::results::{Control, Pace, Step};
-use super::two_sample::random_index;
-use super::StampRng;
+use super::{dist, StampRng};
 use crate::profile::Profile;
 
 /// Measures of the diversity within one sample.
@@ -245,34 +246,100 @@ impl CommunityTable {
 /// given as the number of sequences of each feature. Returns how many of
 /// each feature were drawn. A depth of the whole sample or more returns it
 /// unchanged.
+///
+/// The draw is a multivariate hypergeometric one, taken as a chain of
+/// univariate ones: feature by feature, in order, how many of the places
+/// still to fill go to this feature, of the sequences not yet gone through
+/// (a hypergeometric draw). Each feature takes one random number, and none
+/// where its count is already certain (no sequences, no places left, or
+/// the last feature, which takes what is left), so the time grows with the
+/// number of features, and with no more than the square root of the number
+/// of sequences.
 pub fn subsample(counts: &[u64], depth: u64, rng: &mut StampRng) -> Vec<u64> {
     let total: u64 = counts.iter().sum();
     if depth >= total {
         return counts.to_vec();
     }
-    // Go through the sequences in order, taking each with the chance that
-    // fills the remaining places from the remaining sequences (selection
-    // sampling). Whichever is smaller is chosen, the sequences to keep or
-    // those to leave out.
-    let keep = depth <= total - depth;
-    let mut wanted = if keep { depth } else { total - depth };
-    let mut remaining = total;
-    let mut drawn = Vec::with_capacity(counts.len());
-    for &count in counts {
-        let mut chosen = 0;
-        for _ in 0..count {
-            if wanted == 0 {
-                break;
-            }
-            if (random_index(rng, remaining as usize) as u64) < wanted {
-                chosen += 1;
-                wanted -= 1;
-            }
-            remaining -= 1;
-        }
-        drawn.push(if keep { chosen } else { count - chosen });
+    let (mut remaining, mut places) = (total, depth);
+    counts
+        .iter()
+        .map(|&count| {
+            let drawn = hypergeometric(count, remaining, places, rng);
+            remaining -= count;
+            places -= drawn;
+            drawn
+        })
+        .collect()
+}
+
+/// One draw from the hypergeometric distribution: how many of `draws`
+/// items, taken at random without replacement from `total`, are among the
+/// `marked` ones. Exact, by inversion of the distribution function with
+/// one uniform random number: the probabilities are added up from the
+/// mode outwards, the more likely of the two neighbouring values first,
+/// each from the last by the ratio of successive probabilities, starting
+/// from the probability of the mode ([`dist::ln_hypergeometric_pmf`],
+/// accurate to about the last digit). The values gone through before the
+/// draw is found are about twice its standard deviation, which is at most
+/// a quarter of the square root of `total`. No random number is taken when
+/// the result is certain.
+fn hypergeometric(marked: u64, total: u64, draws: u64, rng: &mut StampRng) -> u64 {
+    debug_assert!(marked <= total && draws <= total);
+    let others = total - marked;
+    let low = draws.saturating_sub(others);
+    let high = draws.min(marked);
+    if low == high {
+        return low;
     }
-    drawn
+    let mode =
+        ((u128::from(draws) + 1) * (u128::from(marked) + 1) / (u128::from(total) + 2)) as u64;
+    let mode = mode.clamp(low, high);
+    let p_mode = dist::ln_hypergeometric_pmf(mode, marked, total, draws).exp();
+    let mut u: f64 = rng.random();
+    u -= p_mode;
+    if u < 0.0 {
+        return mode;
+    }
+    // P(x + 1) / P(x) = (marked - x)(draws - x) / ((x + 1)(others - draws + x + 1)),
+    // where others - draws + x + 1 > 0 for every x of at least `low`.
+    let up = |x: u64| {
+        ((marked - x) as f64 * (draws - x) as f64)
+            / ((x + 1) as f64 * (others + x + 1 - draws) as f64)
+    };
+    let (mut below, mut p_below) = (mode, p_mode);
+    let (mut above, mut p_above) = (mode, p_mode);
+    loop {
+        let next_above = if above < high {
+            p_above * up(above)
+        } else {
+            0.0
+        };
+        let next_below = if below > low {
+            p_below / up(below - 1)
+        } else {
+            0.0
+        };
+        if next_above <= 0.0 && next_below <= 0.0 {
+            // Every probability has been added up, short of one by
+            // rounding alone (a chance of the order of 1e-15).
+            return mode;
+        }
+        if next_above >= next_below {
+            above += 1;
+            p_above = next_above;
+            u -= p_above;
+            if u < 0.0 {
+                return above;
+            }
+        } else {
+            below -= 1;
+            p_below = next_below;
+            u -= p_below;
+            if u < 0.0 {
+                return below;
+            }
+        }
+    }
 }
 
 /// Measures of how different two samples are.
@@ -588,21 +655,59 @@ pub struct Nmds {
     pub stress: f64,
 }
 
-/// Most iterations of the NMDS layout.
-const NMDS_ITERATIONS: usize = 500;
+/// Random starts of an NMDS by default, besides the start from the PCoA
+/// layout: as many as vegan's `metaMDS` tries.
+pub const NMDS_RANDOM_STARTS: usize = 20;
+
+/// Most iterations from each start.
+const NMDS_ITERATIONS: usize = 2_000;
+
+/// A start has converged when an iteration lowers its stress by less than
+/// this share of it (monoMDS stops at the same ratio, `sratmax = 0.999999`).
+const NMDS_CONVERGED: f64 = 1e-6;
+
+/// A stress below this is taken as zero, a perfect layout: its start stops
+/// there, and so do the starts, as none can do better (monoMDS's `smin`).
+const NMDS_ZERO_STRESS: f64 = 1e-4;
+
+/// Iterations a random start is given before it can be given up as unable
+/// to beat the best layout so far.
+const NMDS_SETTLING: usize = 100;
+
+/// The seed of the random starts, fixed, so that the layout depends on the
+/// distances alone.
+const NMDS_SEED: u64 = 1964;
 
 /// Non-metric multidimensional scaling (Kruskal 1964) in `dimensions`
 /// dimensions: a layout of the samples whose distances follow the order of
-/// the given distances as closely as possible, whatever their size. It
-/// starts from the PCoA layout, so the result is the same every time, and
-/// improves it by the SMACOF method (de Leeuw 1977) with monotone
-/// regression; equal distances are kept equal (Kruskal's secondary
-/// approach to ties). The axes are rotated to the principal axes of the
-/// layout, the first spreading the samples most.
+/// the given distances as closely as possible, whatever their size. Each
+/// layout is improved by the SMACOF method (de Leeuw 1977) with monotone
+/// regression until its stress no longer falls; equal distances are kept
+/// equal (Kruskal's secondary approach to ties). As vegan's `metaMDS`, it
+/// starts from the PCoA layout and from [`NMDS_RANDOM_STARTS`] random
+/// layouts (drawn from a fixed seed, so the result is the same every time),
+/// and keeps the layout of lowest stress, since one descent can stop in a
+/// local minimum. To save time, a random start is given up once it is
+/// settling above the best stress so far, and the starts end at a stress
+/// that counts as zero. The axes are rotated to the principal axes of the
+/// layout, the first spreading the samples most, each with its largest
+/// coordinate positive.
 ///
 /// `None` for fewer than three samples or if all distances are zero.
 pub fn nmds(distances: &DistanceMatrix, dimensions: usize) -> Option<Nmds> {
-    match NmdsRun::new(dimensions).advance(distances, &mut |_, _| Control::Continue) {
+    nmds_with_starts(distances, dimensions, NMDS_RANDOM_STARTS)
+}
+
+/// [`nmds`] with `random_starts` random starts besides the PCoA layout
+/// (none: the PCoA layout alone).
+pub fn nmds_with_starts(
+    distances: &DistanceMatrix,
+    dimensions: usize,
+    random_starts: usize,
+) -> Option<Nmds> {
+    match NmdsRun::with_starts(dimensions, random_starts)
+        .advance(distances, &mut |_, _| Control::Continue)
+    {
         Step::Done(result) => result,
         Step::Paused | Step::Cancelled => unreachable!("never paused or cancelled"),
     }
@@ -614,6 +719,7 @@ pub fn nmds(distances: &DistanceMatrix, dimensions: usize) -> Option<Nmds> {
 #[derive(Debug, Clone)]
 pub struct NmdsRun {
     dimensions: usize,
+    random_starts: usize,
     /// Everything kept between iterations, from the first piece of work.
     state: Option<NmdsState>,
 }
@@ -639,33 +745,55 @@ struct NmdsState {
     weights: Vec<f64>,
     target: f64,
     previous: f64,
+    /// Iterations of the current start.
     iteration: usize,
+    /// The current start: 0 for the PCoA layout, then the random ones.
+    start: usize,
+    /// Draws the random starts.
+    rng: StampRng,
+    /// The layout of lowest stress so far, and its stress.
+    best: Option<(Vec<f64>, f64)>,
 }
 
 impl NmdsRun {
+    /// An NMDS with the usual [`NMDS_RANDOM_STARTS`].
     pub fn new(dimensions: usize) -> NmdsRun {
+        NmdsRun::with_starts(dimensions, NMDS_RANDOM_STARTS)
+    }
+
+    /// An NMDS with `random_starts` random starts besides the PCoA layout.
+    pub fn with_starts(dimensions: usize, random_starts: usize) -> NmdsRun {
         NmdsRun {
             dimensions,
+            random_starts,
             state: None,
         }
     }
 
-    /// The most iterations a layout takes, each a piece of work (it
-    /// usually stops sooner, once the stress no longer falls).
-    pub fn iterations() -> usize {
+    /// The most iterations from each start.
+    pub fn iterations_per_start() -> usize {
         NMDS_ITERATIONS
+    }
+
+    /// The most pieces of work there can be: the iterations of every
+    /// start (each start usually stops much sooner, once its stress no
+    /// longer falls, and the starts stop at a perfect layout).
+    pub fn steps(&self) -> usize {
+        (self.random_starts + 1) * NMDS_ITERATIONS
     }
 
     /// Carry the layout further, from `distances`, which must be the same
     /// on every call. `pace` is asked before each iteration, with the
-    /// number of iterations done and the most there can be; before the
-    /// first, the starting layout is found by PCoA in one piece. The
-    /// result is `None` for fewer than three samples or if all distances
-    /// are zero.
+    /// number of steps done (the iterations each start could have taken,
+    /// for the starts before, and the iterations of this one) and the most
+    /// there can be ([`NmdsRun::steps`]); before the first, the starting
+    /// layout is found by PCoA in one piece. The result is `None` for fewer
+    /// than three samples or if all distances are zero.
     pub fn advance(&mut self, distances: &DistanceMatrix, pace: Pace<'_>) -> Step<Option<Nmds>> {
         let dims = self.dimensions;
+        let steps = self.steps();
         if self.state.is_none() {
-            match pace(0, NMDS_ITERATIONS) {
+            match pace(0, steps) {
                 Control::Continue => {}
                 Control::Pause => return Step::Paused,
                 Control::Cancel => return Step::Cancelled,
@@ -690,10 +818,13 @@ impl NmdsRun {
             target,
             previous,
             iteration,
+            start,
+            rng,
+            best,
         } = state;
         let n = *n;
         loop {
-            match pace(*iteration, NMDS_ITERATIONS) {
+            match pace(*start * NMDS_ITERATIONS + *iteration, steps) {
                 Control::Continue => {}
                 Control::Pause => return Step::Paused,
                 Control::Cancel => return Step::Cancelled,
@@ -725,18 +856,48 @@ impl NmdsRun {
             } else {
                 0.0
             };
+            // A start is given up once it is above the best so far and
+            // its last fall in stress, kept up for every iteration it has
+            // left, would not take it below: the falls only slow down as
+            // a start settles.
+            let hopeless = best.as_ref().is_some_and(|(_, lowest)| {
+                *iteration >= NMDS_SETTLING
+                    && (*previous - current) * ((NMDS_ITERATIONS - *iteration) as f64)
+                        < current - lowest
+            });
             let finished = *iteration == NMDS_ITERATIONS
-                || current < 1e-12
-                || *previous - current < 1e-9 * previous.min(1.0);
+                || current < NMDS_ZERO_STRESS
+                || *previous - current < NMDS_CONVERGED * *previous
+                || hopeless;
             // Disparities are scaled to a fixed total below, so the layout
             // cannot shrink to nothing; that needs some.
             if finished || sum_sq <= 0.0 {
-                let positions = layout.chunks_exact(dims).map(<[f64]>::to_vec).collect();
-                pace(NMDS_ITERATIONS, NMDS_ITERATIONS);
-                return Step::Done(Some(Nmds {
-                    positions: principal_axes(positions, dims),
-                    stress: current,
-                }));
+                // The first start of lowest stress is kept.
+                if best.as_ref().is_none_or(|(_, stress)| current < *stress) {
+                    *best = Some((layout.clone(), current));
+                }
+                let lowest = best.as_ref().map_or(f64::INFINITY, |(_, stress)| *stress);
+                *start += 1;
+                if *start > self.random_starts || lowest < NMDS_ZERO_STRESS {
+                    let Some((layout, stress)) = best.take() else {
+                        unreachable!("a start has just been kept");
+                    };
+                    let positions = layout.chunks_exact(dims).map(<[f64]>::to_vec).collect();
+                    pace(steps, steps);
+                    return Step::Done(Some(Nmds {
+                        positions: principal_axes(positions, dims),
+                        stress,
+                    }));
+                }
+                // The next start: every coordinate uniform between -1 and
+                // 1, as monoMDS's random starts; their scale is set by the
+                // first iteration.
+                for x in layout.iter_mut() {
+                    *x = 2.0 * rng.random::<f64>() - 1.0;
+                }
+                *iteration = 0;
+                *previous = f64::INFINITY;
+                continue;
             }
             *iteration += 1;
             *previous = current;
@@ -754,7 +915,7 @@ impl NmdsRun {
     }
 }
 
-/// The starting point of an NMDS layout: the PCoA layout, and the pairs of
+/// The first start of an NMDS layout: the PCoA layout, and the pairs of
 /// samples in order of their given distance.
 fn nmds_start(distances: &DistanceMatrix, dimensions: usize) -> Option<NmdsState> {
     let n = distances.size();
@@ -816,6 +977,9 @@ fn nmds_start(distances: &DistanceMatrix, dimensions: usize) -> Option<NmdsState
         target: (n * (n - 1) / 2) as f64,
         previous: f64::INFINITY,
         iteration: 0,
+        start: 0,
+        rng: super::rng_from_seed(NMDS_SEED),
+        best: None,
     })
 }
 
@@ -1226,6 +1390,111 @@ pub(crate) mod tests {
         assert!((mean_of_first - 50.0).abs() < 1.0, "{mean_of_first}");
     }
 
+    /// Single hypergeometric draws, from few items to ten million, have the
+    /// distribution's mean and variance, and where the values are few,
+    /// its probabilities (a chi-square test of goodness of fit).
+    #[test]
+    fn hypergeometric_draws_follow_the_distribution() {
+        use crate::stats::dist::{chi2_sf, ln_hypergeometric_pmf};
+        use crate::stats::rng_from_seed;
+        const DRAWS: usize = 20_000;
+        // (marked, total, draws)
+        let cases: [(u64, u64, u64); 8] = [
+            (40, 100, 57),
+            (5, 15, 6),
+            (3, 10_000_000, 4_000_000),
+            (5_000, 10_000_000, 5_000_000),
+            (5_000_000, 10_000_000, 5_000_000),
+            (9_000_000, 10_000_000, 9_999_000),
+            (700, 1_000, 999),
+            (1, 2, 1),
+        ];
+        let mut rng = rng_from_seed(11);
+        for (marked, total, draws) in cases {
+            let values: Vec<u64> = (0..DRAWS)
+                .map(|_| hypergeometric(marked, total, draws, &mut rng))
+                .collect();
+            let low = draws.saturating_sub(total - marked);
+            assert!(values.iter().all(|&v| v >= low && v <= draws.min(marked)));
+            let share = marked as f64 / total as f64;
+            let mean = draws as f64 * share;
+            let variance =
+                draws as f64 * share * (1.0 - share) * (total - draws) as f64 / (total - 1) as f64;
+            let n = DRAWS as f64;
+            let found_mean = values.iter().map(|&v| v as f64).sum::<f64>() / n;
+            let found_variance = values
+                .iter()
+                .map(|&v| (v as f64 - found_mean).powi(2))
+                .sum::<f64>()
+                / (n - 1.0);
+            let case = format!("{marked} of {total}, {draws} drawn");
+            assert!(
+                (found_mean - mean).abs() <= 5.0 * (variance / n).sqrt(),
+                "{case}: mean {found_mean}, expected {mean}"
+            );
+            // The variance of a sample variance is about 2 s^4 / n for a
+            // distribution near the normal; five standard errors, or a
+            // little more for the skewed ones with a small mean.
+            assert!(
+                (found_variance - variance).abs() <= 0.1 * variance,
+                "{case}: variance {found_variance}, expected {variance}"
+            );
+            if total <= 1_000 {
+                // Values expected fewer than five times are pooled.
+                let mut observed = std::collections::BTreeMap::new();
+                for &v in &values {
+                    *observed.entry(v).or_insert(0.0) += 1.0;
+                }
+                let (mut statistic, mut cells) = (0.0, 0);
+                let (mut pooled_expected, mut pooled_observed) = (0.0, 0.0);
+                for x in low..=draws.min(marked) {
+                    let expected = n * ln_hypergeometric_pmf(x, marked, total, draws).exp();
+                    let found = observed.get(&x).copied().unwrap_or(0.0);
+                    if expected < 5.0 {
+                        pooled_expected += expected;
+                        pooled_observed += found;
+                    } else {
+                        statistic += (found - expected).powi(2) / expected;
+                        cells += 1;
+                    }
+                }
+                if pooled_expected > 0.0 {
+                    statistic += (pooled_observed - pooled_expected).powi(2) / pooled_expected;
+                    cells += 1;
+                }
+                let p = chi2_sf(statistic, (cells - 1) as f64);
+                assert!(
+                    p > 1e-4,
+                    "{case}: chi-square {statistic} on {cells} cells, p = {p}"
+                );
+            }
+        }
+    }
+
+    /// Rarefying takes a random number per feature, not per sequence, so a
+    /// sample of nine million sequences in 5,000 features is rarefied in
+    /// one or two milliseconds (selection sampling, a random number per
+    /// sequence, took 50 ms for each depth here).
+    #[test]
+    fn rarefying_a_large_sample_is_quick() {
+        use crate::stats::rng_from_seed;
+        // 5,000 features, from a few sequences to hundreds of thousands,
+        // about 1e7 in all.
+        let counts: Vec<u64> = (1..=5_000u64)
+            .map(|i| 4_000_000 / (i * i) + (i * 7_919) % 1_000)
+            .collect();
+        let total: u64 = counts.iter().sum();
+        let started = std::time::Instant::now();
+        let mut rng = rng_from_seed(3);
+        for depth in [10, total / 1000, total / 2, total - 1000] {
+            let drawn = subsample(&counts, depth, &mut rng);
+            assert_eq!(drawn.iter().sum::<u64>(), depth);
+            assert!(drawn.iter().zip(&counts).all(|(d, c)| d <= c));
+        }
+        let seconds = started.elapsed().as_secs_f64();
+        assert!(seconds < 0.5, "{seconds} s");
+    }
+
     #[test]
     fn community_tables_follow_the_treatment_of_unclassified_features() {
         use crate::stats::rng_from_seed;
@@ -1500,7 +1769,7 @@ pub(crate) mod tests {
             let d = layout_distances(&positions);
             let mut fitted = disparities(&d);
             let current = stress(&d, &fitted);
-            if current < 1e-12 || previous - current < 1e-9 * previous.min(1.0) {
+            if current < NMDS_ZERO_STRESS || previous - current < NMDS_CONVERGED * previous {
                 break;
             }
             previous = current;
@@ -1639,10 +1908,10 @@ pub(crate) mod tests {
         }
     }
 
-    /// PCoA, on every axis and on the leading ones, and NMDS agree with
-    /// the first implementations (cyclic Jacobi eigenvectors, the Guttman
-    /// transform through the whole matrix) on a Bray-Curtis matrix with
-    /// negative eigenvalues.
+    /// PCoA, on every axis and on the leading ones, and NMDS (its start from
+    /// the PCoA layout) agree with the first implementations (cyclic Jacobi
+    /// eigenvectors, the Guttman transform through the whole matrix) on a
+    /// Bray-Curtis matrix with negative eigenvalues.
     #[test]
     fn ordinations_match_the_first_implementation() {
         let samples = random_community(90, 50, 5);
@@ -1671,7 +1940,7 @@ pub(crate) mod tests {
         assert_same_ordination(&leading.positions, &reference.positions, 3);
 
         for matrix in [matrix, distances(&table(), Distance::BrayCurtis)] {
-            let fast = nmds(&matrix, 2).unwrap();
+            let fast = nmds_with_starts(&matrix, 2, 0).unwrap();
             let slow = nmds_reference(&matrix, 2).unwrap();
             assert!((fast.stress - slow.stress).abs() < 1e-9);
             assert_same_ordination(&fast.positions, &slow.positions, 2);
@@ -1712,6 +1981,47 @@ pub(crate) mod tests {
         assert!(spread(0) >= spread(1));
         let mean: f64 = result.positions.iter().map(|p| p[0]).sum::<f64>();
         assert!(mean.abs() < 1e-9);
+    }
+
+    /// The descent from the PCoA layout can stop in a local minimum; the
+    /// random starts find a lower one. The starts are drawn in order from a
+    /// fixed seed, so more starts never give a higher stress, and the
+    /// layout is the same every time.
+    #[test]
+    fn random_starts_escape_a_local_minimum() {
+        let matrix = distances(&random_community(15, 10, 23), Distance::BrayCurtis);
+        let pcoa_start = nmds_with_starts(&matrix, 2, 0).unwrap();
+        let best = nmds(&matrix, 2).unwrap();
+        assert!(
+            best.stress < pcoa_start.stress - 0.01,
+            "{} {}",
+            best.stress,
+            pcoa_start.stress
+        );
+        assert!((best.stress - 0.12815).abs() < 1e-5, "{}", best.stress);
+        let mut previous = pcoa_start.stress;
+        for starts in [1, 5, 10, 20, 40] {
+            let stress = nmds_with_starts(&matrix, 2, starts).unwrap().stress;
+            assert!(stress <= previous, "{starts}: {stress} > {previous}");
+            previous = stress;
+        }
+        assert_eq!(nmds_with_starts(&matrix, 2, 20), Some(best.clone()));
+        // Its stress is that of its layout (at most: the brute-force stress
+        // lets tied distances differ), which is centred, on its principal
+        // axes, each with its largest coordinate positive.
+        assert!(nmds_stress(&matrix, &best.positions) <= best.stress + 1e-9);
+        for k in 0..2 {
+            let column: Vec<f64> = best.positions.iter().map(|p| p[k]).collect();
+            assert!(column.iter().sum::<f64>().abs() < 1e-9);
+            let extreme =
+                column
+                    .iter()
+                    .copied()
+                    .fold(0.0f64, |a, b| if b.abs() > a.abs() { b } else { a });
+            assert!(extreme > 0.0);
+        }
+        let cross: f64 = best.positions.iter().map(|p| p[0] * p[1]).sum();
+        assert!(cross.abs() < 1e-9, "{cross}");
     }
 
     #[test]

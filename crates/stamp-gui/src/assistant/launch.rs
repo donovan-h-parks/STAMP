@@ -211,22 +211,105 @@ pub fn opencode_command(opencode: &Path) -> (String, Vec<String>) {
     wrapped(opencode, opencode_arguments(opencode_major(opencode)))
 }
 
-/// The major version of OpenCode installed at `opencode`, from
-/// `opencode --version` ("opencode v2.3.0", or "1.19.5" from OpenCode 1).
-/// Remembered for each installation, so that preparing the folder and
-/// starting it ask once. A program that did not answer in time (busy, or
-/// updating itself) is asked again next time.
-pub fn opencode_major(opencode: &Path) -> Option<u32> {
-    opencode_major_within(opencode, std::time::Duration::from_secs(15))
+/// How long OpenCode is given to say its version: it can take seconds,
+/// longer while it updates itself.
+const VERSION_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// An installation of OpenCode: the program and when it was changed.
+type VersionKey = (PathBuf, Option<std::time::SystemTime>);
+
+fn version_key(opencode: &Path) -> VersionKey {
+    let modified = std::fs::metadata(opencode).and_then(|m| m.modified()).ok();
+    (opencode.to_path_buf(), modified)
 }
 
+/// The major versions OpenCode's installations have given.
+static KNOWN: std::sync::Mutex<Option<std::collections::HashMap<VersionKey, Option<u32>>>> =
+    std::sync::Mutex::new(None);
+
+/// The installations being asked their version (`false`), and those whose
+/// asking ended without an answer (`true`), until a start has gone on
+/// without it.
+static ASKING: std::sync::Mutex<Option<std::collections::HashMap<VersionKey, bool>>> =
+    std::sync::Mutex::new(None);
+
+/// The major version of OpenCode installed at `opencode`, from
+/// `opencode --version` ("opencode v2.3.0", or "1.19.5" from OpenCode 1),
+/// if it has given it ([`ask_opencode_version`]). Never waits, as it is
+/// used by the window.
+pub fn opencode_major(opencode: &Path) -> Option<u32> {
+    KNOWN
+        .lock()
+        .ok()?
+        .get_or_insert_default()
+        .get(&version_key(opencode))
+        .copied()
+        .flatten()
+}
+
+/// Ask OpenCode installed at `opencode` its version on a thread of its
+/// own, so that the window does not wait for it, unless it is known.
+/// Returns true once the asking is over (the version is known, or the
+/// program did not answer in time); `answered` is called when it ends.
+/// The version is remembered for each installation, so that it is asked
+/// once; a program that did not answer in time (busy, or updating itself)
+/// is asked again by the next start.
+pub fn ask_opencode_version(opencode: &Path, answered: impl FnOnce() + Send + 'static) -> bool {
+    ask_opencode_version_within(opencode, VERSION_WAIT, answered)
+}
+
+fn ask_opencode_version_within(
+    opencode: &Path,
+    wait: std::time::Duration,
+    answered: impl FnOnce() + Send + 'static,
+) -> bool {
+    let key = version_key(opencode);
+    let known = KNOWN
+        .lock()
+        .map(|mut k| k.get_or_insert_default().contains_key(&key))
+        .unwrap_or(true);
+    let Ok(mut asking) = ASKING.lock() else {
+        return true;
+    };
+    if known {
+        asking.get_or_insert_default().remove(&key);
+        return true;
+    }
+    match asking.get_or_insert_default().get(&key) {
+        Some(false) => return false,
+        Some(true) => {
+            // Not answered in time: this start goes on without it.
+            asking.get_or_insert_default().remove(&key);
+            return true;
+        }
+        None => {}
+    }
+    asking.get_or_insert_default().insert(key.clone(), false);
+    drop(asking);
+    let program = opencode.to_path_buf();
+    let thread_key = key.clone();
+    let spawned = std::thread::Builder::new()
+        .name("opencode-version".to_string())
+        .spawn(move || {
+            opencode_major_within(&program, wait);
+            if let Ok(mut asking) = ASKING.lock() {
+                asking.get_or_insert_default().insert(thread_key, true);
+            }
+            answered();
+        });
+    if spawned.is_err() {
+        if let Ok(mut asking) = ASKING.lock() {
+            asking.get_or_insert_default().remove(&key);
+        }
+        return true;
+    }
+    false
+}
+
+/// Ask OpenCode its major version, waiting up to `wait`, unless it is
+/// known; an answer is remembered.
 fn opencode_major_within(opencode: &Path, wait: std::time::Duration) -> Option<u32> {
-    use std::collections::HashMap;
-    use std::sync::Mutex;
-    type Known = HashMap<(PathBuf, Option<std::time::SystemTime>), Option<u32>>;
-    static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
-    let modified = std::fs::metadata(opencode).and_then(|m| m.modified()).ok();
-    let key = (opencode.to_path_buf(), modified);
+    let key = version_key(opencode);
     if let Some(&major) = KNOWN.lock().ok()?.get_or_insert_default().get(&key) {
         return major;
     }
@@ -513,16 +596,23 @@ pub fn prepare(folder: &Path, url: &str, token: &str, claude: &Path) -> std::io:
 
 /// The commands of the script that starts Claude Code.
 fn start_commands(claude: &Path) -> String {
-    let claude = claude.display();
     if cfg!(windows) {
-        format!("\"{claude}\" {}\r\n", claude_arguments())
+        batch_command(claude, &claude_arguments())
     } else {
         format!(
             "exec '{}' {}\n",
-            shell_quoted(&claude.to_string()),
+            shell_quoted(&claude.display().to_string()),
             claude_arguments()
         )
     }
+}
+
+/// The line of a batch file (`.cmd`) that runs `program` with `arguments`.
+/// The program is in double quotes, inside which cmd still expands `%`
+/// (`%NAME%` is a variable), so a `%` in its path is doubled.
+fn batch_command(program: &Path, arguments: &str) -> String {
+    let program = program.display().to_string().replace('%', "%%");
+    format!("\"{program}\" {arguments}\r\n")
 }
 
 /// The text inside single quotes for a POSIX shell.
@@ -615,7 +705,8 @@ fn opencode_config(url: &str, token: &str, major: Option<u32>) -> serde_json::Va
 }
 
 /// Write the working folder for OpenCode (installed at `opencode`) and a
-/// script that starts it there. Returns the script.
+/// script that starts it there. Returns the script. Its version is that
+/// given to [`ask_opencode_version`]; if it has not been, OpenCode 2's.
 pub fn prepare_opencode(
     folder: &Path,
     url: &str,
@@ -629,7 +720,7 @@ pub fn prepare_opencode(
     write_opencode_folder(folder, url, token, major)?;
     let arguments = opencode_arguments(major).join(" ");
     let commands = if cfg!(windows) {
-        format!("\"{}\" {arguments}\r\n", opencode.display())
+        batch_command(opencode, &arguments)
     } else {
         format!(
             "exec '{}' {arguments}\n",
@@ -744,7 +835,7 @@ pub fn prepare_antigravity(
     write_antigravity_folder(folder, url, token)?;
     let arguments = antigravity_arguments().join(" ");
     let commands = if cfg!(windows) {
-        format!("\"{}\" {arguments}\r\n", agy.display())
+        batch_command(agy, &arguments)
     } else {
         format!(
             "exec '{}' {arguments}\n",
@@ -1270,6 +1361,60 @@ mod tests {
         // An answer is remembered.
         assert_eq!(opencode_major_within(&program, short), Some(2));
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// The version is asked on a thread of its own, not by the window: the
+    /// start waits until it has answered or did not in time, and a program
+    /// that did not is asked again by the next start.
+    #[cfg(unix)]
+    #[test]
+    fn the_version_is_asked_off_the_window_thread() {
+        let folder = scratch("version-thread");
+        std::fs::create_dir_all(&folder).unwrap();
+        let program =
+            write_script(&folder, "opencode", "sleep 1\necho 'opencode v1.19.5'\n").unwrap();
+        let ask = |wait: std::time::Duration| {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let start = std::time::Instant::now();
+            let over = ask_opencode_version_within(&program, wait, move || {
+                let _ = sender.send(());
+            });
+            // Never waits for the program.
+            assert!(start.elapsed() < std::time::Duration::from_millis(500));
+            (over, receiver)
+        };
+        // Not answered in time: the start goes on once, without it.
+        let (over, answered) = ask(std::time::Duration::from_millis(100));
+        assert!(!over);
+        answered.recv().unwrap();
+        assert!(ask(std::time::Duration::from_millis(100)).0);
+        assert_eq!(opencode_major(&program), None);
+        // The next start asks again, and an answer is remembered.
+        let (over, answered) = ask(std::time::Duration::from_secs(15));
+        assert!(!over);
+        assert!(!ask(std::time::Duration::from_secs(15)).0, "still asking");
+        answered.recv().unwrap();
+        assert!(ask(std::time::Duration::from_secs(15)).0);
+        assert_eq!(opencode_major(&program), Some(1));
+        assert!(ask(std::time::Duration::from_secs(15)).0);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// cmd expands `%` inside double quotes, so a `%` in a path is doubled
+    /// in the batch files that start the assistants.
+    #[test]
+    fn batch_files_double_the_percent_signs_of_paths() {
+        assert_eq!(
+            batch_command(
+                Path::new(r"C:\Users\100%_me\.local\bin\claude.exe"),
+                "--mcp-config stamp-mcp.json"
+            ),
+            "\"C:\\Users\\100%%_me\\.local\\bin\\claude.exe\" --mcp-config stamp-mcp.json\r\n"
+        );
+        assert_eq!(
+            batch_command(Path::new(r"C:\%PATH%\agy.exe"), ""),
+            "\"C:\\%%PATH%%\\agy.exe\" \r\n"
+        );
     }
 
     #[cfg(unix)]

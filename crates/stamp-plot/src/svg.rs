@@ -6,7 +6,14 @@ use crate::figure::{Color, Figure, HAlign, Shape, Stroke};
 
 /// Round to a precision that keeps files small without visible error.
 fn n(value: f64) -> String {
+    // As the PDF writer does: a coordinate that is not a number would make
+    // the file unreadable.
+    if !value.is_finite() {
+        return "0".to_string();
+    }
     let rounded = (value * 1000.0).round() / 1000.0;
+    // (Beyond about 1e305 the scaling overflows; such values are whole.)
+    let rounded = if rounded.is_finite() { rounded } else { value };
     if rounded == 0.0 {
         "0".to_string()
     } else {
@@ -218,6 +225,17 @@ fn write_body(figure: &Figure, out: &mut String) {
 mod tests {
     use super::*;
     use crate::figure::{TextStyle, VAlign};
+
+    #[test]
+    fn numbers_that_are_not_finite_are_written_as_zero() {
+        assert_eq!(n(1.23456), "1.235");
+        assert_eq!(n(-0.0001), "0");
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(n(value), "0");
+        }
+        assert!(!n(f64::MAX).contains("inf"));
+        assert_eq!(n(-1e306).parse::<f64>().unwrap(), -1e306);
+    }
 
     #[test]
     fn characters_xml_does_not_allow_become_spaces() {

@@ -451,9 +451,16 @@ fn fit(
         return Err("The explanatory variables do not vary among these samples".to_string());
     }
     if rank + 2 > n {
-        return Err(format!(
-            "Too many explanatory variables: {rank} column(s) need at least {} samples",
-            rank + 2
+        // Saturated: the variables take every degree of freedom the
+        // samples have (vegan fits the ordination, "overfitted with no
+        // unconstrained (residual) component", and its anova declines: "No
+        // residual component").
+        let names: Vec<String> = terms.iter().map(|t| t.name.clone()).collect();
+        return Err(no_residual_df(
+            &format!("The {} cannot be run", method.name()),
+            &names,
+            columns.len(),
+            n,
         ));
     }
     // Divide the coordinates of CCA by the square roots of the weights, to
@@ -755,6 +762,33 @@ pub(crate) fn names_in_words(names: &[String]) -> String {
         [one] => one.clone(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
+}
+
+/// Why a model of `names` (whose design matrix has `columns` columns
+/// between them) cannot be tested on `samples` samples, when it is
+/// saturated: the variables take every degree of freedom the samples have
+/// (one fewer than the samples), leaving none for the residual variation
+/// they would be tested against. `what` begins the message: "PERMANOVA
+/// cannot be run".
+pub(crate) fn no_residual_df(
+    what: &str,
+    names: &[String],
+    columns: usize,
+    samples: usize,
+) -> String {
+    let one = names.len() == 1;
+    format!(
+        "{what}: with {samples} samples, {} {} no residual degrees of freedom to test {} against \
+         ({samples} samples have {}, and {} {columns}: one for each number and one for each \
+         category but the first); at least {} samples are needed, or fewer variables or \
+         categories.",
+        names_in_words(names),
+        if one { "leaves" } else { "leave" },
+        if one { "it" } else { "them" },
+        samples.saturating_sub(1),
+        if one { "it takes" } else { "they take" },
+        columns + 2,
+    )
 }
 
 /// A model fits the data exactly when what it leaves is within this share
@@ -1477,7 +1511,13 @@ mod tests {
             values: Values::Categories((0..10).map(|i| i.to_string()).collect()),
         };
         let error = db_rda(&bray_curtis(), &[names], 2).unwrap_err();
-        assert!(error.contains("Too many"), "{error}");
+        assert_eq!(
+            error,
+            "The db-RDA cannot be run: with 10 samples, Sample leaves no residual degrees of \
+             freedom to test it against (10 samples have 9, and it takes 9: one for each number \
+             and one for each category but the first); at least 11 samples are needed, or fewer \
+             variables or categories."
+        );
         let missing = Variable {
             name: "pH".to_string(),
             values: Values::Numbers(vec![f64::NAN; 10]),
@@ -1715,5 +1755,41 @@ mod tests {
             assert_eq!(permuted[0], f64::INFINITY);
             assert!(permuted[1].is_nan());
         }
+    }
+
+    /// A saturated design: three sites (two columns) and pH take the three
+    /// degrees of freedom of four samples, leaving none to test them
+    /// against. vegan fits the ordination ("overfitted with no
+    /// unconstrained (residual) component") and its anova declines ("No
+    /// residual component"); STAMP refuses, saying why and what would do.
+    #[test]
+    fn a_saturated_design_is_refused() {
+        let four: Vec<Vec<f64>> = table()[..4].to_vec();
+        let variables = [
+            categories("Site", "ABCA"),
+            numbers("pH", &[5.1, 6.2, 7.0, 5.5]),
+        ];
+        let message = |method: &str| {
+            format!(
+                "The {method} cannot be run: with 4 samples, Site and pH leave no residual \
+                 degrees of freedom to test them against (4 samples have 3, and they take 3: one \
+                 for each number and one for each category but the first); at least 5 samples \
+                 are needed, or fewer variables or categories."
+            )
+        };
+        assert_eq!(
+            db_rda(&distances(&four, Distance::BrayCurtis), &variables, 2).unwrap_err(),
+            message("db-RDA")
+        );
+        assert_eq!(cca(&four, &variables, 2).unwrap_err(), message("CCA"));
+        // One residual degree of freedom is enough to be tested.
+        let five: Vec<Vec<f64>> = table()[..5].to_vec();
+        let variables = [
+            categories("Site", "ABCAB"),
+            numbers("pH", &[5.1, 6.2, 7.0, 5.5, 6.8]),
+        ];
+        let model = db_rda(&distances(&five, Distance::BrayCurtis), &variables, 2).unwrap();
+        let tests = model.tests(9, &mut rng_from_seed(1)).unwrap();
+        assert!(tests.overall.statistic.is_finite());
     }
 }

@@ -8,7 +8,15 @@
 | `stamp-<version>-windows-x86_64.zip` | `stamp.exe`, `stamp-cli.exe`, examples, documentation |
 | `stamp-<version>-macos-arm64.zip`, `-macos-x86_64.zip` | `STAMP.app`, `stamp-cli`, examples, documentation |
 
-Each desktop program is a single executable with nothing to install.
+Each desktop program is a single executable with nothing to install. Every
+package also holds `README.md`, `CHANGES_FROM_PYTHON.md`, STAMP's licence
+(`LICENSE.txt`), `THIRD-PARTY-LICENSES.txt` (see below) and, in `fonts/`, the
+licences of the fonts STAMP bundles.
+
+The Linux package's `stamp.desktop` (`Exec=stamp`, `Icon=stamp`) and
+`stamp.png` (64 x 64) are not installed by anything: users who want STAMP in
+their desktop's menus copy them, with the programs, as described in
+`docs/site/installing.rst`.
 
 ## Building by hand
 
@@ -49,15 +57,51 @@ label of its own:
 STAMP_EXAMPLES=all scripts/package.sh windows target/x86_64-pc-windows-msvc/release windows-x86_64-with-examples
 ```
 
+Such a package leaves out the example files STAMP cannot open: the profiles
+that are not a strict hierarchy (`EBPR/MartinEBPR.spf`,
+`EBPR/MartinEBPR_A_phosphatis.spf` and the `FinegoldAutism` folder), the BIOM
+test tables whose KEGG hierarchy
+is rejected, and the inputs of v2's CoMet, RITA and MG-RAST converters, which
+v3 does not have. The list is in `scripts/package.sh`; the script stops if a
+listed file no longer exists. The files stay in the repository, where the
+tests check that they are rejected.
+
+## Third-party licences
+
+`THIRD-PARTY-LICENSES.txt`, at the top of the repository, holds the licences
+of every Rust library compiled into `stamp` and `stamp-cli` on any of the
+release platforms (Linux, Windows, Intel and Apple silicon macOS; build
+scripts and test-only libraries excluded), and of the fonts egui bundles
+(Hack, Ubuntu Light and a few icons from emoji-icon-font). It is generated
+by [cargo-about](https://github.com/EmbarkStudios/cargo-about) from the
+sources of the locked dependencies, with the configuration and template in
+`scripts/licenses/`, and committed, so that changes to it can be reviewed.
+Regenerate it, and commit the result, whenever `Cargo.lock` changes:
+
+```bash
+cargo install cargo-about --locked --features cli --version 0.9.3
+scripts/third_party_licenses.sh            # rewrites THIRD-PARTY-LICENSES.txt
+scripts/third_party_licenses.sh --check    # fails if it is out of date
+```
+
+A dependency under a licence not listed under `accepted` in
+`scripts/licenses/about.toml` stops the script; check that licence before
+adding it there. The release workflow runs the check on Linux and fails if
+the file is out of date. STAMP's own crates are left out
+(`publish = false`); their licence is `LICENSE.txt`.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push to `master` or `rust-port` and
-on pull requests. It checks formatting, runs the linter with warnings as
-errors, and runs the tests on Linux, Windows and macOS. The interface tests need no display.
+on pull requests. It checks formatting, runs the linter (clippy) with
+warnings as errors on Linux and on Windows, so that code for Windows only is
+linted too, and runs the tests on Linux, Windows and macOS. The interface
+tests need no display.
 
 ## Making a release
 
-1. Set the version in the root `Cargo.toml` (`[workspace.package]`), and
+1. Set the version in the root `Cargo.toml` (`[workspace.package]`),
+   check that `THIRD-PARTY-LICENSES.txt` is up to date (above), and
    commit.
 2. Tag that commit with the same version and push the tag:
 

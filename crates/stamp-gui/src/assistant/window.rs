@@ -170,6 +170,80 @@ pub fn open_agent(
     agent: Agent,
     install: bool,
 ) -> Result<(), String> {
+    if wait_for_version(app, ctx, agent, install, false) {
+        return Ok(());
+    }
+    open_agent_now(app, ctx, agent, install)
+}
+
+/// A start of OpenCode waiting for it to give its version.
+pub(crate) struct WaitingStart {
+    agent: Agent,
+    install: bool,
+    /// In the computer's own terminal rather than the panel.
+    outside: bool,
+    program: std::path::PathBuf,
+}
+
+/// True if the start of `agent` waits for its version: OpenCode is asked
+/// it on a thread of its own (it can take seconds, longer while it updates
+/// itself) rather than holding up the window, and the start goes on once
+/// it has answered ([`resume_waiting_start`]).
+fn wait_for_version(
+    app: &mut StampApp,
+    ctx: &egui::Context,
+    agent: Agent,
+    install: bool,
+    outside: bool,
+) -> bool {
+    if agent != Agent::OpenCode || install {
+        return false;
+    }
+    let Some(program) = agent.find() else {
+        return false;
+    };
+    let waker = ctx.clone();
+    if super::launch::ask_opencode_version(&program, move || waker.request_repaint()) {
+        return false;
+    }
+    app.assistant.waiting = Some(WaitingStart {
+        agent,
+        install,
+        outside,
+        program,
+    });
+    true
+}
+
+/// Go on with a start that waited for OpenCode's version, once it is over.
+/// Called each frame.
+pub(crate) fn resume_waiting_start(app: &mut StampApp, ctx: &egui::Context) {
+    let Some(start) = &app.assistant.waiting else {
+        return;
+    };
+    let waker = ctx.clone();
+    if !super::launch::ask_opencode_version(&start.program, move || waker.request_repaint()) {
+        return;
+    }
+    let Some(start) = app.assistant.waiting.take() else {
+        return;
+    };
+    let started = if start.outside {
+        open_agent_outside_now(app, ctx, start.agent)
+    } else {
+        open_agent_now(app, ctx, start.agent, start.install)
+    };
+    if let Err(message) = started {
+        app.show_notice(message);
+    }
+}
+
+fn open_agent_now(
+    app: &mut StampApp,
+    ctx: &egui::Context,
+    agent: Agent,
+    install: bool,
+) -> Result<(), String> {
     let name = agent.name();
     let server = start_sharing(app, ctx)?;
     let (url, token) = (server.url(), server.token().to_string());
@@ -239,6 +313,17 @@ pub fn run_in_panel(
 
 /// Open `agent` in the computer's own terminal instead of the panel.
 pub fn open_agent_outside(
+    app: &mut StampApp,
+    ctx: &egui::Context,
+    agent: Agent,
+) -> Result<(), String> {
+    if wait_for_version(app, ctx, agent, false, true) {
+        return Ok(());
+    }
+    open_agent_outside_now(app, ctx, agent)
+}
+
+fn open_agent_outside_now(
     app: &mut StampApp,
     ctx: &egui::Context,
     agent: Agent,
@@ -346,6 +431,12 @@ pub(crate) fn terminal_frame(app: &mut StampApp, ui: &mut egui::Ui) {
         let active = app.assistant.active;
         match app.assistant.tabs.get_mut(active) {
             Some(tab) => tab.terminal.show(ui),
+            None if app.assistant.waiting.is_some() => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Asking OpenCode for its version...");
+                });
+            }
             None => {
                 ui.label(
                     "No assistant is running. Open one from the Assistant menu; each opens in a \

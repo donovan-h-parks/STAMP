@@ -113,15 +113,19 @@ fn nmds_is_the_same_wherever_it_pauses() {
     let matrix = distances(&samples, Distance::BrayCurtis);
     let whole = nmds(&matrix, 2).unwrap();
     let mut run = NmdsRun::new(2);
+    let steps = run.steps();
+    assert_eq!(steps, 21 * NmdsRun::iterations_per_start());
     let stepped = stepped(2, &mut |pace| run.advance(&matrix, pace));
     assert_eq!(stepped.result.unwrap(), whole);
     assert!(stepped.pauses >= 5);
     assert_monotone(&stepped.reports);
+    // More than one start was made: each starts at its share of the steps.
+    assert!(stepped
+        .reports
+        .iter()
+        .any(|&(done, _)| done == 20 * NmdsRun::iterations_per_start()));
     // It says when it has finished, however few iterations it took.
-    assert_eq!(
-        stepped.reports.last(),
-        Some(&(NmdsRun::iterations(), NmdsRun::iterations()))
-    );
+    assert_eq!(stepped.reports.last(), Some(&(steps, steps)));
     // Too few samples: no layout, as from the function.
     let small = distances(&samples[..2], Distance::BrayCurtis);
     let mut run = NmdsRun::new(2);

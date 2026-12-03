@@ -111,10 +111,13 @@ better source, named in the test.
   instead; where scikit-bio's cut-off is not positive, the reference test
   checks that STAMP's is, and that the features called different are those
   with W at or above it.
-* **Metastats with a feature constant in every sample** (White's test,
-  groups of eight or more): every relabelling gives the statistic 0, none
-  more extreme, so Metastats gives p = 0. STAMP gives two-sided 1 and
-  one-sided 0.5, and the reference test checks that.
+* **Metastats with a feature constant in every sample** (White's test):
+  every relabelling gives the statistic 0, none more extreme, so with
+  groups of eight or more Metastats gives p = 0; with smaller groups,
+  where the null statistics are pooled, it gives the share of the other
+  features' statistics above 0 (0 when every feature is constant). STAMP
+  gives two-sided 1 and one-sided 0.5 in both cases, and the reference
+  test checks that.
 * **scikit-bio's `ancom` with a rank test**: samples with the same counts of
   two features have the same log ratio, but its computed log ratios differ
   in the last digit, so the tie is lost. STAMP rounds log ratios to ten
@@ -142,6 +145,18 @@ better source, named in the test.
   message instead of a result. The same holds for the one-way PERMANOVA of
   groups with no variation within them (above), and for PERMDISP when every
   sample is as far from its group's centroid as the others.
+* **vegan with a saturated design** (no residual degrees of freedom: a
+  group per sample, `*/too_few_three_groups_of_one`, `*/too_few_1_and_1`,
+  the pairs of `pairwise_*/too_few_1_1_3`; as many explanatory columns as
+  samples less one, `*/too_few_no_residual`,
+  `*/too_few_three_samples_two_numbers`): `adonis2` gives the model alone
+  ("No residual component"), `anosim` stops ("there should be replicates
+  within groups"), `betadisper` gives F = NaN, `capscale` and `cca` fit an
+  ordination "overfitted with no unconstrained (residual) component" and
+  `anova` declines. STAMP refuses each test, saying why (and, for the
+  multi-factor PERMANOVA, db-RDA and CCA, how many samples are needed);
+  the cases check the message, not only that there is no statistic. STAMP
+  does not draw a saturated db-RDA or CCA at all.
 * **vegan with orders of the samples that fit exactly** when the samples as
   they are do not (`*/violated_orders_that_fit_exactly`): such an order has
   an infinite pseudo-F and is more extreme than the observed one, but vegan
@@ -243,15 +258,24 @@ Marked `DELIBERATE` in the tests.
   `ordination_plot.rs` against the covariance and the scale
   `sqrt(qchisq(0.95, 2))` that vegan's `ordiellipse(kind = "sd")` uses; they
   are drawing, not a statistic reported to the user, and have no case here.
+* **NMDS** has no closed form, so the test compares stresses: the
+  definition's stress of the layouts monoMDS and isoMDS return must be
+  their own, STAMP's reported stress must be that of its layout, and it
+  must not exceed the best of 61 `monoMDS` starts by more than 1e-5, a
+  stress below 1e-4 (monoMDS's `smin`) counting as zero. STAMP keeps the
+  best of the PCoA layout and 20 random starts (as `metaMDS`), each run
+  until an iteration lowers its stress by less than a part in a million;
+  it comes within 8e-7 of the best on every case, and on
+  `ordinary_gradient`, where the PCoA start alone stops in a local minimum
+  (0.0746), reaches the best (0.0729) from a random start. Where a layout
+  without stress exists it stops below 1e-4.
+* **Rarefying** draws the counts of the features one after another from
+  hypergeometric distributions (a multivariate hypergeometric draw, one
+  random number per feature); the draws cannot be compared value by value,
+  so 20,000 of them are compared in distribution with R's hypergeometric
+  means and variances and with `rarefy(se = TRUE)`.
 
 ## Known limitation
-
-NMDS runs one SMACOF descent from the PCoA layout for at most 500
-iterations. Where a perfect layout exists it stops at a stress of 0.002 to
-0.003 (the minimum is 0, reached after some 7,000 iterations), and on one
-test case it settles in a local minimum (0.0746 where the best of 61
-`monoMDS` starts is 0.0729). The stress it reports is that of its layout;
-the test allows 0.005 above the best.
 
 The profile-likelihood limits of Firth's logistic regression follow the
 highest maximum reached from the estimates and from the previous fit. For

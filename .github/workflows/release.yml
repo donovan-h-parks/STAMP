@@ -24,15 +24,31 @@ jobs:
         include:
           - { os: ubuntu-22.04, platform: linux, label: linux-x86_64 }
           - { os: windows-latest, platform: windows, label: windows-x86_64 }
-          - { os: macos-13, platform: macos, label: macos-x86_64 }
+          # GitHub's last Intel macOS runner image (macos-13 was retired).
+          - { os: macos-15-intel, platform: macos, label: macos-x86_64 }
           - { os: macos-14, platform: macos, label: macos-arm64 }
     steps:
       - uses: actions/checkout@v4
       - name: Install system libraries for the window toolkit
         if: matrix.platform == 'linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+      # Intel Macs: build for macOS 10.13, the minimum named in Info.plist,
+      # whatever the runner's own version and Xcode (rustc's default for
+      # this target is older than current Xcode supports). Apple silicon
+      # builds keep rustc's default, macOS 11.
+      - name: Set the minimum macOS version
+        if: matrix.label == 'macos-x86_64'
+        shell: bash
+        run: echo "MACOSX_DEPLOYMENT_TARGET=10.13" >> "$GITHUB_ENV"
       - run: rustup show
       - uses: Swatinem/rust-cache@v2
+      # THIRD-PARTY-LICENSES.txt, which goes in every package, must match
+      # Cargo.lock. The same cargo-about version as in docs/RELEASING.md.
+      - name: Check that THIRD-PARTY-LICENSES.txt is up to date
+        if: matrix.platform == 'linux'
+        run: |
+          cargo install cargo-about --locked --features cli --version 0.9.3
+          scripts/third_party_licenses.sh --check
       - run: cargo test --workspace --release
       - run: cargo build --release -p stamp-gui -p stamp-cli
       - name: Package

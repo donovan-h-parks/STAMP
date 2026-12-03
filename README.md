@@ -1,147 +1,97 @@
 # STAMP
 
-[![version status](https://img.shields.io/pypi/v/stamp.svg)](https://pypi.python.org/pypi/stamp)
-[![Downloads](https://pepy.tech/badge/stamp/month)](https://pepy.tech/project/stamp)
+STAMP (statistical analysis of taxonomic and functional profiles) compares
+profiles from metagenomic and amplicon studies: how much of each taxon, gene
+family or pathway each sample contains. It tests which features differ
+between two samples, two groups or several groups of samples, or correlate
+with a numeric metadata field, and reports effect sizes and confidence
+intervals alongside p-values, so that you can judge whether a difference is
+large enough to matter as well as whether it is real. It also describes
+whole communities (diversity, distances between samples, ordination,
+PERMANOVA and related tests) and draws publication-quality plots, exported
+as PNG, SVG or PDF.
 
-STAMP is a software package for analyzing taxonomic or metabolic profiles that promotes ‘best practices’ in choosing appropriate statistical techniques and reporting results. Statistical hypothesis tests for pairs of samples or groups of samples is support along with a wide range of exploratory plots. STAMP encourages the use of effect sizes and confidence intervals in assessing biological importance. A user friendly, graphical interface permits easy exploration of statistical results and generation of publication quality plots for inferring the biological relevance of features in a metagenomic profile. STAMP is open source, extensible via a plugin framework, and available for all major platforms.
+STAMP 3 is a rewrite of STAMP in Rust. It runs as a desktop application on
+Linux, Windows and macOS and as a command-line program, `stamp-cli`, which
+runs the same analyses. It reads STAMP profiles, BIOM tables, mothur files
+and the outputs of SingleM, Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken,
+HUMAnN and PICRUSt2, among others.
 
-STAMP can be obtained from the [Releases](https://github.com/dparks1134/STAMP/releases) page of this GitHub repository.
+![The STAMP window](docs/site/images/gui_main_window.png)
 
-Further information, including installation and user documentation, can be found [here](https://beikolab.cs.dal.ca/software/STAMP).
+## Installing
 
-The STAMP Google Group can be found [here](https://groups.google.com/forum/?hl=en#!forum/stamp_help).
+Download the package for your system from the
+[Releases page](https://github.com/donovan-h-parks/STAMP/releases), unpack
+it and run `stamp` (`stamp.exe` on Windows, `STAMP.app` on macOS). Each
+program is a single executable with nothing else to install. The
+applications are not yet signed: see the
+[installation guide](https://donovan-h-parks.github.io/STAMP/docs/installing.html)
+for the first start on macOS and Windows, and for adding STAMP to the
+applications menu on Linux.
 
-## Rust port (in progress)
-
-STAMP is being ported from Python to Rust, to run as a standalone application on Linux, Windows and macOS, with a command-line program. The port is not yet usable; STAMP v2 on the Releases page remains the current version.
-
-- `crates/stamp-core`: data model, file parsers and statistics
-- `crates/stamp-plot`: plots, with PNG, SVG and PDF export
-- `crates/stamp-cli`: command-line interface
-- `crates/stamp-gui`: graphical application (egui)
-- `legacy/`: the Python implementation, kept as the reference
-- `tests/golden/`: reference outputs generated from the Python implementation
-- `docs/CHANGES_FROM_PYTHON.md`: deliberate differences from STAMP v2
-
-Build and test with `cargo build --workspace` and `cargo test --workspace`. Packaging, continuous integration and the release procedure are described in [docs/RELEASING.md](docs/RELEASING.md).
-
-### Graphical application
-
-The desktop application is built with `cargo build --release -p stamp-gui`; the binary is `target/release/stamp`. A profile and its metadata can be opened from the File menu or named on the command line:
+To build from source, install [Rust](https://rustup.rs) and run:
 
 ```bash
-target/release/stamp examples/EnterotypesArumugam/Enterotypes.profile.spf \
-                     examples/EnterotypesArumugam/Enterotypes.metadata.tsv
+git clone https://github.com/donovan-h-parks/STAMP.git
+cd STAMP
+git checkout rust-port
+cargo build --release -p stamp-gui -p stamp-cli
 ```
 
-![The STAMP window with the enterotype example](docs/images/gui.png)
+The programs are `target/release/stamp` and `target/release/stamp-cli`. The
+compiler version is pinned in `rust-toolchain.toml`, and rustup installs it
+on first use. On Linux the window toolkit needs the development files of
+xkbcommon, Wayland and OpenGL (`libxkbcommon-dev libwayland-dev
+libgl1-mesa-dev` on Debian and Ubuntu).
 
-It offers the three kinds of analysis of STAMP v2 (multiple groups, two groups, two samples) and a fourth, correlation with a numeric metadata field; every statistical test, correction and filter, all the plots with tooltips, a results table, export of plots (PNG, SVG, PDF) and tables, and conversion from the other file formats. File > Open example data loads one of the built-in datasets: Enterotypes, Coal seam gas, and Glacier-fed streams (158 sediment metagenomes of glacier-fed streams profiled by SingleM, an upstream and a downstream reach of each stream; see `examples/GlacierFedStreams/readme.txt`). It is new: the desktop window has so far been exercised mostly through automated tests.
+## Documentation
 
-### Command line
+The user guide, with a walk-through of the example data, a guide to
+choosing a statistical test and a description of every plot and
+command-line option, is at <https://donovan-h-parks.github.io/STAMP/docs/>
+(Help > Documentation in the application).
 
-The statistics and file converters are usable now through `stamp-cli` (build it with `cargo build --release -p stamp-cli`; the binary is `target/release/stamp-cli`). Results are written as tab-separated tables with the same column headings as STAMP v2.
+## Command line
 
 ```bash
-# What is in a profile?
-stamp-cli info --profile examples/EnterotypesArumugam/Enterotypes.profile.spf \
-               --metadata examples/EnterotypesArumugam/Enterotypes.metadata.tsv
-
-# Two samples: Fisher's exact test with Benjamini-Hochberg correction
-stamp-cli two-samples --profile examples/IronMineEdwards/EdwardsIronMine.spf \
-    --sample1 Red --sample2 Black --profile-level Subsystem \
-    --correction benjamini-hochberg --significance 0.05 --output iron_mine.tsv
-
-# Two groups: Welch's t-test, keeping features that differ by at least 1%
+# Genera that differ between two enterotypes: Welch's t-test with
+# Benjamini-Hochberg correction, a table and an extended error bar plot
 stamp-cli two-groups --profile examples/EnterotypesArumugam/Enterotypes.profile.spf \
     --metadata examples/EnterotypesArumugam/Enterotypes.metadata.tsv --field Enterotype \
-    --group1 "Enterotype 1" --group2 "Enterotype 3" --effect-size-filter diff-between-prop=1
+    --group1 "Enterotype 1" --group2 "Enterotype 3" \
+    --correction benjamini-hochberg --significance 0.05 \
+    --output enterotypes.tsv --plot enterotypes.png
 
-# Several groups: ANOVA, then a post-hoc test on one feature
-stamp-cli multi-groups --profile examples/EnterotypesArumugam/Enterotypes.profile.spf \
-    --metadata examples/EnterotypesArumugam/Enterotypes.metadata.tsv --field Enterotype \
-    --group "Enterotype 1" --group "Enterotype 2" --group "Enterotype 3"
-stamp-cli post-hoc --profile examples/EnterotypesArumugam/Enterotypes.profile.spf \
-    --metadata examples/EnterotypesArumugam/Enterotypes.metadata.tsv --field Enterotype \
-    --group "Enterotype 1" --group "Enterotype 2" --group "Enterotype 3" --feature Bacteroides
-
-# Paired samples: Wilcoxon signed-rank test, pairs named by a metadata field
-stamp-cli two-groups --profile profile.spf --metadata metadata.tsv --field Treatment \
-    --group1 Before --group2 After --test wilcoxon --pair-field Subject
-
-# Correlation of every feature with a numeric metadata field
-stamp-cli correlation --profile profile.spf --metadata metadata.tsv --field Depth \
-    --method spearman --correction benjamini-hochberg --plot depth.png
-
-# ANCOM: features whose log ratios with the others differ between groups
-stamp-cli ancom --profile examples/EnterotypesArumugam/Enterotypes.profile.spf \
-    --metadata examples/EnterotypesArumugam/Enterotypes.metadata.tsv --field Enterotype \
-    --group "Enterotype 1" --group "Enterotype 2" --group "Enterotype 3" --output ancom.tsv
-
-# Co-occurrence: correlations between the 30 most abundant genera (centred log ratios)
-stamp-cli co-occurrence --profile examples/CoalSeamGas/coal.spf --profile-level Genus \
-    --clr --plot genera.png --output genera.tsv
-
-# Several features in one box plot, log axis, every sample as a point
-stamp-cli multi-groups --profile examples/CoalSeamGas/coal.spf --profile-level Genus \
-    --metadata examples/CoalSeamGas/coal.metadata.tsv --field Environment \
-    --plot box.png --plot-type box --plot-feature g__Methanobacterium \
-    --plot-feature g__Thauera --box-log --box-points --box-counts
-
-# Prevalence against mean abundance of every genus, one panel per group
-stamp-cli multi-groups --profile examples/CoalSeamGas/coal.spf --profile-level Genus \
-    --metadata examples/CoalSeamGas/coal.metadata.tsv --field Environment \
-    --plot prevalence.png --plot-type prevalence-abundance \
-    --highlight g__Methanobacterium --prevalence-table prevalence.tsv
-
-# Only some samples: those whose metadata match (--where may be repeated)
-stamp-cli multi-groups --profile examples/EnterotypesArumugam/Enterotypes.profile.spf \
-    --metadata examples/EnterotypesArumugam/Enterotypes.metadata.tsv --field Enterotype \
-    --where Nationality=japanese --where Nationality=french --where-not Enterotype=Infant
-
-# Paired test: families that differ between the downstream and upstream reach of each
-# glacier-fed stream (158 SingleM profiles), with a line per stream in the box plot
-stamp-cli two-groups --profile examples/GlacierFedStreams/glacier_streams.spf \
-    --metadata examples/GlacierFedStreams/glacier_streams.metadata.tsv --field Reach \
-    --group1 Downstream --group2 Upstream --pair-field Glacier --test wilcoxon \
-    --profile-level Family --correction benjamini-hochberg --significance 0.05 \
-    --output reach.tsv --plot reach.png --plot-type box --box-pairs --box-log
-
-# Group heatmap: mean percentage of the most abundant phyla in each mountain range
-stamp-cli multi-groups --profile examples/GlacierFedStreams/glacier_streams.spf \
-    --metadata examples/GlacierFedStreams/glacier_streams.metadata.tsv --field Mountain_range \
-    --profile-level Phylum --plot phyla_by_range.png --plot-type group-heatmap \
-    --heatmap-top 20 --heatmap-scale log10 --heatmap-values
-
-# Convert another tool's output to a STAMP profile
-stamp-cli convert profiles examples/input_file_formats/Kraken2 --output kraken.spf
-stamp-cli convert singlem singlem_condensed_profile.tsv --output community.spf
-stamp-cli convert sandpiper sandpiper/*.json --output community.spf
-```
-
-The two-sample and two-group commands can also draw the filtered results as an extended error bar plot, as PNG, SVG or PDF:
-
-```bash
-stamp-cli two-samples --profile examples/IronMineEdwards/EdwardsIronMine.spf \
-    --sample1 Black --sample2 Red --profile-level Classification \
-    --correction bonferroni --significance 0.05 --plot iron_mine.png
-```
-
-![Extended error bar plot of the iron mine example](docs/images/extended_error_bar.png)
-
-`--plot-type` selects any of the other plots: `bar`, `box`, `profile-bar`, `scatter`, `sequence-histogram`, `p-value-histogram`, `multiple-comparison`, `heatmap`, `rarefaction`, `volcano`, `composition`, `alpha-diversity`, `pcoa`, `distance-box`, `nmds`, `shared-features`, `rank-abundance`, `ancom`, `group-heatmap` (a summary of each feature in each group), `map` (sample locations on a map made with Natural Earth), (with the `correlation` command) `correlation-scatter` and `mantel`, and (with the `post-hoc` command) `post-hoc`. For example, a clustered heatmap of the genera that differ between three enterotypes:
-
-```bash
-stamp-cli multi-groups --profile examples/EnterotypesArumugam/Enterotypes.profile.spf \
+# Whole communities of three enterotypes: PERMANOVA, ANOSIM and PERMDISP
+stamp-cli community --profile examples/EnterotypesArumugam/Enterotypes.profile.spf \
     --metadata examples/EnterotypesArumugam/Enterotypes.metadata.tsv --field Enterotype \
     --group "Enterotype 1" --group "Enterotype 2" --group "Enterotype 3" \
-    --correction benjamini-hochberg --significance 0.05 --plot enterotypes.png
+    --output community.tsv
 ```
 
-![Heatmap of the enterotype example](docs/images/heatmap.png)
+The commands are `info`, `two-samples`, `two-groups`, `multi-groups`,
+`post-hoc`, `correlation`, `ancom`, `co-occurrence`, `community` and
+`convert`; `stamp-cli <command> --help` lists the options of each, and the
+user guide describes them with examples.
 
-Run `stamp-cli <command> --help` for every option. Resampling methods take `--seed`, so a run can be repeated exactly.
+## STAMP v2
 
-## License
+STAMP v2, the Python application, is kept unchanged in `legacy/` as the
+reference for the port. `docs/CHANGES_FROM_PYTHON.md` lists every deliberate
+difference from it, including the v2 bugs that STAMP 3 fixes.
 
-STAMP is open source and released under the GNU General Public License v3.0. See LICENSE for further details.
+## Citing STAMP
+
+If STAMP helps your research, please cite:
+
+> Parks DH, Tyson GW, Hugenholtz P, Beiko RG. 2014. STAMP: statistical
+> analysis of taxonomic and functional profiles. *Bioinformatics*
+> 30:3123–3124. [doi:10.1093/bioinformatics/btu494](https://doi.org/10.1093/bioinformatics/btu494)
+
+## Licence
+
+STAMP is free software, released under the GNU General Public License,
+version 3 or later (`LICENSE.txt`). The licences of the libraries and fonts
+built into the programs are in `THIRD-PARTY-LICENSES.txt` and, for the fonts
+of the plots and menu icons, in the `fonts` folder of each package.

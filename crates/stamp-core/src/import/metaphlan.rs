@@ -75,8 +75,11 @@ struct Table {
 fn read_table(file: &NamedText<'_>) -> Result<Table> {
     let lines = text::lines(file.text.strip_prefix('\u{feff}').unwrap_or(file.text));
     let header_at = lines.iter().position(|l| is_header(l));
+    // The `#` lines at the top, passing over blank lines (as a hand-edited
+    // file may have before them).
     let sample_id = lines
         .iter()
+        .filter(|l| !l.trim().is_empty())
         .take_while(|l| l.starts_with('#'))
         .find_map(|l| l.strip_prefix("#SampleID\t"))
         .map(str::trim)
@@ -280,6 +283,11 @@ mod tests {
         assert!(spf.contains("\tFirmicutes\tunclassified p__Firmicutes\t"));
         assert!(spf.ends_with("\tunclassified o__Lactobacillales\t60.0\n"));
         assert!(spf.contains("unclassified Root\t10.0\n"));
+        // Blank lines before the # lines (a hand-edited file) do not lose
+        // the sample name, which then came from the file's name.
+        let edited = format!("\n  \n{}", text.replacen('\n', "\n\n", 1));
+        assert!(looks_like_metaphlan(&edited));
+        assert_eq!(self::spf(&[("x.txt", &edited)]).unwrap(), spf);
     }
 
     #[test]

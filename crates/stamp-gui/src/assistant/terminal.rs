@@ -561,7 +561,7 @@ impl Terminal {
                 painter.rect_filled(area, 0.0, bg);
             }
             if point == content.cursor.point {
-                cursor_text = Some((cell.c, fg, bg, area));
+                cursor_text = Some((cell.c, cell.flags, bg, area));
             }
             if cell.c != ' ' && cell.c != '\t' && !cell.flags.contains(Flags::HIDDEN) {
                 painter.text(
@@ -602,8 +602,10 @@ impl Terminal {
             match (focused, shape) {
                 (true, CursorShape::Block) => {
                     painter.rect_filled(area, 0.0, color);
-                    if let Some((c, _, bg, _)) = cursor_text {
-                        if c != ' ' {
+                    if let Some((c, flags, bg, _)) = cursor_text {
+                        // Drawn as the cell itself is: hidden text stays
+                        // hidden under the cursor too.
+                        if c != ' ' && c != '\t' && !flags.contains(Flags::HIDDEN) {
                             painter.text(
                                 area.left_center(),
                                 egui::Align2::LEFT_CENTER,

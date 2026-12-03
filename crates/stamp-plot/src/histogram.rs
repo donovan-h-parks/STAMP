@@ -405,10 +405,13 @@ pub fn sequence_histogram(profile: &SampleProfile, options: &SequenceOptions) ->
     if features.is_empty() || !min.is_finite() || max <= 0.0 {
         return Figure::message(NOTHING);
     }
+    // Forty bins across the counts, or from zero to them when every count
+    // is the same (STAMP v2 never finished drawing that).
+    let spread = if max > min { max - min } else { max };
     let bin_width = options
         .bin_width
         .filter(|w| *w > 0.0)
-        .unwrap_or(((max - min) / 40.0).max(1e-9));
+        .unwrap_or((spread / 40.0).max(1e-9));
     let edges = bin_edges(max, bin_width);
     let counted: Vec<Series> = series
         .iter()
@@ -651,6 +654,51 @@ mod tests {
             },
         );
         assert!(rects(&zoomed, group_color(0)) < rects(&figure, group_color(0)));
+    }
+
+    #[test]
+    fn sequence_histogram_of_equal_counts_has_bins_of_a_fortieth() {
+        // Every count is 5: forty bins from 0 to 5, the bars in the last,
+        // rather than one bar from 0.0001 to 5 after 100,000 empty bins.
+        let tree = ProfileTree::read("F\tA\tB\nf1\t5\t5\nf2\t5\t5\nf3\t5\t5\n").unwrap();
+        let profile = tree
+            .sample_profile("A", "B", None, "F", Unclassified::Retain)
+            .unwrap();
+        let figure = sequence_histogram(
+            &profile,
+            &SequenceOptions {
+                legend: LegendPosition::None,
+                ..SequenceOptions::default()
+            },
+        );
+        let bars: Vec<f64> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Rect {
+                    width,
+                    fill: Some(c),
+                    ..
+                } if *c == group_color(0) || *c == group_color(1) => Some(*width),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(bars.len(), 2);
+        // The frame is the plot's width less its margins: each bar, half a
+        // bin, is an eightieth of it.
+        let frame = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Line { points, .. } if points.len() == 2 && points[0].1 == points[1].1 => {
+                    Some((points[1].0 - points[0].0).abs())
+                }
+                _ => None,
+            })
+            .fold(0.0, f64::max);
+        for width in bars {
+            assert!((width - frame / 80.0).abs() < 1e-6, "{width} {frame}");
+        }
     }
 
     #[test]

@@ -2583,13 +2583,14 @@ fn co_occurrence(args: CoOccurrenceArgs) -> CliResult {
             }
         }
         None => {
-            if args.group.is_some()
+            if args.field.is_some()
+                || args.group.is_some()
                 || !args.excluded_samples.is_empty()
                 || !args.sample_filter.where_.is_empty()
                 || !args.sample_filter.where_not.is_empty()
             {
                 return Err(
-                    "--group, --exclude-sample, --where and --where-not need --metadata"
+                    "--field, --group, --exclude-sample, --where and --where-not need --metadata"
                         .to_string(),
                 );
             }
@@ -2639,6 +2640,8 @@ fn co_occurrence(args: CoOccurrenceArgs) -> CliResult {
         "Correlating features in {} samples at the {profile_level} level.",
         profile.sample_names.len()
     );
+    // The figure is drawn only when it is written.
+    let plotting = args.plot.plot.is_some();
     let (table, figure) = match &args.with {
         Some(feature) => {
             let task = Task::start("Correlating features");
@@ -2658,23 +2661,27 @@ fn co_occurrence(args: CoOccurrenceArgs) -> CliResult {
                     if let Some(statistics) = &data.statistics {
                         eprintln!("{}: {statistics}", data.feature);
                     }
-                    stamp_plot::correlation_plot::plot(
-                        &data,
-                        &stamp_plot::correlation_plot::Options {
-                            width: args.plot.plot_width,
-                            height: args.plot.plot_height.unwrap_or(6.0),
-                            ..Default::default()
-                        },
-                    )
+                    plotting.then(|| {
+                        stamp_plot::correlation_plot::plot(
+                            &data,
+                            &stamp_plot::correlation_plot::Options {
+                                width: args.plot.plot_width,
+                                height: args.plot.plot_height.unwrap_or(6.0),
+                                ..Default::default()
+                            },
+                        )
+                    })
                 }
-                None => co_occurrence_plot::partner_plot(
-                    feature,
-                    &found,
-                    profile.sample_names.len(),
-                    settings.clr,
-                    &settings,
-                    &options,
-                ),
+                None => plotting.then(|| {
+                    co_occurrence_plot::partner_plot(
+                        feature,
+                        &found,
+                        profile.sample_names.len(),
+                        settings.clr,
+                        &settings,
+                        &options,
+                    )
+                }),
             };
             (
                 stamp_core::stats::table::partner_table(feature, settings.method, &found),
@@ -2685,15 +2692,16 @@ fn co_occurrence(args: CoOccurrenceArgs) -> CliResult {
             let task = Task::start("Correlating features");
             let data = co_occurrence_plot::Data::compute(&profile, None, &settings)?;
             drop(task);
-            let figure = co_occurrence_plot::matrix_plot(&data, &settings, &options);
+            let figure =
+                plotting.then(|| co_occurrence_plot::matrix_plot(&data, &settings, &options));
             (
                 stamp_core::stats::table::co_occurrence_table(&data.result),
                 figure,
             )
         }
     };
-    if let Some(path) = &args.plot.plot {
-        write_figure(path, &figure, &args.plot)?;
+    if let (Some(path), Some(figure)) = (&args.plot.plot, &figure) {
+        write_figure(path, figure, &args.plot)?;
     }
     write_table(args.profile.output.as_deref(), &table)
 }
@@ -2908,7 +2916,9 @@ fn community_figure(
                     }
                 }
                 (PlotTypeArg::Ordination, _, _) if method == OrdinationMethod::Nmds => {
-                    CommunityJob::Nmds
+                    CommunityJob::Nmds {
+                        random_starts: ordination.nmds_starts,
+                    }
                 }
                 (PlotTypeArg::Ordination, _, _) => CommunityJob::Pcoa,
                 _ => CommunityJob::Distances,

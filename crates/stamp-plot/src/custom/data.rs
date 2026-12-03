@@ -204,10 +204,10 @@ pub fn group_rows(table: &Table, columns: &[usize]) -> Vec<Vec<usize>> {
 
 /// The quantile `p` of sorted values (R's type 7, as d3 computes it).
 pub fn quantile(sorted: &[f64], p: f64) -> f64 {
-    if sorted.is_empty() {
+    if sorted.is_empty() || p.is_nan() {
         return f64::NAN;
     }
-    let h = (sorted.len() - 1) as f64 * p;
+    let h = (sorted.len() - 1) as f64 * p.clamp(0.0, 1.0);
     let low = h.floor() as usize;
     let high = (low + 1).min(sorted.len() - 1);
     sorted[low] + (h - low as f64) * (sorted[high] - sorted[low])
@@ -896,6 +896,16 @@ fn window(table: Table, step: &Map<String, Value>) -> Result<Table, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn quantiles_outside_zero_to_one_are_the_ends() {
+        let sorted = [1.0, 2.0, 4.0, 8.0];
+        assert_eq!(quantile(&sorted, 0.5), 3.0);
+        assert_eq!(quantile(&sorted, 1.5), 8.0);
+        assert_eq!(quantile(&sorted, -0.5), 1.0);
+        assert!(quantile(&sorted, f64::NAN).is_nan());
+        assert_eq!(quantile(&sorted, f64::INFINITY), 8.0);
+    }
 
     fn sample() -> Table {
         Table::from_json(

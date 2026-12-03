@@ -217,7 +217,10 @@ pub fn list() -> Vec<ToolInfo> {
                           coverage: confidence interval coverage, 0.95 or 95. The design \
                           (pair_field, adjust_for) and the community settings (distance, \
                           rarefy, permutations, diversity_test) apply to the tests of \
-                          features and of whole communities alike.",
+                          features and of whole communities alike. A test that does not \
+                          suit the design is refused (an unpaired test with a pair_field, a \
+                          test with no adjusted form with adjust_for); when a change of \
+                          design replaces the test, the answer says so.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -1901,6 +1904,46 @@ fn set_analysis(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome
             }
         }),
     };
+    // A test named with the design it does not suit is refused, as the
+    // window does not offer it: otherwise it would be replaced by its
+    // paired form, or the analysis refused, after "Done.".
+    let pair_name = match &pair_field {
+        Some(field) => field.clone(),
+        None => app.session.pair_field(mode).map(str::to_string),
+    };
+    let conflict = |name: &str, can_be_adjusted: bool, takes_pairs: bool| {
+        if adjusted && !can_be_adjusted {
+            Some(format!(
+                "{name} cannot be adjusted for other fields (adjust_for): name a test \
+                 that can, or set adjust_for to an empty list."
+            ))
+        } else if adjusted {
+            None
+        } else if paired && !takes_pairs {
+            Some(format!(
+                "The samples are paired (pair_field {}), so {name} does not apply: name \
+                 a test of paired samples, or set pair_field to null.",
+                pair_name.as_deref().unwrap_or_default()
+            ))
+        } else if !paired && takes_pairs {
+            Some(format!(
+                "{name} compares samples in pairs: give the pair_field that pairs them."
+            ))
+        } else {
+            None
+        }
+    };
+    let problem = match &test {
+        Some(Test::Group(t)) => conflict(t.name(), t.can_be_adjusted(), t.is_paired()),
+        Some(Test::Multi(t)) => conflict(t.name(), t.can_be_adjusted(), t.is_matched()),
+        Some(Test::Correlation(m)) => conflict(m.name(), m.can_be_adjusted(), false),
+        Some(Test::Sample(_)) | None => None,
+    };
+    if let Some(problem) = problem {
+        return Err(problem);
+    }
+    let test_named = test.is_some();
+    let test_before = test_name(&app.session, mode);
 
     app.remember_for_undo("set_analysis");
     if mode != app.mode {
@@ -2033,10 +2076,31 @@ fn set_analysis(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome
     if let Some(level) = p_value_filter {
         app.set_p_value_filter(level);
     }
+    // The test follows the design now rather than on the next frame, so
+    // that the answer can say when it was replaced.
+    if app.session.fit_test_to_pairing(mode, false) {
+        app.session.invalidate(mode);
+    }
     // The post-hoc settings and the coverage of a multiple-group analysis
     // change only the plot.
     app.redraw_plot();
-    Ok(Outcome::text("Done."))
+    let test_after = test_name(&app.session, mode);
+    Ok(Outcome::text(if !test_named && test_after != test_before {
+        format!("Done. The test was {test_before}; to suit the design it is now {test_after}.")
+    } else {
+        "Done.".to_string()
+    }))
+}
+
+/// The name of the test of the features chosen for the analysis in `mode`
+/// (not of the adjusted method that takes its place).
+fn test_name(session: &crate::session::Session, mode: Mode) -> &'static str {
+    match mode {
+        Mode::TwoSamples => session.samples.analysis.test.name(),
+        Mode::TwoGroups => session.groups.analysis.test.name(),
+        Mode::MultipleGroups => session.multi.analysis.test.name(),
+        Mode::Correlation => session.correlation.analysis.method.name(),
+    }
 }
 
 #[cfg(test)]

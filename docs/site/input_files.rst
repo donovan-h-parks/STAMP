@@ -129,7 +129,8 @@ names, exactly as in the profile; each further column is a **field**.
 
 Samples in the profile that are missing from the metadata, or the other
 way round, are reported when the file is loaded, as is a field name used
-for more than one column (the first of them is used).
+for more than one column (the first of them is used). A column after the
+first with no heading is an error naming the column.
 
 Other formats
 -------------
@@ -379,7 +380,8 @@ mOTUs profiles
   (``Escherichia coli [ref_mOTU_v31_00095]``), so each mOTU stays a species
   of its own.
 * Values are relative abundances, or with ``-c`` (and in mOTUs 4's counts
-  file) counts of inserts.
+  file) counts of inserts. Profiles of counts and of relative abundances
+  cannot be loaded together.
 * Profiles with and without lineages cannot be loaded together.
 
 .. _metaphlan-profiles:
@@ -430,12 +432,16 @@ HUMAnN tables
   add up to its community total, so a table with strata has the levels
   *Gene family*, *Genus* and *Species*; the ``unclassified`` stratum, and
   any part of the total in no stratum, is ``unclassified <family>`` at the
-  lower levels. Without strata, the profile has the families only.
+  lower levels. Without strata, the profile has the families only. Tables
+  with strata and tables without them cannot be loaded together, since the
+  families of the latter would all be unclassified at the genus and
+  species.
 * **Pathway abundance**: HUMAnN computes a pathway's community abundance on
   its own, and it is not the sum of the pathway's strata. The profile holds
   the community values, one level, *Pathway*. A table of strata alone (the
   ``_stratified.tsv`` of ``humann_split_stratified_table``) gives *Pathway*,
-  *Genus* and *Species* instead.
+  *Genus* and *Species* instead, and cannot be loaded with tables of
+  community values.
 * **Pathway coverage**: coverage cannot be added up, so the profile holds
   the community coverage only; a table of strata alone is refused.
 * ``UNMAPPED``, ``UNINTEGRATED`` and ``UNGROUPED`` are features like any
@@ -510,7 +516,10 @@ and loads it as it is, like a profiler's output: one file, several together
   convert cog --assign-to-each-code`` instead gives such a COG to each of
   its categories (see :ref:`cli-convert`).
 * **Other functions** (Pfam, KO, EC, TIGRFAM): one level, *Functions*, each
-  feature named ``<id>: <name>``.
+  feature named ``<id>: <name>``, or ``<id>`` when it has no name (with the
+  prefix ``ID`` if the identifier is a number, ``ID12345``, so that it is
+  not taken for a count).
+* A function listed more than once in a file has its counts added up.
 * An identifier the COG tables do not know is an error, naming it.
 * Blank lines, also before the header, are skipped, and empty columns at
   the end of the lines (a tab at the end of the header or of every row)

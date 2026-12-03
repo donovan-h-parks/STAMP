@@ -29,7 +29,7 @@ jobs:
       - run: cargo test --workspace --release
 
   test:
-    name: Test (${{ matrix.os }})
+    name: ${{ matrix.os == 'windows-latest' && 'Lint and test' || 'Test' }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -39,4 +39,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup show
       - uses: Swatinem/rust-cache@v2
+      # Lint the Windows build too, so code under cfg(windows) is checked.
+      - if: runner.os == 'Windows'
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --release

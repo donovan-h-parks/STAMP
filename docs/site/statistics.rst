@@ -350,10 +350,16 @@ White's non-parametric t-test
    samples. The results are tested against R: the statistic against
    ``t.test``, the p-values against the exact permutation p-values found
    by trying every division of the samples into the two groups, and sparse
-   features against ``fisher.test``. Two details differ from Metastats: a
+   features against ``fisher.test``. Three details differ from Metastats: a
    pooled p-value is divided by the number of pooled statistics (Metastats
    divides by one feature's worth more, which makes its pooled p-values too
-   small), and STAMP also gives a one-sided p-value.
+   small); a feature with the same proportion in every sample (such as a
+   class that is all of its phylum) shows no difference and gets a
+   two-sided p-value of 1 and a one-sided one of 0.5 (Metastats and STAMP
+   v2 gave it p = 0, or 1/(permutations + 1), with groups of 8 or more, and
+   with smaller groups the share of the other features' shuffled statistics
+   above zero, 0 if every feature is constant); and STAMP also gives a
+   one-sided p-value.
 
 Mann-Whitney U test
    Also called the Wilcoxon rank-sum test. Ranks all the samples together
@@ -824,7 +830,13 @@ offer two ways of dealing with this (in *Configure plot*):
   the number of sequences of the smallest one. Needed for counting
   features (observed features, Chao1) fairly, since otherwise deeper
   samples look richer. It discards data, so a sample far smaller than the
-  others is better removed than allowed to set the depth for all.
+  others is better removed than allowed to set the depth for all. The
+  sequences are drawn without replacement, as if one at a time, but
+  computed feature by feature (how many of the sequences still to draw
+  come from each feature, a hypergeometric draw), so samples of millions
+  of sequences take a moment. The draw follows the random seed
+  (Settings > Preferences, or ``--seed``), so the same seed gives the
+  same rarefied samples.
 
 Alpha diversity: diversity within a sample
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -919,7 +931,13 @@ PERMANOVA
    says why where its result would be ("PERMANOVA cannot be run: the
    samples do not vary within groups, ..."). vegan's ``adonis2`` divides by
    rounding error there instead, giving a pseudo-F of 10\ :sup:`32` or so of
-   either sign.
+   either sign. If every group is a single sample, the groups take every
+   degree of freedom the samples have and none is left to compare them
+   with: STAMP does not run PERMANOVA, ANOSIM or PERMDISP and says so
+   ("PERMANOVA cannot be run: each group has a single sample, ..."), as it
+   does for each pair of single-sample groups among the pairwise tests
+   (``adonis2`` gives the model alone, "No residual component"; ``anosim``
+   stops: "there should be replicates within groups").
 
 ANOSIM
    Analysis of similarities: compares the ranks of distances between and
@@ -938,7 +956,7 @@ PERMDISP
    every group are all equally far from its centroid (groups of two
    samples, or of identical samples) the distances do not vary within the
    groups and there is nothing to compare: STAMP does not run the test and
-   says why.
+   says why. It needs a group of at least three samples.
 
 Pairwise tests
    With three or more groups, the tests above say only that *some* groups
@@ -978,8 +996,18 @@ Multi-factor PERMANOVA
    fields against: STAMP does not run the test and says why ("PERMANOVA
    cannot be run: the samples do not vary within groups once pH is taken
    into account, ..."), where vegan's ``adonis2`` gives a pseudo-F of
-   rounding error, of either sign. A shuffle of the samples that the
-   fields happen to fit exactly counts as more extreme than the data.
+   rounding error, of either sign. When the fields take every degree of
+   freedom the samples have (one for each numeric field and one for each
+   category but the first, against one fewer than the samples: a group
+   field of two groups and two numeric fields for four samples, say), the
+   design is saturated and nothing is left to test the fields against;
+   STAMP says so, with the numbers ("PERMANOVA cannot be run: with 4
+   samples, Site, pH and Temp leave no residual degrees of freedom to test
+   them against (4 samples have 3, and they take 3: ...); at least 5
+   samples are needed, or fewer variables or categories."), where
+   ``adonis2`` gives the model alone ("No residual component"). A shuffle
+   of the samples that the fields happen to fit exactly counts as more
+   extreme than the data.
    When the fields leave little variation (a pseudo-F of 10\ :sup:`5`, say),
    shuffles that only move samples within what the fields tell apart give
    the observed pseudo-F again but for rounding, which grows with it; STAMP
@@ -1119,9 +1147,15 @@ Tests
      be "not significant given the others" although together they explain a
      great deal. Look at the test of the model and at the arrows: arrows
      pointing the same way belong to correlated variables.
-   * Each category of a field uses up a degree of freedom. A field with
-     nearly as many categories as samples cannot be tested (and the plot
-     says so).
+   * Each numeric field and each category of a field (but the first) uses
+     up a degree of freedom, and the samples have one fewer than their
+     number. Variables that take them all (a field with as many categories
+     as samples, say) leave nothing to test them against: STAMP does not
+     draw the ordination, and the plot says why and how many samples would
+     do ("The db-RDA cannot be run: with 6 samples, Sample leaves no
+     residual degrees of freedom to test it against ..."). vegan fits such
+     a model ("overfitted with no unconstrained (residual) component"), but
+     its ``anova`` declines.
 
 Mantel test
 ^^^^^^^^^^^
@@ -1222,3 +1256,18 @@ below 0.05     excellent
 0.1 to 0.2     fair: the broad pattern can be trusted, details less so
 0.2 or more    poor: do not interpret the plot in detail
 =============  =========
+
+There is no formula for the best layout: it is found by improving a layout
+step by step (the SMACOF method, keeping equal distances equal) until the
+stress stops falling, and a descent can stop in a layout that is better
+than every layout near it but not the best there is. So, as vegan's
+``metaMDS`` does, STAMP starts from the PCoA layout and from 20 random
+layouts, takes each as far as it goes (until a step lowers the stress by
+less than a part in a million), and keeps the layout of lowest stress. A
+random start that is clearly settling above the best so far is given up
+early, and the starts end as soon as one reaches a stress of 0.0001, which
+counts as a perfect layout. The random layouts are drawn from a fixed seed,
+so the same data always give the same plot; the axes are turned to the
+principal axes of the layout, the first spreading the samples most. On the
+command line, ``--nmds-starts N`` sets the number of random starts (``0``
+for the PCoA start alone, which is much faster for hundreds of samples).

@@ -382,12 +382,14 @@ pub fn alpha_correlation(
         field: field.to_string(),
         values: pairs.0.clone(),
     };
-    let test = if pairs.0.len() == values.len() {
-        diversity_test(metric, &pairs.1, &design, covariates, settings)
+    // Samples without a number take no part, nor any adjustment.
+    let none = Covariates::none();
+    let used = if pairs.0.len() == values.len() {
+        covariates
     } else {
-        // Samples without a number take no part, nor any adjustment.
-        diversity_test(metric, &pairs.1, &design, &Covariates::none(), settings)
+        &none
     };
+    let test = diversity_test(metric, &pairs.1, &design, used, settings);
     let statistics = match (test.statistic, test.p_value.is_nan()) {
         (Some((name, coefficient)), false) => {
             let name = match name {
@@ -401,10 +403,10 @@ pub fn alpha_correlation(
                     name
                 }
             };
-            let adjusted = if covariates.is_empty() {
+            let adjusted = if used.is_empty() {
                 String::new()
             } else {
-                format!(", adjusted for {}", covariates.names().join(", "))
+                format!(", adjusted for {}", used.names().join(", "))
             };
             format!(
                 "{name} = {}, {} (n = {}){adjusted}",
@@ -475,7 +477,7 @@ pub fn groups_test_summary(test: &GroupsTest) -> String {
         // The data are not suitable for the test (it says why).
         refusal.to_string()
     } else if result.statistic.is_nan() {
-        format!("{name}: needs at least two groups, and more samples than groups")
+        format!("{name}: needs at least two groups")
     } else {
         let size = test
             .r2
@@ -502,7 +504,7 @@ pub fn pairwise_permanova(results: &CommunityResults) -> Vec<Pairwise> {
             statistic: p.result.statistic,
             p_value: p.result.p_value,
             p_value_corrected: p.p_value_corrected,
-            refused: p.result.refused.is_some(),
+            refused: p.result.refused,
         })
         .collect()
 }
@@ -609,10 +611,12 @@ pub struct Pairwise {
     pub p_value: f64,
     /// Corrected for the number of pairs by Holm's method.
     pub p_value_corrected: f64,
-    /// Whether the test was refused because the samples of the two groups
-    /// do not vary within them (see
-    /// [`stamp_core::stats::community::PERMANOVA_NO_RESIDUAL`]).
-    pub refused: bool,
+    /// Why the test was refused, if it was: the samples of the two groups
+    /// do not vary within them
+    /// ([`stamp_core::stats::community::PERMANOVA_NO_RESIDUAL`]), or each
+    /// group is a single sample
+    /// ([`stamp_core::stats::community::PERMANOVA_ONE_SAMPLE_EACH`]).
+    pub refused: Option<&'static str>,
 }
 
 /// Pairs of groups beyond which a plot counts those that differ instead of
@@ -622,11 +626,13 @@ const LISTED_PAIRS: usize = 6;
 impl Pairwise {
     /// "A vs B: pseudo-F = 3.21, p = 0.012".
     pub fn line(&self) -> String {
-        if self.refused {
-            format!(
-                "{} vs {}: cannot be run, the samples do not vary within the groups",
-                self.first, self.second
-            )
+        if let Some(refusal) = self.refused {
+            let why = if refusal == stamp_core::stats::community::PERMANOVA_ONE_SAMPLE_EACH {
+                "each group is a single sample"
+            } else {
+                "the samples do not vary within the groups"
+            };
+            format!("{} vs {}: cannot be run, {why}", self.first, self.second)
         } else if self.statistic.is_nan() {
             format!("{} vs {}: too few samples", self.first, self.second)
         } else {
@@ -1265,8 +1271,9 @@ pub type StagePace<'a> = &'a mut dyn FnMut(&str, usize, usize) -> Control;
 pub enum CommunityJob {
     /// The PCoA layout.
     Pcoa,
-    /// The NMDS layout.
-    Nmds,
+    /// The NMDS layout, from the PCoA layout and this many random starts
+    /// (usually [`stamp_core::stats::diversity::NMDS_RANDOM_STARTS`]).
+    Nmds { random_starts: usize },
     /// A constrained ordination on some explanatory variables (a value for
     /// each sample of the community), with its permutation tests if this
     /// gives their number. `notes` are written above the plot first (for
@@ -1385,7 +1392,9 @@ impl CommunityRun {
             };
             self.stage = Some(match &self.job {
                 CommunityJob::Pcoa => Stage::Pcoa(matrix),
-                CommunityJob::Nmds => Stage::Nmds(matrix, NmdsRun::new(2)),
+                CommunityJob::Nmds { random_starts } => {
+                    Stage::Nmds(matrix, NmdsRun::with_starts(2, *random_starts))
+                }
                 CommunityJob::Constrained { .. } => Stage::DbRda(matrix),
                 CommunityJob::Distances => return Step::Done(CommunityOutput::Distances(matrix)),
             });
@@ -1448,11 +1457,15 @@ impl CommunityRun {
                 ))))
             }
             Stage::Nmds(matrix, run) => {
+                let per_start = NmdsRun::iterations_per_start();
                 match run.advance(matrix, &mut |done, total| {
                     if done == 0 {
                         pace("Arranging the samples by NMDS", 0, 0)
                     } else {
-                        pace("NMDS iterations", done, total)
+                        // Counted in starts, as each start stops when
+                        // its stress no longer falls, usually long before
+                        // its most iterations.
+                        pace("NMDS starts", done / per_start, total / per_start)
                     }
                 }) {
                     Step::Done(layout) => Step::Done(CommunityOutput::Layout(nmds_result(
@@ -1601,6 +1614,37 @@ mod tests {
             &mut rng_from_seed(1),
         )
         .unwrap()
+    }
+
+    /// A plot that leaves out samples without a number tests them without
+    /// the covariates, and does not say it adjusted for them.
+    #[test]
+    fn alpha_correlation_names_only_the_covariates_it_used() {
+        let community = community(Normalisation::Proportions);
+        let metadata = "Sample\tAge\nA1\t30\nA2\t41\nA3\t35\nB1\t52\nB2\t47\nB3\t60\n";
+        let tree =
+            ProfileTree::read("Genus\tA1\tA2\tA3\tB1\tB2\tB3\na\t1\t1\t1\t1\t1\t1\n").unwrap();
+        let (metadata, _) = stamp_core::Metadata::read(metadata, &tree).unwrap();
+        let covariates =
+            Covariates::from_metadata(&metadata, &["Age".to_string()], &community.samples).unwrap();
+        let statistics = |values: &[f64]| {
+            alpha_correlation(
+                &community,
+                AlphaMetric::Shannon,
+                "pH",
+                values,
+                &covariates,
+                &settings(DiversityTest::Rank),
+            )
+            .unwrap()
+            .statistics
+            .unwrap()
+        };
+        let all = statistics(&[5.0, 6.1, 5.5, 7.2, 6.8, 7.9]);
+        assert!(all.ends_with(", adjusted for Age"), "{all}");
+        let some = statistics(&[5.0, 6.1, f64::NAN, 7.2, 6.8, 7.9]);
+        assert!(!some.contains("adjusted"), "{some}");
+        assert!(some.contains("(n = 5)"), "{some}");
     }
 
     /// Samples that do not vary within their groups: PERMANOVA and
@@ -1916,7 +1960,13 @@ mod tests {
             None,
         )
         .unwrap_err();
-        assert!(error.contains("Too many"), "{error}");
+        assert!(
+            error.starts_with(
+                "The db-RDA cannot be run: with 6 samples, Sample leaves no residual \
+                 degrees of freedom"
+            ),
+            "{error}"
+        );
     }
 
     #[test]
@@ -1948,7 +1998,7 @@ mod tests {
                 statistic: 2.0,
                 p_value: 0.01,
                 p_value_corrected: if i < 3 { 0.02 } else { 0.5 },
-                refused: false,
+                refused: None,
             })
             .collect();
         assert_eq!(
@@ -2180,7 +2230,9 @@ mod tests {
             ]
         );
 
-        let (output, stages) = run_paused(CommunityJob::Nmds);
+        let (output, stages) = run_paused(CommunityJob::Nmds {
+            random_starts: stamp_core::stats::diversity::NMDS_RANDOM_STARTS,
+        });
         let whole = nmds_layout(&community, Distance::BrayCurtis);
         // Compared as text: the variance fractions of NMDS are NaN.
         assert_eq!(

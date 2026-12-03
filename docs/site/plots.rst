@@ -160,8 +160,9 @@ samples with 7 to 8% *Prevotella*; in the others it is as rare as in
 Enterotype 1. This is why the difference is not significant (p = 0.17).
 
 *Logarithmic axis* in *Configure plot* (``--bar-log``) draws the bars on a
-log10 axis, as for the box plot below: a sample without the feature has no
-bar, and the axis is labelled 0 below a break.
+log10 axis, as for the box plot below: zeros are drawn on a line labelled 0
+below a break in the axis, a sample without the feature as a short bar up to
+that line, and the other bars rise from the break.
 
 *Labels for* (``--bar-labels``) chooses the names beneath the bars:
 **Each sample** (the default), **Each group**, written once beneath the
@@ -257,7 +258,8 @@ With this option several features are drawn one panel each.
    axis, with every sample as a point, the groups ordered by *Core vs.
    Water*.
 
-The **logarithmic axis** (log10, labelled 0.001, 0.01, 0.1, 1, 10 %) shows
+The **logarithmic axis** (log10, labelled 0.001, 0.01, 0.1, 1, 10 %; powers
+beyond a millionth or a million are written 1e−7, 1e9) shows
 features whose proportions span several orders of magnitude, where a linear
 axis squeezes most groups against zero. Zeros have no logarithm: they are
 drawn on a line labelled **0** below a break in the axis (two slanted
@@ -941,7 +943,8 @@ samples along the directions the variables explain best, the
 axes are the main directions of what the variables leave unexplained
 (*unconstrained*). Tick the variables under **Explanatory variables** in
 Configure plot (``--constrain`` on the command line, separated by commas);
-with none ticked, the field that defines the groups is used.
+with none ticked, the field that defines the groups is used (in a
+correlation, the field correlated with, which is then shown ticked).
 
 * **db-RDA** (Legendre and Anderson 1999) works on the distance of the
   community tests, as PCoA does: with Bray-Curtis it answers "how much of the
@@ -1452,7 +1455,8 @@ features that differ significantly.
 *Order* orders the features by their abundance in the first
 sample (the default) or the second, by the difference between the samples,
 by p-value or by name. *Log10 axis* draws the bars on a log10 axis (a
-feature absent from a sample has no bar there), and *Label angle* sets the
+feature absent from a sample is a short bar up to the line labelled 0 below
+the axis's break, with its confidence interval), and *Label angle* sets the
 angle of the feature names.
 
 Rank-abundance curves

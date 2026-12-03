@@ -35,6 +35,26 @@ pub const PERMDISP_NO_VARIATION: &str = "PERMDISP cannot be run: within every gr
      are all equally far from the group's centre (as with identical samples, or groups of two), \
      so there is no variation within groups to compare the groups' dispersions with.";
 
+/// PERMANOVA of groups of a single sample each: the groups take every
+/// degree of freedom of the samples, leaving none (and no variation within
+/// groups) to compare them with. vegan's adonis2 gives the model alone ("No
+/// residual component").
+pub const PERMANOVA_ONE_SAMPLE_EACH: &str = "PERMANOVA cannot be run: each group has a single \
+     sample, which leaves no residual degrees of freedom (no variation within groups) to compare \
+     the groups with; at least one group of two or more samples is needed.";
+
+/// ANOSIM of groups of a single sample each: no distances within groups.
+/// vegan's anosim stops: "there should be replicates within groups".
+pub const ANOSIM_ONE_SAMPLE_EACH: &str = "ANOSIM cannot be run: each group has a single sample, \
+     so there are no distances within groups to compare with those between them; at least one \
+     group of two or more samples is needed.";
+
+/// PERMDISP of groups of a single sample each: no distances to a centre
+/// that could vary within a group. vegan's betadisper gives F = NaN.
+pub const PERMDISP_ONE_SAMPLE_EACH: &str = "PERMDISP cannot be run: each group has a single \
+     sample, so there is no variation within groups to compare the groups' dispersions with; at \
+     least one group of three or more samples is needed.";
+
 /// Tests of whether groups of samples differ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CommunityTest {
@@ -82,8 +102,9 @@ impl CommunityTest {
 
     /// Run the test. `groups[i]` is the group of sample `i`, as a number
     /// from zero; samples of every group must be present. The statistic is
-    /// `NaN` if there are fewer than two groups or no more samples than
-    /// groups.
+    /// `NaN` if there are fewer than two groups; with no more samples than
+    /// groups (each group a single sample) the test is refused, saying why
+    /// (`refused`).
     pub fn run(
         self,
         distances: &DistanceMatrix,
@@ -167,8 +188,20 @@ impl CommunityTest {
             permutations,
             refused: None,
         };
-        if groups.len() != n || group_count < 2 || n <= group_count {
+        if groups.len() != n || group_count < 2 {
             return PermutationRun::finished(undefined);
+        }
+        if n <= group_count {
+            // Every group a single sample (a saturated design): nothing
+            // within the groups to compare them with, which is refused.
+            return PermutationRun::finished(PermutationTest {
+                refused: Some(match self {
+                    CommunityTest::Permanova => PERMANOVA_ONE_SAMPLE_EACH,
+                    CommunityTest::Anosim => ANOSIM_ONE_SAMPLE_EACH,
+                    CommunityTest::Permdisp => PERMDISP_ONE_SAMPLE_EACH,
+                }),
+                ..undefined
+            });
         }
         // What does not change when samples are moved between groups.
         let statistic: Statistic = match self {
@@ -362,8 +395,9 @@ impl CommunityTest {
             observed,
             // A permutation that only swaps samples within their groups
             // gives the observed statistic again, up to rounding; it must
-            // count.
-            threshold: observed - 1e-9 * observed.abs().max(1e-300),
+            // count. Near zero the tolerance is absolute, as the Mantel
+            // test's is: the rounding is that of the sums behind it.
+            threshold: observed - 1e-9 * observed.abs().max(1.0),
             shuffled: groups.to_vec(),
             blocks: None,
             as_extreme: 1,
@@ -466,8 +500,8 @@ pub struct PairwiseTest {
     /// The two groups, as numbered in the grouping given.
     pub first: usize,
     pub second: usize,
-    /// The test on the samples of the two groups alone. Undefined (`NaN`)
-    /// if they have only two samples between them.
+    /// The test on the samples of the two groups alone. Refused (`NaN`,
+    /// with the reason) if they have only two samples between them.
     pub test: PermutationTest,
     /// The p-value corrected for the number of pairs by Holm's method.
     pub p_value_corrected: f64,
@@ -928,15 +962,54 @@ mod tests {
         let matrix = distances(&table(), Distance::BrayCurtis);
         let mut rng = rng_from_seed(1);
         for test in CommunityTest::ALL {
-            // One group, a group per sample, or the wrong number of labels.
-            assert!(test.run(&matrix, &[0; 7], 99, &mut rng).statistic.is_nan());
-            assert!(test
-                .run(&matrix, &[0, 1, 2, 3, 4, 5, 6], 99, &mut rng)
-                .statistic
-                .is_nan());
+            // One group, or the wrong number of labels.
+            let one = test.run(&matrix, &[0; 7], 99, &mut rng);
+            assert!(one.statistic.is_nan() && one.refused.is_none());
             assert!(test.run(&matrix, &[0, 1], 99, &mut rng).statistic.is_nan());
             assert!(!test.name().is_empty() && !test.statistic_name().is_empty());
         }
+    }
+
+    /// A group per sample: the groups take every degree of freedom, and
+    /// nothing within them is left to compare them with. vegan's adonis2
+    /// gives the model alone ("No residual component"), anosim stops
+    /// ("there should be replicates within groups") and betadisper gives
+    /// F = NaN. Each test is refused, saying why, without permuting; so is
+    /// each pair of single samples among the pairwise tests.
+    #[test]
+    fn groups_of_one_sample_each_are_refused() {
+        let matrix = distances(&table(), Distance::BrayCurtis);
+        let each = [0, 1, 2, 3, 4, 5, 6];
+        for (test, message) in [
+            (CommunityTest::Permanova, PERMANOVA_ONE_SAMPLE_EACH),
+            (CommunityTest::Anosim, ANOSIM_ONE_SAMPLE_EACH),
+            (CommunityTest::Permdisp, PERMDISP_ONE_SAMPLE_EACH),
+        ] {
+            let mut asked = 0;
+            let result = match test.start(&matrix, &each, 99, None).advance(
+                &mut rng_from_seed(1),
+                &mut |_, _| {
+                    asked += 1;
+                    Control::Continue
+                },
+            ) {
+                Step::Done(result) => result,
+                Step::Paused | Step::Cancelled => unreachable!(),
+            };
+            assert_eq!(asked, 0);
+            assert_eq!(result.refused, Some(message));
+            assert!(result.statistic.is_nan() && result.p_value.is_nan());
+            assert!(message.starts_with(&format!("{} cannot be run: ", test.name())));
+            // Groups of one and two samples: not saturated.
+            let result = test.run(&matrix, &[0, 0, 1, 1, 2, 2, 2], 99, &mut rng_from_seed(1));
+            assert_ne!(result.refused, Some(message));
+        }
+        // Two groups of one sample among three groups: that pair is
+        // refused, the others are tested.
+        let pairs = pairwise_permanova(&matrix, &[0, 1, 2, 2, 2, 2, 2], 99, &mut rng_from_seed(1));
+        assert_eq!(pairs[0].test.refused, Some(PERMANOVA_ONE_SAMPLE_EACH));
+        assert!(pairs[0].p_value_corrected.is_nan());
+        assert!(pairs[1..].iter().all(|p| p.test.refused.is_none()));
     }
 
     fn matrix(rows: [[f64; 5]; 5]) -> DistanceMatrix {

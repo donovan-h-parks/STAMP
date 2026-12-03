@@ -275,7 +275,8 @@ pub struct CommunityResults {
     /// numeric field.
     pub mantel: Option<PermutationTest>,
     /// The multi-factor PERMANOVA, when there are covariates; `Err` holds
-    /// why it cannot be run (the variables fit the samples exactly).
+    /// why it cannot be run (the variables take every degree of freedom of
+    /// the samples, or fit them exactly).
     pub model: Option<Result<ModelTests, String>>,
     pub diversity: Vec<DiversityResult>,
     /// The value of each diversity measure ([`AlphaMetric::ALL`]) for each
@@ -825,10 +826,17 @@ impl CommunityAnalysisRun {
             let run = self.model_run.get_or_insert_with(|| {
                 ModelRun::new(matrix, model_terms(design, covariates), permutations)
             });
+            // A saturated design says so in its own words; an exact fit of
+            // groups in those of the one-way test.
+            let saturated = run.saturated();
             match run.advance(&mut self.rng, pace) {
                 Step::Done(tests) => {
                     self.model = Some(tests.map_err(|refusal| {
-                        model_refusal(&self.design, &self.covariates).unwrap_or(refusal)
+                        if saturated {
+                            refusal
+                        } else {
+                            model_refusal(&self.design, &self.covariates).unwrap_or(refusal)
+                        }
                     }))
                 }
                 Step::Paused => return Step::Paused,

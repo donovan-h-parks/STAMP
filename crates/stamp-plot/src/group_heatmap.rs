@@ -427,13 +427,7 @@ pub(crate) fn color_bar_height() -> f64 {
 fn log_ticks(low: f64, high: f64) -> Vec<(f64, String)> {
     let first = (low - 1e-9).ceil() as i32;
     let last = (high + 1e-9).floor() as i32;
-    let power = |k: i32| {
-        if k >= 0 {
-            format!("{}", 10f64.powi(k))
-        } else {
-            format!("{:.*}", (-k) as usize, 10f64.powi(k))
-        }
-    };
+    let power = |k: i32| crate::axis::format_power(1.0, k);
     let mut ticks: Vec<(f64, String)> = (first..=last).map(|k| (k as f64, power(k))).collect();
     if ticks.len() > 6 {
         let step = ticks.len().div_ceil(6);

@@ -4261,6 +4261,95 @@ fn community_tests_that_the_data_do_not_suit_are_refused() {
     fs::remove_dir_all(&directory).ok();
 }
 
+/// Saturated designs, whose groups or variables take every degree of
+/// freedom of the samples: a group per sample leaves PERMANOVA, ANOSIM and
+/// PERMDISP nothing within the groups to compare them with, and two
+/// covariates of four samples in two groups leave the multi-factor
+/// PERMANOVA no residual degrees of freedom. Each is refused, saying why,
+/// as the tests of data without variation within groups are.
+#[test]
+fn community_tests_of_saturated_designs_are_refused() {
+    let directory =
+        std::env::temp_dir().join(format!("stamp-cli-saturated-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    let rows = [
+        [30, 20, 10, 5],
+        [12, 25, 5, 15],
+        [8, 3, 30, 10],
+        [20, 9, 14, 6],
+    ];
+    let samples: Vec<String> = (1..=4).map(|i| format!("S{i}")).collect();
+    let mut profile = format!("Phylum\tGenus\t{}\n", samples.join("\t"));
+    for feature in 0..4 {
+        let counts: Vec<String> = rows.iter().map(|r| r[feature].to_string()).collect();
+        profile += &format!("P{}\tG{feature}\t{}\n", feature % 2, counts.join("\t"));
+    }
+    let mut metadata = "Sample\tSite\tEach\tpH\tTemp\n".to_string();
+    for (i, sample) in samples.iter().enumerate() {
+        metadata += &format!(
+            "{sample}\t{}\t{}\t{}\t{}\n",
+            ["A", "A", "B", "B"][i],
+            ["w", "x", "y", "z"][i],
+            [4.9, 5.6, 6.4, 6.3][i],
+            [14, 9, 17, 12][i]
+        );
+    }
+    let (profile_file, metadata_file) = (directory.join("p.spf"), directory.join("m.tsv"));
+    fs::write(&profile_file, profile).unwrap();
+    fs::write(&metadata_file, metadata).unwrap();
+    let run = |field: &str, extra: &[&str]| {
+        let mut args = vec![
+            "community",
+            "--profile",
+            profile_file.to_str().unwrap(),
+            "--metadata",
+            metadata_file.to_str().unwrap(),
+            "--field",
+            field,
+            "--profile-level",
+            "Genus",
+            "--permutations",
+            "99",
+        ];
+        args.extend(extra);
+        let output = stamp(&args);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        (
+            String::from_utf8(output.stderr).unwrap(),
+            Table::parse(&String::from_utf8(output.stdout).unwrap()),
+        )
+    };
+    // A group per sample: the three tests of all the groups, and each of
+    // them for each of the six pairs.
+    let (err, table) = run("Each", &[]);
+    assert!(
+        err.contains("error: 21 tests could not be run on these data"),
+        "{err}"
+    );
+    assert!(err.contains("error: w vs x: PERMANOVA cannot be run: each group has a single sample"));
+    let (test, note) = (table.column("Test"), table.column("Note"));
+    for name in ["PERMANOVA", "ANOSIM", "PERMDISP"] {
+        let message = format!("{name} cannot be run: each group has a single sample");
+        assert!(err.contains(&format!("error: {message}")), "{err}");
+        let row = table.rows.iter().find(|r| r[test] == name).unwrap();
+        assert!(row[note].starts_with(&message), "{row:?}");
+    }
+    // Two groups of two samples, adjusted for two numbers.
+    let (err, table) = run("Site", &["--adjust-for", "pH,Temp"]);
+    let model = "PERMANOVA cannot be run: with 4 samples, Site, pH and Temp leave no residual \
+                 degrees of freedom to test them against (4 samples have 3, and they take 3: one \
+                 for each number and one for each category but the first); at least 5 samples \
+                 are needed, or fewer variables or categories.";
+    assert!(err.contains(&format!("error: {model}")), "{err}");
+    let row = table
+        .rows
+        .iter()
+        .find(|r| r[test] == "PERMANOVA (multi-factor)")
+        .unwrap();
+    assert_eq!(row[note], model);
+    fs::remove_dir_all(&directory).ok();
+}
+
 /// Numbers out of range are refused when the arguments are read, with the
 /// window's ranges, rather than giving meaningless results.
 #[test]
@@ -4367,6 +4456,16 @@ fn flags_that_would_be_ignored_are_refused() {
         "Enterotype",
     ]);
     assert!(error.contains("give --group too"), "{error}");
+    // Nor is --field passed over without metadata.
+    let error = failure(&[
+        "co-occurrence",
+        "--profile",
+        "examples/EnterotypesArumugam/Enterotypes.profile.spf",
+        "--field",
+        "Enterotype",
+    ]);
+    assert!(error.contains("--field, --group"), "{error}");
+    assert!(error.contains("need --metadata"), "{error}");
 
     // The box plot shows the p-value asked for.
     let directory =

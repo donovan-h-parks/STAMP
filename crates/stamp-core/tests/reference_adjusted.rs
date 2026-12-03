@@ -873,12 +873,10 @@ fn whites_test_matches_metastats_enumerated() {
         let sparse = case.expected_vec("is_sparse");
         let value = |name: &str, r: usize| case.expected_vec(name)[r];
         let counts = case.input_vecs("counts");
-        let n1 = case.input("size1") as usize;
         let samples = counts[0].len();
         let totals: Vec<f64> = (0..samples)
             .map(|j| counts.iter().map(|row| row[j]).sum())
             .collect();
-        let pooled = n1 < 8 || samples - n1 < 8;
         for (r, out) in outcomes.iter().enumerate() {
             let what = |name: &str| format!("feature {r}: {name}");
             if sparse[r] > 0.5 {
@@ -933,12 +931,16 @@ fn whites_test_matches_metastats_enumerated() {
             );
             let proportions: Vec<f64> = counts[r].iter().zip(&totals).map(|(c, t)| c / t).collect();
             let constant = proportions.iter().all(|&p| p == proportions[0]);
-            if constant && !pooled {
+            if constant {
                 // DELIBERATE: a feature with the same proportion in every
                 // sample gives the statistic 0 under every relabelling,
                 // none more extreme, so Metastats (and STAMP v2) give it
-                // p = 0 (1/(B + 1) when sampled); STAMP gives two-sided 1
-                // and one-sided 0.5 (docs/CHANGES_FROM_PYTHON.md).
+                // p = 0 (1/(B + 1) when sampled), and with pooled null
+                // statistics the share of the other features' statistics
+                // above 0 (0 when all are constant); STAMP gives two-sided
+                // 1 and one-sided 0.5 either way, keeping its statistics in
+                // the pool, so the other features' p-values are still
+                // compared with Metastats (docs/CHANGES_FROM_PYTHON.md).
                 suite.holds(
                     case,
                     &what("no difference: two-sided p 1, one-sided 0.5"),

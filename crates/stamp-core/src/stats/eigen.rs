@@ -107,7 +107,7 @@ fn lanczos(a: &[f64], n: usize, k: usize, sorted: &[f64]) -> Option<Vec<(f64, Ve
         .first()
         .map_or(0.0, |v| v.abs())
         .max(sorted.last().map_or(0.0, |v| v.abs()));
-    if scale <= 0.0 {
+    if !(scale > 0.0 && scale.is_finite()) {
         return None;
     }
     // A fixed starting vector with no special relation to the matrix, so
@@ -181,6 +181,11 @@ fn lanczos(a: &[f64], n: usize, k: usize, sorted: &[f64]) -> Option<Vec<(f64, Ve
             if m == most || beta <= tolerance {
                 return None;
             }
+        }
+        // An invariant subspace found before `k` steps, with nothing left
+        // to normalise (the check above handles it from `k` steps on).
+        if !(beta > 0.0 && beta.is_finite()) {
+            return None;
         }
         betas.push(beta);
         let next: Vec<f64> = w.iter().map(|v| v / beta).collect();
@@ -364,6 +369,22 @@ mod tests {
 
     /// A repeated largest eigenvalue, which the Lanczos vectors find twice
     /// only through rounding, or else leave to the full decomposition.
+    #[test]
+    fn lanczos_gives_up_on_an_exhausted_krylov_space() {
+        // The product with the starting vector is exactly zero, so the
+        // first step leaves nothing to normalise; given eigenvalues that do
+        // not belong to the matrix, Lanczos must give up rather than divide
+        // by zero.
+        let n = 60;
+        let a = vec![0.0; n * n];
+        let mut sorted = vec![0.0; n];
+        sorted[0] = 2.0;
+        sorted[1] = 1.0;
+        assert!(lanczos(&a, n, 2, &sorted).is_none());
+        sorted[0] = f64::INFINITY;
+        assert!(lanczos(&a, n, 2, &sorted).is_none());
+    }
+
     #[test]
     fn repeated_eigenvalues() {
         let n = 80;

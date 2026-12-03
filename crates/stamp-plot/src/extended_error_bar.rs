@@ -472,7 +472,8 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         let under = figure.shapes.len();
         let largest = drawn
             .iter()
-            .map(|d| d.row.value1.max(d.row.value2))
+            .flat_map(|d| [d.row.value1, d.row.value2])
+            .filter(|v| v.is_finite())
             .fold(0.0, f64::max);
         let x_max = if largest > 0.0 { largest * 1.05 } else { 1.0 };
         let x_scale = LinearScale::new(0.0, x_max, left, right);
@@ -490,7 +491,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                     Some(color),
                     Some(outline),
                 );
-                if options.show_std_dev && std_dev > 0.0 {
+                if options.show_std_dev && std_dev.is_finite() && std_dev > 0.0 {
                     let middle = top + bar_height / 2.0;
                     // A line beyond the end of the axis is cut off there, as
                     // matplotlib clipped it in STAMP v2, rather than run
@@ -909,6 +910,26 @@ mod tests {
 
     fn texts_of(figure: &Figure) -> Vec<String> {
         texts(figure).into_iter().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn values_that_are_not_finite_do_not_set_the_bar_axis() {
+        let mut data = data();
+        data.rows[2].value2 = f64::INFINITY;
+        data.rows[2].std_dev1 = f64::INFINITY;
+        data.rows[1].std_dev2 = f64::NAN;
+        let figure = plot(
+            &data,
+            &Options {
+                show_bars: true,
+                show_std_dev: true,
+                ..Options::default()
+            },
+        );
+        let texts = texts(&figure);
+        assert!(texts.contains(&"10.0"), "{texts:?}");
+        assert!(!texts.iter().any(|t| t.contains("inf")), "{texts:?}");
+        assert!(!crate::svg::to_svg(&figure).contains("NaN"));
     }
 
     #[test]

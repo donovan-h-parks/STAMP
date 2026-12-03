@@ -51,6 +51,8 @@ pub struct State {
     /// How many times the first request waiting has been put back to wait
     /// for ANCOM ([`tools::ANCOM_PENDING`]).
     pub(crate) deferred: usize,
+    /// A start of OpenCode waiting for it to give its version.
+    pub(crate) waiting: Option<window::WaitingStart>,
 }
 
 /// The most times a request is put back to wait for ANCOM: one frame for
@@ -90,6 +92,7 @@ impl State {
 /// date. A request that changes the session is carried out at once and
 /// answered once the analyses and the plot have caught up with it.
 pub fn serve(app: &mut StampApp, ctx: &egui::Context) {
+    window::resume_waiting_start(app, ctx);
     if let Some(server) = &app.assistant.server {
         while let Some(request) = server.next_request() {
             app.assistant.queue.push_back((request, None));

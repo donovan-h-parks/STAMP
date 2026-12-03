@@ -138,11 +138,12 @@ pub fn append_categories(text: &str, treatment: MultiCodeTreatment) -> Result<St
 }
 
 /// The feature name of a function: its identifier and, if it has one, its
-/// name.
+/// name. An identifier alone that reads as a number gets the prefix `ID`
+/// ([`text::spf_name`]), or the profile would take it for a count.
 fn leaf_name(id: &str, name: &str) -> String {
     let name = text::strip(name);
     if name.is_empty() {
-        id.to_string()
+        text::spf_name(id).into_owned()
     } else {
         format!("{id}: {name}")
     }
@@ -310,18 +311,35 @@ pub fn img_function_tables_to_spf(files: &[NamedText<'_>]) -> Result<String> {
     }
     out.push('\n');
     for (key, values) in rows.iter() {
-        let mut counts = vec!["0"; offset];
+        // A function listed twice in a file has its counts added up, as a
+        // STAMP profile's repeated rows are.
+        let mut counts: Vec<Option<std::borrow::Cow<'_, str>>> = vec![None; offset];
         for (i, count) in values {
-            *counts.get_mut(*i).ok_or_else(|| {
+            let slot = counts.get_mut(*i).ok_or_else(|| {
                 StampError::new(format!(
                     "The row '{key}' has more counts than the files have samples."
                 ))
-            })? = count;
+            })?;
+            *slot = Some(match slot.take() {
+                None => count.as_str().into(),
+                Some(earlier) => {
+                    let number = |text: &str| {
+                        text::parse_float(text).ok_or_else(|| {
+                            StampError::new(format!(
+                                "The row '{key}' is listed more than once, and its counts \
+                                 cannot be added up: '{text}' is not a number."
+                            ))
+                        })
+                    };
+                    text::format_float(number(&earlier)? + number(count)?).into()
+                }
+            });
         }
+        let counts = counts.into_iter().map(|c| c.unwrap_or("0".into()));
         out.push_str(key);
         for count in counts {
             out.push('\t');
-            out.push_str(count);
+            out.push_str(&count);
         }
         out.push('\n');
     }
@@ -500,6 +518,51 @@ mod tests {
             .unwrap_err()
             .0
             .contains("empty"));
+    }
+
+    #[test]
+    fn a_function_listed_twice_has_its_counts_added_up() {
+        // The second row's counts replaced the first's.
+        let a = "Func_id\tFunc_name\tS1\tS2\npfam00001\tx\t5\t1\npfam00002\ty\t2\t2\n\
+                 pfam00001\tx\t3\t0.5\n";
+        let b = "Func_id\tFunc_name\tS3\npfam00001\tx\t4\n";
+        let spf = img_function_tables_to_spf(&[named("a", a), named("b", b)]).unwrap();
+        assert_eq!(
+            spf,
+            "Functions\tS1\tS2\tS3\npfam00001: x\t8.0\t1.5\t4\npfam00002: y\t2\t2\t0\n"
+        );
+        let cogs = "Func_id\tFunc_name\tS1\nCOG0001\tx\t5\nCOG0001\tx\t2\n";
+        let spf = img_function_tables_to_spf(&[named("a", cogs)]).unwrap();
+        assert!(spf.ends_with("\tCOG0001: x\t7.0\n"), "{spf}");
+        let error = img_function_tables_to_spf(&[named(
+            "a",
+            "Func_id\tFunc_name\tS1\npfam1\tx\t5\npfam1\tx\tmany\n",
+        )])
+        .unwrap_err();
+        assert_eq!(
+            error.0,
+            "The row 'pfam1: x' is listed more than once, and its counts cannot be added \
+             up: 'many' is not a number."
+        );
+    }
+
+    #[test]
+    fn a_numeric_id_without_a_name_is_not_taken_for_a_count() {
+        // The row `12345\t5\t1` read back with no hierarchy level, and the
+        // profile was refused for having no column of feature names.
+        let text = "Func_id\tFunc_name\tS1\tS2\n12345\t\t5\t1\npfam00001\tx\t3\t4\n";
+        let spf = img_function_tables_to_spf(&[named("a", text)]).unwrap();
+        assert_eq!(
+            spf,
+            "Functions\tS1\tS2\nID12345\t5\t1\npfam00001: x\t3\t4\n"
+        );
+        let tree = crate::ProfileTree::read(&spf).unwrap();
+        assert_eq!(tree.sample_names(), ["S1", "S2"]);
+        // An id with a name is not a number either way.
+        let named_id = "Func_id\tFunc_name\tS1\tS2\n12345\tx\t5\t1\n";
+        assert!(img_function_table_to_spf(named_id)
+            .unwrap()
+            .contains("\n12345: x\t5\t1\n"));
     }
 
     #[test]

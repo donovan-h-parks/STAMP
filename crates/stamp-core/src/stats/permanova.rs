@@ -14,7 +14,7 @@
 //! samples of the distances are permuted against the variables as they are,
 //! and every variable is judged on the same permutations.
 
-use super::constrained::{basis, fits_exactly, names_in_words, pseudo_f, reaches};
+use super::constrained::{basis, fits_exactly, names_in_words, no_residual_df, pseudo_f, reaches};
 use super::diversity::DistanceMatrix;
 use super::results::{Control, Step};
 use super::two_sample::random_index;
@@ -81,6 +81,9 @@ pub struct ModelRun {
     /// Whether the variables fit the samples as they are exactly, leaving
     /// no residual variation to test them against.
     fits: bool,
+    /// Whether the variables take every degree of freedom the samples have
+    /// (a saturated design), leaving none to test them against.
+    saturated: bool,
     /// For each variable: the sum of squares it adds, and its pseudo-F.
     sums: Vec<f64>,
     observed: Vec<f64>,
@@ -170,6 +173,7 @@ impl ModelRun {
             total,
             residual_df: n.saturating_sub(full.len() + 1),
             fits: false,
+            saturated: false,
             full,
             added,
             sums: Vec::new(),
@@ -181,9 +185,12 @@ impl ModelRun {
         };
         let (fitted, sums, observed) = run.statistics();
         run.residual = total - fitted;
-        // A model with no residual degrees of freedom tests nothing (every
-        // statistic is undefined); one with some that leaves no residual
-        // variation is refused.
+        // A model with no residual degrees of freedom (saturated: as many
+        // columns as samples less one) can test nothing, and is refused
+        // (vegan's adonis2 gives the model alone, "No residual
+        // component"); so is one with some that leaves no residual
+        // variation.
+        run.saturated = run.residual_df == 0 && !run.full.is_empty();
         run.fits = run.residual_df > 0 && fits_exactly(total - fitted, total);
         run.sums = sums;
         run.observed = observed;
@@ -227,9 +234,27 @@ impl ModelRun {
         (fitted, sums, statistics)
     }
 
-    /// Why the test cannot be run, if the variables fit the samples exactly
-    /// (no residual variation to test them against).
+    /// Whether the variables take every degree of freedom the samples have,
+    /// so that none is left to test them against: [`refusal`](Self::refusal)
+    /// then says so.
+    pub fn saturated(&self) -> bool {
+        self.saturated
+    }
+
+    /// Why the test cannot be run: the variables take every degree of
+    /// freedom of the samples ([`saturated`](Self::saturated)), or fit the
+    /// samples exactly (no residual variation to test them against).
     pub fn refusal(&self) -> Option<String> {
+        if self.saturated {
+            let names: Vec<String> = self.terms.iter().map(|t| t.name.clone()).collect();
+            let columns = self.terms.iter().map(|t| t.columns.len()).sum();
+            return Some(no_residual_df(
+                "PERMANOVA cannot be run",
+                &names,
+                columns,
+                self.n,
+            ));
+        }
         self.fits.then(|| {
             let names: Vec<String> = self.terms.iter().map(|t| t.name.clone()).collect();
             format!(
@@ -603,6 +628,67 @@ mod tests {
                 Err(refused)
             );
         }
+    }
+
+    /// A saturated design: the variables take every degree of freedom of
+    /// the samples (three sites, two columns, and three numbers for six
+    /// samples), so none is left to test them against. vegan's adonis2
+    /// gives the model alone ("No residual component"); STAMP gave every
+    /// variable an undefined statistic, shown as "adds nothing to the
+    /// other variables", and now refuses, saying why, without permuting.
+    #[test]
+    fn a_saturated_design_is_refused() {
+        let six: Vec<Vec<f64>> = COUNTS[..6].iter().map(|row| row.to_vec()).collect();
+        let d = distances(&six, Distance::BrayCurtis);
+        let site6 = Term {
+            name: "Site".to_string(),
+            columns: ['B', 'C']
+                .iter()
+                .map(|&c| {
+                    "ABCABC"
+                        .chars()
+                        .map(|s| f64::from(u8::from(s == c)))
+                        .collect()
+                })
+                .collect(),
+        };
+        let terms = vec![
+            site6,
+            number("pH", &PH[..6]),
+            number("Temp", &TEMP[..6]),
+            number("Depth", &[1.0, 3.0, 2.0, 5.0, 4.0, 6.0]),
+        ];
+        let mut run = ModelRun::new(&d, terms.clone(), 99);
+        assert!(run.saturated());
+        let mut asked = 0;
+        let refused = match run.advance(&mut rng_from_seed(5), &mut |_, _, _| {
+            asked += 1;
+            Control::Continue
+        }) {
+            Step::Done(tests) => tests.unwrap_err(),
+            Step::Paused | Step::Cancelled => unreachable!(),
+        };
+        assert_eq!(asked, 0);
+        assert_eq!(
+            refused,
+            "PERMANOVA cannot be run: with 6 samples, Site, pH, Temp and Depth leave no residual \
+             degrees of freedom to test them against (6 samples have 5, and they take 5: one for \
+             each number and one for each category but the first); at least 7 samples are \
+             needed, or fewer variables or categories."
+        );
+        // More columns than the samples have degrees of freedom: the same.
+        let mut more = terms.clone();
+        more.push(number("Moisture", &[0.2, 0.9, 0.4, 0.1, 0.7, 0.3]));
+        let refused = permanova_model(&d, more, 99, &mut rng_from_seed(5)).unwrap_err();
+        assert!(
+            refused.contains("(6 samples have 5, and they take 6:")
+                && refused.contains("at least 8 samples"),
+            "{refused}"
+        );
+        // With one degree of freedom left the variables are tested.
+        let tested = permanova_model(&d, terms[..3].to_vec(), 99, &mut rng_from_seed(5)).unwrap();
+        assert_eq!(tested.residual_df, 1);
+        assert!(tested.terms.iter().all(|t| t.statistic.is_finite()));
     }
 
     /// Orders of the samples that fit exactly while the samples as they

@@ -824,6 +824,13 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
 }
 
 fn plot_bars(data: &Data, options: &Options) -> Figure {
+    // A value row for each feature (the sample order below looks features
+    // up by row before the checks further down).
+    if data.values.len() != data.features.len() {
+        return Figure::message(
+            "Nothing to plot: no feature passes the filters, or the values do not vary.",
+        );
+    }
     // Raw values are the percentages times the totals of the samples; the
     // order of the samples is that of their proportions either way.
     let raw = options.raw_values && data.totals.len() == data.samples.len();
@@ -1264,7 +1271,15 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
         left,
         top: padding + legend_above,
         right,
-        bottom: figure.height - padding - legend_below - strip - 3.0 - label_height,
+        // The strip is 3 points below the frame, and the names 3 points
+        // below the strip.
+        bottom: figure.height
+            - padding
+            - legend_below
+            - 3.0
+            - strip
+            - if label_height > 0.0 { 3.0 } else { 0.0 }
+            - label_height,
     };
     if frame.width() < INCH || frame.height() < INCH {
         return too_small();
@@ -1358,6 +1373,25 @@ mod tests {
             sort_keys: Vec::new(),
             unclassified: Vec::new(),
             totals: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn more_value_rows_than_features_gives_a_message() {
+        let mut data = data();
+        data.features.truncate(1);
+        data.values[2] = data.values[3].clone();
+        for bars in [Bars::Samples, Bars::Groups] {
+            let figure = plot(
+                &data,
+                &Options {
+                    bars,
+                    ..Options::default()
+                },
+            );
+            assert!(figure.shapes.iter().any(
+                |s| matches!(s, Shape::Text { text, .. } if text.starts_with("Nothing to plot"))
+            ));
         }
     }
 
@@ -1714,6 +1748,57 @@ mod tests {
         let plain = plot(&data, &Options::default());
         let asked = crate::axes::with_grid(true, || plot(&data, &Options::default()));
         assert_eq!(plain, asked);
+    }
+
+    #[test]
+    fn names_beneath_upright_bars_stay_out_of_the_margin() {
+        let figure = plot(
+            &data(),
+            &Options {
+                labels: Labels::Samples,
+                legend: Legend::None,
+                ..Options::default()
+            },
+        );
+        // The strips of the groups' colours, 3 points below the frame.
+        let strip_bottom = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Rect {
+                    y,
+                    height,
+                    fill: Some(_),
+                    ..
+                } if *height == 6.0 => Some(y + height),
+                _ => None,
+            })
+            .fold(0.0, f64::max);
+        // The names, written across, start 3 points below the strips and
+        // end a line further down, at the margin of the figure.
+        let names: Vec<(f64, f64)> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Text { text, y, style, .. }
+                    if ["a1", "a2", "b1"].contains(&text.as_str()) =>
+                {
+                    Some((*y, style.rotation))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names.len(), 3);
+        let line = fonts().tick + 3.0;
+        for (y, rotation) in names {
+            assert_eq!(rotation, 0.0);
+            assert!((y - (strip_bottom + 3.0)).abs() < 1e-9);
+            assert!(
+                (y + line - (figure.height - 0.2 * INCH)).abs() < 1e-9,
+                "{y} {line} {}",
+                figure.height
+            );
+        }
     }
 
     #[test]

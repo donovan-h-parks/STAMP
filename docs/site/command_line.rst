@@ -37,7 +37,7 @@ Progress
 --------
 
 Steps that take a while (reading a large profile, testing every feature,
-computing distances, each permutation test, NMDS iterations, ANCOM, drawing
+computing distances, each permutation test, the starts of NMDS, ANCOM, drawing
 the plot and writing the results table) show their progress on standard
 error: a progress bar with a count where the work can be counted, for
 example::
@@ -129,7 +129,7 @@ would be infinite), ``--coverage`` and significance levels
 between 0 and 1, font sizes from 1 to 72 points, and figure sizes above 0.
 So is an option the command would otherwise ignore, such as
 ``--parent-level`` for ``community``, ``--field`` for ``co-occurrence``
-without ``--group``, ``--transform`` with a test of presence, or
+without ``--group`` or without ``--metadata``, ``--transform`` with a test of presence, or
 ``--box-pairs`` where the samples are not paired.
 
 .. _cli-sample-filter:
@@ -463,7 +463,7 @@ Co-occurrence
 Correlates the features with each other across the samples: every sample
 of the profile, or with ``--metadata`` those that ``--where``,
 ``--where-not`` and ``--exclude-sample`` keep, or only those of one group
-(``--field`` and ``--group``). The table has one row per pair of features
+(``--field`` and ``--group``; these options need ``--metadata``). The table has one row per pair of features
 (``Feature 1``, ``Feature 2``, the coefficient, ``p-value``, ``q-value
 (Benjamini-Hochberg)``), most significant first; ``--plot`` draws the
 :ref:`co-occurrence heatmap <plot-co-occurrence>`.
@@ -610,6 +610,12 @@ samples by the method of ``--ordination``; see :ref:`plot-ordination`.
    ``pcoa`` (default) or ``nmds``, with PERMANOVA, ANOSIM and PERMDISP;
    ``db-rda`` (distance-based redundancy analysis of ``--distance``) or
    ``cca`` (canonical correspondence analysis of the abundances).
+``--nmds-starts N``
+   NMDS: the number of random starts besides the start from the PCoA
+   layout (default 20, as vegan's ``metaMDS``); the layout of lowest stress
+   is kept (see :ref:`nmds-stress`). ``0`` makes the PCoA start alone, much
+   faster for hundreds of samples. The starts are drawn from a fixed seed,
+   not ``--seed``, so the layout depends on the data alone.
 ``--constrain FIELD,FIELD...``
    db-RDA and CCA: the metadata fields that explain the samples, separated
    by commas (default: ``--field``). Numeric fields are drawn as arrows,

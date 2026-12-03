@@ -948,7 +948,10 @@ impl Design {
             return degenerate(NOT_CONVERGED);
         };
         let fixed: Vec<(usize, f64)> = (reduced..p).map(|j| (j, 0.0)).collect();
-        let Some(restricted) = firth(&x, &y, &fixed, &full.beta) else {
+        // From the full fit, or failing that from zero.
+        let Some(restricted) =
+            firth(&x, &y, &fixed, &full.beta).or_else(|| firth(&x, &y, &fixed, &vec![0.0; p]))
+        else {
             return degenerate(NOT_CONVERGED);
         };
         let statistic = (2.0 * (full.loglik - restricted.loglik)).max(0.0);
@@ -1173,8 +1176,14 @@ fn logistic(x: f64) -> f64 {
 }
 
 /// The penalised log likelihood, the Fisher information's Cholesky factor
-/// and the fitted probabilities, at `beta`.
-fn firth_state(x: &[&[f64]], y: &[f64], beta: &[f64]) -> Option<(f64, Vec<Vec<f64>>, Vec<f64>)> {
+/// and the fitted probabilities with their weights `pi (1 - pi)`, at
+/// `beta`.
+#[allow(clippy::type_complexity)]
+fn firth_state(
+    x: &[&[f64]],
+    y: &[f64],
+    beta: &[f64],
+) -> Option<(f64, Vec<Vec<f64>>, Vec<(f64, f64)>)> {
     let (n, p) = (y.len(), x.len());
     let mut loglik = 0.0;
     let mut probabilities = Vec::with_capacity(n);
@@ -1187,13 +1196,19 @@ fn firth_state(x: &[&[f64]], y: &[f64], beta: &[f64]) -> Option<(f64, Vec<Vec<f6
         } else {
             softplus(eta)
         };
-        let w = pi * (1.0 - pi);
+        // Beyond eta = 37 the probability rounds to one; the weight is
+        // then the probability of the other outcome rather than zero.
+        let w = if pi < 1.0 {
+            pi * (1.0 - pi)
+        } else {
+            logistic(-eta)
+        };
         for a in 0..p {
             for b in 0..=a {
                 information[a][b] += w * x[a][i] * x[b][i];
             }
         }
-        probabilities.push(pi);
+        probabilities.push((pi, w));
     }
     for a in 0..p {
         for b in 0..a {
@@ -1221,12 +1236,11 @@ fn firth(x: &[&[f64]], y: &[f64], fixed: &[(usize, f64)], start: &[f64]) -> Opti
         .filter(|j| !fixed.iter().any(|f| f.0 == *j))
         .collect();
     // Modified score: X'(y - pi + h (1/2 - pi)), h the leverages.
-    let modified_score = |l: &[Vec<f64>], probabilities: &[f64]| -> Vec<f64> {
+    let modified_score = |l: &[Vec<f64>], probabilities: &[(f64, f64)]| -> Vec<f64> {
         let covariance = cholesky_inverse(l);
         let mut score = vec![0.0; p];
         for i in 0..n {
-            let pi = probabilities[i];
-            let w = pi * (1.0 - pi);
+            let (pi, w) = probabilities[i];
             let mut h = 0.0;
             for a in 0..p {
                 for b in 0..p {
@@ -1685,7 +1699,10 @@ fn ordinal_fit(x: &[&[f64]], codes: &[usize], levels: usize) -> Option<OrdinalFi
             }
             step /= 2.0;
         }
-        if !accepted || gain < SETTLED {
+        // A small gain counts as settled only after a full Newton step: one
+        // cut short by the line search can gain little while still far
+        // from the maximum.
+        if !accepted || (gain < SETTLED && step == 1.0) {
             return Some(OrdinalFit { beta, loglik });
         }
     }
@@ -2096,6 +2113,24 @@ mod tests {
             close(fit.estimate, linear.estimate, 1e-9);
             close(fit.p_value, linear.p_value, 1e-9);
             close(fit.partial_r(), linear.partial_r(), 1e-9);
+        }
+    }
+
+    #[test]
+    fn firth_weights_do_not_vanish_far_out() {
+        // At eta = 40 the probability rounds to one, but the weight
+        // pi (1 - pi) is about 4e-18, not zero.
+        let one = [1.0; 4];
+        let z = [40.0, 0.5, -1.0, -40.0];
+        let x: Vec<&[f64]> = vec![&one, &z];
+        let (_, _, fitted) = firth_state(&x, &[1.0, 1.0, 0.0, 0.0], &[0.0, 1.0]).unwrap();
+        assert_eq!(fitted[0].0, 1.0);
+        for (i, &(pi, w)) in fitted.iter().enumerate() {
+            let expected = logistic(z[i]) * logistic(-z[i]);
+            assert!(
+                w > 0.0 && (w - expected).abs() <= 1e-15 * expected,
+                "{i}: {pi} {w}"
+            );
         }
     }
 

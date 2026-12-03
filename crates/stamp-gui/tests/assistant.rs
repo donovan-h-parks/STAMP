@@ -28,6 +28,8 @@ struct Harness {
 
 impl Harness {
     /// A point in the middle of the assistant panel, wherever it is.
+    // Used only by the tests of the terminal panel, which run on Unix.
+    #[cfg_attr(not(unix), allow(dead_code))]
     fn in_panel(&self) -> eframe::egui::Pos2 {
         let layout = self.app.layout();
         let tile = stamp_gui::layout::tile_of(layout, stamp_gui::layout::Frame::ClaudeCode)
@@ -83,6 +85,8 @@ impl Harness {
     }
 
     /// Write what the window shows to `STAMP_SCREENSHOTS`, if set.
+    // Used only by the tests of the terminal panel, which run on Unix.
+    #[cfg_attr(not(unix), allow(dead_code))]
     fn screenshot_to(&mut self, name: &str) {
         if let Ok(directory) = std::env::var("STAMP_SCREENSHOTS") {
             let app = &mut self.app;
@@ -2013,4 +2017,72 @@ fn load_data_needs_a_profile_for_metadata() {
     );
     assert!(!outcome.is_error, "{}", text(&outcome));
     assert_eq!(h.app.session.profile_name, "coal.spf");
+}
+
+/// A test named with a design it does not suit is refused, as the window
+/// does not offer it, and a change of design that replaces the test says
+/// so (it used to answer "Done." and replace the test on the next frame).
+#[test]
+fn set_analysis_reports_a_test_replaced_by_the_design() {
+    use stamp_core::stats::two_group::GroupTest;
+    let mut h = Harness::enterotypes();
+    assert_eq!(h.app.session.groups.analysis.test, GroupTest::Welch);
+
+    // Pairing the samples replaces Welch's t-test by the paired t-test.
+    let outcome = h.call("set_analysis", json!({"pair_field": "Nationality"}));
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert!(
+        text(&outcome)
+            .contains("The test was Welch's t-test; to suit the design it is now Paired t-test."),
+        "{}",
+        text(&outcome)
+    );
+    assert_eq!(h.app.session.groups.analysis.test, GroupTest::PairedT);
+
+    // Tests that do not suit the design are refused, and change nothing.
+    for (args, expected) in [
+        (json!({"test": "Welch's t-test"}), "does not apply"),
+        (
+            json!({"pair_field": null, "test": "Wilcoxon signed-rank test"}),
+            "compares samples in pairs",
+        ),
+        (
+            json!({"pair_field": null, "adjust_for": ["Gender"], "test": "Welch's t-test"}),
+            "cannot be adjusted",
+        ),
+    ] {
+        let outcome = h.call("set_analysis", args.clone());
+        assert!(outcome.is_error, "{args}: {}", text(&outcome));
+        assert!(
+            text(&outcome).contains(expected),
+            "{args}: {}",
+            text(&outcome)
+        );
+        assert_eq!(h.app.session.groups.analysis.test, GroupTest::PairedT);
+        assert_eq!(
+            h.app.session.groups.pair_field.as_deref(),
+            Some("Nationality")
+        );
+    }
+
+    // A test that suits the design is set as named, with a plain answer.
+    let outcome = h.call(
+        "set_analysis",
+        json!({"pair_field": null, "test": "Welch's t-test"}),
+    );
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert!(text(&outcome).starts_with("Done.\n"), "{}", text(&outcome));
+    assert_eq!(h.app.session.groups.analysis.test, GroupTest::Welch);
+    h.frames(2);
+    assert_eq!(h.app.session.groups.analysis.test, GroupTest::Welch);
+
+    // Adjusting replaces Welch's t-test by the one that can be adjusted.
+    let outcome = h.call("set_analysis", json!({"adjust_for": ["Gender"]}));
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert!(
+        text(&outcome).contains("it is now t-test (equal variance)"),
+        "{}",
+        text(&outcome)
+    );
+    assert_eq!(h.app.session.groups.analysis.test, GroupTest::TTest);
 }

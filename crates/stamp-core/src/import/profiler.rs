@@ -77,7 +77,11 @@ impl ProfilerFormat {
         while !start.is_char_boundary(end) {
             end -= 1;
         }
-        let start = &start[..end];
+        // A byte-order mark is dropped when a file is read, but not from
+        // the start that a directory's files are first looked at by.
+        let start = start[..end]
+            .strip_prefix('\u{feff}')
+            .unwrap_or(&start[..end]);
         // Sandpiper first: it is JSON, which no other header is.
         if sandpiper::looks_like_sandpiper(start.as_bytes()) {
             Some(ProfilerFormat::Sandpiper)
@@ -387,6 +391,10 @@ mod tests {
         ];
         for (text, format) in cases {
             assert_eq!(ProfilerFormat::detect(text), Some(format), "{text}");
+            // with a byte-order mark, as the start of a file in a
+            // directory is looked at before it is decoded.
+            let marked = format!("\u{feff}{text}");
+            assert_eq!(ProfilerFormat::detect(&marked), Some(format), "{text}");
             assert_eq!(ProfilerFormat::from_key(format.key()), Some(format));
         }
         assert_eq!(cases.len(), ProfilerFormat::ALL.len());

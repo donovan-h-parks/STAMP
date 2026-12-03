@@ -22,6 +22,8 @@
 //!   contributions add up to its unstratified value, so the function level
 //!   holds the same numbers as the unstratified table.
 
+use std::collections::HashMap;
+
 use super::lineage::{parse_value, Lineages, Ranks};
 use super::{check_unique, complete_lines, NamedText};
 use crate::error::{Result, StampError};
@@ -223,18 +225,18 @@ fn read_table(file: &NamedText<'_>, kind: TableKind) -> Result<Table> {
         // The long table: one row per sample, function and sequence.
         table.pathways = !header.contains(&CONTRIB_GENES_ONLY);
         let column = header.iter().position(|h| *h == CONTRIB_VALUE).unwrap();
+        // The index of each sample in `table.samples`, in the order the
+        // samples first appear.
+        let mut sample_index: HashMap<&str, usize> = HashMap::new();
         for (line, row) in rows {
             let row = cells(row);
             if row.len() != header.len() {
                 return Err(bad(line, "the number of columns differs from the header's"));
             }
-            let sample = match table.samples.iter().position(|s| s == row[0]) {
-                Some(i) => i,
-                None => {
-                    table.samples.push(row[0].to_string());
-                    table.samples.len() - 1
-                }
-            };
+            let sample = *sample_index.entry(row[0]).or_insert_with(|| {
+                table.samples.push(row[0].to_string());
+                table.samples.len() - 1
+            });
             table.ids.push(row[1].to_string());
             table.values.push((
                 row[1].to_string(),
@@ -444,6 +446,25 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.0.contains("mix contributions"), "{error}");
+    }
+
+    #[test]
+    fn samples_of_a_long_table_keep_their_first_order() {
+        // Rows of the samples interleaved: each sample's column is where it
+        // first appears, and its values go to it.
+        let genes = "sample\tfunction\ttaxon\ttaxon_abun\ttaxon_rel_abun\tgenome_function_count\t\
+            taxon_function_abun\ttaxon_rel_function_abun\tnorm_taxon_function_contrib\n\
+            B\t2.1.1.190\tasv1\t10.0\t0.5\t2\t20.0\t1.0\t0.01\n\
+            A\t2.1.1.190\tasv1\t26.0\t0.75\t2\t52.0\t1.5\t0.0135\n\
+            C\t2.1.1.190\tasv2\t3.0\t0.1\t1\t3.0\t0.1\t0.001\n\
+            B\t2.1.1.190\tasv2\t7.0\t0.2\t1\t7.0\t0.2\t0.002\n\
+            A\t2.1.1.190\tasv2\t108.0\t3.1\t1\t108.0\t3.1\t0.028\n";
+        assert_eq!(
+            spf(TableKind::Contributions, &[("contrib.tsv", genes)]).unwrap(),
+            "EC\tSequence\tB\tA\tC\n\
+             2.1.1.190\tasv1\t20.0\t52.0\t0\n\
+             2.1.1.190\tasv2\t7.0\t108.0\t3.0\n"
+        );
     }
 
     #[test]

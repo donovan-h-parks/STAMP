@@ -354,6 +354,11 @@ pub fn chi2_cdf(x: f64, df: f64) -> f64 {
         0.0
     } else if x.is_infinite() {
         1.0
+    } else if !(df > 0.0 && df.is_finite()) {
+        // (statrs panics on such shapes.)
+        f64::NAN
+    } else if x / 2.0 == 0.0 {
+        0.0
     } else {
         gamma_lr(df / 2.0, x / 2.0)
     }
@@ -367,6 +372,11 @@ pub fn chi2_sf(x: f64, df: f64) -> f64 {
         1.0
     } else if x.is_infinite() {
         0.0
+    } else if !(df > 0.0 && df.is_finite()) {
+        // (statrs panics on such shapes.)
+        f64::NAN
+    } else if x / 2.0 == 0.0 {
+        1.0
     } else {
         gamma_ur(df / 2.0, x / 2.0)
     }
@@ -433,6 +443,8 @@ pub fn f_cdf(x: f64, dfn: f64, dfd: f64) -> f64 {
         0.0
     } else if x.is_infinite() {
         1.0
+    } else if !(dfn > 0.0 && dfd > 0.0 && dfn.is_finite() && dfd.is_finite()) {
+        f64::NAN
     } else {
         beta_reg(dfn / 2.0, dfd / 2.0, dfn * x / (dfn * x + dfd))
     }
@@ -446,6 +458,8 @@ pub fn f_sf(x: f64, dfn: f64, dfd: f64) -> f64 {
         1.0
     } else if x.is_infinite() {
         0.0
+    } else if !(dfn > 0.0 && dfd > 0.0 && dfn.is_finite() && dfd.is_finite()) {
+        f64::NAN
     } else {
         beta_reg(dfd / 2.0, dfn / 2.0, dfd / (dfd + dfn * x))
     }
@@ -476,9 +490,136 @@ pub fn f_ppf(p: f64, dfn: f64, dfd: f64) -> f64 {
     x
 }
 
+/// `ln(n!) - ln(sqrt(2 pi n) (n / e)^n)`, the error of Stirling's formula,
+/// for a whole number `n` of at least one (Loader 2000, as R's
+/// `stirlerr`).
+fn stirling_error(n: f64) -> f64 {
+    const S0: f64 = 1.0 / 12.0;
+    const S1: f64 = 1.0 / 360.0;
+    const S2: f64 = 1.0 / 1260.0;
+    const S3: f64 = 1.0 / 1680.0;
+    const S4: f64 = 1.0 / 1188.0;
+    if n <= 15.0 {
+        // 15! is held exactly, so the logarithm is rounded once.
+        let factorial = (2..=n as u64).product::<u64>() as f64;
+        return factorial.ln() - (n + 0.5) * n.ln() + n - 0.5 * (2.0 * std::f64::consts::PI).ln();
+    }
+    let nn = n * n;
+    if n > 500.0 {
+        (S0 - S1 / nn) / n
+    } else if n > 80.0 {
+        (S0 - (S1 - S2 / nn) / nn) / n
+    } else if n > 35.0 {
+        (S0 - (S1 - (S2 - S3 / nn) / nn) / nn) / n
+    } else {
+        (S0 - (S1 - (S2 - (S3 - S4 / nn) / nn) / nn) / nn) / n
+    }
+}
+
+/// The deviance term `x ln(x / np) + np - x`, without the loss of digits
+/// of that formula where `x` is close to `np` (Loader 2000, as R's `bd0`).
+fn deviance_term(x: f64, np: f64) -> f64 {
+    if (x - np).abs() < 0.1 * (x + np) {
+        let mut v = (x - np) / (x + np);
+        let mut s = (x - np) * v;
+        let mut ej = 2.0 * x * v;
+        v *= v;
+        for j in 1..1000 {
+            ej *= v;
+            let next = s + ej / (2 * j + 1) as f64;
+            if next == s {
+                return next;
+            }
+            s = next;
+        }
+    }
+    x * (x / np).ln() + np - x
+}
+
+/// The logarithm of the binomial probability of `x` of `n` with chances
+/// `p` and `q = 1 - p`, by Loader's saddle-point expansion (R's
+/// `dbinom_raw`), accurate to about the last digit where differences of
+/// log-factorials of large numbers are not.
+fn ln_binomial_pmf(x: f64, n: f64, p: f64, q: f64) -> f64 {
+    if p == 0.0 {
+        return if x == 0.0 { 0.0 } else { f64::NEG_INFINITY };
+    }
+    if q == 0.0 {
+        return if x == n { 0.0 } else { f64::NEG_INFINITY };
+    }
+    if x == 0.0 {
+        if n == 0.0 {
+            return 0.0;
+        }
+        return if p < 0.1 {
+            -deviance_term(n, n * q) - n * p
+        } else {
+            n * q.ln()
+        };
+    }
+    if x == n {
+        return if q < 0.1 {
+            -deviance_term(n, n * p) - n * q
+        } else {
+            n * p.ln()
+        };
+    }
+    if x < 0.0 || x > n {
+        return f64::NEG_INFINITY;
+    }
+    let lc = stirling_error(n)
+        - stirling_error(x)
+        - stirling_error(n - x)
+        - deviance_term(x, n * p)
+        - deviance_term(n - x, n * q);
+    let lf = (2.0 * std::f64::consts::PI).ln() + x.ln() + (-x / n).ln_1p();
+    lc - 0.5 * lf
+}
+
+/// The logarithm of the hypergeometric probability that `draws` items taken
+/// without replacement from `total`, of which `marked` are marked, include
+/// exactly `x` marked ones: `C(marked, x) C(total - marked, draws - x) /
+/// C(total, draws)`. Computed as R's `dhyper`, from three binomial
+/// probabilities, which keeps nearly every digit for samples of billions.
+pub fn ln_hypergeometric_pmf(x: u64, marked: u64, total: u64, draws: u64) -> f64 {
+    if marked > total || draws > total || x > marked || x > draws {
+        return f64::NEG_INFINITY;
+    }
+    let others = total - marked;
+    if draws - x > others {
+        return f64::NEG_INFINITY;
+    }
+    if draws == 0 || draws == total {
+        // Everything or nothing is taken; x is then certain.
+        return 0.0;
+    }
+    let p = draws as f64 / total as f64;
+    let q = (total - draws) as f64 / total as f64;
+    ln_binomial_pmf(x as f64, marked as f64, p, q)
+        + ln_binomial_pmf((draws - x) as f64, others as f64, p, q)
+        - ln_binomial_pmf(draws as f64, total as f64, p, q)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shapes_without_a_distribution_give_nan() {
+        for df in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+            assert!(chi2_sf(3.0, df).is_nan(), "{df}");
+            assert!(chi2_cdf(3.0, df).is_nan(), "{df}");
+            assert!(f_sf(1.0, 5.0, df).is_nan(), "{df}");
+            assert!(f_cdf(1.0, df, 5.0).is_nan(), "{df}");
+        }
+        // Statistics at the ends are as before, whatever the shape.
+        assert_eq!(chi2_sf(0.0, 0.0), 1.0);
+        assert_eq!(chi2_sf(f64::INFINITY, 0.0), 0.0);
+        assert_eq!(f_sf(0.0, 1.0, 0.0), 1.0);
+        // A statistic whose half is zero.
+        assert_eq!(chi2_sf(5e-324, 2.0), 1.0);
+        assert_eq!(chi2_cdf(5e-324, 2.0), 0.0);
+    }
 
     fn close(actual: f64, expected: f64, tolerance: f64) {
         assert!(
@@ -691,5 +832,58 @@ mod tests {
         assert!(f_ppf(0.95, 0.0, 3.0).is_nan());
         assert!(f_ppf(0.95, f64::NAN, 3.0).is_nan());
         assert!(t_isf(0.05, 0.0).is_nan());
+    }
+
+    /// R 4.5.3's `dhyper(x, m, n, k)`, with m marked and n other items, k
+    /// drawn.
+    #[test]
+    fn hypergeometric_probabilities_match_r() {
+        let cases: [(u64, u64, u64, u64, f64); 10] = [
+            (0, 5, 10, 6, 0.0419580419580419528),
+            (1, 5, 10, 6, 0.2517482517482519944),
+            (2, 5, 10, 6, 0.4195804195804196390),
+            (5, 5, 10, 6, 0.0019980019980019989),
+            (2500, 5000, 9_995_000, 5_000_000, 0.0112860493604561),
+            (
+                250_000,
+                500_000,
+                9_500_000,
+                5_000_000,
+                1.1576920180144418e-03,
+            ),
+            (
+                249_000,
+                500_000,
+                9_500_000,
+                5_000_000,
+                1.7178432981856004e-05,
+            ),
+            (
+                251_500,
+                500_000,
+                9_500_000,
+                5_000_000,
+                8.8962841602138999e-08,
+            ),
+            (3, 7, 99_999_993, 40_000_000, 0.2903040101606405),
+            (0, 1, 9, 3, 0.70000000000000029),
+        ];
+        for (x, marked, others, draws, expected) in cases {
+            let p = ln_hypergeometric_pmf(x, marked, marked + others, draws).exp();
+            assert!(
+                (p - expected).abs() <= 1e-12 * expected,
+                "{x} {marked} {others} {draws}: {p} {expected}"
+            );
+        }
+        // Impossible counts, and certain ones.
+        assert_eq!(ln_hypergeometric_pmf(6, 5, 15, 6), f64::NEG_INFINITY);
+        assert_eq!(ln_hypergeometric_pmf(0, 5, 6, 3), f64::NEG_INFINITY);
+        assert_eq!(ln_hypergeometric_pmf(0, 5, 15, 0), 0.0);
+        assert_eq!(ln_hypergeometric_pmf(5, 5, 15, 15), 0.0);
+        // Every probability, added up, is one.
+        let sum: f64 = (0..=40)
+            .map(|x| ln_hypergeometric_pmf(x, 40, 100, 57).exp())
+            .sum();
+        assert!((sum - 1.0).abs() < 1e-13, "{sum}");
     }
 }

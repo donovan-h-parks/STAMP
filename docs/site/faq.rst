@@ -66,8 +66,11 @@ How long do the ordination plots take with many samples?
    time grows with the square of the number of samples. As a guide, for a
    profile of about 6,000 genera on a desktop computer: with 619 samples
    the PCoA with its three community tests (999 permutations) takes about
-   1.5 seconds and the NMDS about 2 seconds; with 1,307 samples about 7
-   and 10 seconds. The community tests run in the background beside the
+   1.5 seconds, and with 1,307 samples about 7 seconds. The NMDS makes 21
+   starts and keeps the best (see :ref:`nmds-stress`), so it takes longer:
+   for about 630 samples some 15 seconds, and for about 1,300 a minute or
+   more (``--nmds-starts 0`` on the command line, the PCoA start alone,
+   takes one or two seconds). The community tests run in the background beside the
    plot, with their progress in the status bar. While a plot is computed,
    the window stays usable and shows what is being done and how far it has
    got, with a button to cancel (see :doc:`main_window`). Once computed, a

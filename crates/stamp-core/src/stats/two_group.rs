@@ -171,8 +171,8 @@ impl GroupTest {
                 Some(from_tails(mann_whitney_tails(values1, values2)))
             }
             GroupTest::WilcoxonSignedRank => {
-                if values1.len() != values2.len() || values1.len() < 2 {
-                    return Some(of(too_few_samples()));
+                if let Some(degenerate) = unpaired_or_too_few_pairs(values1, values2) {
+                    return Some(of(degenerate));
                 }
                 Some(from_tails(signed_rank_tails(values1, values2)))
             }
@@ -328,6 +328,24 @@ fn too_few_samples() -> GroupOutcome {
         effect_size: 0.0,
         note: TOO_FEW_SAMPLES,
     }
+}
+
+/// The outcome of a paired test whose samples are not in pairs or form
+/// fewer than two pairs; `None` when the test can be run. Shared by the
+/// paired tests and [`GroupTest::p_values_and_note`] so the note is the same
+/// whichever way a paired test is reached.
+fn unpaired_or_too_few_pairs(prop1: &[f64], prop2: &[f64]) -> Option<GroupOutcome> {
+    let note = if prop1.len() != prop2.len() {
+        NOT_PAIRED
+    } else if prop1.len() < 2 {
+        TOO_FEW_PAIRS
+    } else {
+        return None;
+    };
+    Some(GroupOutcome {
+        note,
+        ..too_few_samples()
+    })
 }
 
 /// Outcome from the lower-tail probability of the statistic.
@@ -571,17 +589,8 @@ pub fn mann_whitney(
 /// in pairs, in the order given, and the differences within the pairs are
 /// tested against zero.
 pub fn paired_t(prop1: &[f64], prop2: &[f64], coverage: f64) -> GroupOutcome {
-    if prop1.len() != prop2.len() {
-        return GroupOutcome {
-            note: NOT_PAIRED,
-            ..too_few_samples()
-        };
-    }
-    if prop1.len() < 2 {
-        return GroupOutcome {
-            note: TOO_FEW_PAIRS,
-            ..too_few_samples()
-        };
+    if let Some(degenerate) = unpaired_or_too_few_pairs(prop1, prop2) {
+        return degenerate;
     }
     let differences: Vec<f64> = prop1.iter().zip(prop2).map(|(a, b)| a - b).collect();
     let n = differences.len() as f64;
@@ -689,17 +698,8 @@ pub fn wilcoxon_signed_rank(
     replicates: usize,
     rng: &mut StampRng,
 ) -> GroupOutcome {
-    if prop1.len() != prop2.len() {
-        return GroupOutcome {
-            note: NOT_PAIRED,
-            ..too_few_samples()
-        };
-    }
-    if prop1.len() < 2 {
-        return GroupOutcome {
-            note: TOO_FEW_PAIRS,
-            ..too_few_samples()
-        };
+    if let Some(degenerate) = unpaired_or_too_few_pairs(prop1, prop2) {
+        return degenerate;
     }
     let (lower, upper) = signed_rank_tails(prop1, prop2);
     let differences: Vec<f64> = prop1.iter().zip(prop2).map(|(a, b)| a - b).collect();
@@ -901,10 +901,14 @@ fn white(
         // A feature with the same proportion in every sample gives the
         // statistic 0 in every permutation, none of them more extreme, so
         // when compared with its own null statistics its p-value came out
-        // as 1/(replicates + 1) (as in STAMP v2 and Metastats). It shows no
-        // difference at all. (Pooled null statistics, from other features,
-        // give it a share of them, as Metastats does.)
-        if !pooling && rows[r].iter().all(|&value| value == rows[r][0]) {
+        // as 1/(replicates + 1) (as in STAMP v2 and Metastats). Compared
+        // with pooled null statistics it got the share of the other
+        // features' statistics above 0, and 0 when every pooled feature was
+        // constant (a parent level whose children are each the whole of
+        // it). It shows no difference at all, whichever way it is compared.
+        // Its statistics stay in the pool, so the p-values of the other
+        // features and the random numbers drawn are unchanged.
+        if rows[r].iter().all(|&value| value == rows[r][0]) {
             outcome.one_sided = 0.5;
             outcome.two_sided = 1.0;
         }
@@ -1456,6 +1460,34 @@ mod tests {
         }
     }
 
+    /// The same with groups of fewer than eight samples, where the null
+    /// statistics of all frequent features are pooled: a constant feature
+    /// used to get the share of the pooled statistics above 0, and p = 0
+    /// when every pooled feature was constant.
+    #[test]
+    fn white_test_feature_constant_in_every_sample_with_pooling() {
+        // The only feature, constant: every pooled statistic is 0.
+        for (seq, parent) in [(10.0, 10.0), (3.0, 10.0)] {
+            let r = run(GroupTest::White, &[seq; 4], &[seq; 5], parent);
+            assert_eq!((r.one_sided, r.two_sided), (0.5, 1.0), "{seq} of {parent}");
+            close(r.effect_size, 0.0);
+        }
+        // Beside features that vary, which keep their pooled p-values.
+        let case = WhiteCase::new(
+            &[
+                &[300.0; 9],
+                &[120.0, 135.0, 110.0, 128.0, 80.0, 95.0, 70.0, 88.0, 92.0],
+            ],
+            &[1000.0; 9],
+            4,
+        );
+        let outcomes = case.run(200, 3);
+        assert_eq!((outcomes[0].one_sided, outcomes[0].two_sided), (0.5, 1.0));
+        close(outcomes[0].effect_size, 0.0);
+        assert!(outcomes[1].two_sided < 0.05, "{}", outcomes[1].two_sided);
+        assert!(outcomes[2].two_sided < 0.05, "{}", outcomes[2].two_sided);
+    }
+
     #[test]
     fn white_test_agrees_roughly_with_welch_and_is_reproducible() {
         let seq1 = [30.0, 35.0, 28.0, 33.0, 31.0, 36.0, 29.0, 34.0, 32.0, 30.0];
@@ -1657,5 +1689,24 @@ mod tests {
         let direct = mann_whitney(&PAIRED1, &PAIRED2, 0.95, 10, &mut rng);
         let (one, two) = GroupTest::MannWhitney.p_values(&PAIRED1, &PAIRED2).unwrap();
         assert_eq!((one, two), (direct.one_sided, direct.two_sided));
+    }
+
+    /// One pair, or groups not in pairs, give the same note whether a
+    /// paired test is run on proportions or through `p_values_and_note`.
+    #[test]
+    fn paired_tests_note_too_few_pairs_the_same_way() {
+        let mut rng = rng_from_seed(1);
+        let one = wilcoxon_signed_rank(&PAIRED1[..1], &PAIRED2[..1], 0.95, 10, &mut rng);
+        assert_eq!((one.two_sided, one.note), (1.0, TOO_FEW_PAIRS));
+        for test in [GroupTest::PairedT, GroupTest::WilcoxonSignedRank] {
+            let (one, two, note) = test
+                .p_values_and_note(&PAIRED1[..1], &PAIRED2[..1])
+                .unwrap();
+            assert_eq!((one, two, note), (0.5, 1.0, TOO_FEW_PAIRS), "{test:?}");
+            let (_, two, note) = test.p_values_and_note(&PAIRED1, &PAIRED2[..9]).unwrap();
+            assert_eq!((two, note), (1.0, NOT_PAIRED), "{test:?}");
+        }
+        let one = run(GroupTest::WilcoxonSignedRank, &[12.0], &[10.0], 100.0);
+        assert_eq!(one.note, TOO_FEW_PAIRS);
     }
 }
