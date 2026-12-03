@@ -117,7 +117,8 @@ pub struct AncomRow {
     pub reject: bool,
     /// How much the feature differs, on the centred log-ratio scale: the
     /// difference between the means of the first and second group for two
-    /// groups, and eta-squared for more.
+    /// groups, and eta-squared for more (NaN where it is undefined: the
+    /// feature's log-ratio is the same in every sample).
     pub clr_effect: f64,
 }
 
@@ -664,6 +665,25 @@ mod tests {
         assert_eq!(ws(&ranks), [0; 8]);
         assert_eq!(ranks.cutoff, None);
         assert_eq!(ranks.rejected(), 0);
+    }
+
+    /// Samples of the same composition have the same log-ratios: there is
+    /// no variation for groups to explain, so eta-squared is undefined
+    /// (NaN, not v2's -1, which plots drew as a value).
+    #[test]
+    fn eta_squared_of_log_ratios_that_do_not_vary_is_nan() {
+        let samples: Vec<Vec<f64>> = (1..=6)
+            .map(|k| [1.0, 2.0, 3.0, 4.0].map(|v| v * k as f64).to_vec())
+            .collect();
+        let result = ancom(
+            &samples,
+            &[0, 0, 1, 1, 2, 2],
+            MultiGroupTest::Anova,
+            0.05,
+            Detection::Empirical,
+        )
+        .unwrap();
+        assert!(result.rows.iter().all(|r| r.clr_effect.is_nan()));
     }
 
     #[test]

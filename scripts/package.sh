@@ -44,6 +44,7 @@ cp "$root/docs/CHANGES_FROM_PYTHON.md" "$stage/"
 mkdir -p "$stage/fonts"
 cp "$root/crates/stamp-plot/fonts/LICENSE-Liberation.txt" \
    "$root/crates/stamp-plot/fonts/LICENSE-DejaVu.txt" \
+   "$root/crates/stamp-plot/fonts/LICENSE-DroidSansFallback.txt" \
    "$root/crates/stamp-gui/assets/Phosphor-LICENSE.txt" "$stage/fonts/"
 mkdir -p "$stage/examples"
 if [ "${STAMP_EXAMPLES:-}" = all ]; then

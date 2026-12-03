@@ -374,6 +374,14 @@ fn analyses_reproduce_the_python_reference_tables() {
                         reference = limit.clamp(-100.0, 100.0).to_string();
                     }
                 }
+                if case.mode == "multiple_groups"
+                    && actual.headings[column] == "Effect size"
+                    && reference == "-1.0"
+                {
+                    // v2 wrote -1 for an undefined eta-squared; the port
+                    // writes nan (see docs/CHANGES_FROM_PYTHON.md).
+                    reference = "nan".to_string();
+                }
                 close(&context, &reference, &row[column]);
             }
         }
@@ -4301,4 +4309,70 @@ fn a_group_named_twice_is_refused() {
             "{command}: {error}"
         );
     }
+}
+
+/// Eta-squared of a feature with the same proportion in every sample is
+/// undefined: the table says "nan" (STAMP v2 wrote -1), an effect-size
+/// filter removes the feature, and the volcano plot leaves it out rather
+/// than stretching its axis to -1.
+#[test]
+fn an_undefined_eta_squared_is_nan_and_not_plotted() {
+    let directory = std::env::temp_dir().join(format!("stamp-cli-eta-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    let profile = directory.join("profile.spf");
+    let metadata = directory.join("metadata.tsv");
+    // Every sample has 100 sequences, ten of them Steady.
+    fs::write(
+        &profile,
+        "Feature\tA1\tA2\tB1\tB2\tC1\tC2\n\
+         Steady\t10\t10\t10\t10\t10\t10\n\
+         Rising\t10\t20\t40\t50\t70\t80\n\
+         Falling\t80\t70\t50\t40\t20\t10\n",
+    )
+    .unwrap();
+    fs::write(
+        &metadata,
+        "Id\tSite\nA1\tA\nA2\tA\nB1\tB\nB2\tB\nC1\tC\nC2\tC\n",
+    )
+    .unwrap();
+    let base = [
+        "--profile",
+        profile.to_str().unwrap(),
+        "--metadata",
+        metadata.to_str().unwrap(),
+        "--field",
+        "Site",
+    ];
+    let table = Table::parse(&stdout(&with("multi-groups", &base, &[])));
+    let (feature, effect) = (table.column("Feature"), table.column("Effect size"));
+    let effect_of = |table: &Table, name: &str| {
+        table
+            .rows
+            .iter()
+            .find(|r| r[feature] == name)
+            .map(|r| r[effect].clone())
+    };
+    assert_eq!(effect_of(&table, "Steady").as_deref(), Some("nan"));
+    let rising: f64 = effect_of(&table, "Rising").unwrap().parse().unwrap();
+    assert!((0.0..=1.0).contains(&rising), "{rising}");
+
+    let filtered = Table::parse(&stdout(&with(
+        "multi-groups",
+        &base,
+        &["--min-effect-size", "0"],
+    )));
+    assert_eq!(effect_of(&filtered, "Steady"), None);
+    assert!(effect_of(&filtered, "Rising").is_some());
+
+    let volcano = svg_plot(
+        "multi-groups",
+        &base,
+        &["--plot-type", "volcano", "--volcano-label-top", "3"],
+        &directory,
+        "volcano",
+    );
+    assert!(volcano.contains("Rising") && !volcano.contains("Steady"));
+    // No tick below zero on the eta-squared axis.
+    assert!(!volcano.contains(">\u{2212}1<") && !volcano.contains(">\u{2212}0."));
+    fs::remove_dir_all(&directory).ok();
 }

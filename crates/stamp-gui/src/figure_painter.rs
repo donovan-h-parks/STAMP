@@ -10,17 +10,45 @@ pub fn plot_font_family(font: PlotFont) -> FontFamily {
     FontFamily::Name(format!("stamp-plot-{}", font.key()).into())
 }
 
-/// Register the plot fonts with egui, each as a family of its own. Call
-/// once at start-up.
+/// Name of the egui font holding the bundled fallback font, which draws
+/// the characters the other fonts lack (Chinese, Japanese and Korean).
+pub const FALLBACK_FONT: &str = "stamp-fallback";
+
+/// Register the plot fonts with egui, each as a family of its own, and the
+/// fallback font as the last font of every family that shows names from the
+/// data: the plot fonts and the interface's own (tables, tooltips, dialogs).
+/// Call once at start-up.
 pub fn install_plot_font(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
+    // The same bytes as the plot exports use, so the font is in the program
+    // once. egui centres a fallback font's line on the line of the font it
+    // stands in for; this font's taller line would put its baseline about
+    // 0.05 em below theirs, so it is raised by as much.
+    fonts.font_data.insert(
+        FALLBACK_FONT.to_owned(),
+        std::sync::Arc::new(
+            egui::FontData::from_static(stamp_plot::text::fallback_data()).tweak(egui::FontTweak {
+                y_offset_factor: -0.05,
+                ..Default::default()
+            }),
+        ),
+    );
     for font in PlotFont::ALL {
         let name = format!("stamp-plot-{}", font.key());
         fonts.font_data.insert(
             name.clone(),
             std::sync::Arc::new(egui::FontData::from_static(font.data())),
         );
-        fonts.families.insert(plot_font_family(font), vec![name]);
+        fonts
+            .families
+            .insert(plot_font_family(font), vec![name, FALLBACK_FONT.to_owned()]);
+    }
+    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+        fonts
+            .families
+            .entry(family)
+            .or_default()
+            .push(FALLBACK_FONT.to_owned());
     }
     crate::icons::add_to_fonts(&mut fonts);
     crate::assistant::terminal::add_to_fonts(&mut fonts);

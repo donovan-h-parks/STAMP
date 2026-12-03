@@ -29,10 +29,20 @@ use egui_tiles::{Container, Tile, TileId, Tiles, Tree};
 ///    Community, ANCOM (the Profile table was after the Results table).
 /// 8: the tables along the bottom a third less tall (147 of 780 points,
 ///    were 220), so that the plot has more room.
-pub const LAYOUT_VERSION: u32 = 8;
+/// 9: the left frame wider by a scroll bar, now that scroll bars take room
+///    of their own (the analysis buttons wrapped onto two rows).
+pub const LAYOUT_VERSION: u32 = 9;
 
 /// The gap between frames, in points.
 const GAP: f32 = 2.0;
+
+/// The share of a row or column a frame dropped at its edge (or between two
+/// of its frames) is given, and that the drop preview shows.
+pub const EDGE_DROP_SHARE: f32 = 1.0 / 3.0;
+
+/// How thick egui_tiles' drop zones at the edges of a row or column are, in
+/// points (its `preview_thickness`), with some room to spare.
+const EDGE_ZONE: f32 = 12.5;
 
 /// A part of the window that has a place in the layout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -315,6 +325,93 @@ pub fn sync_visibility(tree: &mut Tree<Frame>, bring_forward: bool, shown: impl 
     }
 }
 
+/// Where a frame dropped at the edge of a row or column (or between two of
+/// its frames) goes, given the row or column's rectangle and egui_tiles'
+/// preview of the drop, a thin strip along that edge: a band
+/// [`EDGE_DROP_SHARE`] of the row's width (the column's height) at that
+/// edge, or centred on the strip between two frames. `None` for other
+/// previews (onto a frame's half, or among tabs), which already show the
+/// room the frame will take.
+pub fn edge_band(parent: egui::Rect, preview: egui::Rect) -> Option<egui::Rect> {
+    let inside = parent.expand(1.0).contains_rect(preview);
+    let across = preview.width() <= EDGE_ZONE && (preview.height() - parent.height()).abs() < 1.0;
+    let down = preview.height() <= EDGE_ZONE && (preview.width() - parent.width()).abs() < 1.0;
+    if !inside || across == down {
+        return None;
+    }
+    // Along the axis of the row (x) or column (y).
+    let place = |start: f32, end: f32, low: f32, high: f32| {
+        let size = (end - start) * EDGE_DROP_SHARE;
+        let centre = (low + high) / 2.0;
+        let low = if low - start < 1.0 {
+            start
+        } else if end - high < 1.0 {
+            end - size
+        } else {
+            (centre - size / 2.0).clamp(start, end - size)
+        };
+        (low, low + size)
+    };
+    Some(if across {
+        let (left, right) = place(
+            parent.left(),
+            parent.right(),
+            preview.left(),
+            preview.right(),
+        );
+        egui::Rect::from_x_y_ranges(left..=right, parent.y_range())
+    } else {
+        let (top, bottom) = place(
+            parent.top(),
+            parent.bottom(),
+            preview.top(),
+            preview.bottom(),
+        );
+        egui::Rect::from_x_y_ranges(parent.x_range(), top..=bottom)
+    })
+}
+
+/// Give `tile`, just dropped into a row or column, [`EDGE_DROP_SHARE`] of
+/// it, as the drop preview showed (egui_tiles gives it the share of an
+/// average frame, unrelated to the preview).
+pub fn give_dropped_share(tree: &mut Tree<Frame>, tile: TileId) {
+    let Some(parent) = tree.tiles.parent_of(tile) else {
+        return;
+    };
+    let Some(Tile::Container(Container::Linear(linear))) = tree.tiles.get(parent) else {
+        return;
+    };
+    // The frames the row is shared with: not hidden ones, nor the tabs the
+    // frame was dragged out of if it was alone there (removed once the
+    // tree is next tidied).
+    let others: f32 = linear
+        .children
+        .iter()
+        .filter(|child| **child != tile && tree.tiles.is_visible_in_layout(**child))
+        .filter(|child| {
+            !matches!(tree.tiles.get(**child),
+                Some(Tile::Container(container)) if container.num_children() == 0)
+        })
+        .map(|child| linear.shares[*child])
+        .sum();
+    if others <= 0.0 {
+        return;
+    }
+    let share = others * EDGE_DROP_SHARE / (1.0 - EDGE_DROP_SHARE);
+    if let Some(Tile::Container(Container::Linear(linear))) = tree.tiles.get_mut(parent) {
+        linear.shares.set_share(tile, share);
+    }
+}
+
+/// Stop egui_tiles easing its drop preview from one place to the next, so
+/// that the preview painted is the drop the pointer would make (see
+/// [`edge_band`]). Called before the tree is drawn while `dragged` is
+/// dragged; the key is egui_tiles' own.
+pub fn unsmooth_drop_preview(ctx: &egui::Context, dragged: TileId) {
+    let key = egui::Id::unique((dragged, "smoothed_preview_rect"));
+    ctx.data_mut(|data| data.remove::<egui::Rect>(key));
+}
+
 /// How the frames are drawn and what the tabs allow. Frame contents are
 /// drawn by `draw` (the window's own code).
 pub struct Behavior<'a> {
@@ -324,6 +421,23 @@ pub struct Behavior<'a> {
     /// The tabs container that holds only the plot, whose tab bar is not
     /// shown.
     pub plot_tabs: Option<TileId>,
+    /// Whether the drop preview painted last was at the edge of a row or
+    /// column ([`edge_band`]).
+    pub edge_preview: std::cell::Cell<bool>,
+    /// Whether a frame was dropped in its new place this frame.
+    pub dropped: bool,
+}
+
+impl<'a> Behavior<'a> {
+    pub fn new(draw: &'a mut dyn FnMut(Frame, &mut egui::Ui), plot_tabs: Option<TileId>) -> Self {
+        Behavior {
+            draw,
+            closed: Vec::new(),
+            plot_tabs,
+            edge_preview: std::cell::Cell::new(false),
+            dropped: false,
+        }
+    }
 }
 
 impl egui_tiles::Behavior<Frame> for Behavior<'_> {
@@ -388,6 +502,44 @@ impl egui_tiles::Behavior<Frame> for Behavior<'_> {
 
     fn tab_bar_height(&self, _style: &egui::Style) -> f32 {
         22.0
+    }
+
+    fn on_edit(&mut self, edit_action: egui_tiles::EditAction) {
+        if matches!(edit_action, egui_tiles::EditAction::TileDropped) {
+            self.dropped = true;
+        }
+    }
+
+    /// A drop at the edge of a row or column was previewed as a strip a few
+    /// points thick, hard to see and unlike the room the frame then took
+    /// (W-6): it is shown as the band the frame will take
+    /// ([`edge_band`]), filled clearly in the colour of selections.
+    fn paint_drag_preview(
+        &self,
+        visuals: &egui::Visuals,
+        painter: &egui::Painter,
+        parent_rect: Option<egui::Rect>,
+        preview_rect: egui::Rect,
+    ) {
+        let stroke = egui::Stroke::new(2.0, visuals.selection.stroke.color);
+        let fill = visuals.selection.bg_fill.gamma_multiply(0.75);
+        let band = parent_rect.and_then(|parent| edge_band(parent, preview_rect));
+        self.edge_preview.set(band.is_some());
+        if let Some(parent) = parent_rect {
+            painter.rect_stroke(
+                parent,
+                1.0,
+                visuals.selection.stroke,
+                egui::StrokeKind::Inside,
+            );
+        }
+        painter.rect(
+            band.unwrap_or(preview_rect),
+            1.0,
+            fill,
+            stroke,
+            egui::StrokeKind::Inside,
+        );
     }
 }
 
@@ -490,6 +642,62 @@ mod tests {
         assert_eq!(share(&tree, plot_tabs), plot + room);
         sync_visibility(&mut tree, true, |_| true);
         assert_eq!(share(&tree, plot_tabs), plot);
+    }
+
+    /// A drop at an edge of a row or column is shown as a third of it at
+    /// that edge, or centred between two frames; other previews are left
+    /// as egui_tiles draws them.
+    #[test]
+    fn edge_drops_are_previewed_as_the_room_they_take() {
+        use egui::{pos2, Rect};
+        let row = Rect::from_min_max(pos2(0.0, 30.0), pos2(900.0, 630.0));
+        // egui_tiles' strip at the left edge of a row.
+        let strip = Rect::from_min_max(pos2(0.0, 30.0), pos2(12.0, 630.0));
+        let band = edge_band(row, strip).unwrap();
+        assert_eq!(
+            band,
+            Rect::from_min_max(pos2(0.0, 30.0), pos2(300.0, 630.0))
+        );
+        // At the right edge.
+        let strip = Rect::from_min_max(pos2(888.0, 30.0), pos2(900.0, 630.0));
+        assert_eq!(edge_band(row, strip).unwrap().left(), 600.0);
+        // Between two frames: centred on the gap.
+        let strip = Rect::from_center_size(pos2(450.0, 330.0), egui::vec2(12.0, 600.0));
+        let band = edge_band(row, strip).unwrap();
+        assert_eq!((band.left(), band.right()), (300.0, 600.0));
+        // At the top of a column.
+        let strip = Rect::from_min_max(pos2(0.0, 30.0), pos2(900.0, 42.0));
+        let band = edge_band(row, strip).unwrap();
+        assert_eq!((band.top(), band.bottom()), (30.0, 230.0));
+        assert_eq!(band.x_range(), row.x_range());
+        // Half of a frame, or a place among tabs: not an edge.
+        let half = Rect::from_min_max(pos2(0.0, 30.0), pos2(450.0, 630.0));
+        assert_eq!(edge_band(row, half), None);
+        let among_tabs = Rect::from_min_max(pos2(100.0, 30.0), pos2(106.0, 52.0));
+        assert_eq!(edge_band(row, among_tabs), None);
+    }
+
+    /// A frame dropped at the edge of a row takes a third of it.
+    #[test]
+    fn a_frame_dropped_at_an_edge_takes_a_third() {
+        let mut tree = default_tree();
+        let results = tile_of(&tree, Frame::Results).unwrap();
+        let root = tree.root().unwrap();
+        // Dropped at the top of the window, as egui_tiles inserts it.
+        let bottom = tree.tiles.parent_of(results).unwrap();
+        if let Some(Tile::Container(Container::Tabs(tabs))) = tree.tiles.get_mut(bottom) {
+            tabs.children.retain(|c| *c != results);
+        }
+        if let Some(Tile::Container(Container::Linear(linear))) = tree.tiles.get_mut(root) {
+            linear.children.insert(0, results);
+        }
+        give_dropped_share(&mut tree, results);
+        let Some(Tile::Container(Container::Linear(linear))) = tree.tiles.get(root) else {
+            panic!("the root is a column");
+        };
+        let total: f32 = linear.children.iter().map(|c| linear.shares[*c]).sum();
+        let share = linear.shares[results] / total;
+        assert!((share - EDGE_DROP_SHARE).abs() < 1e-6, "{share}");
     }
 
     #[test]

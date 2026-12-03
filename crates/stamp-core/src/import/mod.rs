@@ -20,6 +20,10 @@ pub mod singlem;
 
 use crate::text;
 
+/// The profilers whose output STAMP reads, as a list for messages.
+pub const PROFILERS: &str =
+    "SingleM, Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2";
+
 /// The contents of an input file together with its file name, for converters
 /// that derive sample names from file names.
 #[derive(Debug, Clone, Copy)]

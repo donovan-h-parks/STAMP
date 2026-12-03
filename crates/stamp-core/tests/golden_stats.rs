@@ -813,6 +813,7 @@ fn two_group_statistics_match_python() {
 #[test]
 fn multi_group_statistics_match_python() {
     let mut checked = 0;
+    let mut undefined_eta = 0;
     for case in cases("multiple_groups") {
         let profile = multi_group_profile(&case);
         let table = Table::load(&case);
@@ -865,14 +866,24 @@ fn multi_group_statistics_match_python() {
                 let v2_note = expected[c_note].replace("H-test", "H test");
                 assert_eq!(row.note, v2_note, "{context}");
             }
-            check(
-                &context,
-                "eta-squared",
-                number(&expected[c_es]),
-                row.effect_size,
-                1e-8,
-                1e-11,
-            );
+            let v2_eta = number(&expected[c_es]);
+            if v2_eta == -1.0 {
+                // v2 wrote -1 for an undefined eta-squared (a feature that
+                // does not vary), which tables showed and plots drew as a
+                // value; the port gives NaN (see
+                // docs/CHANGES_FROM_PYTHON.md).
+                assert!(row.effect_size.is_nan(), "{context}: eta-squared");
+                undefined_eta += 1;
+            } else {
+                check(
+                    &context,
+                    "eta-squared",
+                    v2_eta,
+                    row.effect_size,
+                    1e-8,
+                    1e-11,
+                );
+            }
             for g in 0..profile.group_names.len() {
                 let (mean, sd) = (
                     number(&expected[k + 4 + 2 * g]),
@@ -897,6 +908,7 @@ fn multi_group_statistics_match_python() {
         checked += 1;
     }
     assert!(checked >= 18, "only {checked} multiple-group cases checked");
+    assert!(undefined_eta > 0, "no undefined eta-squared was exercised");
 }
 
 #[test]

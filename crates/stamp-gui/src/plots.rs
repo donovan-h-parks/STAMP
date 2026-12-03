@@ -1,7 +1,7 @@
 //! Choosing a plot and building its figure from the session's results.
 
 use stamp_core::stats::diversity::{AlphaMetric, DistanceMatrix};
-use stamp_core::stats::results::format_p_value;
+use stamp_core::stats::results::{format_fixed, format_p_value};
 use stamp_core::stats::rng_from_seed;
 use stamp_plot::axes::LegendPosition;
 use stamp_plot::axes::AXES_COLOR;
@@ -883,6 +883,17 @@ pub fn finite_limits(limits: Option<(f64, f64)>, default: (f64, f64)) -> Option<
 }
 
 impl PlotSettings {
+    /// Forget the names of features typed or chosen for another dataset:
+    /// the box plot's list, the co-occurrence plot's features and pair,
+    /// and the features highlighted in the prevalence plot. Everything else
+    /// is kept, as it is not tied to the data.
+    pub fn forget_dataset(&mut self) {
+        self.box_feature_list.clear();
+        self.co_occurrence_features.clear();
+        self.co_occurrence_pair.clear();
+        self.prevalence_highlight.clear();
+    }
+
     /// The same settings with every custom axis limit finite: a limit that
     /// is not (remembered from a build that let one be typed) makes the
     /// axis automatic again.
@@ -2625,9 +2636,9 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                             .find(|r| r.feature == data.feature)
                             .map(|r| {
                                 format!(
-                                    "{} = {:.3}, {} (n = {})",
+                                    "{} = {}, {} (n = {})",
                                     results.analysis.method.coefficient_name(),
-                                    r.coefficient,
+                                    format_fixed(r.coefficient, 3),
                                     p_value_text(
                                         &p_text(r.p_value_corrected),
                                         Some(PValueKind::of(results.correction.method))

@@ -41,11 +41,17 @@ impl PlotFont {
 
     /// The bundled font file.
     pub fn data(self) -> &'static [u8] {
+        // Statics, so that each font is in the program once (see
+        // `FALLBACK_DATA`).
+        static SANS: &[u8] = include_bytes!("../fonts/LiberationSans-Regular.ttf");
+        static SERIF: &[u8] = include_bytes!("../fonts/LiberationSerif-Regular.ttf");
+        static MONO: &[u8] = include_bytes!("../fonts/LiberationMono-Regular.ttf");
+        static DEJAVU: &[u8] = include_bytes!("../fonts/DejaVuSans.ttf");
         match self {
-            PlotFont::Arial => include_bytes!("../fonts/LiberationSans-Regular.ttf"),
-            PlotFont::TimesNewRoman => include_bytes!("../fonts/LiberationSerif-Regular.ttf"),
-            PlotFont::CourierNew => include_bytes!("../fonts/LiberationMono-Regular.ttf"),
-            PlotFont::DejaVuSans => include_bytes!("../fonts/DejaVuSans.ttf"),
+            PlotFont::Arial => SANS,
+            PlotFont::TimesNewRoman => SERIF,
+            PlotFont::CourierNew => MONO,
+            PlotFont::DejaVuSans => DEJAVU,
         }
     }
 
@@ -67,6 +73,16 @@ impl PlotFont {
             PlotFont::TimesNewRoman => "Times New Roman, Times, Liberation Serif, serif",
             PlotFont::CourierNew => "Courier New, Courier, Liberation Mono, monospace",
             PlotFont::DejaVuSans => "DejaVu Sans, Verdana, sans-serif",
+        }
+    }
+
+    /// [`PlotFont::css_families`] with the bundled fallback font named
+    /// before the generic family, for text with characters the font lacks.
+    pub fn css_families_with_fallback(self) -> String {
+        let families = self.css_families();
+        match families.rsplit_once(", ") {
+            Some((named, generic)) => format!("{named}, {FALLBACK_FAMILY}, {generic}"),
+            None => format!("{families}, {FALLBACK_FAMILY}"),
         }
     }
 
@@ -93,6 +109,36 @@ impl PlotFont {
     }
 }
 
+/// Family name of the bundled fallback font, which draws the characters the
+/// plot fonts lack (Chinese, Japanese and Korean among them).
+pub const FALLBACK_FAMILY: &str = "Droid Sans Fallback";
+
+/// The bundled fallback font file (Droid Sans Fallback). The desktop
+/// application uses the same bytes for its own text.
+pub fn fallback_data() -> &'static [u8] {
+    &FALLBACK_DATA
+}
+
+/// A static, not a constant: a constant (as `include_bytes!` in a function
+/// is) may be copied into each part of the program that uses it, and this
+/// font is large.
+static FALLBACK_DATA: [u8; include_bytes!("../fonts/DroidSansFallback.ttf").len()] =
+    *include_bytes!("../fonts/DroidSansFallback.ttf");
+
+pub(crate) fn fallback_face() -> &'static ttf_parser::Face<'static> {
+    static FACE: OnceLock<ttf_parser::Face<'static>> = OnceLock::new();
+    FACE.get_or_init(|| ttf_parser::Face::parse(fallback_data(), 0).expect("bundled font is valid"))
+}
+
+/// The glyph that draws a character: from the plot font when it has one,
+/// from the fallback font when only that has one, and otherwise the plot
+/// font's "missing character" glyph (glyph 0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Glyph {
+    pub id: ttf_parser::GlyphId,
+    pub fallback: bool,
+}
+
 /// The face of the font in force (see [`crate::axes::with_fonts`]).
 #[cfg(test)]
 fn face() -> &'static ttf_parser::Face<'static> {
@@ -100,18 +146,49 @@ fn face() -> &'static ttf_parser::Face<'static> {
 }
 
 impl PlotFont {
+    /// The glyph that draws `c` (see [`Glyph`]).
+    pub(crate) fn glyph(self, c: char) -> Glyph {
+        if let Some(id) = self.face().glyph_index(c) {
+            return Glyph {
+                id,
+                fallback: false,
+            };
+        }
+        match fallback_face().glyph_index(c) {
+            Some(id) => Glyph { id, fallback: true },
+            None => Glyph {
+                id: ttf_parser::GlyphId(0),
+                fallback: false,
+            },
+        }
+    }
+
+    /// Whether the text has characters that only the fallback font has.
+    pub fn needs_fallback(self, text: &str) -> bool {
+        text.chars().any(|c| self.glyph(c).fallback)
+    }
+
     /// Width of a single line of text at the given font size, in the same
-    /// unit as the size.
+    /// unit as the size. Characters the font lacks are measured in the
+    /// fallback font, which draws them.
     pub fn width(self, text: &str, size: f64) -> f64 {
         let face = self.face();
-        let units: u32 = text
-            .chars()
-            .map(|c| {
-                let glyph = face.glyph_index(c).unwrap_or(ttf_parser::GlyphId(0));
-                u32::from(face.glyph_hor_advance(glyph).unwrap_or(0))
-            })
-            .sum();
-        f64::from(units) / f64::from(face.units_per_em()) * size
+        let fallback = fallback_face();
+        let (mut units, mut fallback_units) = (0u32, 0u32);
+        for c in text.chars() {
+            let glyph = self.glyph(c);
+            if glyph.fallback {
+                fallback_units += u32::from(fallback.glyph_hor_advance(glyph.id).unwrap_or(0));
+            } else {
+                units += u32::from(face.glyph_hor_advance(glyph.id).unwrap_or(0));
+            }
+        }
+        let width = f64::from(units) / f64::from(face.units_per_em()) * size;
+        if fallback_units == 0 {
+            // Exactly as without a fallback font.
+            return width;
+        }
+        width + f64::from(fallback_units) / f64::from(fallback.units_per_em()) * size
     }
 
     /// Height of capital letters above the baseline.
@@ -236,6 +313,50 @@ mod tests {
         in_font(PlotFont::Arial, || {
             assert!(width("W", 8.0) > width("i", 8.0))
         });
+    }
+
+    /// Characters no plot font has (Chinese, Japanese, Korean) are measured
+    /// by the fallback font's advances; the rest of the text by the plot
+    /// font's, as before.
+    #[test]
+    fn characters_the_font_lacks_are_measured_in_the_fallback_font() {
+        let fallback = fallback_face();
+        let ems = |c: char| {
+            let glyph = fallback.glyph_index(c).unwrap();
+            f64::from(fallback.glyph_hor_advance(glyph).unwrap())
+                / f64::from(fallback.units_per_em())
+        };
+        for font in PlotFont::ALL {
+            for c in ['日', '本', '한'] {
+                assert!(font.face().glyph_index(c).is_none(), "{font:?}: {c}");
+                assert!(font.glyph(c).fallback);
+                let width = font.width(&c.to_string(), 10.0);
+                assert!(width > 0.0);
+                assert!((width - 10.0 * ems(c)).abs() < 1e-9, "{font:?}: {c}");
+            }
+            let name = "Bactériophage_ß_日本";
+            assert!(font.needs_fallback(name));
+            assert!(!font.needs_fallback("Bactériophage_ß"));
+            assert!(
+                (font.width(name, 10.0)
+                    - font.width("Bactériophage_ß_", 10.0)
+                    - 10.0 * (ems('日') + ems('本')))
+                .abs()
+                    < 1e-9
+            );
+            // A character in neither font (U+10FFFD, for private use) is the
+            // font's "missing character" glyph.
+            let missing = font.glyph('\u{10FFFD}');
+            assert_eq!((missing.id.0, missing.fallback), (0, false));
+            let notdef = f64::from(font.face().glyph_hor_advance(missing.id).unwrap())
+                / f64::from(font.face().units_per_em());
+            assert!((font.width("\u{10FFFD}", 10.0) - 10.0 * notdef).abs() < 1e-9);
+            assert!(!font.needs_fallback("\u{10FFFD}"));
+        }
+        assert_eq!(
+            PlotFont::Arial.css_families_with_fallback(),
+            "Arial, Helvetica, Liberation Sans, Droid Sans Fallback, sans-serif"
+        );
     }
 
     #[test]

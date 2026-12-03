@@ -9,7 +9,7 @@ use crate::axes::{
 };
 use crate::axis::Ticks;
 pub use crate::composition::Labels;
-use crate::composition::{name_height, slanted, GROUP_LABEL_ANGLE};
+use crate::composition::{group_label_angle, name_height, slanted};
 use crate::figure::{Color, Figure, Stroke};
 use crate::p_values::PValueKind;
 use crate::text;
@@ -366,7 +366,12 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
     {
         0.0
     } else {
-        GROUP_LABEL_ANGLE
+        // Slanted, steeply enough that neighbouring names keep clear.
+        let anchors: Vec<(f64, f64)> = group_names
+            .iter()
+            .map(|(_, width, middle)| (*middle, *width))
+            .collect();
+        group_label_angle(&anchors, axes::line_height(fonts().tick))
     };
     // Sample names are upright unless an angle is chosen.
     let sample_angle = chosen_angle.filter(|&a| a < 90.0);
@@ -668,7 +673,7 @@ impl Default for BoxOptions {
             title_font_size: TITLE_SIZE,
             log_scale: false,
             show_points: false,
-            marker_size: 6.0,
+            marker_size: 14.0,
             show_counts: false,
             horizontal: false,
             layout: BoxLayout::Grouped,
@@ -1062,7 +1067,8 @@ mod tests {
             .unwrap();
         assert!((x - middle).abs() < 1e-9, "{x} {middle}");
         assert_eq!(rotation, 0.0);
-        // Narrow columns slant the names.
+        // Narrow columns slant the names, steeply enough that the two
+        // names (2.5 columns apart) are a line apart across their lines.
         let narrow = bar_plot(
             &data(),
             &BarOptions {
@@ -1071,8 +1077,26 @@ mod tests {
                 ..BarOptions::default()
             },
         );
-        assert!(narrow.shapes.iter().any(|s| matches!(s,
-            Shape::Text { text, style, .. } if text == "Lean" && style.rotation == GROUP_LABEL_ANGLE)));
+        let angle = |name: &str| {
+            narrow
+                .shapes
+                .iter()
+                .find_map(|s| match s {
+                    Shape::Text { text, style, .. } if text == name => Some(style.rotation),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let rotation = angle("Lean");
+        assert_eq!(rotation, angle("Obese"));
+        assert!(
+            rotation > crate::composition::GROUP_LABEL_ANGLE && rotation < 90.0,
+            "{rotation}"
+        );
+        let apart = 2.5 * 0.05 * INCH;
+        assert!(apart * rotation.to_radians().sin() >= axes::line_height(fonts().tick));
+        // The least such angle, to the degree.
+        assert!(apart * (rotation - 1.0).to_radians().sin() < axes::line_height(fonts().tick));
     }
 
     #[test]

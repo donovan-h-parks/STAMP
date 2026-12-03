@@ -365,7 +365,11 @@ impl Rows<'_> {
     /// A line of text, such as a name.
     fn line(&mut self, label: &str, value: &mut String) {
         self.text(label);
-        let edit = egui::TextEdit::singleline(value).desired_width(170.0);
+        // Named, so that rows shown or hidden above it as the text changes
+        // do not take its focus away.
+        let edit = egui::TextEdit::singleline(value)
+            .id_salt((self.salt, label))
+            .desired_width(170.0);
         self.changed |= self.put(edit);
         self.ui.end_row();
     }
@@ -380,6 +384,7 @@ impl Rows<'_> {
     fn lines_hint(&mut self, label: &str, value: &mut String, hint: &str) {
         self.text(label);
         let edit = egui::TextEdit::multiline(value)
+            .id_salt((self.salt, label))
             .hint_text(hint)
             .desired_rows(3)
             .desired_width(170.0);

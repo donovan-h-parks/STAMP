@@ -17,7 +17,7 @@ use stamp_core::stats::diversity::{
     nmds, pcoa_leading, AlphaMetric, CommunityTable, Distance, DistanceMatrix, DistanceRun,
     NmdsRun, Normalisation, Ordination,
 };
-use stamp_core::stats::results::format_p_value;
+use stamp_core::stats::results::{format_fixed, format_p_value};
 use stamp_core::stats::results::{Control, Step};
 use stamp_core::stats::StampRng;
 use stamp_core::{ProfileTree, Unclassified};
@@ -407,7 +407,8 @@ pub fn alpha_correlation(
                 format!(", adjusted for {}", covariates.names().join(", "))
             };
             format!(
-                "{name} = {coefficient:.3}, {} (n = {}){adjusted}",
+                "{name} = {}, {} (n = {}){adjusted}",
+                format_fixed(coefficient, 3),
                 p_is(test.p_value),
                 pairs.0.len()
             )
@@ -475,12 +476,12 @@ pub fn groups_test_summary(test: &GroupsTest) -> String {
     } else {
         let size = test
             .r2
-            .map(|r2| format!(", R\u{b2} = {r2:.3}"))
+            .map(|r2| format!(", R\u{b2} = {}", format_fixed(r2, 3)))
             .unwrap_or_default();
         format!(
-            "{name}: {} = {:.3}{size}, {}",
+            "{name}: {} = {}{size}, {}",
             test.test.statistic_name(),
-            result.statistic,
+            format_fixed(result.statistic, 3),
             p_is(result.p_value),
         )
     }
@@ -522,10 +523,10 @@ pub fn community_test_lines(results: &CommunityResults) -> Vec<String> {
             )
         } else {
             format!(
-                "Mantel test against {}: {} = {:.3}, {} ({} permutations)",
+                "Mantel test against {}: {} = {}, {} ({} permutations)",
                 crate::axes::field_label(&results.field),
                 results.settings.correlation.coefficient_name(),
-                mantel.statistic,
+                format_fixed(mantel.statistic, 3),
                 p_is(mantel.p_value),
                 mantel.permutations
             )
@@ -538,9 +539,9 @@ pub fn community_test_lines(results: &CommunityResults) -> Vec<String> {
                 format!("PERMANOVA of {label}: adds nothing to the other variables")
             } else {
                 format!(
-                    "PERMANOVA of {label}: pseudo-F = {:.3}, R\u{b2} = {:.3}, {}",
-                    term.statistic,
-                    term.r2,
+                    "PERMANOVA of {label}: pseudo-F = {}, R\u{b2} = {}, {}",
+                    format_fixed(term.statistic, 3),
+                    format_fixed(term.r2, 3),
                     p_is(term.p_value)
                 )
             });
@@ -612,10 +613,10 @@ impl Pairwise {
             format!("{} vs {}: too few samples", self.first, self.second)
         } else {
             format!(
-                "{} vs {}: pseudo-F = {:.3}, {}",
+                "{} vs {}: pseudo-F = {}, {}",
                 self.first,
                 self.second,
-                self.statistic,
+                format_fixed(self.statistic, 3),
                 p_is(self.p_value_corrected)
             )
         }
@@ -855,8 +856,8 @@ fn constrained_test_line(test: &ConstrainedTest, explained_of: &str) -> String {
         return format!("{name}: adds nothing to the other variables");
     }
     format!(
-        "{name}: {share}pseudo-F = {:.3}, {} ({} permutations)",
-        test.statistic,
+        "{name}: {share}pseudo-F = {}, {} ({} permutations)",
+        format_fixed(test.statistic, 3),
         p_is(test.p_value),
         test.permutations
     )
@@ -894,7 +895,7 @@ fn constrained_result(
     });
     let adjusted = ordination
         .adjusted
-        .map(|r| format!(" (adjusted R\u{b2} = {r:.3})"))
+        .map(|r| format!(" (adjusted R\u{b2} = {})", format_fixed(r, 3)))
         .unwrap_or_default();
     lines.push(format!(
         "{} explain {:.1}% of the {explained_of}{adjusted}",
@@ -1062,9 +1063,9 @@ pub fn draw_mantel(
         }
         Some(test) => {
             format!(
-                "Mantel test: {} = {:.3}, {} ({} permutations)",
+                "Mantel test: {} = {}, {} ({} permutations)",
                 method.coefficient_name(),
-                test.statistic,
+                format_fixed(test.statistic, 3),
                 p_is(test.p_value),
                 test.permutations
             )

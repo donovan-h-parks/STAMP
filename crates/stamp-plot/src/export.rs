@@ -60,6 +60,15 @@ pub fn to_png(figure: &Figure, dpi: f64) -> Result<Vec<u8>, ExportError> {
     options
         .fontdb_mut()
         .load_font_data(figure.font.data().to_vec());
+    // Characters the figure's font lacks are drawn, glyph by glyph, with the
+    // bundled fallback font, which the SVG names where text needs it.
+    if figure.needs_fallback_font() {
+        options
+            .fontdb_mut()
+            .load_font_source(usvg::fontdb::Source::Binary(std::sync::Arc::new(
+                crate::text::fallback_data(),
+            )));
+    }
     options.font_family = figure.font.bundled_family().to_string();
     let tree = usvg::Tree::from_str(&to_svg(figure), &options)
         .map_err(|e| ExportError(format!("Could not render the plot: {e}")))?;
@@ -83,9 +92,36 @@ pub fn to_png(figure: &Figure, dpi: f64) -> Result<Vec<u8>, ExportError> {
         height as f32 / size.height(),
     );
     resvg::render(&tree, transform, &mut pixmap.as_mut());
-    pixmap
-        .encode_png()
-        .map_err(|e| ExportError(format!("Could not encode the image: {e}")))
+    encode_png(&pixmap, dpi).map_err(|e| ExportError(format!("Could not encode the image: {e}")))
+}
+
+/// Encode an image as PNG, recording its resolution (a pHYs chunk, in
+/// pixels per metre) so that other programs place it at the figure's size.
+/// tiny-skia's own encoder writes no resolution.
+fn encode_png(pixmap: &resvg::tiny_skia::Pixmap, dpi: f64) -> Result<Vec<u8>, png::EncodingError> {
+    // tiny-skia keeps its pixels premultiplied by their opacity; PNG does not.
+    let data: Vec<u8> = pixmap
+        .pixels()
+        .iter()
+        .flat_map(|pixel| {
+            let c = pixel.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect();
+    let per_metre = (dpi / 0.0254).round() as u32;
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, pixmap.width(), pixmap.height());
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_pixel_dims(Some(png::PixelDimensions {
+        xppu: per_metre,
+        yppu: per_metre,
+        unit: png::Unit::Meter,
+    }));
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(&data)?;
+    writer.finish()?;
+    Ok(bytes)
 }
 
 /// Render a figure as a single-page PDF document (see [`crate::pdf`]).
@@ -133,6 +169,45 @@ mod tests {
         assert!(to_svg(&sample()).contains("<rect width=\"72\" height=\"36\" fill=\"#ffffff\"/>"));
         assert!(!to_svg(&clear).contains("<rect width=\"72\" height=\"36\""));
         assert!(to_pdf(&clear).unwrap().len() < to_pdf(&sample()).unwrap().len());
+    }
+
+    /// The resolution a PNG image records, in pixels per metre across and
+    /// down, and the colour of its first pixel.
+    fn recorded_resolution(png: &[u8]) -> (u32, u32, [u8; 4]) {
+        let decoder = png::Decoder::new(std::io::Cursor::new(png));
+        let mut reader = decoder.read_info().unwrap();
+        let dims = reader.info().pixel_dims.expect("a pHYs chunk");
+        assert_eq!(dims.unit, png::Unit::Meter);
+        let (x, y) = (dims.xppu, dims.yppu);
+        let mut pixels = vec![0; reader.output_buffer_size()];
+        reader.next_frame(&mut pixels).unwrap();
+        (x, y, [pixels[0], pixels[1], pixels[2], pixels[3]])
+    }
+
+    #[test]
+    fn png_records_its_resolution() {
+        // 300 dpi is 11811 pixels per metre (300 / 0.0254 = 11811.02).
+        let (x, y, first) = recorded_resolution(&to_png(&sample(), 300.0).unwrap());
+        assert_eq!((x, y), (11811, 11811));
+        assert_eq!(first, [255, 0, 0, 255], "the red square");
+        let (x, _, _) = recorded_resolution(&to_png(&sample(), 72.0).unwrap());
+        assert_eq!(x, 2835);
+        // A partly transparent colour is written as it is, not
+        // premultiplied by its opacity.
+        let mut figure = Figure::new(10.0, 10.0).without_background();
+        figure.rect(
+            0.0,
+            0.0,
+            10.0,
+            10.0,
+            Some(Color::rgb(200, 100, 50).with_opacity(0.5)),
+            None,
+        );
+        let (_, _, [r, g, b, a]) = recorded_resolution(&to_png(&figure, 72.0).unwrap());
+        assert!((127..=128).contains(&a), "alpha {a}");
+        for (got, wanted) in [(r, 200), (g, 100), (b, 50)] {
+            assert!(got.abs_diff(wanted) <= 2, "{got} for {wanted}");
+        }
     }
 
     #[test]
@@ -208,6 +283,44 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Characters the figure's font lacks (here Japanese) are drawn with the
+    /// bundled fallback font where the label is: different characters draw
+    /// differently, as the "missing character" box would not.
+    #[test]
+    fn png_draws_characters_the_font_lacks_with_the_fallback_font() {
+        let ink = |label: &str| {
+            let mut figure = Figure::new(72.0, 36.0);
+            figure.text(
+                54.0,
+                18.0,
+                label,
+                TextStyle::new(12.0).align(HAlign::Center, VAlign::Middle),
+            );
+            let png = to_png(&figure, 144.0).unwrap();
+            let image = resvg::tiny_skia::Pixmap::decode_png(&png).unwrap();
+            let mut dark = Vec::new();
+            for y in 0..image.height() {
+                for x in 0..image.width() {
+                    if image.pixel(x, y).unwrap().green() < 128 {
+                        dark.push((x, y));
+                    }
+                }
+            }
+            dark
+        };
+        let japan = ink("日本");
+        assert!(japan.len() > 50, "{} dark pixels", japan.len());
+        // Within the label: 2 em wide at 12 points, centred on x = 54
+        // points (108 pixels), and a line high about y = 18 (36 pixels).
+        for &(x, y) in &japan {
+            assert!(
+                (80..=136).contains(&x) && (16..=56).contains(&y),
+                "({x}, {y})"
+            );
+        }
+        assert_ne!(japan, ink("中国"));
     }
 
     #[test]

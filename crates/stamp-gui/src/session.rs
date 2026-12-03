@@ -709,32 +709,56 @@ impl Session {
         }
     }
 
-    /// After the sample filter changes: the groups that analyses include
-    /// are those with at least two samples, and the two groups compared
-    /// stay as they were if they still have samples.
+    /// After the sample filter changes or samples are switched on or off:
+    /// the groups that analyses include are those with at least two
+    /// samples, and the two groups compared stay as they were while the
+    /// sample filter keeps samples of them, even with none switched on (the
+    /// analysis then says so), so that ticking a group again restores the
+    /// comparison.
     fn refresh_groups(&mut self) {
         let Some(groups) = self.grouping() else {
             return;
         };
-        let has_samples = |g: &str| groups.samples(g).is_some_and(|s| !s.is_empty());
+        let exists = |session: &Session, g: &str| {
+            groups.samples(g).is_some_and(|s| !s.is_empty()) || !session.group_members(g).is_empty()
+        };
         let names: Vec<String> = groups
             .names()
             .filter(|g| groups.samples(g).is_some_and(|s| s.len() >= 2))
             .map(str::to_string)
             .collect();
-        if !has_samples(&self.groups.group1) {
+        if !exists(self, &self.groups.group1) {
             self.groups.group1 = names.first().cloned().unwrap_or_default();
         }
         if self
             .groups
             .group2
             .as_deref()
-            .is_some_and(|g| !has_samples(g))
+            .is_some_and(|g| !exists(self, g))
             || self.groups.group2.as_ref() == Some(&self.groups.group1)
         {
             self.groups.group2 = names.iter().find(|g| **g != self.groups.group1).cloned();
         }
         self.multi.active_groups = self.groups_with_samples();
+    }
+
+    /// Why two groups cannot be compared when group 1 or group 2 is kept by
+    /// the sample filter but has no sample switched on: it was unticked.
+    fn unticked_group(&self) -> Option<String> {
+        let groups = self.grouping()?;
+        std::iter::once(&self.groups.group1)
+            .chain(self.groups.group2.as_ref())
+            .find(|g| {
+                !g.is_empty()
+                    && groups.samples(g).is_none_or(|s| s.is_empty())
+                    && !self.group_members(g).is_empty()
+            })
+            .map(|g| {
+                format!(
+                    "{g} has no samples switched on: tick it under Profile and groups, \
+                     or choose another group."
+                )
+            })
     }
 
     /// The groups of the group field with at least one sample switched on
@@ -1754,7 +1778,10 @@ impl Session {
                 }))
             }
             Mode::TwoGroups => {
-                if let Some(problem) = self.adjustment_problem(Mode::TwoGroups) {
+                if let Some(problem) = self
+                    .unticked_group()
+                    .or_else(|| self.adjustment_problem(Mode::TwoGroups))
+                {
                     self.groups.output = None;
                     self.set_error(Mode::TwoGroups, problem);
                     return None;
@@ -2576,6 +2603,63 @@ mod tests {
         let metadata = session.metadata.as_ref().unwrap();
         assert!(gut.iter().all(|s| metadata.is_switched_on(s)));
         assert_eq!(session.multi.active_groups, ["gut", "skin"]);
+    }
+
+    /// Unticking a group compared by the two-group analysis keeps it
+    /// chosen, and the analysis says why it cannot run; ticking it again
+    /// gives the same comparison. A group the sample filter leaves out
+    /// altogether is replaced.
+    #[test]
+    fn an_unticked_compared_group_stays_chosen() {
+        let mut session = loaded();
+        session.set_group_field("Group");
+        session.groups.group1 = "A".to_string();
+        session.groups.group2 = Some("B".to_string());
+        session.set_group_ticked("B", false);
+        assert_eq!(
+            (
+                session.groups.group1.as_str(),
+                session.groups.group2.as_deref()
+            ),
+            ("A", Some("B"))
+        );
+        session.run_to_completion(Mode::TwoGroups);
+        assert!(session.groups.output.is_none());
+        assert_eq!(
+            session.error(Mode::TwoGroups),
+            Some(
+                "B has no samples switched on: tick it under Profile and groups, or choose \
+                 another group."
+            )
+        );
+        session.set_group_ticked("A", false);
+        session.run_to_completion(Mode::TwoGroups);
+        assert!(session
+            .error(Mode::TwoGroups)
+            .unwrap()
+            .starts_with("A has no samples"));
+
+        session.set_group_ticked("A", true);
+        session.set_group_ticked("B", true);
+        session.run_to_completion(Mode::TwoGroups);
+        assert_eq!(session.error(Mode::TwoGroups), None);
+        let (profile, _) = session.groups.output.as_ref().unwrap();
+        assert_eq!(
+            (profile.group_name1.as_str(), profile.group_name2.as_str()),
+            ("A", "B")
+        );
+
+        // Left out by the sample filter: another group takes its place.
+        session
+            .set_sample_filter(Some(("Group", &["A".to_string(), "C".to_string()])))
+            .unwrap();
+        assert_eq!(
+            (
+                session.groups.group1.as_str(),
+                session.groups.group2.as_deref()
+            ),
+            ("A", Some("C"))
+        );
     }
 
     #[test]

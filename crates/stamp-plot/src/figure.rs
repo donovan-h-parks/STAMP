@@ -280,6 +280,15 @@ impl Figure {
         self.background.a != 0
     }
 
+    /// Whether any text of the figure has characters that only the bundled
+    /// fallback font has (see [`crate::text::FALLBACK_FAMILY`]).
+    pub fn needs_fallback_font(&self) -> bool {
+        self.shapes.iter().any(|shape| match shape {
+            Shape::Text { text, .. } => self.font.needs_fallback(text),
+            _ => false,
+        })
+    }
+
     /// Replace colours throughout the figure. `map` is given each colour
     /// and whether it is the fill of a shape (as opposed to a line, an
     /// outline or text), and returns the colour to use instead.

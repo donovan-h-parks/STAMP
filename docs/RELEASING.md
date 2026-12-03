@@ -77,8 +77,11 @@ artifacts of the run.
 ## Publishing the documentation
 
 `.github/workflows/pages.yml` publishes the documentation (`docs/site`, built
-by Sphinx) to GitHub Pages under `docs/`; the site's root, where the browser
-version used to be, sends visitors there. It runs
+by Sphinx) to GitHub Pages under `docs/`, at
+<https://donovan-h-parks.github.io/STAMP/docs/>, the address Help >
+Documentation opens (`DOCUMENTATION_URL` in `crates/stamp-gui/src/app.rs`);
+the site's root, where the browser version used to be, sends visitors there.
+It runs
 only when started by hand, and needs Pages enabled for the repository with
 "GitHub Actions" as the source (Settings > Pages). Run it after a release so
 that the published documentation matches the released version.

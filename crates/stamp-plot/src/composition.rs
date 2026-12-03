@@ -5,8 +5,8 @@ use stamp_core::stats::cluster::{cluster, Linkage};
 use stamp_core::Profile;
 
 use crate::axes::{
-    fonts, group_color, legend_style, scaled_ticks, tick_style, x_axis, y_axis, y_axis_width,
-    Frame, LabelRotation, AXES_COLOR, INCH,
+    fonts, group_color, legend_style, line_height, scaled_ticks, tick_style, x_axis, y_axis,
+    y_axis_width, Frame, LabelRotation, AXES_COLOR, INCH,
 };
 use crate::axis::Ticks;
 use crate::figure::{Color, Figure, HAlign, Stroke, VAlign};
@@ -772,6 +772,30 @@ const MIN_BAR: f64 = 0.5;
 /// unless another is chosen.
 pub(crate) const GROUP_LABEL_ANGLE: f64 = 30.0;
 
+/// The angle, in degrees, at which to slant names written beneath an axis
+/// when none is chosen: the smallest from [`GROUP_LABEL_ANGLE`] to 90 at
+/// which no two neighbouring names overlap. `names` holds each name's
+/// anchor along the axis (where it ends, see [`slanted`]) and its width,
+/// from left to right; `line` is the height of a line of their text. Two
+/// names `d` apart, written at an angle θ, are `d`·sin θ apart across
+/// their lines, and the right-hand one reaches back `d`·cos θ along its
+/// line before it is level with the left-hand one, so they are clear of
+/// each other when `d`·sin θ ≥ `line` or the right-hand name is no longer
+/// than `d`·cos θ. Names closer than a line stay overlapping even upright.
+pub(crate) fn group_label_angle(names: &[(f64, f64)], line: f64) -> f64 {
+    let clear = |angle: f64| {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        names.windows(2).all(|pair| {
+            let d = (pair[1].0 - pair[0].0).abs();
+            d * sin >= line || pair[1].1 <= d * cos
+        })
+    };
+    (GROUP_LABEL_ANGLE as u32..90)
+        .map(f64::from)
+        .find(|&angle| clear(angle))
+        .unwrap_or(90.0)
+}
+
 /// The height a name of `size` points takes, written at `angle` degrees.
 pub(crate) fn name_height(name: &str, angle: f64, size: f64) -> f64 {
     let (sin, cos) = angle.to_radians().sin_cos();
@@ -1151,25 +1175,28 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
         .label_angle
         .filter(|a| a.is_finite())
         .map(|a| a.clamp(0.0, 90.0));
-    let group_angle = angle.unwrap_or(GROUP_LABEL_ANGLE);
-    let mut left = padding + legend_left + y_axis_width(&y_ticks, true);
+    let start = padding + legend_left + y_axis_width(&y_ticks, true);
     let right = figure.width - padding - legend_right;
-    // A long first name, written at an angle, would reach past the left
-    // edge, or into the list of features there.
-    let first = if group_labels {
-        runs.first().map(|&(group, start, end)| {
-            (group_name(group), group_angle, (start + end) as f64 / 2.0)
-        })
-    } else if options.labels != Labels::None {
-        angle
-            .filter(|&a| a > 0.0)
-            .and_then(|a| Some((names.first()?.clone(), a, 0.5)))
-    } else {
-        None
-    };
-    if let Some((name, angle, position)) = first {
-        let cell = (right - left - spaces) / bars as f64;
-        let centre = left + at(cell, position, 0);
+    // The left of the plot, with the group names at `group_angle`: a long
+    // first name, written at an angle, would reach past the left edge, or
+    // into the list of features there.
+    let left_of = |group_angle: f64| {
+        let first = if group_labels {
+            runs.first().map(|&(group, start, end)| {
+                (group_name(group), group_angle, (start + end) as f64 / 2.0)
+            })
+        } else if options.labels != Labels::None {
+            angle
+                .filter(|&a| a > 0.0)
+                .and_then(|a| Some((names.first()?.clone(), a, 0.5)))
+        } else {
+            None
+        };
+        let Some((name, angle, position)) = first else {
+            return start;
+        };
+        let cell = (right - start - spaces) / bars as f64;
+        let centre = start + at(cell, position, 0);
         // A name written across is centred beneath its bar; one at an angle
         // ends there.
         let width = text::width(&name, sizes.tick);
@@ -1178,8 +1205,31 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
         } else {
             width * angle.to_radians().cos()
         };
-        left += (padding + legend_left - (centre - reach)).max(0.0);
-    }
+        start + (padding + legend_left - (centre - reach)).max(0.0)
+    };
+    // Group names are slanted steeply enough to keep clear of each other.
+    // The bars are narrowest with the names at the least angle, which
+    // reach furthest to the left, so an angle that keeps them clear there
+    // keeps them clear at the width they are drawn.
+    let group_angle = match angle {
+        Some(angle) => angle,
+        None if group_labels => {
+            let cell = (right - left_of(GROUP_LABEL_ANGLE) - spaces) / bars as f64;
+            let anchors: Vec<(f64, f64)> = runs
+                .iter()
+                .enumerate()
+                .map(|(run, &(group, start, end))| {
+                    (
+                        at(cell, (start + end) as f64 / 2.0, run),
+                        text::width(&group_name(group), sizes.tick),
+                    )
+                })
+                .collect();
+            group_label_angle(&anchors, line_height(sizes.tick))
+        }
+        None => GROUP_LABEL_ANGLE,
+    };
+    let left = left_of(group_angle);
     let cell = (right - left - spaces) / bars as f64;
     // The spaces between groups can leave no room for the bars.
     if cell < MIN_BAR {
@@ -2056,6 +2106,90 @@ mod tests {
             rotations(&with(Labels::Samples, Some(120.0)), &samples),
             [90.0; 4]
         );
+    }
+
+    #[test]
+    fn slanted_names_keep_clear_of_their_neighbours() {
+        let line = 10.0;
+        // Far apart: the least angle.
+        assert_eq!(
+            group_label_angle(&[(0.0, 50.0), (40.0, 50.0)], line),
+            GROUP_LABEL_ANGLE
+        );
+        // Closer: the smallest whole angle at which d sin θ reaches a line
+        // (asin(10 / 15) = 41.8 degrees).
+        assert_eq!(group_label_angle(&[(0.0, 50.0), (15.0, 50.0)], line), 42.0);
+        // The closest pair decides.
+        assert_eq!(
+            group_label_angle(&[(0.0, 50.0), (40.0, 50.0), (55.0, 50.0)], line),
+            42.0
+        );
+        // A right-hand name too short to reach back to its neighbour.
+        assert_eq!(
+            group_label_angle(&[(0.0, 50.0), (15.0, 10.0)], line),
+            GROUP_LABEL_ANGLE
+        );
+        // Closer than a line: upright, the best there is.
+        assert_eq!(group_label_angle(&[(0.0, 50.0), (8.0, 50.0)], line), 90.0);
+        // One name, or none.
+        assert_eq!(group_label_angle(&[(0.0, 50.0)], line), GROUP_LABEL_ANGLE);
+        assert_eq!(group_label_angle(&[], line), GROUP_LABEL_ANGLE);
+    }
+
+    #[test]
+    fn group_names_of_small_groups_side_by_side_are_slanted_apart() {
+        // A sample in each of sixteen groups with long names, in a narrow
+        // figure (as Infant and Unclassified at the end of Enterotypes).
+        let names: Vec<String> = (0..16).map(|g| format!("A long group name {g}")).collect();
+        let samples: Vec<String> = (0..16).map(|i| format!("s{i}")).collect();
+        let data = Data {
+            features: vec!["Firmicutes".into()],
+            samples,
+            values: vec![vec![50.0; 16]],
+            sample_groups: (0..16).collect(),
+            groups: names.clone(),
+            group_colors: Vec::new(),
+            sort_keys: Vec::new(),
+            unclassified: vec![50.0; 16],
+            totals: Vec::new(),
+        };
+        let options = Options {
+            width: 4.0,
+            ..Options::default()
+        };
+        let figure = plot(&data, &options);
+        let labels: Vec<(f64, f64)> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Text { x, text, style, .. } if names.contains(text) => {
+                    Some((*x, style.rotation))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(labels.len(), 16);
+        let angle = labels[0].1;
+        assert!(angle > GROUP_LABEL_ANGLE, "{angle}");
+        let line = line_height(fonts().tick);
+        for pair in labels.windows(2) {
+            assert_eq!(pair[1].1, angle);
+            let apart = pair[1].0 - pair[0].0;
+            assert!(
+                apart * angle.to_radians().sin() >= line - 1e-9,
+                "{apart} at {angle}"
+            );
+        }
+        // A chosen angle is kept.
+        let chosen = plot(
+            &data,
+            &Options {
+                label_angle: Some(30.0),
+                ..options
+            },
+        );
+        assert!(chosen.shapes.iter().any(|s| matches!(s,
+            Shape::Text { text, style, .. } if names.contains(text) && style.rotation == 30.0)));
     }
 
     #[test]

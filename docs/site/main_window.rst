@@ -30,7 +30,10 @@ click a tab to bring it to the front.
   group is ticked again or they are ticked there. A group is ticked while any
   of its samples is switched on. A group with a single sample is ticked, but
   the multiple-group tests cannot use it: they leave it out and say so in
-  the Statistics panel. Click a group's colour to change it; the colour is
+  the Statistics panel. Unticking *Group 1* or *Group 2* of the two-group
+  analysis keeps it chosen: the analysis says the group has no samples
+  switched on, and ticking it again brings the comparison back. Click a
+  group's colour to change it; the colour is
   used in every plot. The groups are listed alphabetically; to put them in
   another order (*low*, *medium*, *high*, say), drag a group by the handle
   of six dots at the left of its row and let it go where the line shows.
@@ -63,7 +66,12 @@ Beneath the plot are:
   heading the plots are in alphabetical order (see :doc:`plots`);
 * **Zoom**, which enlarges the plot on screen without changing its size when
   saved. The percentage beside the slider is the zoom; click it to type
-  one (50% to 400%). STAMP starts at 100%, and **Reset** returns to it;
+  one (50% to 400%). Tick **Fit** to shrink the plot on screen until the
+  whole of it shows in the plot area (never beyond 100%); the zoom then
+  follows as the window, the panels or the plot change size, and the slider
+  shows it greyed. Fit, like the zoom, changes neither the plot's size nor
+  the saved images, and STAMP remembers it. STAMP starts at 100%, and
+  **Reset** returns to it and unticks Fit;
 * **Highlight**, which draws chosen features in red, in the plots that can
   (the extended error bar, two-sample bar, profile bar, scatter, volcano,
   ANCOM and prevalence-abundance plots): choose a level and a name, and
@@ -234,6 +242,9 @@ Tables
     their name, at any level of the hierarchy.
   * Click a column heading to sort by it (a sample's column sorts by
     value), and a row to select its feature, as in the feature table.
+  * The feature names (and the higher levels, when shown) stay in place
+    while the samples' columns scroll sideways under them, so a row can be
+    read across many samples; the two halves scroll down together.
   * **Copy** puts the rows shown on the clipboard as tab-separated text,
     with every level of the hierarchy and the values in full, ready to
     paste into a spreadsheet.
@@ -281,7 +292,8 @@ when you open an assistant.
 * **Move a panel** by dragging its tab. While you drag, STAMP shows where
   the panel would go: drop it at the left, right, top or bottom edge of the
   plot or of another panel to put it beside that one, or on another panel's
-  tabs to share its place as a tab.
+  tabs to share its place as a tab. At an edge, the band STAMP shows is the
+  room the panel takes: a third of the row or column it joins.
 * **Resize** panels by dragging the gap between them.
 * **Close a panel** with the × on its tab; the View menu brings it back in the
   same place. The room of a closed panel
@@ -346,7 +358,10 @@ Saving plots
 * **SVG** or **PDF**, drawings whose text and shapes stay editable in
   programs such as Inkscape or Adobe Illustrator. The text of a PDF is real
   text in the plot's font, which is embedded, so it can be searched and
-  copied.
+  copied (as are the characters drawn in the fallback font, below).
+
+The file name offered is made from the profile file and the plot, for
+example ``Enterotypes.profile_extended_error_bar_plot.png``.
 
 **Edit > Copy image** puts the current plot on the clipboard as a picture,
 to paste into a document, a presentation or a chat.
@@ -385,7 +400,9 @@ so that several plots can be compared side by side. It is a window of
 the system, which can be moved anywhere, outside STAMP's window or onto
 another screen. Its **Save as PNG**, **Save as SVG** and **Save as PDF**
 buttons save that plot as **File > Save plot as** saves the plot of the main
-window (PNG asks for the resolution first).
+window (PNG asks for the resolution first), offering a name made from the
+profile file and that plot. A new plot window opens over the top left of
+STAMP's window, each a little lower and to the right of the one before.
 
 Preferences
 -----------
@@ -410,7 +427,10 @@ Preferences
 * the colours of the two samples, of "All other samples", of axes and of
   "Unclassified" in the composition bar plot;
 * the **plot font** (Arial, Times New Roman, Courier New or DejaVu Sans) and
-  the font sizes of axis labels, tick labels and legends.
+  the font sizes of axis labels, tick labels and legends. Characters the
+  plot font lacks, such as Chinese, Japanese and Korean in feature or sample
+  names, are drawn in Droid Sans Fallback, a font that comes with STAMP;
+  the tables and the rest of the window use it for them too.
 
 **Restore defaults** returns these settings to STAMP's. **Restore window
 position defaults** puts the panels and floating windows back where STAMP

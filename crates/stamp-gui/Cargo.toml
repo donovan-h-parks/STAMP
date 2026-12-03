@@ -33,6 +33,13 @@ serde_json = { workspace = true }
 # Windows).
 alacritty_terminal = "0.26"
 
+# File dialogs are given the active window as their parent on Windows, so
+# that they open over the window that asked for them (both crates are
+# already used by winit and rfd).
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse"] }
+
 # Compresses the larger built-in example dataset when the program is built,
 # and embeds the application icon and version details in the Windows
 # executable (also when it is cross-compiled from Linux or macOS, with

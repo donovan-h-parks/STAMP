@@ -1246,6 +1246,21 @@ pub fn run_post_hoc(
     test.run(&groups, coverage, &names)
 }
 
+/// Format a number for display with `decimals` decimals, without the sign
+/// of a value that rounds to zero ("0.000", not "-0.000"), and "nan" for an
+/// undefined value. For tables and summaries on screen; saved tables keep
+/// full precision.
+pub fn format_fixed(value: f64, decimals: usize) -> String {
+    if value.is_nan() {
+        return "nan".to_string();
+    }
+    let text = format!("{value:.decimals$}");
+    match text.strip_prefix('-') {
+        Some(rest) if rest.chars().all(|c| c == '0' || c == '.') => rest.to_string(),
+        _ => text,
+    }
+}
+
 /// Format a p-value for display: three decimals, or scientific notation
 /// below 0.01, with values under `10^min_exponent` shown as a bound.
 pub fn format_p_value(p: f64, min_exponent: i32) -> String {
@@ -1758,6 +1773,18 @@ mod tests {
         assert_eq!(format_p_value(0.0, -15), "< 1e-15");
     }
 
+    #[test]
+    fn fixed_formatting_has_no_negative_zero() {
+        assert_eq!(format_fixed(-0.0001, 3), "0.000");
+        assert_eq!(format_fixed(-0.0, 3), "0.000");
+        assert_eq!(format_fixed(-0.4, 0), "0");
+        assert_eq!(format_fixed(-0.0006, 3), "-0.001");
+        assert_eq!(format_fixed(0.12345, 3), "0.123");
+        assert_eq!(format_fixed(-12.5, 1), "-12.5");
+        assert_eq!(format_fixed(f64::NAN, 3), "nan");
+        assert_eq!(format_fixed(f64::NEG_INFINITY, 3), "-inf");
+    }
+
     /// Advancing a run a feature at a time gives exactly what running it in
     /// one go does, random numbers included.
     #[test]
@@ -2111,7 +2138,13 @@ mod tests {
                 .iter()
                 .find(|r| r.feature == row.feature)
                 .unwrap();
-            assert_eq!(row.effect_size, before.effect_size);
+            // Undefined (NaN) for a feature that does not vary, in both.
+            assert_eq!(
+                row.effect_size.to_bits(),
+                before.effect_size.to_bits(),
+                "{}",
+                row.feature
+            );
             assert_eq!(row.group_means, before.group_means);
             let index = multi
                 .profile

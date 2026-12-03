@@ -11,7 +11,9 @@ use eframe::egui::{self, Color32, RichText};
 use stamp_core::import::profiler::ProfilerFormat;
 use stamp_core::stats::adjusted::{AdjustedMethod, Covariates};
 use stamp_core::stats::ci::SampleCi;
-use stamp_core::stats::community_analysis::{CommunityResults, CommunitySettings, DiversityTest};
+use stamp_core::stats::community_analysis::{
+    permutations_range_text, CommunityResults, CommunitySettings, DiversityTest, PERMUTATIONS,
+};
 use stamp_core::stats::correction::Correction;
 use stamp_core::stats::correlation::CorrelationMethod;
 use stamp_core::stats::diversity::{Distance, Normalisation};
@@ -20,7 +22,7 @@ use stamp_core::stats::multi_group::MultiGroupTest;
 use stamp_core::stats::post_hoc::PostHocTest;
 use stamp_core::stats::results::Transform;
 use stamp_core::stats::results::{
-    format_p_value, FilterOperator, GroupCountFilter, SampleCountFilter,
+    format_fixed, format_p_value, FilterOperator, GroupCountFilter, SampleCountFilter,
 };
 use stamp_core::stats::table::{
     community_table, correlation_table, group_table, multi_group_table, sample_table, Table,
@@ -481,6 +483,8 @@ pub fn analysis_buttons_width(ctx: &egui::Context) -> f32 {
     text + buttons * 2.0 * style.spacing.button_padding.x
         + (buttons - 1.0) * style.spacing.item_spacing.x
         + 2.0 * f32::from(FRAME_MARGIN.0)
+        // The frame's scroll bar, which takes room of its own.
+        + style.spacing.scroll.allocated_width()
         // Rounding of the text widths and of the frame's place.
         + 4.0
 }
@@ -551,15 +555,18 @@ type Cached<K, V> = std::cell::RefCell<Option<(K, V)>>;
 
 /// A table cell as it is sorted: numbers by value (a p-value shown as a
 /// bound, such as `< 1e-15`, by its bound), ahead of text, which is
-/// compared without regard to case.
+/// compared without regard to case. An undefined value ("nan") comes last
+/// in either direction.
 enum CellKey {
     Number(f64),
     Text(String),
+    Undefined,
 }
 
 impl CellKey {
     fn of(cell: &str) -> CellKey {
         match cell.trim().trim_start_matches('<').trim().parse::<f64>() {
+            Ok(number) if number.is_nan() => CellKey::Undefined,
             Ok(number) => CellKey::Number(number),
             Err(_) => CellKey::Text(cell.to_lowercase()),
         }
@@ -572,6 +579,9 @@ impl CellKey {
             (CellKey::Number(_), CellKey::Text(_)) => Ordering::Less,
             (CellKey::Text(_), CellKey::Number(_)) => Ordering::Greater,
             (CellKey::Text(a), CellKey::Text(b)) => a.cmp(b),
+            (CellKey::Undefined, CellKey::Undefined) => Ordering::Equal,
+            (CellKey::Undefined, _) => Ordering::Greater,
+            (_, CellKey::Undefined) => Ordering::Less,
         }
     }
 }
@@ -614,7 +624,8 @@ impl SortState {
                 .collect();
             order.sort_by(|&a, &b| {
                 let ordering = keys[a].cmp(&keys[b]);
-                if self.descending {
+                let undefined = |k: &CellKey| matches!(k, CellKey::Undefined);
+                if self.descending && !undefined(&keys[a]) && !undefined(&keys[b]) {
                     ordering.reverse()
                 } else {
                     ordering
@@ -1115,6 +1126,13 @@ struct PlotWindow {
     id: u64,
     title: String,
     figure: Figure,
+    /// The name its saved images are given to begin with, without the
+    /// extension ([`StampApp::plot_file_name`] when it was opened).
+    file_stem: String,
+    /// Where the window is put when it opens, beside the main window;
+    /// found in the first frame it is shown and kept, so that the window
+    /// stays where the user moves it.
+    position: Option<egui::Pos2>,
     /// The resolution being chosen for a PNG image of this plot, while
     /// that dialog is open.
     png_dpi: Option<f64>,
@@ -1152,6 +1170,10 @@ pub struct Saved {
     /// Whether PNG images are saved on a transparent background.
     pub png_transparent: bool,
     pub zoom: f32,
+    /// Whether the plot is shrunk to fit the plot area ("Fit" beside the
+    /// zoom) instead of shown at `zoom`; off in what was saved before
+    /// there was the choice.
+    pub zoom_fit: bool,
     pub seed: u64,
     pub replicates: usize,
     pub pseudocount: f64,
@@ -1192,7 +1214,10 @@ pub struct Saved {
 ///    prevalence and diversity plots had "point sizes" in other units).
 /// 5: grid lines drawn by default on every plot that has them.
 /// 6: the heatmap of samples shows the 25 most abundant features (was all).
-pub const DEFAULTS_VERSION: u32 = 6;
+/// 7: larger, stronger markers: the prevalence-abundance plot's of area 20
+///    (was 12) at opacity 0.7 (was 0.45), and the points of samples on the
+///    box-style plots of area 14 (was 6).
+pub const DEFAULTS_VERSION: u32 = 7;
 
 /// Identifies the default colour scheme. A remembered scheme that was the
 /// default of an earlier version, saved under a smaller number, is replaced
@@ -1258,6 +1283,7 @@ impl Default for Saved {
             show_plot_config: true,
             png_transparent: false,
             zoom: DEFAULT_ZOOM,
+            zoom_fit: false,
             seed: session.seed,
             replicates: session.stats.replicates,
             pseudocount: session.stats.pseudocount,
@@ -1340,6 +1366,13 @@ pub struct StampApp {
     plot_kinds: [PlotKind; 4],
     plot_settings: PlotSettings,
     zoom: f32,
+    /// Whether the plot is shrunk to fit the plot area instead of shown at
+    /// `zoom` (see [`StampApp::shown_zoom`]).
+    zoom_fit: bool,
+    /// Frames of the main window drawn since STAMP started, counted up to
+    /// [`FOCUS_FRAME`], when the window is brought to the front if it is
+    /// not.
+    startup_frames: u32,
     filters: [FilterUi; 4],
     selections: [SelectionUi; 4],
     /// The "Select features" window, while it is open, and the analysis it
@@ -1429,6 +1462,17 @@ pub struct StampApp {
     profile_table_sort: SortState,
     profile_table_search: String,
     profile_table: Option<(u64, Result<Arc<ProfileTable>, String>)>,
+    /// How far down the Profile table is scrolled: its two halves, the
+    /// names and the values, are kept at the same place.
+    profile_table_offset: f32,
+    /// The height of the values half of the Profile table, less its
+    /// sideways scroll bar, which the names half is given too so that the
+    /// rows of both stay level to the end.
+    profile_table_height: Option<f32>,
+    /// The width of the names half of the Profile table, as drawn last;
+    /// the half is kept to it, so that it does not take the scrolling of
+    /// the values beside it.
+    profile_table_names_width: Option<f32>,
     show_plot_config: bool,
     show_correction_info: bool,
     /// Show only the features that pass the filters in the results table.
@@ -1474,7 +1518,9 @@ pub struct StampApp {
     /// Where the plot was drawn in the last frame, and the area it was
     /// centred in.
     pub plot_placement: Option<(egui::Rect, egui::Rect)>,
-    /// The room for the plot in the last frame, for "Fit to window".
+    /// The room for the plot in the last frame, for "Fit to window" and
+    /// the zoom of "Fit": the whole plot area, scroll bars or not (the
+    /// margins Fit to window leaves are wider than a scroll bar).
     plot_room: egui::Vec2,
     /// The assistant: its requests, log and (on the desktop) server.
     pub(crate) assistant: assistant::State,
@@ -1575,8 +1621,9 @@ struct History {
     now: f64,
 }
 
-/// The user guide, opened by Help > Documentation.
-pub const DOCUMENTATION_URL: &str = "https://donovan-h-parks.github.io/STAMP";
+/// The user guide, opened by Help > Documentation: published under `docs/`
+/// of the repository's GitHub Pages site (see `docs/RELEASING.md`).
+pub const DOCUMENTATION_URL: &str = "https://donovan-h-parks.github.io/STAMP/docs/";
 
 /// The STAMP users' group, opened by Help > Forum.
 pub const FORUM_URL: &str = "https://groups.google.com/g/stamp_help";
@@ -1623,6 +1670,23 @@ pub fn diversity_choices(
     }
     tests
 }
+
+/// What the Results and Feature tables say while the analysis runs.
+pub const RUNNING_ANALYSIS: &str = "Running the analysis...";
+
+/// What the Results table says when the analysis has results but no
+/// feature passes the filters.
+pub const NO_FEATURES_PASS: &str = "No features pass the filters.";
+
+/// What the ANCOM table says when ANCOM has settled without an outcome
+/// and the analysis gave no reason.
+pub const ANCOM_NEEDS_RESULTS: &str = "ANCOM needs the results of the group comparison.";
+
+/// The hover text of the diversity test of a multiple-group analysis that
+/// compares two groups: the tests are then the two-group tests.
+pub const TWO_GROUP_DIVERSITY_HELP: &str = "Only two groups take part, so the tests are \
+    those of two groups: with two groups, ANOVA is the t-test (equal variance), Welch's ANOVA \
+    is Welch's t-test, and Kruskal-Wallis is the Mann-Whitney U test.";
 
 /// The tables of features, which go to the row of the selected feature
 /// together: places in `StampApp::scroll_to_selected`.
@@ -1810,6 +1874,8 @@ impl StampApp {
             ],
             plot_settings: PlotSettings::default(),
             zoom: DEFAULT_ZOOM,
+            zoom_fit: false,
+            startup_frames: 0,
             filters: starting_filters(),
             selections: Default::default(),
             select_dialog: None,
@@ -1859,6 +1925,9 @@ impl StampApp {
             profile_table_levels: false,
             profile_table_sort: SortState::default(),
             profile_table_search: String::new(),
+            profile_table_offset: 0.0,
+            profile_table_height: None,
+            profile_table_names_width: None,
             profile_table: None,
             show_plot_config: true,
             show_correction_info: false,
@@ -2709,6 +2778,7 @@ impl StampApp {
             show_plot_config: self.show_plot_config,
             png_transparent: self.png_transparent,
             zoom: self.zoom,
+            zoom_fit: self.zoom_fit,
             seed: self.session.seed,
             replicates: self.session.stats.replicates,
             pseudocount: self.session.stats.pseudocount,
@@ -2765,6 +2835,7 @@ impl StampApp {
         self.show_plot_config = saved.show_plot_config;
         self.png_transparent = saved.png_transparent;
         self.set_zoom(saved.zoom);
+        self.zoom_fit = saved.zoom_fit;
         self.session.seed = saved.seed;
         self.session.stats.replicates = saved.replicates.clamp(10, 1_000_000);
         self.session.stats.pseudocount = saved.pseudocount.clamp(0.0, 10.0);
@@ -2773,7 +2844,7 @@ impl StampApp {
             permutations: saved
                 .community
                 .permutations
-                .clamp(MIN_PERMUTATIONS, MAX_PERMUTATIONS),
+                .clamp(*PERMUTATIONS.start(), *PERMUTATIONS.end()),
             ..saved.community
         };
         self.session.ancom = crate::session::AncomSettings {
@@ -2821,6 +2892,8 @@ impl StampApp {
             id,
             title: format!("{} ({id})", self.plot_name()),
             figure: self.figure.clone(),
+            file_stem: self.plot_file_stem(),
+            position: None,
             png_dpi: None,
             title_bar_themed: false,
         });
@@ -3810,6 +3883,11 @@ impl StampApp {
         order.iter().map(|&index| rows[index]).collect()
     }
 
+    /// The text in the Feature table's Find features box.
+    pub fn feature_search(&self) -> &str {
+        &self.feature_search
+    }
+
     /// Show only the features whose name contains this text, whatever its
     /// case, in the Feature table, as typing in its search box does. Empty
     /// text shows every feature.
@@ -3913,11 +3991,43 @@ impl StampApp {
     }
 
     pub fn set_zoom(&mut self, zoom: f32) {
+        self.zoom_fit = false;
         self.zoom = zoom.clamp(0.5, 4.0);
+    }
+
+    /// The room for the plot in the last frame, in points: the whole plot
+    /// area, as "Fit to window" fills it.
+    pub fn plot_room(&self) -> egui::Vec2 {
+        self.plot_room
+    }
+
+    /// Whether the plot is shrunk to fit the plot area ("Fit" beside the
+    /// zoom).
+    pub fn zoom_fit(&self) -> bool {
+        self.zoom_fit
+    }
+
+    /// Shrink the plot to fit the plot area, or show it at the zoom chosen,
+    /// as "Fit" beside the zoom does.
+    pub fn set_zoom_fit(&mut self, fit: bool) {
+        self.zoom_fit = fit;
+    }
+
+    /// The zoom the plot is drawn at: with "Fit", the largest up to 100% at
+    /// which all of it is seen in the plot area (found again in every frame,
+    /// as the area or the plot changes); otherwise the zoom chosen. Neither
+    /// changes the plot's size or the images saved of it.
+    pub fn shown_zoom(&self) -> f32 {
+        if self.zoom_fit {
+            fit_zoom(self.plot_room, &self.figure)
+        } else {
+            self.zoom
+        }
     }
 
     /// Return the plot to the zoom it starts with.
     pub fn reset_zoom(&mut self) {
+        self.zoom_fit = false;
         self.zoom = DEFAULT_ZOOM;
     }
 
@@ -3958,6 +4068,10 @@ impl StampApp {
                 self.metadata_sort = SortState::default();
                 self.profile_table_sort = SortState::default();
                 self.profile_table_search.clear();
+                // Feature names belong to the old dataset (a session
+                // restores its own after this).
+                self.feature_search.clear();
+                self.plot_settings.forget_dataset();
                 self.mode = Mode::TwoSamples;
                 self.apply_filters();
                 self.bring_profile_panel_forward();
@@ -4109,9 +4223,36 @@ impl StampApp {
             Request::SavePng {
                 figure: Box::new(self.png_figure(&self.figure)),
                 dpi,
+                name: self.plot_file_name("png"),
             },
             ctx,
         );
+    }
+
+    /// The name a saved plot is given to begin with, with `extension`:
+    /// that of the profile, without its extension, and the plot's, as
+    /// "Enterotypes.profile_extended_error_bar_plot.png" (was "plot.png"
+    /// whatever the data and plot).
+    pub fn plot_file_name(&self, extension: &str) -> String {
+        format!("{}.{extension}", self.plot_file_stem())
+    }
+
+    fn plot_file_stem(&self) -> String {
+        plot_file_stem(&self.session.profile_name, &self.plot_name())
+    }
+
+    /// Keep the requests for files (dialogs to open and save them)
+    /// instead of showing the system's dialogs, for tests; see
+    /// [`StampApp::file_requests`].
+    pub fn record_file_requests(&mut self) {
+        self.platform = platform::Platform::recording();
+    }
+
+    /// The requests for files still waiting for their turn, and those that
+    /// have had it (kept, after [`StampApp::record_file_requests`]), each
+    /// as [`platform::Request::describe`] puts it.
+    pub fn file_requests(&self) -> (Vec<String>, Vec<String>) {
+        (self.platform.waiting(), self.platform.recorded())
     }
 
     /// `figure` as it is saved as a PNG image: on a white page, or on none
@@ -4317,7 +4458,9 @@ impl StampApp {
     /// The room for the plot and the size of the plot shown, for "Fit to
     /// window"; None until a plot (not a message) has been drawn.
     fn plot_fit(&self) -> Option<plot_config::Fit> {
-        let zoom = f64::from(self.zoom);
+        // Under "Fit" the plot is never enlarged: Fit to window sizes it to
+        // fill the area at 100%.
+        let zoom = f64::from(if self.zoom_fit { 1.0 } else { self.zoom });
         let room = self.plot_room;
         let figure = &self.figure;
         let drawn = room.x > 0.0 && room.y > 0.0 && self.plot_job.is_none();
@@ -4437,7 +4580,7 @@ impl StampApp {
         let feature_row =
             |feature: &str, effect: f64, p: f64, corrected: f64, note: &str| FeatureRow {
                 feature: feature.to_string(),
-                effect_size: format!("{effect:.3}"),
+                effect_size: format_fixed(effect, 3),
                 p_value: format_p_value(p, min_exponent),
                 p_value_corrected: format_p_value(corrected, min_exponent),
                 note: note.to_string(),
@@ -4658,6 +4801,9 @@ impl StampApp {
 
     /// Draw the whole interface for one frame.
     pub fn draw(&mut self, ui: &mut egui::Ui) {
+        // File dialogs asked for in an earlier frame, now that a frame
+        // without the menu that asked for them has been drawn.
+        self.platform.run_waiting(ui.ctx());
         self.handle_file_events(&ui.ctx().clone());
         self.track_changes(&ui.ctx().clone());
         self.handle_shortcuts(ui.ctx());
@@ -4823,13 +4969,20 @@ impl StampApp {
             layout::set_frame_width(&mut tree, Frame::Statistics, width, ui.available_width());
         }
         let plot_tabs = layout::plot_tabs(&tree);
+        // The frame being dragged by its tab, if one is: dropped at an edge,
+        // it is given the room its preview showed.
+        let dragged = tree.dragged_id(ui.ctx());
+        if let Some(dragged) = dragged {
+            layout::unsmooth_drop_preview(ui.ctx(), dragged);
+        }
         let mut draw = |frame: Frame, ui: &mut egui::Ui| self.frame_ui(frame, ui);
-        let mut behavior = layout::Behavior {
-            draw: &mut draw,
-            closed: Vec::new(),
-            plot_tabs,
-        };
+        let mut behavior = layout::Behavior::new(&mut draw, plot_tabs);
         tree.ui(&mut behavior, ui);
+        if let (Some(dragged), true) = (dragged, behavior.dropped) {
+            if behavior.edge_preview.get() {
+                layout::give_dropped_share(&mut tree, dragged);
+            }
+        }
         let closed = std::mem::take(&mut behavior.closed);
         self.layout = tree;
         for frame in closed {
@@ -4843,16 +4996,18 @@ impl StampApp {
             .inner_margin(egui::Margin::symmetric(FRAME_MARGIN.0, FRAME_MARGIN.1));
         match frame {
             Frame::Plot => self.plot_panel(ui),
+            // Scrolled sideways too: in a narrow frame the controls were cut
+            // off at its edge (W-7).
             Frame::Profile => {
                 padded.show(ui, |ui| {
-                    egui::ScrollArea::vertical()
+                    egui::ScrollArea::both()
                         .auto_shrink([false, false])
                         .show(ui, |ui| self.profile_panel(ui));
                 });
             }
             Frame::Statistics => {
                 padded.show(ui, |ui| {
-                    egui::ScrollArea::vertical()
+                    egui::ScrollArea::both()
                         .auto_shrink([false, false])
                         .show(ui, |ui| self.statistics_panel(ui));
                 });
@@ -4965,15 +5120,16 @@ impl StampApp {
                             // The resolution is asked for first.
                             self.png_dpi = Some(platform::DEFAULT_DPI);
                         }
-                        for (icon, label, name) in [
-                            (icons::FILE_SVG, "SVG image", "plot.svg"),
-                            (icons::FILE_PDF, "PDF document", "plot.pdf"),
+                        for (icon, label, extension) in [
+                            (icons::FILE_SVG, "SVG image", "svg"),
+                            (icons::FILE_PDF, "PDF document", "pdf"),
                         ] {
                             if !ui.add(item(icon, label, None)).clicked() {
                                 continue;
                             }
+                            let name = self.plot_file_name(extension);
                             if let Err(message) =
-                                save_vector_plot(&self.platform, &self.figure, name, &ctx)
+                                save_vector_plot(&self.platform, &self.figure, &name, &ctx)
                             {
                                 self.notice = Some(message);
                             }
@@ -5717,6 +5873,27 @@ impl StampApp {
             .then(|| stamp_core::stats::table::ancom_table(profile, result, groups))
     }
 
+    /// What the ANCOM table says while it has no table: running only while
+    /// ANCOM runs; otherwise why it has no outcome.
+    pub fn ancom_status(&self) -> String {
+        let mode = self.mode;
+        if self.session.ancom_progress(mode).is_some() {
+            return plots::COMPUTING_ANCOM.to_string();
+        }
+        if let Some(Err(message)) = self.session.ancom_outcome(mode) {
+            return message.clone();
+        }
+        if let Some(message) = self.empty_table_message() {
+            return message;
+        }
+        if self.session.ancom_settled(mode) {
+            ANCOM_NEEDS_RESULTS.to_string()
+        } else {
+            // About to start, with the results of the analysis.
+            plots::COMPUTING_ANCOM.to_string()
+        }
+    }
+
     /// The ANCOM table: every feature, most different first.
     fn ancom_table_panel(&mut self, ui: &mut egui::Ui) {
         use egui_extras::{Column, TableBuilder};
@@ -5729,10 +5906,7 @@ impl StampApp {
         let Some(table) = self.ancom_table() else {
             // The settings are offered while it runs, and after it was
             // cancelled, when "Run again" is beside them.
-            let status = match self.session.ancom_outcome(mode) {
-                Some(Err(message)) => message.clone(),
-                _ => "Running ANCOM...".to_string(),
-            };
+            let status = self.ancom_status();
             ui.horizontal_wrapped(|ui| {
                 ui.strong("ANCOM");
                 ui.separator();
@@ -6034,12 +6208,16 @@ impl StampApp {
         let paired = self.session.pair_field(mode).is_some();
         let adjusting = !self.session.adjust_for(mode).is_empty();
         let stratified = self.session.stratifies(mode);
+        // The number of groups taking part, so that the diversity tests
+        // are named as the test that runs: with two groups, ANOVA is the
+        // t-test.
         let groups = match mode {
             Mode::TwoGroups => 2,
             _ => self
                 .session
                 .community_results(mode)
-                .map_or(3, |r| r.groups.len().max(3)),
+                .map_or(self.session.multi.active_groups.len(), |r| r.groups.len())
+                .max(2),
         };
         egui::Grid::new("community-settings")
             .num_columns(2)
@@ -6058,12 +6236,12 @@ impl StampApp {
                     )
                 });
                 row(ui, "Permutations:", |ui| {
-                    ui.add(
-                        egui::DragValue::new(&mut settings.permutations)
-                            .range(MIN_PERMUTATIONS..=MAX_PERMUTATIONS),
-                    )
-                    .on_hover_text("Permutations of each permutation test")
-                    .changed()
+                    ui.add(egui::DragValue::new(&mut settings.permutations).range(PERMUTATIONS))
+                        .on_hover_text(format!(
+                            "Permutations of each permutation test: {}",
+                            permutations_range_text()
+                        ))
+                        .changed()
                 });
                 if mode == Mode::Correlation {
                     // One choice of correlation, for the features and the
@@ -6096,7 +6274,12 @@ impl StampApp {
                             .iter()
                             .find(|(_, listed)| listed == set)
                             .map_or(DiversityTest::Rank, |(test, _)| *test);
-                        let changed = choose(ui, "community-diversity", &mut shown, &tests);
+                        let combo =
+                            ui.scope(|ui| choose(ui, "community-diversity", &mut shown, &tests));
+                        if mode == Mode::MultipleGroups && groups == 2 && !paired && !adjusting {
+                            combo.response.on_hover_text(TWO_GROUP_DIVERSITY_HELP);
+                        }
+                        let changed = combo.inner;
                         if changed {
                             settings.diversity_test = shown;
                         }
@@ -6321,8 +6504,19 @@ impl StampApp {
                 if names.is_empty() {
                     return false;
                 }
+                // A chosen group unticked in the group list (every sample
+                // switched off) stays chosen while the sample filter keeps
+                // samples of it: the analysis says it has none switched on,
+                // and ticking it brings it back.
+                let kept = |name: &String| {
+                    names.contains(name)
+                        || (groups.samples(name).is_none_or(|s| s.is_empty())
+                            && !self.session.group_members(name).is_empty())
+                };
+                let keep1 = kept(&self.session.groups.group1);
+                let keep2 = self.session.groups.group2.as_ref().is_none_or(kept);
                 let state = &mut self.session.groups;
-                if !names.contains(&state.group1) {
+                if !keep1 {
                     let other = state.group2.clone();
                     state.group1 = names
                         .iter()
@@ -6331,11 +6525,7 @@ impl StampApp {
                         .clone();
                     changed = true;
                 }
-                if state
-                    .group2
-                    .as_ref()
-                    .is_some_and(|second| !names.contains(second) || *second == state.group1)
-                {
+                if !keep2 || state.group2.as_ref() == Some(&state.group1) {
                     // "All other samples" if no other group is left.
                     state.group2 = names.iter().find(|n| **n != state.group1).cloned();
                     changed = true;
@@ -6944,10 +7134,19 @@ impl StampApp {
                 (Some(_), Some(stale)) => stale,
                 _ => &self.figure,
             };
-            let zoom = self.zoom;
+            let zoom = if self.zoom_fit {
+                fit_zoom(space, figure)
+            } else {
+                self.zoom
+            };
+            // Centred in what the scroll bars leave, which take room of their
+            // own while they are shown.
             let response = egui::ScrollArea::both()
                 .auto_shrink([false, false])
-                .show(ui, |ui| figure_painter::show(ui, figure, zoom, space))
+                .show(ui, |ui| {
+                    let viewport = ui.available_size();
+                    figure_painter::show(ui, figure, zoom, viewport)
+                })
                 .inner;
             self.hovered = response.hovered;
             self.plot_placement = response.placement;
@@ -7000,14 +7199,36 @@ impl StampApp {
             divide(ui, 240.0);
             ui.label("Zoom:");
             // The zoom as a percentage beside the slider; clicking it lets
-            // a value be typed.
-            ui.add(
-                egui::Slider::new(&mut self.zoom, 0.5..=4.0)
-                    .custom_formatter(|zoom, _| format!("{:.0}%", zoom * 100.0))
-                    .custom_parser(parse_zoom),
-            )
-            .on_hover_text("Zoom of the plot; click the percentage to type one");
-            let reset = ui.add_enabled(self.zoom != DEFAULT_ZOOM, egui::Button::new("Reset"));
+            // a value be typed. Under Fit the slider shows the zoom Fit
+            // chose, and is switched off.
+            let percent = |zoom: f64, _| format!("{:.0}%", zoom * 100.0);
+            if self.zoom_fit {
+                let mut shown = self.shown_zoom();
+                ui.add_enabled(
+                    false,
+                    egui::Slider::new(&mut shown, 0.5..=4.0)
+                        .clamping(egui::SliderClamping::Never)
+                        .custom_formatter(percent),
+                )
+                .on_disabled_hover_text(
+                    "The zoom at which the plot fits; untick Fit to choose one",
+                );
+            } else {
+                ui.add(
+                    egui::Slider::new(&mut self.zoom, 0.5..=4.0)
+                        .custom_formatter(percent)
+                        .custom_parser(parse_zoom),
+                )
+                .on_hover_text("Zoom of the plot; click the percentage to type one");
+            }
+            ui.checkbox(&mut self.zoom_fit, "Fit").on_hover_text(
+                "Shrink the plot to fit the plot area (never above 100%), whatever its size; \
+                 its size and the images saved of it do not change",
+            );
+            let reset = ui.add_enabled(
+                self.zoom != DEFAULT_ZOOM || self.zoom_fit,
+                egui::Button::new("Reset"),
+            );
             if reset.on_hover_text("Return to the default zoom").clicked() {
                 self.reset_zoom();
             }
@@ -7236,6 +7457,7 @@ impl StampApp {
             ui.separator();
             ui.add(
                 egui::TextEdit::singleline(&mut self.profile_table_search)
+                    .id_salt("profile-table-search")
                     .hint_text("Find features")
                     .desired_width(140.0),
             )
@@ -7274,49 +7496,151 @@ impl StampApp {
         let mut sort = self.profile_table_sort;
         let selected = self.session.selected_feature.clone();
         let mut select = None;
-        egui::ScrollArea::horizontal().show(ui, |ui| {
-            TableBuilder::new(ui)
-                .id_salt(("profile-table", levels, self.table_epoch))
-                .striped(true)
-                .sense(egui::Sense::click())
-                .columns(
-                    Column::auto().at_least(110.0).clip(true).resizable(true),
-                    names,
-                )
-                .columns(
-                    Column::auto().at_least(70.0).clip(true).resizable(true),
-                    table.samples.len(),
-                )
-                .header(20.0, |mut header| {
-                    for (column, heading) in headings.iter().enumerate() {
-                        header.col(|ui| sort.heading(ui, column, heading));
+        // Two tables side by side, scrolled down together: the names, which
+        // stay in place, and the values of the samples, which scroll
+        // sideways beneath their headings. (One table scrolled sideways
+        // took the names out of view with the first samples.)
+        let full = ui.available_rect_before_wrap();
+        let offset = self.profile_table_offset;
+        let height = self
+            .profile_table_height
+            .map_or(full.height(), |height| height.min(full.height()));
+        let half = |ui: &mut egui::Ui, rect: egui::Rect, salt: &str| {
+            ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt(salt)
+                    .max_rect(rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            )
+        };
+        let names_width = self
+            .profile_table_names_width
+            .map_or(full.width(), |width| width.min(full.width()));
+        let mut left = half(
+            ui,
+            egui::Rect::from_min_size(full.min, egui::vec2(names_width, height)),
+            "profile-table-names",
+        );
+        let names_scroll = TableBuilder::new(&mut left)
+            .id_salt(("profile-table-names", levels, self.table_epoch))
+            .striped(true)
+            .sense(egui::Sense::click())
+            .vertical_scroll_offset(offset)
+            .min_scrolled_height(0.0)
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .columns(
+                Column::auto().at_least(110.0).clip(true).resizable(true),
+                names,
+            )
+            .header(20.0, |mut header| {
+                for (column, heading) in headings.iter().enumerate().take(names) {
+                    header.col(|ui| sort.heading(ui, column, heading));
+                }
+            })
+            .body(|body| {
+                body.rows(18.0, order.len(), |mut table_row| {
+                    let index = order[table_row.index()];
+                    let row = &table.rows[index];
+                    table_row.set_selected(selected.as_deref() == Some(row.feature()));
+                    for column in 0..names {
+                        table_row.col(|ui| {
+                            plain_label(ui, table.name(index, column, levels));
+                        });
                     }
-                })
-                .body(|body| {
-                    body.rows(18.0, order.len(), |mut table_row| {
-                        let index = order[table_row.index()];
-                        let row = &table.rows[index];
-                        table_row.set_selected(selected.as_deref() == Some(row.feature()));
-                        for column in 0..names {
-                            table_row.col(|ui| {
-                                plain_label(ui, table.name(index, column, levels));
-                            });
-                        }
-                        for value in &row.values {
-                            table_row.col(|ui| {
-                                plain_label(ui, profile_table::cell_text(*value));
-                            });
-                        }
-                        if table_row.response().clicked() {
-                            select = Some(row.feature().to_string());
-                        }
-                    });
+                    if table_row.response().clicked() {
+                        select = Some(row.feature().to_string());
+                    }
                 });
-        });
+            });
+        let drawn_width = left.min_rect().width();
+        let values_left = left.min_rect().right() + ui.spacing().item_spacing.x;
+        let mut right = half(
+            ui,
+            egui::Rect::from_min_max(egui::pos2(values_left, full.top()), full.max),
+            "profile-table-values",
+        );
+        let across = egui::ScrollArea::horizontal()
+            .id_salt("profile-table-across")
+            .show(&mut right, |ui| {
+                TableBuilder::new(ui)
+                    .id_salt(("profile-table", levels, self.table_epoch))
+                    .striped(true)
+                    .sense(egui::Sense::click())
+                    .vertical_scroll_offset(offset)
+                    .min_scrolled_height(0.0)
+                    .columns(
+                        Column::auto().at_least(70.0).clip(true).resizable(true),
+                        table.samples.len(),
+                    )
+                    .header(20.0, |mut header| {
+                        for (column, heading) in headings.iter().enumerate().skip(names) {
+                            header.col(|ui| sort.heading(ui, column, heading));
+                        }
+                    })
+                    .body(|body| {
+                        body.rows(18.0, order.len(), |mut table_row| {
+                            let index = order[table_row.index()];
+                            let row = &table.rows[index];
+                            table_row.set_selected(selected.as_deref() == Some(row.feature()));
+                            for value in &row.values {
+                                table_row.col(|ui| {
+                                    plain_label(ui, profile_table::cell_text(*value));
+                                });
+                            }
+                            if table_row.response().clicked() {
+                                select = Some(row.feature().to_string());
+                            }
+                        });
+                    })
+            });
+        ui.advance_cursor_after_rect(full);
+        // Whichever half was scrolled down, the other follows in the next
+        // frame; the values half is the one with the scroll bar.
+        let (names_offset, values_offset) = (
+            names_scroll.state.clamped_offset().y,
+            across.inner.state.clamped_offset().y,
+        );
+        let moved = if (values_offset - offset).abs() > 0.5 {
+            values_offset
+        } else {
+            names_offset
+        };
+        let height = across.inner_rect.height();
+        if moved != offset
+            || self.profile_table_height != Some(height)
+            || self.profile_table_names_width != Some(drawn_width)
+        {
+            self.profile_table_offset = moved;
+            self.profile_table_height = Some(height);
+            self.profile_table_names_width = Some(drawn_width);
+            ui.ctx().request_repaint();
+        }
         self.profile_table_sort = sort;
         if let Some(feature) = select {
             self.select_feature(&feature);
         }
+    }
+
+    /// Why the Results and Feature tables of the current analysis have no
+    /// rows, when it is not that no feature passes the filters: no profile,
+    /// no metadata to compare groups with, the analysis still running, or
+    /// the analysis failed.
+    pub fn empty_table_message(&self) -> Option<String> {
+        let mode = self.mode;
+        if self.session.tree.is_none() {
+            return Some("Load a profile to begin.".to_string());
+        }
+        if mode != Mode::TwoSamples && self.session.metadata.is_none() {
+            let message = match mode {
+                Mode::Correlation => "Load a metadata file to correlate features with a field.",
+                _ => "Load a metadata file to compare groups of samples.",
+            };
+            return Some(message.to_string());
+        }
+        if self.session.is_running(mode) {
+            return Some(RUNNING_ANALYSIS.to_string());
+        }
+        self.session.error(mode).map(str::to_string)
     }
 
     /// The table of features beside a single-feature plot. Clicking a row
@@ -7329,16 +7653,20 @@ impl StampApp {
         let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
         let across = egui::Layout::right_to_left(egui::Align::Center);
         ui.allocate_ui_with_layout(row, across, |ui| {
-            let clear = !self.feature_search.is_empty()
-                && ui
-                    .small_button("\u{d7}")
-                    .on_hover_text("Show every feature")
-                    .clicked();
+            // Always there, and of an ordinary size: shown only with text in
+            // the box, it moved the box (whose focus followed its place)
+            // after the first letter typed, and a small one was easily
+            // missed (W-24, W-26).
+            let clear = ui
+                .add_enabled(!self.feature_search.is_empty(), egui::Button::new("\u{d7}"))
+                .on_hover_text("Show every feature")
+                .clicked();
             if clear {
                 self.feature_search.clear();
             }
             ui.add(
                 egui::TextEdit::singleline(&mut self.feature_search)
+                    .id_salt("feature-search")
                     .hint_text(icons::label(icons::MAGNIFYING_GLASS, "Find features"))
                     .desired_width(f32::INFINITY),
             )
@@ -7348,7 +7676,9 @@ impl StampApp {
         let mut sort = self.feature_sort;
         let rows = self.feature_table();
         if rows.is_empty() {
-            ui.label(if self.feature_search.is_empty() {
+            ui.label(if let Some(message) = self.empty_table_message() {
+                message
+            } else if self.feature_search.is_empty() {
                 "No features to show.".to_string()
             } else {
                 format!(
@@ -7609,7 +7939,10 @@ impl StampApp {
             }
             if self.table.rows.is_empty() {
                 if self.table_pending.is_none() {
-                    ui.label("No features pass the filters.");
+                    ui.label(
+                        self.empty_table_message()
+                            .unwrap_or_else(|| NO_FEATURES_PASS.to_string()),
+                    );
                 }
                 return;
             }
@@ -7915,14 +8248,26 @@ impl StampApp {
         // Plots in windows of their own.
         let mut closed = Vec::new();
         let mut notice = None;
-        for window in &mut self.plot_windows {
+        let main_window = ctx.input(|i| i.viewport().outer_rect);
+        for (index, window) in self.plot_windows.iter_mut().enumerate() {
+            let [min_width, min_height] = crate::MIN_PLOT_WINDOW_SIZE;
             let size = [
-                (window.figure.width as f32 + 24.0).clamp(240.0, 1400.0),
-                (window.figure.height as f32 + 60.0).clamp(200.0, 1000.0),
+                (window.figure.width as f32 + 24.0).clamp(min_width, 1400.0),
+                (window.figure.height as f32 + 60.0).clamp(min_height, 1000.0),
             ];
-            let builder = egui::ViewportBuilder::default()
+            // Over the main window, a step further down and across for each
+            // window open before it: given no place, a window could open on
+            // another monitor (W-9).
+            if window.position.is_none() {
+                window.position = plot_window_position(main_window, index);
+            }
+            let mut builder = egui::ViewportBuilder::default()
                 .with_title(format!("STAMP - {}", window.title))
-                .with_inner_size(size);
+                .with_inner_size(size)
+                .with_min_inner_size(crate::MIN_PLOT_WINDOW_SIZE);
+            if let Some(position) = window.position {
+                builder = builder.with_position(position);
+            }
             let id = egui::ViewportId::from_hash_of(("plot-window", window.id));
             let platform = &self.platform;
             let png_transparent = &mut self.png_transparent;
@@ -7937,23 +8282,24 @@ impl StampApp {
                         if ui.button(png).clicked() {
                             window.png_dpi = Some(platform::DEFAULT_DPI);
                         }
-                        for (icon, label, name) in [
-                            (icons::FILE_SVG, "Save as SVG", "plot.svg"),
-                            (icons::FILE_PDF, "Save as PDF", "plot.pdf"),
+                        for (icon, label, extension) in [
+                            (icons::FILE_SVG, "Save as SVG", "svg"),
+                            (icons::FILE_PDF, "Save as PDF", "pdf"),
                         ] {
                             if ui.button(icons::label(icon, label)).clicked() {
+                                let name = format!("{}.{extension}", window.file_stem);
                                 if let Err(message) =
-                                    save_vector_plot(platform, &window.figure, name, &viewport)
+                                    save_vector_plot(platform, &window.figure, &name, &viewport)
                                 {
                                     notice = Some(message);
                                 }
                             }
                         }
                     });
-                    let space = ui.available_size();
                     egui::ScrollArea::both()
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
+                            let space = ui.available_size();
                             figure_painter::show(ui, &window.figure, 1.0, space);
                         });
                 };
@@ -7975,6 +8321,7 @@ impl StampApp {
                                     figure
                                 }),
                                 dpi: *dpi,
+                                name: format!("{}.png", window.file_stem),
                             },
                             &viewport,
                         );
@@ -8047,16 +8394,20 @@ impl StampApp {
                 });
             });
 
+        // A notice is modal: the window beneath is dimmed and takes no
+        // clicks or hovers (whose tooltips would otherwise be drawn over
+        // it) until the notice is dismissed.
         let mut dismiss = false;
         if let Some(notice) = &self.notice {
-            egui::Window::new("STAMP")
-                .collapsible(false)
-                .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-                .show(ctx, |ui| {
-                    ui.label(notice);
-                    dismiss = ui.button("OK").clicked();
-                });
+            let modal = egui::Modal::new(egui::Id::unique("stamp-notice")).show(ctx, |ui| {
+                ui.set_max_width(460.0);
+                ui.strong("STAMP");
+                ui.add_space(4.0);
+                ui.label(notice);
+                ui.add_space(4.0);
+                ui.button("OK").clicked()
+            });
+            dismiss = modal.inner || modal.should_close();
         }
         if dismiss {
             self.notice = None;
@@ -8098,10 +8449,6 @@ fn matches_search(feature: &str, search: &str) -> bool {
     let search = search.trim();
     search.is_empty() || feature.to_lowercase().contains(&search.to_lowercase())
 }
-
-/// The fewest and most permutations of the community tests.
-const MIN_PERMUTATIONS: usize = 9;
-const MAX_PERMUTATIONS: usize = 99_999;
 
 /// The distance and treatment of the samples of the community analysis:
 /// "Bray-Curtis distance, proportions, 999 permutations".
@@ -8149,9 +8496,9 @@ pub(crate) fn community_summary_lines(results: &CommunityResults) -> Vec<String>
             "Mantel test: undefined, the distances do not vary".to_string()
         } else {
             format!(
-                "Mantel test: {} = {:.3}, p = {}",
+                "Mantel test: {} = {}, p = {}",
                 results.settings.correlation.coefficient_name(),
-                mantel.statistic,
+                format_fixed(mantel.statistic, 3),
                 format_p_value(mantel.p_value, -15)
             )
         });
@@ -8163,8 +8510,8 @@ pub(crate) fn community_summary_lines(results: &CommunityResults) -> Vec<String>
                 format!("PERMANOVA of {label}: adds nothing")
             } else {
                 format!(
-                    "PERMANOVA of {label}: R\u{b2} = {:.3}, p = {}",
-                    term.r2,
+                    "PERMANOVA of {label}: R\u{b2} = {}, p = {}",
+                    format_fixed(term.r2, 3),
                     format_p_value(term.p_value, -15)
                 )
             });
@@ -8241,6 +8588,49 @@ fn png_resolution_dialog(
     (save, cancel)
 }
 
+/// The name of a saved plot without its extension: the profile's file name
+/// without its extension (and ".gz"), an underscore, and the name of the
+/// plot in lower case with underscores for spaces. Characters that a file
+/// name cannot hold on Windows become underscores too.
+pub fn plot_file_stem(profile_name: &str, plot_name: &str) -> String {
+    let profile = profile_name.strip_suffix(".gz").unwrap_or(profile_name);
+    let profile = profile.rsplit_once('.').map_or(profile, |(stem, _)| stem);
+    let plot = plot_name.to_lowercase().replace(' ', "_");
+    let joined = if profile.is_empty() {
+        plot
+    } else {
+        format!("{profile}_{plot}")
+    };
+    let safe: String = joined
+        .chars()
+        .map(|c| {
+            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    // Windows drops dots and spaces at the end of a name.
+    let safe = safe.trim_end_matches(['.', ' ']);
+    if safe.is_empty() {
+        "plot".to_string()
+    } else {
+        safe.to_string()
+    }
+}
+
+/// Where a window of its own holding a plot opens, in points on the
+/// screen: over the main window (whose outer rectangle is `main_window`),
+/// near its top-left corner and 30 points further on for each of `cascade`
+/// windows opened before it. `None` when the main window's place is not
+/// known, leaving the choice to the system.
+pub fn plot_window_position(main_window: Option<egui::Rect>, cascade: usize) -> Option<egui::Pos2> {
+    let main = main_window?;
+    let step = 30.0 * (cascade % 8) as f32;
+    Some(main.min + egui::vec2(60.0 + step, 80.0 + step))
+}
+
 /// Save `figure` as an SVG image or a PDF document, chosen by the ending of
 /// `name`, through the save dialog.
 fn save_vector_plot(
@@ -8268,6 +8658,13 @@ impl eframe::App for StampApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if self.startup_frames <= FOCUS_FRAME {
+            self.startup_frames += 1;
+            let focused = ui.ctx().input(|i| i.viewport().focused);
+            if asks_for_focus(self.startup_frames, focused) {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+        }
         self.draw(ui);
     }
 
@@ -8275,6 +8672,20 @@ impl eframe::App for StampApp {
         let saved = self.saved();
         eframe::set_value(storage, STORAGE_KEY, &saved);
     }
+}
+
+/// The frame of the main window after which STAMP asks once to be brought
+/// to the front, if it is not: eframe shows the window after its first
+/// frame, and Windows can leave a window started from Explorer behind it,
+/// inactive, so that the first click and keystroke go elsewhere (W-3).
+/// Windows may still refuse; it decides which window is in front.
+const FOCUS_FRAME: u32 = 2;
+
+/// Whether the main window, drawing its `frame`th frame since start-up and
+/// `focused` or not as far as the system says, asks to be brought to the
+/// front.
+fn asks_for_focus(frame: u32, focused: Option<bool>) -> bool {
+    frame == FOCUS_FRAME && focused == Some(false)
 }
 
 /// Whether a figure is the placeholder drawn while a plot is computed or
@@ -8379,12 +8790,11 @@ fn profile_text(files: &[OpenedFile]) -> Option<ProfileText> {
     match single {
         Some(file) if biom::looks_like_biom(&file.bytes) || file.is_mothur_taxonomy() => None,
         Some(file) => Some(Ok((file.name.clone(), texts[0].clone(), None))),
-        None => Some(Err(
-            "Several files can be loaded together only if they are profiles written by \
-             SingleM, Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2, or \
-             function tables exported from IMG/M. Choose a single file for other formats."
-                .to_string(),
-        )),
+        None => Some(Err(format!(
+            "Several files can be loaded together only if they are profiles written by {}, or \
+             function tables exported from IMG/M. Choose a single file for other formats.",
+            stamp_core::import::PROFILERS
+        ))),
     }
 }
 
@@ -8448,6 +8858,20 @@ fn is_large(rows: usize, samples: usize) -> bool {
     rows * (3 * samples + 20) > 400_000
 }
 
+/// The zoom of "Fit": the largest, up to 1 (100%), at which `figure` fits
+/// in `room` (points); 1 until the room is known. Never below 0.05, so
+/// that a plot in a tiny area is still drawn.
+fn fit_zoom(room: egui::Vec2, figure: &Figure) -> f32 {
+    let (width, height) = (figure.width as f32, figure.height as f32);
+    if room.x <= 0.0 || room.y <= 0.0 || width <= 0.0 || height <= 0.0 {
+        return 1.0;
+    }
+    // A little under the exact share, so that rounding to whole pixels does
+    // not make the plot a pixel too large and bring up the scroll bars.
+    let zoom = (room.x / width).min(room.y / height) * 0.999;
+    zoom.clamp(0.05, 1.0)
+}
+
 /// A zoom typed as a percentage, with or without the % sign.
 fn parse_zoom(text: &str) -> Option<f64> {
     let number = text.trim().trim_end_matches('%').trim();
@@ -8460,6 +8884,52 @@ fn parse_zoom(text: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_window_asks_once_for_the_focus_it_lacks() {
+        use super::{asks_for_focus, FOCUS_FRAME};
+        assert!(asks_for_focus(FOCUS_FRAME, Some(false)));
+        assert!(!asks_for_focus(FOCUS_FRAME, Some(true)));
+        assert!(!asks_for_focus(FOCUS_FRAME, None));
+        assert!(!asks_for_focus(FOCUS_FRAME + 1, Some(false)));
+        assert!(!asks_for_focus(1, Some(false)));
+    }
+
+    /// Saved plots are named after the data and the plot, in a form any
+    /// system takes as a file name.
+    #[test]
+    fn saved_plots_are_named_after_the_data_and_the_plot() {
+        use super::plot_file_stem;
+        assert_eq!(
+            plot_file_stem("Enterotypes.profile.spf", "Extended error bar plot"),
+            "Enterotypes.profile_extended_error_bar_plot"
+        );
+        assert_eq!(
+            plot_file_stem("glacier.biom.gz", "PCA plot"),
+            "glacier_pca_plot"
+        );
+        assert_eq!(plot_file_stem("", "Box plot"), "box_plot");
+        assert_eq!(
+            plot_file_stem("a.tsv", "Ratio: A/B <log>?"),
+            "a_ratio__a_b__log__"
+        );
+        assert_eq!(plot_file_stem("", "..."), "plot");
+    }
+
+    /// A window of its own holding a plot opens over the main window, each
+    /// a step further on than the one before.
+    #[test]
+    fn plot_windows_open_over_the_main_window() {
+        use super::plot_window_position;
+        use eframe::egui::{pos2, Rect};
+        assert_eq!(plot_window_position(None, 0), None);
+        // The main window on a second monitor, to the right of the first.
+        let main = Rect::from_min_size(pos2(2560.0, 0.0), eframe::egui::vec2(1280.0, 800.0));
+        let first = plot_window_position(Some(main), 0).unwrap();
+        let second = plot_window_position(Some(main), 1).unwrap();
+        assert!(main.contains(first) && main.contains(second));
+        assert!(second.x > first.x && second.y > first.y);
+    }
+
     #[test]
     fn a_zoom_is_typed_as_a_percentage() {
         assert_eq!(super::parse_zoom("150"), Some(1.5));
@@ -8489,11 +8959,12 @@ mod tests {
         sort.click(0);
         assert_eq!(sort.order(4, cell), [2, 3, 0, 1]);
 
-        // Numbers sort by value, a bound by its bound, and nan last.
+        // Numbers sort by value, a bound by its bound, and nan (an
+        // undefined value, such as an eta-squared) last either way.
         sort.click(1);
         assert_eq!(sort.order(4, cell), [1, 2, 0, 3]);
         sort.click(1);
-        assert_eq!(sort.order(4, cell), [3, 0, 2, 1]);
+        assert_eq!(sort.order(4, cell), [0, 2, 1, 3]);
 
         // Equal cells keep their order.
         sort.click(2);

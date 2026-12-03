@@ -80,6 +80,7 @@ impl ColorScheme {
         };
         ctx.set_visuals_of(theme, self.visuals());
         ctx.set_theme(theme);
+        ctx.all_styles_mut(|style| style.spacing.scroll = scroll_style());
         ctx.data_mut(|d| d.insert_temp(scheme_id(), self));
     }
 
@@ -113,6 +114,19 @@ impl ColorScheme {
     }
 }
 
+/// Scroll bars take their own room and are always drawn where there is
+/// more to see: egui's floating bars, shown only while scrolling, left no
+/// sign that a plot or a frame went on past its edge (W-7, W-19). The
+/// handle is drawn in the colour of text: in the colour of controls, as
+/// egui draws it, it was white on the white track in Classic light and
+/// barely seen in the Catppuccin and Solarized light schemes.
+pub fn scroll_style() -> style::ScrollStyle {
+    style::ScrollStyle {
+        foreground_color: true,
+        ..style::ScrollStyle::solid()
+    }
+}
+
 /// Where the scheme shown is kept, for [`ColorScheme::of`].
 fn scheme_id() -> egui::Id {
     egui::Id::NULL.with("stamp-color-scheme")
@@ -137,8 +151,7 @@ fn classic_light() -> egui::Visuals {
     visuals.hyperlink_color = rgb(0x00, 0x66, 0xcc);
     visuals.warn_fg_color = rgb(0xc0, 0x60, 0x00);
     visuals.error_fg_color = rgb(0xc0, 0x00, 0x00);
-    visuals.selection.bg_fill = rgb(0xcc, 0xe8, 0xff);
-    visuals.selection.stroke = egui::Stroke::new(1.0, BLUE);
+    visuals.selection = selection(Color32::WHITE, BLUE, false, Color32::BLACK);
     let widgets = &mut visuals.widgets;
     let set = |state: &mut style::WidgetVisuals, fill: Color32, border: Color32| {
         state.bg_fill = fill;
@@ -162,6 +175,12 @@ fn classic_light() -> egui::Visuals {
 /// egui's own light appearance draws it in grey. Controls that are switched
 /// off are still faded.
 fn black_text(mut visuals: egui::Visuals) -> egui::Visuals {
+    visuals.selection = selection(
+        visuals.panel_fill,
+        rgb(0x00, 0x78, 0xd7),
+        false,
+        Color32::BLACK,
+    );
     let widgets = &mut visuals.widgets;
     for state in [
         &mut widgets.noninteractive,
@@ -173,6 +192,36 @@ fn black_text(mut visuals: egui::Visuals) -> egui::Visuals {
         state.fg_stroke.color = Color32::BLACK;
     }
     visuals
+}
+
+/// The highlight of selected rows, items and text: an opaque band, `base`
+/// with 40% of `accent` mixed in (50% on a light background, whose bands
+/// would otherwise be too pale to see against the striped rows), and text
+/// on it in `text` taken halfway to white (dark) or black (light), the
+/// strongest text of the scheme. Selected rows were a translucent blue,
+/// hard to tell from the stripes of a table (W-27); the test below checks
+/// every scheme against WCAG contrast ratios.
+fn selection(base: Color32, accent: Color32, dark: bool, text: Color32) -> style::Selection {
+    let (share, extreme) = if dark {
+        (0.4, Color32::WHITE)
+    } else {
+        (0.5, Color32::BLACK)
+    };
+    style::Selection {
+        bg_fill: mix(base, accent, share),
+        stroke: egui::Stroke::new(1.0, mix(text, extreme, 0.5)),
+    }
+}
+
+/// `from` with `share` of `to` mixed in, opaque.
+fn mix(from: Color32, to: Color32, share: f32) -> Color32 {
+    let channel =
+        |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * share).round() as u8;
+    Color32::from_rgb(
+        channel(from.r(), to.r()),
+        channel(from.g(), to.g()),
+        channel(from.b(), to.b()),
+    )
 }
 
 /// The Catppuccin colours STAMP uses, named as in Catppuccin's palette.
@@ -340,13 +389,7 @@ impl Palette {
                 active: widget(old.widgets.active, self.surface1),
                 open: widget(old.widgets.open, self.surface0),
             },
-            selection: style::Selection {
-                bg_fill: self.blue.linear_multiply(if dark { 0.2 } else { 0.4 }),
-                stroke: egui::Stroke {
-                    color: self.text,
-                    ..old.selection.stroke
-                },
-            },
+            selection: selection(self.base, self.blue, dark, self.text),
             window_shadow: egui::epaint::Shadow {
                 color: shadow,
                 ..old.window_shadow
@@ -394,6 +437,79 @@ mod tests {
                 .color,
             Color32::BLACK
         );
+    }
+
+    /// WCAG's relative luminance of an opaque colour.
+    fn luminance(color: Color32) -> f64 {
+        let linear = |channel: u8| {
+            let c = f64::from(channel) / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
+    }
+
+    /// WCAG's contrast ratio of two opaque colours, 1 to 21.
+    fn contrast(a: Color32, b: Color32) -> f64 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// `top` (premultiplied, as egui keeps colours) painted over `bottom`.
+    fn over(top: Color32, bottom: Color32) -> Color32 {
+        let keep = 1.0 - f32::from(top.a()) / 255.0;
+        let channel = |t: u8, b: u8| (f32::from(t) + f32::from(b) * keep).round().min(255.0) as u8;
+        Color32::from_rgb(
+            channel(top.r(), bottom.r()),
+            channel(top.g(), bottom.g()),
+            channel(top.b(), bottom.b()),
+        )
+    }
+
+    /// A selected row of a table stands out in every scheme: its band is
+    /// opaque, its text (drawn in the selection's stroke colour) is easy to
+    /// read on it, and it is clearly unlike both the striped rows and the
+    /// panel around the table (W-27: in Catppuccin Latte and Solarized Dark
+    /// a selected row could hardly be told from a striped one).
+    #[test]
+    fn selected_rows_stand_out_in_every_scheme() {
+        for scheme in ColorScheme::ALL {
+            let visuals = scheme.visuals();
+            let band = visuals.selection.bg_fill;
+            assert_eq!(band.a(), 255, "{scheme:?}: the band is opaque");
+            let panel = visuals.panel_fill;
+            let stripe = over(visuals.faint_bg_color, panel);
+            let text = contrast(visuals.selection.stroke.color, band);
+            assert!(text >= 4.5, "{scheme:?}: text on the band {text:.2}");
+            let striped = contrast(band, stripe);
+            assert!(striped >= 1.4, "{scheme:?}: band and stripe {striped:.2}");
+            let around = contrast(band, panel);
+            assert!(around >= 1.6, "{scheme:?}: band and panel {around:.2}");
+        }
+    }
+
+    /// The scroll bars of every scheme take their own room, and their
+    /// handle is clearly seen on the track, so that they are always seen
+    /// where there is more to scroll to.
+    #[test]
+    fn scroll_bars_are_solid_and_seen() {
+        let ctx = egui::Context::default();
+        for scheme in ColorScheme::ALL {
+            scheme.apply(&ctx);
+            let style = ctx.global_style();
+            assert!(!style.spacing.scroll.floating, "{scheme:?}");
+            assert!(style.spacing.scroll.foreground_color, "{scheme:?}");
+            // The handle, in the text colour of controls, on the track.
+            let visuals = &style.visuals;
+            let track = visuals.extreme_bg_color;
+            for state in [&visuals.widgets.inactive, &visuals.widgets.hovered] {
+                let seen = contrast(state.fg_stroke.color, track);
+                assert!(seen >= 3.0, "{scheme:?}: handle on track {seen:.2}");
+            }
+        }
     }
 
     #[test]

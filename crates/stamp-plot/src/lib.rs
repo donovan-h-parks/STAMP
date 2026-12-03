@@ -9,9 +9,10 @@
 //! * this crate exports it as SVG and PDF, each written directly from the
 //!   figure, and as PNG drawn from the SVG (with resvg).
 //!
-//! Both renderers share one bundled font (DejaVu Sans, the font of STAMP v2's
-//! plots) and one text-measurement routine, so that on-screen layout and
-//! exported layout match on every platform.
+//! Both renderers share the bundled fonts ([`text::PlotFont`], with Droid
+//! Sans Fallback for the characters they lack) and one text-measurement
+//! routine, so that on-screen layout and exported layout match on every
+//! platform.
 //!
 //! This crate must stay free of egui and of filesystem access.
 

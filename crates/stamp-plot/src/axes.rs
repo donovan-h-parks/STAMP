@@ -637,9 +637,41 @@ pub fn clip_segment(a: (f64, f64), b: (f64, f64), frame: &Frame) -> Option<[(f64
     ])
 }
 
+/// The box (left, top, right, bottom) a piece of text takes: from the top
+/// of its tallest letters to the bottom of its descenders, turned with the
+/// text about its anchor.
+pub(crate) fn text_box(x: f64, y: f64, content: &str, style: &TextStyle) -> (f64, f64, f64, f64) {
+    let width = text::width(content, style.size);
+    let (ascent, descent) = (text::ascent(style.size), text::descent(style.size));
+    let left = match style.h_align {
+        HAlign::Left => 0.0,
+        HAlign::Center => -width / 2.0,
+        HAlign::Right => -width,
+    };
+    let baseline = style.baseline_offset();
+    let corners = [
+        (left, baseline - ascent),
+        (left + width, baseline - ascent),
+        (left, baseline + descent),
+        (left + width, baseline + descent),
+    ];
+    // Counter-clockwise on the page, whose y axis points down.
+    let (sin, cos) = style.rotation.to_radians().sin_cos();
+    let turned = corners.map(|(dx, dy)| (x + dx * cos + dy * sin, y - dx * sin + dy * cos));
+    let fold = |pick: fn(&(f64, f64)) -> f64, start: f64, f: fn(f64, f64) -> f64| {
+        turned.iter().map(pick).fold(start, f)
+    };
+    (
+        fold(|p| p.0, f64::INFINITY, f64::min),
+        fold(|p| p.1, f64::INFINITY, f64::min),
+        fold(|p| p.0, f64::NEG_INFINITY, f64::max),
+        fold(|p| p.1, f64::NEG_INFINITY, f64::max),
+    )
+}
+
 /// How much of what is already drawn a box would cover: the number of
-/// shapes it touches. Text is ignored, as are shapes that fill the frame,
-/// such as its background.
+/// shapes it touches, text by the box its letters take. Shapes that fill
+/// the frame, such as its background, are ignored.
 fn clutter(figure: &Figure, frame: &Frame, x: f64, y: f64, width: f64, height: f64) -> usize {
     use crate::figure::Shape;
     let (left, top, right, bottom) = (x, y, x + width, y + height);
@@ -687,7 +719,10 @@ fn clutter(figure: &Figure, frame: &Frame, x: f64, y: f64, width: f64, height: f
                 .iter()
                 .flatten()
                 .any(|&(x, y)| x > left && x < right && y > top && y < bottom),
-            Shape::Text { .. } => false,
+            Shape::Text { x, y, text, style } => {
+                let (l, t, r, b) = text_box(*x, *y, text, style);
+                overlaps(l, t, r, b)
+            }
         })
         .count()
 }
@@ -847,9 +882,51 @@ pub fn swatch_legend_size(entries: &[(String, Color)]) -> (f64, f64) {
     (swatch_w + pad + widest, line * entries.len() as f64)
 }
 
+/// The place within `frame` that a legend `width` by `height` covers the
+/// least of what has been drawn so far, the first of those equally clear,
+/// and how many shapes it covers there.
+fn clearest_place(
+    figure: &Figure,
+    frame: &Frame,
+    width: f64,
+    height: f64,
+) -> (LegendPosition, usize) {
+    LegendPosition::PLACES
+        .into_iter()
+        .map(|place| {
+            let (x, y) = place.origin(frame, width, height);
+            (place, clutter(figure, frame, x, y, width, height))
+        })
+        .min_by_key(|&(_, covered)| covered)
+        .unwrap_or((LegendPosition::UpperRight, 0))
+}
+
+/// Where a legend of colour swatches asked to be at `position` goes: "Best"
+/// becomes the place within `frame` that covers the least of what has been
+/// drawn so far, or [`LegendPosition::Above`] the plot when every place
+/// within it would cover something. Other positions are returned as they
+/// are.
+pub fn legend_place(
+    figure: &Figure,
+    frame: &Frame,
+    entries: &[(String, Color)],
+    position: LegendPosition,
+) -> LegendPosition {
+    if position != LegendPosition::Best || entries.is_empty() {
+        return position;
+    }
+    let (width, height) = swatch_legend_size(entries);
+    match clearest_place(figure, frame, width, height) {
+        (place, 0) => place,
+        _ => LegendPosition::Above,
+    }
+}
+
 /// Top-left corner of a legend of colour swatches at `position` in
 /// `frame`; `None` if there is no legend to draw. "Best" is the place that
-/// covers the least of what has been drawn so far.
+/// covers the least of what has been drawn so far, even when that covers
+/// something: callers that can put the legend outside the plot ask
+/// [`legend_place`] first.
 pub fn swatch_legend_origin(
     figure: &Figure,
     frame: &Frame,
@@ -861,14 +938,7 @@ pub fn swatch_legend_origin(
     }
     let (width, height) = swatch_legend_size(entries);
     let place = match position {
-        // The clearest place, taking the first of those equally clear.
-        LegendPosition::Best => LegendPosition::PLACES
-            .into_iter()
-            .min_by_key(|place| {
-                let (x, y) = place.origin(frame, width, height);
-                clutter(figure, frame, x, y, width, height)
-            })
-            .unwrap_or(LegendPosition::UpperRight),
+        LegendPosition::Best => clearest_place(figure, frame, width, height).0,
         fixed => fixed,
     };
     Some(place.origin(frame, width, height))
@@ -934,13 +1004,16 @@ fn keyed_legend_at(
     }
 }
 
-/// A vertical list of colour swatches with names, in a corner of a frame.
+/// A vertical list of colour swatches with names, in a corner of a frame,
+/// or above or below it ("Best" goes above when every corner and side
+/// would cover something; see [`legend_place`]).
 pub fn legend(
     figure: &mut Figure,
     frame: &Frame,
     entries: &[(String, Color)],
     position: LegendPosition,
 ) {
+    let position = legend_place(figure, frame, entries, position);
     if position.is_outside() {
         outside_legend(figure, frame, entries, None, position);
     } else if let Some((x, y)) = swatch_legend_origin(figure, frame, entries, position) {
@@ -958,6 +1031,7 @@ pub fn marker_legend(
     area: f64,
     position: LegendPosition,
 ) {
+    let position = legend_place(figure, frame, entries, position);
     if position.is_outside() {
         outside_legend(figure, frame, entries, Some((markers, area)), position);
     } else if let Some((x, y)) = swatch_legend_origin(figure, frame, entries, position) {
@@ -1313,6 +1387,94 @@ mod tests {
         legend(&mut figure, &frame, &entries, LegendPosition::Best);
         let (x, y) = swatch(&figure, 2);
         assert!(x > 100.0 && (30.0..70.0).contains(&y), "({x}, {y})");
+    }
+
+    #[test]
+    fn best_legend_avoids_text() {
+        let frame = Frame {
+            left: 0.0,
+            top: 0.0,
+            right: 200.0,
+            bottom: 100.0,
+        };
+        let entries = vec![("Lean".to_string(), group_color(0))];
+        // A name in the upper right: the legend goes to the upper left.
+        let mut figure = Figure::new(200.0, 100.0);
+        figure.text(
+            190.0,
+            12.0,
+            "Bacteroidetes",
+            TextStyle::new(9.0).align(HAlign::Right, VAlign::Middle),
+        );
+        legend(&mut figure, &frame, &entries, LegendPosition::Best);
+        let (x, y) = swatch(&figure, 1);
+        assert!(x < 100.0 && y < 50.0, "({x}, {y})");
+        // A name turned upright counts by the room it takes when turned:
+        // it reads upwards to its end at the anchor, so it hangs below it
+        // (as the names beneath an axis).
+        let upright = TextStyle::new(9.0)
+            .align(HAlign::Right, VAlign::Middle)
+            .rotated(90.0);
+        let (l, t, r, b) = text_box(180.0, 5.0, "Bacteroidetes", &upright);
+        assert!(
+            r - l < 12.0 && b - t > 40.0 && (t - 5.0).abs() < 1e-9,
+            "{l} {t} {r} {b}"
+        );
+        // Names hanging down the right and left sides from the top: the
+        // lower left.
+        let mut figure = Figure::new(200.0, 100.0);
+        figure.text(185.0, 5.0, "Bacteroidetes", upright);
+        figure.text(15.0, 5.0, "Bacteroidetes", upright);
+        legend(&mut figure, &frame, &entries, LegendPosition::Best);
+        let (x, y) = swatch(&figure, 2);
+        assert!(x < 100.0 && y > 70.0, "({x}, {y})");
+    }
+
+    #[test]
+    fn best_legend_goes_above_when_every_place_within_covers_something() {
+        let frame = Frame {
+            left: 0.0,
+            top: 0.0,
+            right: 200.0,
+            bottom: 100.0,
+        };
+        let entries = vec![("Lean".to_string(), group_color(0))];
+        // Points all over the plot.
+        let mut figure = Figure::new(200.0, 100.0);
+        for i in 0..20 {
+            for j in 0..10 {
+                figure.circle(
+                    5.0 + 10.0 * i as f64,
+                    5.0 + 10.0 * j as f64,
+                    2.0,
+                    Some(Color::BLACK),
+                    None,
+                );
+            }
+        }
+        assert_eq!(
+            legend_place(&figure, &frame, &entries, LegendPosition::Best),
+            LegendPosition::Above
+        );
+        let drawn = figure.shapes.len();
+        legend(&mut figure, &frame, &entries, LegendPosition::Best);
+        // The figure grew to hold the legend above what was drawn.
+        assert!(figure.height > 100.0);
+        let (_, y) = swatch(&figure, drawn);
+        let grown = figure.height - 100.0;
+        assert!(y < grown, "{y} {grown}");
+        // A place chosen by the user is kept, covered or not.
+        assert_eq!(
+            legend_place(&figure, &frame, &entries, LegendPosition::UpperLeft),
+            LegendPosition::UpperLeft
+        );
+        // With a clear corner, Best stays within the plot.
+        let mut figure = Figure::new(200.0, 100.0);
+        figure.circle(100.0, 50.0, 2.0, Some(Color::BLACK), None);
+        assert_eq!(
+            legend_place(&figure, &frame, &entries, LegendPosition::Best),
+            LegendPosition::UpperRight
+        );
     }
 
     /// The size of each piece of text drawn with that content.

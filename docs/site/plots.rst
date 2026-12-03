@@ -86,7 +86,10 @@ has it:
   from their widths, so the whole plot is fitted). Where the figure does not grow in proportion to the setting (a
   row height, or a plot with labels of a fixed size), the setting is
   adjusted again over the next few redraws until the plot fits. Resize the
-  window or change the zoom, and press it again to fit the new area. A
+  window or change the zoom, and press it again to fit the new area. While
+  the zoom's **Fit** is ticked, the length is fitted at 100%. (The zoom's
+  Fit is different: it shrinks the plot on screen without changing its
+  size; see :doc:`main_window`.) A
   length can be too small or too large to fit: two columns of a heatmap of
   groups, for example, may not reach across even at the widest cells.
 * **Show horizontal grid lines** and **Show vertical grid lines**, under
@@ -118,8 +121,9 @@ has it:
   points, at the size of *Feature names* under Font sizes. A name goes to the right of its point, or to the left where
   there is no room, and moves down to keep clear of other names.
 * **Legend position**, wherever a plot has a legend: a corner of the plot,
-  *Best* (the corner that covers least), or **Above** or **Below** the
-  plot. Above or below, the legend is centred on the plot and laid out in
+  *Best* (the first corner or side whose legend would cover nothing
+  drawn, names and other text included; above the plot when every one
+  would cover something), or **Above** or **Below** the plot. Above or below, the legend is centred on the plot and laid out in
   as few rows as keep it within the plot's width, and the figure grows to
   hold it.
 * **Truncate feature names to** and **Truncate group/sample names to**:
@@ -161,8 +165,9 @@ bar, and the axis is labelled 0 below a break.
 
 *Labels for* (``--bar-labels``) chooses the names beneath the bars:
 **Each sample** (the default), **Each group**, written once beneath the
-middle of its bars (across where every name fits beneath its bars, at 30°
-otherwise), or **None**. With many samples, naming the groups keeps the
+middle of its bars (across where every name fits beneath its bars,
+otherwise slanted at 30°, or more steeply where neighbouring names would
+overlap), or **None**. With many samples, naming the groups keeps the
 plot readable. *Bar width* (``--bar-width``) is the share of each
 sample's column taken by its bar, 45% by default; 100% leaves no space
 between the bars. *Column width* sets the width of the columns themselves,
@@ -1138,7 +1143,8 @@ chosen, orders them by that field instead.
   the **Order in the profile file**.
 * **Space between groups**, in points, to set the groups' bars apart.
 * **Labels for**: **Each group** (the default) names each group once,
-  beneath the middle of its bars, tilted at 30 degrees; **Each sample**
+  beneath the middle of its bars, tilted at 30 degrees (more steeply where
+  neighbouring names would overlap); **Each sample**
   names every bar, across where the names fit and upright where they do
   not; **None**.
 * **Label angle**: tick it to write the names at an angle of your choosing,
@@ -1399,7 +1405,8 @@ Three views:
 
 The selected feature, features typed in *Configure plot* and those of the
 highlight control are drawn in red and named; pointing at any point gives
-its numbers.
+its numbers. A name keeps clear of the other names and of the legend,
+moving down a line at a time, or to the other side of its point.
 
 .. figure:: images/mg_prevalence_abundance.png
    :width: 80%

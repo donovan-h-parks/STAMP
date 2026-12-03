@@ -991,7 +991,8 @@ fn the_assistant_sets_the_design_and_reads_the_community_tests() {
     // Mistakes are explained, and change nothing.
     for (args, expected) in [
         (json!({"distance": "manhattan"}), "Bray-Curtis"),
-        (json!({"permutations": 3}), "between 9 and 99999"),
+        (json!({"permutations": 3}), "from 9 to 999,999"),
+        (json!({"permutations": 1_000_000}), "from 9 to 999,999"),
         (json!({"diversity_test": "magic"}), "Kruskal-Wallis"),
         (
             json!({"pair_field": "Nationality"}),

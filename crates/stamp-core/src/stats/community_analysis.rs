@@ -94,6 +94,32 @@ impl DiversityTest {
     }
 }
 
+/// The fewest and most permutations of the community tests that the
+/// window and the assistant accept: as many as the bootstrap replicates of
+/// the confidence intervals, less one, so that the smallest p-value is one
+/// in a million. The command line takes any number from one.
+pub const PERMUTATIONS: std::ops::RangeInclusive<usize> = 9..=999_999;
+
+/// [`PERMUTATIONS`] in words, for hover texts and messages: "9 to 999,999".
+pub fn permutations_range_text() -> String {
+    let group = |n: usize| {
+        let digits = n.to_string();
+        let mut text = String::new();
+        for (i, c) in digits.chars().enumerate() {
+            if i > 0 && (digits.len() - i).is_multiple_of(3) {
+                text.push(',');
+            }
+            text.push(c);
+        }
+        text
+    };
+    format!(
+        "{} to {}",
+        group(*PERMUTATIONS.start()),
+        group(*PERMUTATIONS.end())
+    )
+}
+
 /// What the community analysis is run with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -841,6 +867,12 @@ mod tests {
     use super::*;
     use crate::stats::community::pairwise_permanova;
     use crate::stats::rng_from_seed;
+
+    #[test]
+    fn the_range_of_permutations_is_written_out() {
+        assert_eq!(permutations_range_text(), "9 to 999,999");
+        assert!(PERMUTATIONS.contains(&CommunitySettings::default().permutations));
+    }
 
     fn table() -> CommunityTable {
         // Three groups of four samples with different compositions.

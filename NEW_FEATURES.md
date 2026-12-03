@@ -530,7 +530,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   alphabetically (`Session::set_group_order`, `move_group`,
   `Groups::in_order`). Not on the command line.
 - **Help > Documentation and Help > Forum** open the user guide
-  (donovan-h-parks.github.io/STAMP) and the users' group
+  (donovan-h-parks.github.io/STAMP/docs/) and the users' group
   (groups.google.com/g/stamp_help) in the web browser.
 - **Fisher's exact test is quick for counts in the millions.** It added up
   every table with the margins of the observed one: 26 million for a
@@ -644,6 +644,16 @@ Add an entry here whenever a feature is added that v2 did not have.
   free fonts with the same letter widths as Arial, Times New Roman and
   Courier New), so plots look the same on every system;
   SVG files name the original font first. On the command line: `--font`.
+- **Chinese, Japanese and Korean characters in names** (2026-12-03,
+  Windows testing W-25). Characters that the plot and interface fonts lack,
+  such as 日本 in a feature named `Bactériophage_ß_日本`, are drawn with a
+  bundled fallback font (Droid Sans Fallback, Apache-2.0), character by
+  character. This applies to the tables, tooltips and dialogs, to plots on
+  screen, and to PNG, SVG and PDF exports. Plot layout still measures them
+  with the bundled font, so it is the same on every system. SVG files name
+  the fallback font where text needs it. PDF files embed only the glyphs
+  used, as a second font, with a ToUnicode map so the characters can be
+  copied and searched.
 - **Plots kept once drawn.** A plot is redrawn only when something it is
   drawn from changes: its data, filters, colours or settings, or the
   selected feature for plots of one feature. Returning to a plot, or
@@ -663,6 +673,23 @@ Add an entry here whenever a feature is added that v2 did not have.
   on the same plot.
 - **A "Correlation" tab** beside the three kinds of analysis of v2, with
   its own statistics, filters, feature table, results table and plots.
+- **Fit zoom** (`crates/stamp-gui/src/app.rs`; Windows testing W-19,
+  2026-12-03). A Fit checkbox beside the zoom shrinks the plot on screen
+  until the whole of it shows in the plot area (never beyond 100%),
+  following the window, the panels and the plot as they change size; the
+  saved size and exported images are unchanged. It is remembered between
+  runs and in sessions; Reset returns to 100% and unticks it. Configure
+  plot's Fit to window fits at 100% while it is ticked.
+- **Profile table names stay in place** (`crates/stamp-gui/src/app.rs`,
+  2026-12-03). The feature names (and higher levels, when shown) stay put
+  while the sample columns scroll sideways under them; the two halves
+  scroll down together and share sorting and selection.
+- **Suggested file names for saved plots** (`crates/stamp-gui/src/app.rs`,
+  `platform.rs`; Windows testing W-10, 2026-12-03). The save dialogs (File >
+  Save plot as and the buttons of plot windows) offer a name made from the
+  profile file and the plot, for example
+  `Enterotypes.profile_extended_error_bar_plot.png`, with characters that
+  Windows refuses replaced.
 
 ## Plots
 
@@ -849,7 +876,11 @@ Add an entry here whenever a feature is added that v2 did not have.
   red and named; tooltips give the numbers. Command line: `--plot-type
   prevalence-abundance` with the `--prevalence-*` options, and
   `--prevalence-table` for the prevalence and mean abundance of every
-  feature in every group.
+  feature in every group. Markers are 20 square points at opacity 0.7 by default,
+  and shared features a darker grey (150), so that points are visible
+  (Windows testing W-21, 2026-12-03; were 12, 0.45 and grey 179). The
+  points of samples on the box, alpha diversity and distance plots are 14
+  square points by default (were 6).
 - **Group heatmap**, for two groups and multiple groups: features against
   groups rather than samples, each cell the feature's mean, median or
   largest proportion in the group, or its prevalence (the percentage of the
@@ -1040,7 +1071,11 @@ Add an entry here whenever a feature is added that v2 did not have.
   bars, or beneath each run of its columns in the heatmap), or nothing, as
   the composition bar plot does. The bar plot's bars can also be widened up
   to filling their column ("Bar width", 45% by default, which v2 fixed).
-  Command line: `--bar-labels`, `--bar-width`, `--heatmap-labels`.
+  Command line: `--bar-labels`, `--bar-width`, `--heatmap-labels`. Slanted
+  group names (bar and composition plots) are written at 30 degrees, or as
+  steeply as needed, up to upright, to keep each clear of its neighbour when
+  no angle is chosen (2026-12-03, Windows testing W-17;
+  `composition::group_label_angle`).
 - **"Best" legend position for the ordination plots and the heatmap**, and legends
   on the left and right sides as well as in the corners [36, 43].
 - **Any confidence level** for the post-hoc plot [47].

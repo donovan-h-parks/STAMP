@@ -36,10 +36,59 @@ pub fn is_unclassified(value: &str) -> bool {
     lower == "unclassified" || lower.get(1..) == Some("__unclassified")
 }
 
+/// Why a file that is not text cannot be read as a profile.
+pub const NOT_TEXT: &str = "This is not a text file, so it is not a profile STAMP can read.";
+
+/// Why a text file that does not look like a table cannot be read as a
+/// profile, with what a profile is and the other formats STAMP reads.
+pub fn not_a_profile() -> String {
+    format!(
+        "This is not a profile STAMP can read. A STAMP profile is a tab-separated table: a \
+         header row naming the hierarchical levels and then the samples, and a row for each \
+         feature with its name (and those of the levels above it) followed by a number for \
+         each sample. STAMP also reads BIOM tables, mothur taxonomy files, profiles written \
+         by {}, and function tables exported from IMG/M.",
+        crate::import::PROFILERS
+    )
+}
+
+/// True if a file's contents, decoded as text, are binary data: they hold
+/// NUL characters, or many bytes that are not UTF-8 (shown as U+FFFD). Only
+/// the start is looked at; a few such bytes are allowed, for text written
+/// in another encoding.
+fn is_binary(text: &str) -> bool {
+    let mut end = text.len().min(65_536);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let start = &text[..end];
+    let (mut chars, mut replaced) = (0usize, 0usize);
+    for c in start.chars() {
+        if c == '\0' {
+            return true;
+        }
+        chars += 1;
+        replaced += usize::from(c == '\u{fffd}');
+    }
+    replaced >= 4 && replaced * 20 > chars
+}
+
 impl ProfileTree {
     /// Parse the contents of a STAMP profile file.
     pub fn read(text: &str) -> Result<ProfileTree> {
+        if is_binary(text) {
+            return Err(StampError::new(NOT_TEXT));
+        }
         let lines: Vec<&str> = text::lines(text).into_iter().map(text::strip).collect();
+        // A file that is not a table at all (a readme, say) has no tab in
+        // its first line, or no number in its first row of data: it says
+        // so, rather than that it lacks samples.
+        let first_row = lines.iter().skip(1).find(|line| !line.is_empty());
+        if lines.first().is_some_and(|header| !header.contains('\t'))
+            || first_row.is_some_and(|row| !row.split('\t').any(text::is_number))
+        {
+            return Err(StampError::new(not_a_profile()));
+        }
         if lines.len() < 2 {
             return Err(StampError::new(
                 "Profile file must contain a header row and at least one row of data.",
@@ -432,6 +481,36 @@ mod tests {
         );
         assert!(error("A\tS1\tS2\n").contains("header row"));
         assert!(error("A\tS1\tS1\nx\t1\t2\n").contains("more than one sample named 'S1'"));
+    }
+
+    /// Files that are not profiles at all (an image, a readme) say so, and
+    /// what a profile is, rather than that they lack samples.
+    #[test]
+    fn files_that_are_not_profiles_say_so() {
+        // A PNG's first bytes, decoded as text.
+        let png = crate::text::decode(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x01\0").into_owned();
+        assert_eq!(error(&png), NOT_TEXT);
+        let garbage: String = std::iter::repeat_n("\u{fffd}ab", 20).collect();
+        assert_eq!(error(&garbage), NOT_TEXT);
+        // A few bytes of another encoding are still text.
+        let latin = "Genus\tS1\tS2\nBact\u{fffd}ria\t1\t2\nOther\t3\t4\n";
+        assert!(ProfileTree::read(latin).is_ok());
+
+        let readme = "STAMP example data\n\nThese files come from a study of...\n";
+        let message = error(readme);
+        assert!(
+            message.starts_with("This is not a profile STAMP can read."),
+            "{message}"
+        );
+        assert!(message.contains("tab-separated table") && message.contains("MetaPhlAn"));
+        // A header with tabs, but no numbers beneath it.
+        assert_eq!(error("Name\tColour\nx\tred\n"), not_a_profile());
+        assert_eq!(error("just one line\n"), not_a_profile());
+        // A real table of one sample is told that it needs two.
+        assert_eq!(
+            error("A\tS1\nx\t1\n"),
+            "Profile file must contain at least two samples."
+        );
     }
 
     #[test]

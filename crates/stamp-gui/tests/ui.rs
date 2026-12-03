@@ -31,7 +31,10 @@ struct Harness {
 impl Harness {
     fn new() -> Harness {
         let renderer = Renderer::new(1280.0, 800.0, 1.0);
-        let app = StampApp::new(&renderer.ctx);
+        let mut app = StampApp::new(&renderer.ctx);
+        // No system file dialogs in tests: what they would be asked is
+        // kept instead.
+        app.record_file_requests();
         Harness { renderer, app }
     }
 
@@ -3964,6 +3967,144 @@ fn plot_text_is_placed_by_its_own_font() {
     }
 }
 
+/// The dark pixels of an image: where text is drawn on a light background.
+fn dark_pixels(image: &Image) -> Vec<(usize, usize)> {
+    (0..image.height)
+        .flat_map(|y| (0..image.width).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let p = image.pixel(x, y);
+            (p.r() as u32 + p.g() as u32 + p.b() as u32) < 300
+        })
+        .collect()
+}
+
+/// Characters that neither the interface's fonts nor the plot fonts have
+/// (Japanese here) are drawn with the bundled fallback font, both in the
+/// interface and in plots: different characters draw differently, as the
+/// "missing character" box would not, and a right-aligned plot label still
+/// ends at its anchor, its width measured as egui draws it.
+#[test]
+fn characters_the_fonts_lack_are_drawn_with_the_fallback_font() {
+    use stamp_plot::figure::{HAlign, TextStyle, VAlign};
+    use stamp_plot::text::PlotFont;
+
+    let mut renderer = Renderer::new(300.0, 120.0, 1.0);
+    stamp_gui::figure_painter::install_plot_font(&renderer.ctx);
+    let name = "Bactériophage_ß_日本";
+    renderer.run(1, |ui| {
+        ui.ctx().fonts_mut(|fonts| {
+            let mut families = vec![egui::FontFamily::Proportional, egui::FontFamily::Monospace];
+            families.extend(PlotFont::ALL.map(stamp_gui::figure_painter::plot_font_family));
+            for family in families {
+                let font = egui::FontId::new(14.0, family.clone());
+                assert!(fonts.has_glyphs(&font, name), "{family:?}");
+            }
+        });
+    });
+
+    // In the interface: dark text on a light background.
+    renderer.ctx.set_visuals(egui::Visuals::light());
+    let mut label = |text: &str| {
+        let text = text.to_string();
+        let paint = move |ui: &mut egui::Ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.label(egui::RichText::new(text.as_str()).size(24.0));
+            });
+        };
+        renderer.run(2, paint.clone());
+        dark_pixels(&renderer.render(paint))
+    };
+    let japan = label("日本");
+    assert!(
+        (100..5000).contains(&japan.len()),
+        "{} dark pixels",
+        japan.len()
+    );
+    assert_ne!(japan, label("中国"));
+
+    // In a plot, in every plot font.
+    for font in PlotFont::ALL {
+        let plot = |text: &str| {
+            let fonts = stamp_plot::axes::Fonts {
+                family: font,
+                ..Default::default()
+            };
+            let figure = stamp_plot::axes::with_fonts(fonts, || {
+                let mut figure = stamp_plot::Figure::new(300.0, 120.0);
+                figure.text(
+                    250.0,
+                    60.0,
+                    text,
+                    TextStyle::new(40.0).align(HAlign::Right, VAlign::Middle),
+                );
+                figure
+            });
+            let mut renderer = Renderer::new(300.0, 120.0, 1.0);
+            stamp_gui::figure_painter::install_plot_font(&renderer.ctx);
+            let paint = |ui: &mut egui::Ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ui, |ui| {
+                        stamp_gui::figure_painter::show(ui, &figure, 1.0, egui::vec2(300.0, 120.0));
+                    });
+            };
+            renderer.run(3, paint);
+            dark_pixels(&renderer.render(paint))
+        };
+        let japan = plot("日本");
+        assert!(japan.len() > 300, "{font:?}: {} dark pixels", japan.len());
+        let right = japan.iter().map(|p| p.0).max().unwrap();
+        let left = japan.iter().map(|p| p.0).min().unwrap();
+        assert!((240..=251).contains(&right), "{font:?}: ends at {right}");
+        // Two characters of about an em each.
+        assert!((160..=180).contains(&left), "{font:?}: starts at {left}");
+        assert_ne!(japan, plot("中国"), "{font:?}");
+    }
+}
+
+/// A feature with Japanese characters in its name (finding W-25 of the
+/// Windows testing) is shown in the tables, cut short there as long names
+/// are, and in full as the title of its plot. That the characters are drawn,
+/// not boxes, is checked above.
+#[test]
+fn a_feature_with_japanese_in_its_name_is_shown() {
+    let name = "Bactériophage_ß_日本";
+    let mut harness = Harness::new();
+    let profile = example("EnterotypesArumugam/Enterotypes.profile.spf")
+        .replace("\nFirmicutes\t", &format!("\n{name}\t"));
+    harness
+        .app
+        .load_profile("Enterotypes.profile.spf", &profile);
+    harness.app.load_metadata(
+        "Enterotypes.metadata.tsv",
+        &example("EnterotypesArumugam/Enterotypes.metadata.tsv"),
+    );
+    harness.app.set_p_value_filter(None);
+    harness.app.set_mode(Mode::TwoGroups);
+    harness.app.set_plot_kind(PlotKind::Box);
+    harness.settle();
+    assert!(harness
+        .app
+        .feature_table()
+        .iter()
+        .any(|r| r.feature == name));
+    harness.app.select_feature(name);
+    harness.settle();
+    let image = harness.screenshot("japanese_feature_name");
+    let rects = harness.renderer.text_rects(name);
+    // In the tables, and as the title of the box plot.
+    assert!(rects.len() >= 2, "{rects:?}");
+    assert!(figure_texts(&harness.app).iter().any(|t| t == name));
+    for rect in rects {
+        let (x0, y0) = (rect.min.x.max(0.0) as usize, rect.min.y.max(0.0) as usize);
+        let (x1, y1) = (
+            (rect.max.x as usize).min(image.width),
+            (rect.max.y as usize).min(image.height),
+        );
+        assert!(ink(&image, x0, y0, x1, y1) > 0.05, "{rect:?}");
+    }
+}
+
 #[test]
 fn group_heatmap_summarises_groups() {
     use stamp_core::stats::group_summary::GroupStatistic;
@@ -6794,7 +6935,7 @@ fn the_about_window_names_the_version_and_the_authors() {
 fn the_help_menu_links_to_the_documentation_and_the_forum() {
     assert_eq!(
         stamp_gui::app::DOCUMENTATION_URL,
-        "https://donovan-h-parks.github.io/STAMP"
+        "https://donovan-h-parks.github.io/STAMP/docs/"
     );
     assert_eq!(
         stamp_gui::app::FORUM_URL,
@@ -7790,10 +7931,13 @@ fn fit_to_window_sizes_the_composition_plot() {
     harness.screenshot("fit_to_window_down");
 }
 
-/// The share of the plot area the plot takes across and down.
+/// The share of the plot area the plot takes across and down: of the whole
+/// area, as Fit to window fills it (a scroll bar shown down the side of a
+/// plot still too tall takes some of its width).
 fn plot_shares(harness: &Harness) -> (f32, f32) {
-    let (plot, area) = harness.app.plot_placement.expect("the plot was drawn");
-    (plot.width() / area.width(), plot.height() / area.height())
+    let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
+    let room = harness.app.plot_room();
+    (plot.width() / room.x, plot.height() / room.y)
 }
 
 /// Click a "Fit to window" button, then let the plot be redrawn as often as
@@ -7986,4 +8130,681 @@ fn fit_to_window_fits_the_map_both_ways() {
     assert!(across < 0.97 && down < 0.97, "{across} across, {down} down");
     assert!(fits(across) || fits(down), "{across} across, {down} down");
     harness.screenshot("fit_to_window_map");
+}
+
+/// Three sites of two samples, and a feature with the same proportion in
+/// every sample, whose eta-squared is undefined.
+fn steady_sites() -> Harness {
+    steady_sites_in(Harness::new())
+}
+
+fn steady_sites_in(mut harness: Harness) -> Harness {
+    harness.app.load_profile(
+        "steady.spf",
+        "Feature\tA1\tA2\tB1\tB2\tC1\tC2\n\
+         Steady\t10\t10\t10\t10\t10\t10\n\
+         Rising\t10\t20\t40\t50\t70\t80\n\
+         Falling\t80\t70\t50\t40\t20\t10\n",
+    );
+    harness.app.load_metadata(
+        "sites.tsv",
+        "Id\tSite\nA1\tA\nA2\tA\nB1\tB\nB2\tB\nC1\tC\nC2\tC\n",
+    );
+    harness.app.set_p_value_filter(None);
+    harness.app.session.set_group_field("Site");
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.settle();
+    harness
+}
+
+/// An undefined eta-squared is shown as "nan" (STAMP v2 showed -1), sorts
+/// last whichever way the effect sizes are sorted, and is not drawn in the
+/// volcano plot; effect sizes that round to zero have no minus sign.
+#[test]
+fn an_undefined_eta_squared_is_nan() {
+    let mut harness = steady_sites();
+    let effects = |harness: &Harness| -> Vec<(String, String)> {
+        harness
+            .app
+            .feature_table()
+            .iter()
+            .map(|row| (row.feature.clone(), row.effect_size.clone()))
+            .collect()
+    };
+    let rows = effects(&harness);
+    assert!(
+        rows.contains(&("Steady".to_string(), "nan".to_string())),
+        "{rows:?}"
+    );
+    for _ in 0..2 {
+        harness.app.sort_feature_table(1);
+        assert_eq!(effects(&harness).last().unwrap().0, "Steady");
+    }
+    harness.app.set_plot_kind(PlotKind::Volcano);
+    harness.settle();
+    let figure = harness.app.figure();
+    assert!(figure.regions.iter().any(|r| r.item == "Rising"));
+    assert!(!figure.regions.iter().any(|r| r.item == "Steady"));
+
+    // No "-0.000" anywhere in the Feature table of a real dataset.
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    let rows = effects(&harness);
+    assert!(!rows.is_empty());
+    assert!(rows.iter().all(|(_, effect)| effect != "-0.000"));
+}
+
+/// The diversity tests of a multiple-group analysis in which only two
+/// groups take part are named as the two-group tests that run.
+#[test]
+fn diversity_tests_are_named_for_the_groups_taking_part() {
+    use stamp_core::stats::community_analysis::DiversityTest;
+    // Tall enough to show the community statistics.
+    let renderer = Renderer::new(1280.0, 1400.0, 1.0);
+    let app = StampApp::new(&renderer.ctx);
+    let mut harness = steady_sites_in(Harness { renderer, app });
+    harness.app.session.community.permutations = 99;
+    harness.app.session.community.diversity_test = DiversityTest::Means;
+    harness.app.session.set_group_ticked("C", false);
+    harness.app.open_frame(stamp_gui::layout::Frame::Statistics);
+    harness.settle();
+    // The name shown in the diversity test's row.
+    let shown = |harness: &mut Harness, name: &str| {
+        harness.screenshot("diversity_test_groups");
+        let row = harness.renderer.text_rects("Diversity test:")[0].center().y;
+        harness
+            .renderer
+            .text_rects(name)
+            .iter()
+            .any(|rect| (rect.center().y - row).abs() < 4.0)
+    };
+    assert!(shown(&mut harness, "t-test (equal variance)"));
+    assert!(!shown(&mut harness, "ANOVA"));
+    let results = harness
+        .app
+        .session
+        .community_results(Mode::MultipleGroups)
+        .expect("the community tests");
+    assert_eq!(results.groups.len(), 2);
+    assert!(results
+        .diversity
+        .iter()
+        .all(|test| test.test == "t-test (equal variance)"));
+
+    // Three groups again: ANOVA.
+    harness.app.session.set_group_ticked("C", true);
+    harness.settle();
+    assert!(shown(&mut harness, "ANOVA"));
+    assert!(!shown(&mut harness, "t-test (equal variance)"));
+}
+
+/// The Results and Feature tables say why they are empty: no profile, the
+/// analysis running or failed; only a table of results with no feature
+/// left says that no feature passes the filters. ANCOM says it is running
+/// only while it runs.
+#[test]
+fn empty_tables_say_why_they_are_empty() {
+    use stamp_gui::app::{ANCOM_NEEDS_RESULTS, NO_FEATURES_PASS, RUNNING_ANALYSIS};
+    use stamp_gui::layout::Frame;
+    let mut harness = Harness::new();
+    harness.app.show_results_table(true);
+    harness.settle();
+    harness.screenshot("results_without_profile");
+    assert_eq!(
+        harness.app.empty_table_message().as_deref(),
+        Some("Load a profile to begin.")
+    );
+    assert!(harness.renderer.text_rects(NO_FEATURES_PASS).is_empty());
+
+    let mut harness = Harness::enterotypes();
+    harness.app.session.invalidate_all();
+    harness.renderer.run(1, |ui| harness.app.draw(ui));
+    if harness.app.session.is_running(Mode::TwoGroups) {
+        assert_eq!(
+            harness.app.empty_table_message().as_deref(),
+            Some(RUNNING_ANALYSIS)
+        );
+    }
+    harness.settle();
+    assert_eq!(harness.app.empty_table_message(), None);
+
+    // The analysis cannot run: the tables and ANCOM say why.
+    let group2 = harness.app.session.groups.group2.clone().unwrap();
+    harness.app.session.set_group_ticked(&group2, false);
+    harness.app.open_frame(Frame::Ancom);
+    harness.settle();
+    let error = harness
+        .app
+        .session
+        .error(Mode::TwoGroups)
+        .expect("the analysis cannot run")
+        .to_string();
+    assert_eq!(harness.app.empty_table_message(), Some(error.clone()));
+    assert!(harness.app.session.ancom_settled(Mode::TwoGroups));
+    assert_eq!(harness.app.ancom_status(), error);
+    assert_ne!(harness.app.ancom_status(), ANCOM_NEEDS_RESULTS);
+    harness.screenshot("ancom_without_results");
+    assert!(harness.renderer.text_rects("Running ANCOM...").is_empty());
+
+    harness.app.session.set_group_ticked(&group2, true);
+    harness.settle();
+    assert_eq!(harness.app.empty_table_message(), None);
+    assert!(harness.app.ancom_table().is_some());
+}
+
+/// Unticking group 2 of the two-group analysis and ticking it again gives
+/// the same comparison: the group stays chosen meanwhile, and the
+/// analysis says it has no samples switched on.
+#[test]
+fn unticking_a_compared_group_keeps_the_comparison() {
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    let (group1, group2) = (
+        harness.app.session.groups.group1.clone(),
+        harness.app.session.groups.group2.clone().unwrap(),
+    );
+    harness.app.session.set_group_ticked(&group2, false);
+    harness.settle();
+    assert_eq!(harness.app.session.groups.group1, group1);
+    assert_eq!(
+        harness.app.session.groups.group2.as_deref(),
+        Some(group2.as_str())
+    );
+    assert_eq!(
+        harness.app.session.error(Mode::TwoGroups),
+        Some(
+            format!(
+                "{group2} has no samples switched on: tick it under Profile and groups, or \
+                 choose another group."
+            )
+            .as_str()
+        )
+    );
+    assert!(harness.app.session.groups.output.is_none());
+    harness.app.session.set_group_ticked(&group2, true);
+    harness.settle();
+    assert_eq!(harness.app.session.error(Mode::TwoGroups), None);
+    let (profile, _) = harness.app.session.groups.output.as_ref().unwrap();
+    assert_eq!(
+        (profile.group_name1.as_str(), profile.group_name2.as_str()),
+        (group1.as_str(), group2.as_str())
+    );
+}
+
+/// A file that is not a profile says so, and the notice is modal.
+#[test]
+fn a_file_that_is_not_a_profile_says_so() {
+    use stamp_gui::platform::OpenedFile;
+    let mut harness = Harness::new();
+    harness.settle();
+    harness.app.deliver(Event::Profile(vec![OpenedFile {
+        name: "picture.png".to_string(),
+        bytes: b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x01\0\0\0\x01\0\x08\x06".to_vec(),
+    }]));
+    harness.settle();
+    let notice = harness.app.notice().unwrap().to_string();
+    assert!(
+        notice.contains("This is not a text file, so it is not a profile STAMP can read."),
+        "{notice}"
+    );
+    harness.screenshot("notice_not_a_profile");
+    assert_eq!(harness.renderer.text_rects("OK").len(), 1);
+
+    harness.app.deliver(Event::Profile(vec![OpenedFile {
+        name: "readme.txt".to_string(),
+        bytes: b"Example data\n\nThese files come from a study of the gut.\n".to_vec(),
+    }]));
+    harness.settle();
+    let notice = harness.app.notice().unwrap();
+    assert!(
+        notice.contains("This is not a profile STAMP can read."),
+        "{notice}"
+    );
+    assert!(notice.contains("tab-separated table"), "{notice}");
+    assert!(!notice.contains("at least two samples"), "{notice}");
+}
+
+/// Feature names typed for one dataset are forgotten when another is
+/// loaded; a session brings back its own.
+#[test]
+fn feature_names_do_not_carry_over_to_another_dataset() {
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    let mut settings = harness.app.plot_settings().clone();
+    settings.box_feature_list = "Bacteroides\nPrevotella".to_string();
+    settings.co_occurrence_features = "Bacteroides".to_string();
+    settings.co_occurrence_pair = "Prevotella".to_string();
+    settings.prevalence_highlight = "Ruminococcus".to_string();
+    harness.app.set_plot_settings(settings.clone());
+    harness.app.set_feature_search("bact");
+    harness.settle();
+    let bytes = harness.app.session_bytes().unwrap();
+
+    harness
+        .app
+        .load_profile("small.spf", "F\tA\tB\nx\t1\t2\ny\t3\t4\n");
+    harness.settle();
+    let now = harness.app.plot_settings();
+    assert!(now.box_feature_list.is_empty());
+    assert!(now.co_occurrence_features.is_empty());
+    assert!(now.co_occurrence_pair.is_empty());
+    assert!(now.prevalence_highlight.is_empty());
+    assert_eq!(
+        harness.app.feature_table().len(),
+        2,
+        "the search is cleared"
+    );
+
+    harness
+        .app
+        .load_session(&harness.renderer.ctx, &bytes)
+        .unwrap();
+    harness.settle();
+    let restored = harness.app.plot_settings();
+    assert_eq!(restored.box_feature_list, settings.box_feature_list);
+    assert_eq!(restored.co_occurrence_pair, settings.co_occurrence_pair);
+    assert_eq!(restored.prevalence_highlight, settings.prevalence_highlight);
+    assert!(harness
+        .app
+        .feature_table()
+        .iter()
+        .all(|row| row.feature.to_lowercase().contains("bact")));
+}
+
+/// Click a position and let the window settle.
+fn click_at(harness: &mut Harness, at: egui::Pos2) {
+    let app = &mut harness.app;
+    harness.renderer.click(at, |ui| app.draw(ui));
+    let app = &mut harness.app;
+    harness.renderer.run(3, |ui| app.draw(ui));
+}
+
+/// Type `text` into the box with the focus, a letter a frame as a person
+/// types.
+fn type_slowly(harness: &mut Harness, text: &str) {
+    for letter in text.chars() {
+        let app = &mut harness.app;
+        harness
+            .renderer
+            .send_events(vec![egui::Event::Text(letter.to_string())], |ui| {
+                app.draw(ui)
+            });
+    }
+}
+
+/// Typing in the Feature table's Find features box, a letter a frame,
+/// keeps the box's focus to the end of the word. The × beside the box
+/// used to appear with the first letter and move the box, which lost the
+/// focus: typing "bac" left "b" (W-24).
+#[test]
+fn find_features_keeps_the_focus_while_typing() {
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    let hint = stamp_gui::icons::label(stamp_gui::icons::MAGNIFYING_GLASS, "Find features");
+    let boxes = harness.renderer.text_rects(&hint);
+    assert_eq!(boxes.len(), 1, "the Feature table's search box");
+    click_at(&mut harness, boxes[0].center());
+    type_slowly(&mut harness, "bac");
+    assert_eq!(harness.app.feature_search(), "bac");
+    let shown = harness.app.feature_table();
+    assert!(!shown.is_empty());
+    assert!(shown
+        .iter()
+        .all(|row| row.feature.to_lowercase().contains("bac")));
+    harness.screenshot("feature_search_typed");
+}
+
+/// The × beside Find features is an ordinary button, always there and
+/// switched off while the box is empty; clicking it shows every feature
+/// again (W-26: a small × shown only with text was easily missed).
+#[test]
+fn the_clear_button_empties_find_features() {
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    let every = harness.app.feature_table().len();
+    let clear = harness.renderer.text_rects("\u{d7}");
+    assert_eq!(clear.len(), 1, "the × is there with the box empty");
+    // Switched off while empty: clicking it does nothing.
+    click_at(&mut harness, clear[0].center());
+    assert_eq!(harness.app.feature_search(), "");
+
+    harness.app.set_feature_search("bac");
+    harness.settle();
+    assert!(harness.app.feature_table().len() < every);
+    let clear = harness.renderer.text_rects("\u{d7}");
+    assert_eq!(clear.len(), 1);
+    click_at(&mut harness, clear[0].center());
+    assert_eq!(harness.app.feature_search(), "");
+    assert_eq!(harness.app.feature_table().len(), every);
+}
+
+/// A file dialog asked for from the File menu waits until a frame has been
+/// drawn without the menu, so that the menu is not left drawn open behind
+/// the dialog (W-5); and a saved plot is offered a name made from the data
+/// and the plot, not "plot.png" (W-10), from the main window and from a
+/// plot's own window.
+#[test]
+fn file_dialogs_wait_for_the_menu_to_close() {
+    use stamp_gui::icons;
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    let file = harness.renderer.text_rects("File");
+    click_at(&mut harness, file[0].center());
+    let load = icons::label(icons::FILE, "Load profile file...");
+    let item = harness.renderer.text_rects(&load);
+    assert_eq!(item.len(), 1, "the File menu is open");
+    let app = &mut harness.app;
+    harness
+        .renderer
+        .press_and_release(item[0].center(), |ui| app.draw(ui));
+    // Asked for, and waiting; nothing shown yet.
+    let (waiting, made) = harness.app.file_requests();
+    assert_eq!(waiting, ["Load profile file"]);
+    assert!(made.is_empty());
+    // The next frame is drawn without the menu, the request still waiting.
+    let app = &mut harness.app;
+    harness.renderer.run(1, |ui| app.draw(ui));
+    assert!(
+        harness.renderer.text_rects(&load).is_empty(),
+        "the menu closed"
+    );
+    assert_eq!(harness.app.file_requests().0, ["Load profile file"]);
+    // Then the dialog is shown, once.
+    let app = &mut harness.app;
+    harness.renderer.run(3, |ui| app.draw(ui));
+    let (waiting, made) = harness.app.file_requests();
+    assert!(waiting.is_empty());
+    assert_eq!(made, ["Load profile file"]);
+
+    // Saving the plot: the name is the profile's and the plot's.
+    assert_eq!(
+        harness.app.plot_file_name("svg"),
+        "Enterotypes.profile_extended_error_bar_plot.svg"
+    );
+    let ctx = harness.renderer.ctx.clone();
+    harness.app.save_png(&ctx, 300.0);
+    harness.settle();
+    assert_eq!(
+        harness.app.file_requests().1.last().unwrap(),
+        "Save Enterotypes.profile_extended_error_bar_plot.png"
+    );
+    // A plot's own window keeps the name of the plot it was sent.
+    harness.app.send_plot_to_window();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.settle();
+    let svg = icons::label(icons::FILE_SVG, "Save as SVG");
+    let button = harness.renderer.text_rects(&svg);
+    assert_eq!(button.len(), 1, "the plot's window");
+    click_at(&mut harness, button[0].center());
+    harness.settle();
+    assert_eq!(
+        harness.app.file_requests().1.last().unwrap(),
+        "Save Enterotypes.profile_extended_error_bar_plot.svg"
+    );
+}
+
+/// "Fit" beside the zoom shrinks a plot larger than the plot area until
+/// all of it is seen, and keeps doing so as the plot changes, without
+/// changing the plot's size; it is remembered, and Reset leaves it
+/// (W-19).
+#[test]
+fn fit_zoom_shows_the_whole_plot() {
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Composition);
+    let mut settings = harness.app.plot_settings().clone();
+    settings.composition.width = 20.0;
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    let frame = frame_rect(&harness, stamp_gui::layout::Frame::Plot);
+    let (plot, _) = harness.app.plot_placement.unwrap();
+    assert!(plot.width() > frame.width(), "too wide to start with");
+
+    // The button beside the zoom.
+    let fit = harness.renderer.text_rects("Fit");
+    assert_eq!(fit.len(), 1);
+    click_at(&mut harness, fit[0].center());
+    harness.settle();
+    assert!(harness.app.zoom_fit());
+    let (plot, area) = harness.app.plot_placement.unwrap();
+    assert!(frame.contains_rect(plot), "{plot:?} in {frame:?}");
+    // No room for scrolling: the area is the room for the plot.
+    assert!(frame.contains_rect(area), "{area:?} in {frame:?}");
+    assert!(plot.width() > 0.95 * frame.width(), "{plot:?} in {frame:?}");
+    assert_eq!(harness.app.plot_settings(), &settings, "the size is kept");
+    assert!(harness.app.shown_zoom() < 1.0);
+    assert_eq!(harness.app.zoom(), 1.0, "the zoom chosen is kept");
+    let image = harness.screenshot("zoom_fit");
+    assert!(ink(&image, 0, 0, 1280, 800) > 0.05);
+
+    // A narrower plot is fitted again; one that fits is shown at 100%.
+    let mut narrower = settings.clone();
+    narrower.composition.width = 4.0;
+    harness.app.set_plot_settings(narrower);
+    harness.settle();
+    assert_eq!(harness.app.shown_zoom(), 1.0);
+
+    // Remembered with the other settings of the window.
+    let saved = harness.app.saved();
+    assert!(saved.zoom_fit);
+    let mut fresh = Harness::enterotypes();
+    fresh.app.restore(&fresh.renderer.ctx.clone(), saved);
+    assert!(fresh.app.zoom_fit());
+    // Not in what was saved before there was the choice.
+    let old: stamp_gui::app::Saved = serde_json::from_str(r#"{"zoom": 1.5}"#).unwrap();
+    assert!(!old.zoom_fit);
+
+    // Reset returns to 100%, not fitted.
+    harness.app.reset_zoom();
+    assert!(!harness.app.zoom_fit());
+    assert_eq!(harness.app.shown_zoom(), 1.0);
+}
+
+/// The texts drawn within `rect` in the last frame, as (text, top).
+fn texts_in(harness: &Harness, rect: egui::Rect) -> Vec<(String, f32)> {
+    harness
+        .renderer
+        .texts()
+        .iter()
+        .filter(|(text, at)| !text.trim().is_empty() && rect.contains(at.center()))
+        .map(|(text, at)| (text.clone(), at.min.y))
+        .collect()
+}
+
+/// The Profile table's names stay in place when the values of the samples
+/// are scrolled sideways, and the names and values scroll down together,
+/// row beside row.
+#[test]
+fn profile_table_names_stay_in_place() {
+    use stamp_gui::layout::Frame;
+    let mut harness = Harness::enterotypes();
+    harness.app.show_profile_table(true);
+    harness.app.open_frame(Frame::ProfileTable);
+    harness.settle();
+    harness.screenshot("profile_table_frozen_names");
+    let frame = frame_rect(&harness, Frame::ProfileTable);
+    let table = harness.app.profile_table().unwrap().unwrap();
+    let first_sample = table.samples[0].clone();
+    let sample_at = |harness: &Harness| harness.renderer.text_rects(&first_sample).first().copied();
+    // The heading of the names: the profile level.
+    let level = harness.app.session.profile_level.clone();
+    let feature_heading = |harness: &Harness| {
+        let at = harness.renderer.text_rects(&level);
+        let at = at
+            .iter()
+            .find(|at| frame.contains(at.center()))
+            .expect("the names' heading");
+        (level.clone(), *at)
+    };
+    let (heading, heading_at) = feature_heading(&harness);
+    let before = sample_at(&harness).expect("the first sample's heading is shown");
+    assert!(before.min.x > heading_at.max.x);
+
+    // Sideways, over the values.
+    let wheel = |delta: egui::Vec2| egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: egui::Modifiers::NONE,
+    };
+    // Over the rows, not the headings: the frame is not tall.
+    let over_values = egui::pos2(frame.center().x + frame.width() / 4.0, frame.max.y - 15.0);
+    harness.renderer.move_pointer(over_values);
+    let app = &mut harness.app;
+    harness
+        .renderer
+        .send_events(vec![wheel(egui::vec2(-300.0, 0.0))], |ui| app.draw(ui));
+    harness.settle();
+    let (moved_heading, moved_at) = feature_heading(&harness);
+    assert_eq!(moved_heading, heading, "the names stay");
+    assert_eq!(moved_at, heading_at);
+    assert!(
+        sample_at(&harness).is_none_or(|after| after.min.x < before.min.x),
+        "the samples moved"
+    );
+    harness.screenshot("profile_table_scrolled_across");
+
+    // Down, over the values: the names follow, row beside row.
+    let names_right = heading_at.max.x + 4.0;
+    let names = egui::Rect::from_min_max(frame.min, egui::pos2(names_right, frame.max.y));
+    let rows = |harness: &Harness| -> Vec<f32> {
+        let mut tops: Vec<f32> = texts_in(harness, names)
+            .into_iter()
+            .map(|(_, y)| y)
+            .collect();
+        tops.sort_by(f32::total_cmp);
+        tops.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+        tops
+    };
+    let first_rows = texts_in(&harness, names);
+    let app = &mut harness.app;
+    harness
+        .renderer
+        .send_events(vec![wheel(egui::vec2(0.0, -200.0))], |ui| app.draw(ui));
+    harness.settle();
+    let scrolled = texts_in(&harness, names);
+    harness.screenshot("profile_table_scrolled_down");
+    assert_ne!(first_rows, scrolled, "the names scrolled down");
+    let values = egui::Rect::from_min_max(egui::pos2(names_right + 8.0, frame.min.y), frame.max);
+    let mut value_rows: Vec<f32> = texts_in(&harness, values)
+        .into_iter()
+        .map(|(_, y)| y)
+        .collect();
+    value_rows.sort_by(f32::total_cmp);
+    value_rows.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+    let name_rows = rows(&harness);
+    assert!(name_rows.len() > 2);
+    for y in &name_rows {
+        assert!(
+            value_rows.iter().any(|v| (v - y).abs() < 0.5),
+            "a row of names at {y} has no values beside it: {value_rows:?}"
+        );
+    }
+    harness.screenshot("profile_table_scrolled_down");
+
+    // Clicking a name selects its feature, as before.
+    let (name, top) = texts_in(&harness, names)
+        .into_iter()
+        .filter(|(_, y)| *y > heading_at.max.y + 4.0)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap();
+    click_at(&mut harness, egui::pos2(heading_at.center().x, top + 6.0));
+    assert_eq!(
+        harness.app.session.selected_feature.as_deref(),
+        Some(name.as_str())
+    );
+}
+
+/// Dragging a frame's tab to the left edge of the top row of frames shows
+/// the band it will take, a third of the row, and dropping it there gives
+/// it that third (W-6: the preview was a strip a few points thick, and the
+/// frame then took a share unrelated to it, here a fifth).
+#[test]
+fn a_frame_dropped_at_an_edge_takes_the_band_its_preview_shows() {
+    use stamp_gui::layout::{tile_of, Frame, EDGE_DROP_SHARE};
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    let tab = harness.renderer.text_rects("Results table");
+    assert_eq!(tab.len(), 1);
+    let layout = harness.app.layout();
+    let plot_tabs = layout
+        .tiles
+        .parent_of(tile_of(layout, Frame::Plot).unwrap())
+        .unwrap();
+    let row = layout
+        .tiles
+        .rect(layout.tiles.parent_of(plot_tabs).unwrap())
+        .unwrap();
+    let press = egui::Event::PointerButton {
+        pos: tab[0].center(),
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    };
+    harness.renderer.move_pointer(tab[0].center());
+    let app = &mut harness.app;
+    harness.renderer.send_events(vec![press], |ui| app.draw(ui));
+    // Along to the left edge of the row, a step at a time.
+    let target = egui::pos2(row.left() + 3.0, row.center().y);
+    for step in 1..=10 {
+        let at = tab[0].center().lerp(target, step as f32 / 10.0);
+        harness.renderer.move_pointer(at);
+        let app = &mut harness.app;
+        harness.renderer.run(1, |ui| app.draw(ui));
+    }
+    let app = &mut harness.app;
+    harness.renderer.run(2, |ui| app.draw(ui));
+    let image = harness.screenshot("drop_at_left_edge");
+    // The band: a third of the row at its left, tinted with the colour of
+    // selections, and nothing beyond it.
+    let band = harness
+        .renderer
+        .ctx
+        .global_style()
+        .visuals
+        .selection
+        .bg_fill;
+    let tinted = |x: f32| {
+        let (x, y0) = (x as usize, row.center().y as usize);
+        let near = |a: u8, b: u8| (i16::from(a) - i16::from(b)).abs() < 50;
+        let count = (y0..y0 + 40)
+            .filter(|&y| {
+                let pixel = image.pixel(x, y);
+                near(pixel.r(), band.r()) && near(pixel.g(), band.g()) && near(pixel.b(), band.b())
+            })
+            .count();
+        count as f32 / 40.0
+    };
+    let third = row.left() + row.width() * EDGE_DROP_SHARE;
+    assert!(tinted(row.left() + 40.0) > 0.6, "the band at the edge");
+    assert!(
+        tinted(third - 15.0) > 0.6,
+        "the band reaches a third across"
+    );
+    assert!(tinted(third + 30.0) < 0.3, "the band stops at a third");
+
+    let release = egui::Event::PointerButton {
+        pos: target,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let app = &mut harness.app;
+    harness
+        .renderer
+        .send_events(vec![release], |ui| app.draw(ui));
+    harness.settle();
+    harness.screenshot("dropped_at_left_edge");
+    let layout = harness.app.layout();
+    let results = layout
+        .tiles
+        .rect(tile_of(layout, Frame::Results).unwrap())
+        .unwrap();
+    assert!(
+        (results.left() - row.left()).abs() < 2.0,
+        "{results:?} at the left"
+    );
+    let share = results.width() / row.width();
+    assert!((share - EDGE_DROP_SHARE).abs() < 0.02, "{share}");
 }

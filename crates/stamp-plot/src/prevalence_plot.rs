@@ -20,7 +20,8 @@ use stamp_core::stats::prevalence::{profile_occupancy, FeatureOccupancy, MeanOve
 use stamp_core::{GroupProfile, MultiGroupProfile, Profile};
 
 use crate::axes::{
-    fonts, group_color, legend, line_height, x_axis, y_axis, Frame, LabelRotation, LegendPosition,
+    fonts, group_color, legend_place, line_height, outside_legend, swatch_legend_at,
+    swatch_legend_origin, swatch_legend_size, x_axis, y_axis, Frame, LabelRotation, LegendPosition,
     AXES_COLOR, INCH, NOTE_SIZE, TITLE_SIZE,
 };
 use crate::axis::{LinearScale, Ticks};
@@ -94,8 +95,8 @@ impl Default for Options {
             mean_over: MeanOver::AllSamples,
             group: None,
             specificity: 50.0,
-            marker_size: 12.0,
-            opacity: 0.45,
+            marker_size: 20.0,
+            opacity: 0.7,
             label_highlighted: true,
             legend: LegendPosition::Best,
             title_font_size: TITLE_SIZE,
@@ -381,7 +382,7 @@ fn panels_of(data: &Data, options: &Options) -> Vec<(Option<String>, Vec<Point>)
 }
 
 /// Colour of the features shared between groups in the specificity view.
-const SHARED: Color = Color::rgb(179, 179, 179);
+const SHARED: Color = Color::rgb(150, 150, 150);
 
 const NOTHING: &str = "No feature is present in the samples of the groups";
 
@@ -432,6 +433,47 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     if panel_width < 0.7 * INCH || panel_height < 0.7 * INCH {
         return Figure::message("The figure is too small for the prevalence-abundance plot");
     }
+    // A legend of the groups where colours tell them apart.
+    let entries: Vec<(String, Color)> = match options.view {
+        _ if panels.is_empty() => Vec::new(),
+        View::Panels => Vec::new(),
+        View::Combined if panels[0].0.is_some() => Vec::new(),
+        View::Combined | View::Specificity => {
+            let mut shown: Vec<usize> = panels[0].1.iter().map(|p| p.group).collect();
+            if options.view == View::Specificity {
+                shown = panels[0]
+                    .1
+                    .iter()
+                    .filter(|p| p.color != SHARED)
+                    .map(|p| p.group)
+                    .collect();
+            }
+            shown.sort_unstable();
+            shown.dedup();
+            let mut entries: Vec<(String, Color)> = shown
+                .iter()
+                .map(|&g| {
+                    (
+                        shorten(&data.groups[g], options.truncate_names),
+                        data.group_colors[g],
+                    )
+                })
+                .collect();
+            if options.view == View::Specificity {
+                entries.push((
+                    format!(
+                        "Shared (specificity < {})",
+                        short_number(options.specificity)
+                    ),
+                    SHARED,
+                ));
+            }
+            entries
+        }
+    };
+    // Where the legend goes, and its top-left corner when within the
+    // first panel.
+    let mut legend_at: Option<(LegendPosition, Option<(f64, f64)>)> = None;
     let mut first_frame = None;
     for (i, (title, points)) in panels.iter().enumerate() {
         let (r, c) = (i / columns, i % columns);
@@ -517,28 +559,43 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 labels.push((px, py, r, name));
             }
         }
-        // Names of highlighted features beside their points, moved down a
-        // line at a time to avoid each other.
+        if i == 0 && !entries.is_empty() {
+            let position = legend_place(&figure, &frame, &entries, options.legend);
+            let origin = swatch_legend_origin(&figure, &frame, &entries, position);
+            if let Some((x, y)) = origin {
+                let (width, height) = swatch_legend_size(&entries);
+                placed.push((x, y, width, height));
+            }
+            legend_at = Some((position, origin));
+        }
+        // Names of highlighted features beside their points, on the right
+        // where they fit, moved down a line at a time to avoid each other
+        // and the legend, and to the other side if that does not.
         let size = options.label_font_size;
         let line = size * 1.2;
         for (px, py, r, name) in labels {
             let width = text::width(&name, size);
-            let right_side = px + r + 2.0 + width <= frame.right;
-            let x0 = if right_side {
-                px + r + 2.0
+            let right = px + r + 2.0;
+            let left = px - r - 2.0 - width;
+            let sides = if right + width <= frame.right {
+                [right, left]
             } else {
-                px - r - 2.0 - width
+                [left, right]
             };
-            let mut y0 = py - line / 2.0;
-            for _ in 0..6 {
-                let clash = placed.iter().any(|&(a, b, w, h)| {
+            let clash = |x0: f64, y0: f64| {
+                placed.iter().any(|&(a, b, w, h)| {
                     x0 < a + w && a < x0 + width && y0 < b + h && b < y0 + line
-                });
-                if !clash {
-                    break;
-                }
-                y0 += line;
-            }
+                })
+            };
+            let start = py - line / 2.0;
+            let (x0, y0) = sides
+                .iter()
+                .enumerate()
+                // The other side only where the name stays in the panel.
+                .filter(|&(k, &x0)| k == 0 || (x0 >= frame.left && x0 + width <= frame.right))
+                .flat_map(|(_, &x0)| (0..=6).map(move |shift| (x0, start + line * shift as f64)))
+                .find(|&(x0, y0)| !clash(x0, y0))
+                .unwrap_or((sides[0], start + line * 6.0));
             placed.push((x0, y0, width, line));
             figure.text(
                 x0,
@@ -591,45 +648,17 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             );
         }
     }
-    // A legend of the groups where colours tell them apart.
-    if let Some(frame) = first_frame {
-        let entries: Vec<(String, Color)> = match options.view {
-            View::Panels => Vec::new(),
-            View::Combined if panels[0].0.is_some() => Vec::new(),
-            View::Combined | View::Specificity => {
-                let mut shown: Vec<usize> = panels[0].1.iter().map(|p| p.group).collect();
-                if options.view == View::Specificity {
-                    shown = panels[0]
-                        .1
-                        .iter()
-                        .filter(|p| p.color != SHARED)
-                        .map(|p| p.group)
-                        .collect();
-                }
-                shown.sort_unstable();
-                shown.dedup();
-                let mut entries: Vec<(String, Color)> = shown
-                    .iter()
-                    .map(|&g| {
-                        (
-                            shorten(&data.groups[g], options.truncate_names),
-                            data.group_colors[g],
-                        )
-                    })
-                    .collect();
-                if options.view == View::Specificity {
-                    entries.push((
-                        format!(
-                            "Shared (specificity < {})",
-                            short_number(options.specificity)
-                        ),
-                        SHARED,
-                    ));
-                }
-                entries
+    // The legend of the groups, placed in the first panel once its points
+    // are drawn and before the names, which keep clear of it. It is drawn
+    // last: above or below the plot, it moves what is drawn.
+    match legend_at {
+        Some((_, Some((x, y)))) => swatch_legend_at(&mut figure, &entries, x, y),
+        Some((position, None)) if position.is_outside() => {
+            if let Some(frame) = first_frame {
+                outside_legend(&mut figure, &frame, &entries, None, position);
             }
-        };
-        legend(&mut figure, &frame, &entries, options.legend);
+        }
+        _ => {}
     }
     figure
 }
@@ -796,7 +825,7 @@ mod tests {
         assert!(equivita.tooltip.contains("Specificity: 100.0"));
         // Everywhere: 100% in every group, specificity 0: grey.
         let grey = Color {
-            a: (0.45f64 * 255.0).round() as u8,
+            a: (Options::default().opacity * 255.0).round() as u8,
             ..SHARED
         };
         assert!(figure
@@ -806,6 +835,86 @@ mod tests {
         let texts = texts(&figure);
         assert!(texts.iter().any(|t| t == "Shared (specificity < 50)"));
         assert!(texts.iter().any(|t| t == "Horse"));
+    }
+
+    /// The boxes of the pieces of text whose content `wanted` accepts.
+    fn text_boxes(figure: &Figure, wanted: impl Fn(&str) -> bool) -> Vec<(f64, f64, f64, f64)> {
+        figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Text { x, y, text, style } if wanted(text) => {
+                    Some(crate::axes::text_box(*x, *y, text, style))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn highlighted_names_keep_clear_of_the_legend() {
+        // Everywhere and Equivita lie at the top right of the combined
+        // panel, where the legend is put.
+        let mut data = data();
+        data.highlighted = vec!["Everywhere".into(), "Equivita".into()];
+        for legend in [LegendPosition::UpperRight, LegendPosition::Best] {
+            let figure = plot(
+                &data,
+                &Options {
+                    view: View::Combined,
+                    legend,
+                    ..Options::default()
+                },
+            );
+            let groups = ["Horse", "Tapir", "Ape"];
+            let legend_boxes = text_boxes(&figure, |t| groups.contains(&t));
+            assert_eq!(legend_boxes.len(), 3, "{legend:?}");
+            let names = text_boxes(&figure, |t| {
+                t.starts_with("Everywhere (") || t.starts_with("Equivita (")
+            });
+            assert!(names.len() >= 2, "{legend:?}");
+            // The legend's swatches sit to the left of its names.
+            let (left, top, right, bottom) = legend_boxes.iter().fold(
+                (
+                    f64::INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                ),
+                |(l, t, r, b), &(l2, t2, r2, b2)| {
+                    (l.min(l2 - 19.0), t.min(t2), r.max(r2), b.max(b2))
+                },
+            );
+            for &(l, t, r, b) in &names {
+                assert!(
+                    r <= left || l >= right || b <= top || t >= bottom,
+                    "{legend:?}: a name at ({l}, {t})-({r}, {b}) covers the legend at ({left}, {top})-({right}, {bottom})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn markers_are_large_and_strong_enough_to_see() {
+        // W-21: the default markers were 12 square points at opacity 0.45,
+        // and the shared features a grey of about 1.4:1 contrast on white.
+        let options = Options::default();
+        assert_eq!((options.marker_size, options.opacity), (20.0, 0.7));
+        assert_eq!(SHARED, Color::rgb(150, 150, 150));
+        let figure = plot(&data(), &options);
+        let radius = figure
+            .shapes
+            .iter()
+            .find_map(|s| match s {
+                Shape::Circle {
+                    radius,
+                    stroke: None,
+                    ..
+                } => Some(*radius),
+                _ => None,
+            })
+            .unwrap();
+        assert!((radius - 20f64.sqrt() / 2.0).abs() < 1e-9);
     }
 
     #[test]

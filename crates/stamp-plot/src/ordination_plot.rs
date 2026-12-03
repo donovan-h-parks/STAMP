@@ -885,11 +885,17 @@ pub fn plot_ordination(
                 swatch_legend_at(figure, &entries, x, y);
             }
         };
-        if options.legend.is_outside() {
+        // In the main panel, "Best" goes above the plot when every place
+        // within it would cover samples; the spare cell is empty.
+        let position = match spare {
+            Some(_) => options.legend,
+            None => crate::axes::legend_place(&figure, &main, &entries, options.legend),
+        };
+        if position.is_outside() {
             let markers = options
                 .unique_shapes
                 .then_some((markers.as_slice(), options.marker_size));
-            crate::axes::outside_legend(&mut figure, &main, &entries, markers, options.legend);
+            crate::axes::outside_legend(&mut figure, &main, &entries, markers, position);
             return figure;
         }
         match spare {
@@ -908,8 +914,7 @@ pub fn plot_ordination(
                 }
             }
             None => {
-                if let Some((x, y)) = swatch_legend_origin(&figure, &main, &entries, options.legend)
-                {
+                if let Some((x, y)) = swatch_legend_origin(&figure, &main, &entries, position) {
                     draw_at(&mut figure, x, y);
                 }
             }

@@ -4,15 +4,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 fn main() -> eframe::Result {
-    use eframe::egui;
-
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("STAMP")
-            .with_inner_size([1280.0, 800.0])
-            .with_icon(stamp_gui::icon()),
-        ..Default::default()
-    };
+    let options = stamp_gui::native_options();
     // Files named on the command line are opened at start-up: a profile,
     // then optionally its metadata, or a session file.
     let arguments: Vec<String> = std::env::args().skip(1).collect();

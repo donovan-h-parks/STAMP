@@ -171,7 +171,8 @@ impl GroupEffectSize {
 }
 
 /// Eta-squared: the proportion of variance explained by group membership.
-/// Returns -1 when it is undefined (an empty group, or no variation at all).
+/// Returns NaN when it is undefined (an empty group, or no variation at all);
+/// STAMP v2 returned -1, which tables printed and plots drew as a value.
 ///
 /// Both sums of squares are taken about the means, so that values that are
 /// all the same give no variation at all. The between-groups sum written as
@@ -180,7 +181,7 @@ impl GroupEffectSize {
 /// the same size it gave 2.4e16.
 pub fn eta_squared(groups: &[&[f64]]) -> f64 {
     if groups.iter().any(|g| g.is_empty()) {
-        return -1.0;
+        return f64::NAN;
     }
     let all: Vec<f64> = groups.iter().flat_map(|g| g.iter().copied()).collect();
     let grand_mean = super::mean(&all);
@@ -189,7 +190,7 @@ pub fn eta_squared(groups: &[&[f64]]) -> f64 {
         .map(|x| (x - grand_mean) * (x - grand_mean))
         .sum();
     if total_ss == 0.0 {
-        return -1.0;
+        return f64::NAN;
     }
     let between_ss: f64 = groups
         .iter()
@@ -317,8 +318,8 @@ mod tests {
             ]),
             0.016383616383616389,
         );
-        assert_eq!(eta_squared(&[g(&[1.0, 1.0]), g(&[1.0])]), -1.0);
-        assert_eq!(eta_squared(&[g(&[1.0, 2.0]), g(&[])]), -1.0);
+        assert!(eta_squared(&[g(&[1.0, 1.0]), g(&[1.0])]).is_nan());
+        assert!(eta_squared(&[g(&[1.0, 2.0]), g(&[])]).is_nan());
     }
 
     /// Identical values that are not exact in binary give no variation, not
@@ -327,9 +328,9 @@ mod tests {
     #[test]
     fn eta_squared_of_identical_values_is_undefined() {
         let same: &[f64] = &[0.1, 0.1, 0.1];
-        assert_eq!(eta_squared(&[same, same, same]), -1.0);
+        assert!(eta_squared(&[same, same, same]).is_nan());
         let all = [0.7; 5];
-        assert_eq!(eta_squared(&[&all[..2], &all[2..]]), -1.0);
+        assert!(eta_squared(&[&all[..2], &all[2..]]).is_nan());
         let eta = eta_squared(&[&[0.1, 0.1, 0.1], &[0.1, 0.1, 0.2]]);
         assert!((0.0..=1.0).contains(&eta), "{eta}");
     }

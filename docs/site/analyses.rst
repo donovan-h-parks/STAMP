@@ -304,7 +304,9 @@ Samples
    (needs counts of sequences).
 
 Permutations
-   The permutations of each permutation test (999 by default).
+   The permutations of each permutation test (999 by default), from 9 to
+   999,999; the smallest p-value a test can give is 1 / (permutations +
+   1). (On the command line, ``--permutations`` takes any number from 1.)
 
 Diversity test (two groups, multiple groups)
    The test of each alpha diversity measure between the groups: the
@@ -316,7 +318,10 @@ Diversity test (two groups, multiple groups)
    test in its adjusted form (the stratified Wilcoxon or Kruskal-Wallis
    test for one categorical field, ordinal regression otherwise) and the
    linear model, which both tests of means become. The list always names
-   the tests that will run, as the test list of the features does.
+   the tests that will run, as the test list of the features does: when
+   only two groups of a multiple-group analysis are ticked, it offers the
+   two-group tests, since with two groups ANOVA is the t-test, Welch's
+   ANOVA is Welch's t-test and Kruskal-Wallis is the Mann-Whitney U test.
 
 Correlation (correlation)
    Shows the correlation of the Mantel test and of each diversity measure

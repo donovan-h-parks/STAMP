@@ -73,7 +73,11 @@ Eta-squared (multiple groups)
    The share of the variation in the feature's proportion that is explained
    by which group a sample belongs to, from 0 (the groups have the same
    mean) to 1 (all variation is between groups, none within them). Values
-   above about 0.14 are often called large.
+   above about 0.14 are often called large. It is undefined when the
+   feature has the same proportion in every sample (there is no variation
+   to explain) or a group has no samples: tables then show *nan*, an
+   effect-size filter removes the feature, and plots leave it out. (STAMP
+   v2 wrote −1, which looked like a value.)
 
 Correlation coefficient (correlation)
    *r* or *rho*, from −1 to 1; see `Correlation`_.

@@ -1,11 +1,17 @@
 //! File access: opening and saving files.
 //!
 //! The interface asks for something with [`Platform::request`] and later
-//! receives the outcome from [`Platform::poll`]. Requests are answered at
-//! once with the system's file dialogs; outcomes go through the queue so
-//! that tests (and the assistant) can deliver them with [`Platform::push`].
-//! PNG images of plots are drawn with resvg.
+//! receives the outcome from [`Platform::poll`]. A request waits for a
+//! frame to be drawn without the menu or button that made it, and is then
+//! answered with the system's file dialogs at the start of the next frame
+//! ([`Platform::run_waiting`]): run inside the click, a dialog left the
+//! File menu drawn open behind it until it closed. Outcomes go through the
+//! queue so that tests (and the assistant) can deliver them with
+//! [`Platform::push`]; a [`Platform::recording`] one keeps the requests
+//! instead of showing dialogs, for tests. PNG images of plots are drawn
+//! with resvg.
 
+use std::cell::{Cell, RefCell};
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 use eframe::egui;
@@ -87,16 +93,35 @@ pub enum Request {
         name: String,
         bytes: Vec<u8>,
     },
-    /// Save a figure as a PNG image of the given resolution.
+    /// Save a figure as a PNG image of the given resolution, under a
+    /// suggested name.
     SavePng {
         figure: Box<Figure>,
         dpi: f64,
+        name: String,
     },
     /// Draw a figure at the given resolution, for the clipboard.
     PlotImage {
         figure: Box<Figure>,
         dpi: f64,
     },
+}
+
+impl Request {
+    /// What the request asks for, in a few words: "Load profile file",
+    /// "Save results.tsv".
+    pub fn describe(&self) -> String {
+        match self {
+            Request::OpenProfile => "Load profile file".to_string(),
+            Request::OpenProfileDirectory => "Load profile directory".to_string(),
+            Request::OpenMetadata => "Load metadata".to_string(),
+            Request::OpenSession => "Load session".to_string(),
+            Request::OpenAuxiliary(Auxiliary::MothurGroups) => "Load mothur groups file".into(),
+            Request::OpenAuxiliary(Auxiliary::MothurNames) => "Load mothur names file".into(),
+            Request::Save { name, .. } | Request::SavePng { name, .. } => format!("Save {name}"),
+            Request::PlotImage { .. } => "Copy plot image".to_string(),
+        }
+    }
 }
 
 /// The outcome of a request.
@@ -130,14 +155,32 @@ pub fn encode_plot(figure: &Figure, file_name: &str, dpi: f64) -> Result<Vec<u8>
 pub struct Platform {
     sender: Sender<Event>,
     receiver: Receiver<Event>,
+    /// Requests not yet carried out, each with the frame it was made in.
+    waiting: RefCell<Vec<(u64, Request)>>,
+    /// The frames begun, counted by [`Platform::run_waiting`].
+    frame: Cell<u64>,
+    /// For tests: requests are kept here when their turn comes, instead of
+    /// being answered with dialogs.
+    recorded: Option<RefCell<Vec<Request>>>,
 }
 
 impl Default for Platform {
     fn default() -> Self {
         let (sender, receiver) = channel();
-        Platform { sender, receiver }
+        Platform {
+            sender,
+            receiver,
+            waiting: RefCell::new(Vec::new()),
+            frame: Cell::new(0),
+            recorded: None,
+        }
     }
 }
+
+/// Frames a request waits before it is carried out: the frame that made it
+/// (still showing the menu clicked) and one drawn without the menu, so that
+/// that one is what is on screen behind the dialog.
+const FRAMES_BEFORE_A_DIALOG: u64 = 2;
 
 /// STAMP profiles, BIOM tables, mothur taxonomy files, and the outputs of
 /// SingleM, Sandpiper (JSON), mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN and PICRUSt2.
@@ -158,10 +201,118 @@ impl Platform {
         let _ = self.sender.send(event);
     }
 
-    /// Ask for something to be done. The outcome, if there is one, arrives
-    /// through [`Platform::poll`]; `ctx` is asked to repaint when it does.
+    /// A platform for tests, which keeps the requests made of it (see
+    /// [`Platform::recorded`]) instead of showing the system's dialogs.
+    pub fn recording() -> Platform {
+        Platform {
+            recorded: Some(RefCell::new(Vec::new())),
+            ..Platform::default()
+        }
+    }
+
+    /// Ask for something to be done. It is carried out once a frame has
+    /// been drawn without the menu or window it was asked for from (see
+    /// [`Platform::run_waiting`]); the outcome, if there is one, arrives
+    /// through [`Platform::poll`], and `ctx` is asked to repaint when it
+    /// does.
     pub fn request(&self, request: Request, ctx: &egui::Context) {
-        deliver(perform(request), &self.sender, ctx);
+        self.waiting.borrow_mut().push((self.frame.get(), request));
+        ctx.request_repaint();
+    }
+
+    /// Called at the start of each frame of the main window: carry out the
+    /// requests whose turn has come, and ask for frames until the others'
+    /// turn comes.
+    pub fn run_waiting(&self, ctx: &egui::Context) {
+        let frame = self.frame.get() + 1;
+        self.frame.set(frame);
+        let due: Vec<Request> = {
+            let mut waiting = self.waiting.borrow_mut();
+            let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut *waiting)
+                .into_iter()
+                .partition(|(made, _)| frame >= made + FRAMES_BEFORE_A_DIALOG);
+            *waiting = later;
+            due.into_iter().map(|(_, request)| request).collect()
+        };
+        if !self.waiting.borrow().is_empty() {
+            ctx.request_repaint();
+        }
+        for request in due {
+            match &self.recorded {
+                Some(recorded) => recorded.borrow_mut().push(request),
+                None => deliver(perform(request), &self.sender, ctx),
+            }
+        }
+    }
+
+    /// What the requests still waiting for their turn ask for
+    /// ([`Request::describe`]).
+    pub fn waiting(&self) -> Vec<String> {
+        self.waiting
+            .borrow()
+            .iter()
+            .map(|(_, request)| request.describe())
+            .collect()
+    }
+
+    /// What the requests whose turn has come asked for, on a
+    /// [`Platform::recording`] platform; empty on any other.
+    pub fn recorded(&self) -> Vec<String> {
+        self.recorded.as_ref().map_or_else(Vec::new, |recorded| {
+            recorded.borrow().iter().map(Request::describe).collect()
+        })
+    }
+}
+
+/// A file dialog with a title, in front of the window that is active when
+/// it is shown (on Windows; elsewhere the system places it).
+fn dialog(title: &str) -> rfd::FileDialog {
+    let dialog = rfd::FileDialog::new().set_title(title);
+    #[cfg(windows)]
+    let dialog = match active_window::ActiveWindow::get() {
+        Some(window) => dialog.set_parent(&window),
+        None => dialog,
+    };
+    dialog
+}
+
+/// The window of STAMP that is active, as the parent of a file dialog. A
+/// dialog without one was placed by Windows on the monitor it chose, often
+/// the other monitor from the window that asked for it (W-10). The main
+/// window and the windows of plots are run by the thread that shows the
+/// dialogs, so the active window of that thread is the one clicked.
+#[cfg(windows)]
+mod active_window {
+    use raw_window_handle::{
+        DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawWindowHandle,
+        Win32WindowHandle, WindowHandle,
+    };
+
+    pub struct ActiveWindow(std::num::NonZeroIsize);
+
+    impl ActiveWindow {
+        pub fn get() -> Option<ActiveWindow> {
+            // SAFETY: GetActiveWindow takes no arguments and returns a
+            // window handle, or null when the thread has no active window.
+            let window =
+                unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow() };
+            std::num::NonZeroIsize::new(window as isize).map(ActiveWindow)
+        }
+    }
+
+    impl HasWindowHandle for ActiveWindow {
+        fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+            let raw = RawWindowHandle::Win32(Win32WindowHandle::new(self.0));
+            // SAFETY: the window belongs to this thread and outlives the
+            // dialog, which is modal to it.
+            Ok(unsafe { WindowHandle::borrow_raw(raw) })
+        }
+    }
+
+    impl HasDisplayHandle for ActiveWindow {
+        fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+            Ok(DisplayHandle::windows())
+        }
     }
 }
 
@@ -197,9 +348,9 @@ fn perform(request: Request) -> Result<Option<Event>, String> {
                 .map(|file| Event::Auxiliary(which, file)))
         }
         Request::Save { name, bytes } => save(&name, bytes).map(|_| None),
-        Request::SavePng { figure, dpi } => {
+        Request::SavePng { figure, dpi, name } => {
             let bytes = encode_png(&figure, dpi)?;
-            save("plot.png", bytes).map(|_| None)
+            save(&name, bytes).map(|_| None)
         }
         Request::PlotImage { figure, dpi } => Ok(Some(Event::PlotImage(image(&figure, dpi)?))),
     }
@@ -298,7 +449,7 @@ fn open_filtered(
     filters: &[FileFilter],
     several: bool,
 ) -> Result<Vec<OpenedFile>, String> {
-    let mut dialog = rfd::FileDialog::new().set_title(title);
+    let mut dialog = dialog(title);
     for (name, extensions) in filters {
         dialog = dialog.add_filter(name, &dialog_extensions(extensions));
     }
@@ -312,7 +463,7 @@ fn open_filtered(
 }
 
 fn open_directory(title: &str) -> Result<Option<ProfileDirectory>, String> {
-    match rfd::FileDialog::new().set_title(title).pick_folder() {
+    match dialog(title).pick_folder() {
         Some(path) => read_directory(&path).map(Some),
         None => Ok(None),
     }
@@ -368,8 +519,7 @@ fn save(default_name: &str, bytes: Vec<u8>) -> Result<Option<String>, String> {
     } else {
         ("Save", extension)
     };
-    let Some(path) = rfd::FileDialog::new()
-        .set_title(title)
+    let Some(path) = dialog(title)
         .set_file_name(default_name)
         .add_filter(filter, &[extension])
         .save_file()

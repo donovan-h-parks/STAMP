@@ -5,21 +5,51 @@
 //! text positions. Text stays text, set in the figure's bundled font, which
 //! is embedded (only the glyphs the figure uses) as a CID-keyed TrueType
 //! font with a ToUnicode map, so that it can be selected, searched and
-//! copied.
+//! copied. Characters the font lacks are set in the bundled fallback font
+//! (see [`crate::text::FALLBACK_FAMILY`]), embedded in the same way as a
+//! second font when the figure uses it; a line of text switches between
+//! the two glyph by glyph.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::Write as _;
 
 use crate::figure::{Color, Figure, HAlign, Shape, Stroke};
-use crate::text::PlotFont;
+use crate::text::{self, PlotFont};
+
+/// A font embedded in the document.
+struct Embedded {
+    face: &'static ttf_parser::Face<'static>,
+    /// The whole font file, embedded if it cannot be subset.
+    data: &'static [u8],
+    family: &'static str,
+    serif: bool,
+}
+
+impl Embedded {
+    fn plot(font: PlotFont) -> Embedded {
+        Embedded {
+            face: font.face(),
+            data: font.data(),
+            family: font.bundled_family(),
+            serif: font == PlotFont::TimesNewRoman,
+        }
+    }
+
+    fn fallback() -> Embedded {
+        Embedded {
+            face: text::fallback_face(),
+            data: text::fallback_data(),
+            family: text::FALLBACK_FAMILY,
+            serif: false,
+        }
+    }
+}
 
 /// Render a figure as a single-page PDF document.
 pub fn to_pdf(figure: &Figure) -> Vec<u8> {
-    let font = figure.font;
-    let face = font.face();
     let mut glyphs = Glyphs::default();
-    let content = content_stream(figure, face, &mut glyphs);
+    let content = content_stream(figure, &mut glyphs);
 
     let mut pdf = Writer::new();
     let catalog = pdf.reserve();
@@ -28,6 +58,7 @@ pub fn to_pdf(figure: &Figure) -> Vec<u8> {
     let contents = pdf.reserve();
     let info = pdf.reserve();
     let type0 = (!glyphs.used.is_empty()).then(|| pdf.reserve());
+    let fallback_type0 = (!glyphs.fallback.is_empty()).then(|| pdf.reserve());
 
     pdf.object(catalog, &format!("<< /Type /Catalog /Pages {pages} 0 R >>"));
     pdf.object(
@@ -36,8 +67,12 @@ pub fn to_pdf(figure: &Figure) -> Vec<u8> {
     );
 
     let mut resources = String::new();
-    if let Some(type0) = type0 {
-        let _ = write!(resources, " /Font << /F1 {type0} 0 R >>");
+    let fonts: Vec<String> = [("F1", type0), ("F2", fallback_type0)]
+        .into_iter()
+        .filter_map(|(name, id)| Some(format!("/{name} {} 0 R", id?)))
+        .collect();
+    if !fonts.is_empty() {
+        let _ = write!(resources, " /Font << {} >>", fonts.join(" "));
     }
     if !glyphs.alphas.is_empty() {
         resources.push_str(" /ExtGState <<");
@@ -70,7 +105,10 @@ pub fn to_pdf(figure: &Figure) -> Vec<u8> {
         ),
     );
     if let Some(type0) = type0 {
-        write_font(&mut pdf, type0, font, face, &glyphs.used);
+        write_font(&mut pdf, type0, &Embedded::plot(figure.font), &glyphs.used);
+    }
+    if let Some(type0) = fallback_type0 {
+        write_font(&mut pdf, type0, &Embedded::fallback(), &glyphs.fallback);
     }
     pdf.finish(catalog, info)
 }
@@ -104,11 +142,12 @@ fn alpha_name(stroke: bool, alpha: u8) -> String {
 }
 
 /// What the content stream needs from the rest of the document: the glyphs
-/// its text uses (with a character for each, for the ToUnicode map) and the
-/// opacities it sets.
+/// its text uses, of the figure's font and of the fallback font (with a
+/// character for each, for the ToUnicode maps), and the opacities it sets.
 #[derive(Default)]
 struct Glyphs {
     used: BTreeMap<u16, char>,
+    fallback: BTreeMap<u16, char>,
     alphas: BTreeSet<(bool, u8)>,
 }
 
@@ -218,7 +257,7 @@ fn path(out: &mut String, points: &[(f64, f64)], close: bool) {
 
 /// The drawing operators of the page. They work in the figure's own
 /// coordinates (y downwards), which the first operator maps to the page.
-fn content_stream(figure: &Figure, face: &ttf_parser::Face<'_>, glyphs: &mut Glyphs) -> String {
+fn content_stream(figure: &Figure, glyphs: &mut Glyphs) -> String {
     let mut out = String::new();
     let mut state = State {
         fill: None,
@@ -226,6 +265,8 @@ fn content_stream(figure: &Figure, face: &ttf_parser::Face<'_>, glyphs: &mut Gly
         width: None,
         dash: None,
     };
+    let face = figure.font.face();
+    let fallback = text::fallback_face();
     let _ = writeln!(out, "1 0 0 -1 0 {} cm", num(figure.height));
     // SVG's limit on mitred joins (PDF's default is 10).
     out.push_str("4 M\n");
@@ -308,18 +349,34 @@ fn content_stream(figure: &Figure, face: &ttf_parser::Face<'_>, glyphs: &mut Gly
                 if text.is_empty() || !style.size.is_finite() || style.size <= 0.0 {
                     continue;
                 }
-                let units = f64::from(face.units_per_em());
-                let mut hex = String::with_capacity(text.len() * 4);
-                let mut advance = 0u32;
+                // Runs of glyphs of one font (true for the fallback font),
+                // and the advance of each font's glyphs in its own units.
+                let mut runs: Vec<(bool, String)> = Vec::new();
+                let (mut advance, mut fallback_advance) = (0u32, 0u32);
                 for c in text.chars() {
                     // As the SVG: control characters become spaces.
                     let c = if c.is_control() { ' ' } else { c };
-                    let glyph = face.glyph_index(c).unwrap_or(ttf_parser::GlyphId(0));
-                    advance += u32::from(face.glyph_hor_advance(glyph).unwrap_or(0));
-                    glyphs.used.entry(glyph.0).or_insert(c);
-                    let _ = write!(hex, "{:04X}", glyph.0);
+                    let glyph = figure.font.glyph(c);
+                    let (face, used, total) = if glyph.fallback {
+                        (fallback, &mut glyphs.fallback, &mut fallback_advance)
+                    } else {
+                        (face, &mut glyphs.used, &mut advance)
+                    };
+                    *total += u32::from(face.glyph_hor_advance(glyph.id).unwrap_or(0));
+                    used.entry(glyph.id.0).or_insert(c);
+                    match runs.last_mut() {
+                        Some((font, hex)) if *font == glyph.fallback => {
+                            let _ = write!(hex, "{:04X}", glyph.id.0);
+                        }
+                        _ => runs.push((glyph.fallback, format!("{:04X}", glyph.id.0))),
+                    }
                 }
-                let width = f64::from(advance) / units * style.size;
+                // As [`PlotFont::width`].
+                let mut width = f64::from(advance) / f64::from(face.units_per_em()) * style.size;
+                if fallback_advance > 0 {
+                    width += f64::from(fallback_advance) / f64::from(fallback.units_per_em())
+                        * style.size;
+                }
                 let dx = match style.h_align {
                     HAlign::Left => 0.0,
                     HAlign::Center => -width / 2.0,
@@ -334,17 +391,33 @@ fn content_stream(figure: &Figure, face: &ttf_parser::Face<'_>, glyphs: &mut Gly
                 let ox = x + dx * cos + offset * sin;
                 let oy = y - dx * sin + offset * cos;
                 state.set_fill(&mut out, glyphs, style.color);
-                let _ = writeln!(
-                    out,
-                    "BT /F1 {} Tf {} {} {} {} {} {} Tm <{hex}> Tj ET",
-                    num(style.size),
-                    num(cos),
-                    num(-sin),
-                    num(-sin),
-                    num(-cos),
-                    num(ox),
-                    num(oy)
-                );
+                // The first run sets the text matrix; each run after it
+                // goes on where the last one ended, in its own font.
+                let font_name = |fallback: bool| if fallback { "F2" } else { "F1" };
+                for (i, (fallback, hex)) in runs.iter().enumerate() {
+                    if i == 0 {
+                        let _ = write!(
+                            out,
+                            "BT /{} {} Tf {} {} {} {} {} {} Tm <{hex}> Tj",
+                            font_name(*fallback),
+                            num(style.size),
+                            num(cos),
+                            num(-sin),
+                            num(-sin),
+                            num(-cos),
+                            num(ox),
+                            num(oy)
+                        );
+                    } else {
+                        let _ = write!(
+                            out,
+                            " /{} {} Tf <{hex}> Tj",
+                            font_name(*fallback),
+                            num(style.size)
+                        );
+                    }
+                }
+                out.push_str(" ET\n");
             }
         }
     }
@@ -376,13 +449,8 @@ fn circle(out: &mut String, cx: f64, cy: f64, r: f64) {
 }
 
 /// Write the font objects, the first as `type0`.
-fn write_font(
-    pdf: &mut Writer,
-    type0: usize,
-    font: PlotFont,
-    face: &ttf_parser::Face<'_>,
-    used: &BTreeMap<u16, char>,
-) {
+fn write_font(pdf: &mut Writer, type0: usize, font: &Embedded, used: &BTreeMap<u16, char>) {
+    let face = font.face;
     let cid_font = pdf.reserve();
     let descriptor = pdf.reserve();
     let file = pdf.reserve();
@@ -392,14 +460,14 @@ fn write_font(
     keep.insert(0);
     let (data, subset) = match subset(face, &keep) {
         Some(data) => (data, true),
-        None => (font.data().to_vec(), false),
+        None => (font.data.to_vec(), false),
     };
     let postscript = face
         .names()
         .into_iter()
         .find(|name| name.name_id == ttf_parser::name_id::POST_SCRIPT_NAME)
         .and_then(|name| name.to_string())
-        .unwrap_or_else(|| font.bundled_family().replace(' ', ""));
+        .unwrap_or_else(|| font.family.replace(' ', ""));
     let base_font = if subset {
         format!("{}+{postscript}", subset_tag(&keep))
     } else {
@@ -447,7 +515,7 @@ fn write_font(
     // Symbolic, as fonts addressed by glyph id are; serif and fixed-width
     // where they are.
     let mut flags = 4;
-    if font == PlotFont::TimesNewRoman {
+    if font.serif {
         flags |= 2;
     }
     if face.is_monospaced() {
@@ -895,6 +963,173 @@ mod tests {
         }
     }
 
+    /// The text of a page as a PDF reader extracts it: each string shown
+    /// (`<...> Tj`), decoded by the ToUnicode map of the font in force.
+    fn extract_text(pdf: &[u8]) -> Vec<String> {
+        let objects = objects(pdf);
+        let text = |id: usize| String::from_utf8_lossy(&objects[&id]).into_owned();
+        let reference = |dict: &str, key: &str| -> usize {
+            dict.split_once(&format!("{key} "))
+                .unwrap()
+                .1
+                .split(' ')
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap()
+        };
+        let page = objects
+            .keys()
+            .map(|&id| text(id))
+            .find(|o| o.contains("/Type /Page "))
+            .unwrap();
+        // Each font's map from glyph ids to text.
+        let mut maps: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+        for name in ["/F1", "/F2"] {
+            if !page.contains(&format!("{name} ")) {
+                continue;
+            }
+            let type0 = text(reference(&page, name));
+            let cmap =
+                String::from_utf8(stream_data(&objects[&reference(&type0, "/ToUnicode")])).unwrap();
+            let mut map = BTreeMap::new();
+            let mut in_block = false;
+            for line in cmap.lines() {
+                if line.ends_with("beginbfchar") || line == "endbfchar" {
+                    in_block = line != "endbfchar";
+                    continue;
+                }
+                if !in_block {
+                    continue;
+                }
+                if let Some((glyph, unicode)) = line.split_once("> <") {
+                    let units: Vec<u16> = unicode
+                        .trim_end_matches('>')
+                        .as_bytes()
+                        .chunks(4)
+                        .map(|u| u16::from_str_radix(std::str::from_utf8(u).unwrap(), 16).unwrap())
+                        .collect();
+                    map.insert(
+                        glyph.trim_start_matches('<').to_string(),
+                        String::from_utf16(&units).unwrap(),
+                    );
+                }
+            }
+            maps.insert(name.to_string(), map);
+        }
+        let content =
+            String::from_utf8(stream_data(&objects[&reference(&page, "/Contents")])).unwrap();
+        let mut lines = Vec::new();
+        for line in content.lines().filter(|l| l.starts_with("BT ")) {
+            let mut font = "";
+            let mut shown = String::new();
+            for token in line.split(' ') {
+                if token.starts_with("/F") {
+                    font = token;
+                } else if let Some(hex) = token.strip_prefix('<').and_then(|t| t.strip_suffix('>'))
+                {
+                    for glyph in hex.as_bytes().chunks(4) {
+                        let glyph = std::str::from_utf8(glyph).unwrap();
+                        shown.push_str(maps[font].get(glyph).map_or("\u{fffd}", |s| s));
+                    }
+                }
+            }
+            lines.push(shown);
+        }
+        lines
+    }
+
+    /// Characters the figure's font lacks are set in the fallback font,
+    /// embedded as a second font (only the glyphs used), and are given back
+    /// by its ToUnicode map, so they can be copied and searched.
+    #[test]
+    fn characters_the_font_lacks_are_set_in_the_fallback_font() {
+        let label = "Bactériophage_ß_日本";
+        let mut figure = Figure::new(200.0, 40.0);
+        figure.text(
+            100.0,
+            20.0,
+            label,
+            TextStyle::new(12.0).align(HAlign::Center, VAlign::Middle),
+        );
+        figure.text(10.0, 35.0, "日本 and 本", TextStyle::new(8.0));
+        let pdf = to_pdf(&figure);
+        assert_eq!(extract_text(&pdf), [label, "日本 and 本"]);
+
+        let objects = objects(&pdf);
+        let all: Vec<String> = objects
+            .values()
+            .map(|o| String::from_utf8_lossy(o).into_owned())
+            .collect();
+        let page = all.iter().find(|o| o.contains("/Type /Page ")).unwrap();
+        assert!(page.contains("/Font << /F1 6 0 R /F2 7 0 R >>"), "{page}");
+        let type0: Vec<&String> = all.iter().filter(|o| o.contains("/Type0")).collect();
+        assert_eq!(type0.len(), 2);
+        assert!(type0[1].contains("+DroidSansFallback "), "{}", type0[1]);
+
+        // The line switches font where the characters do, and is centred
+        // by the widths of the glyphs of both fonts.
+        let fallback = text::fallback_face();
+        let glyph = |c: char| fallback.glyph_index(c).unwrap().0;
+        let content = objects
+            .values()
+            .map(|o| String::from_utf8_lossy(&stream_data_or_empty(o)).into_owned())
+            .find(|s| s.contains(" Tm "))
+            .unwrap();
+        let x = 100.0 - PlotFont::Arial.width(label, 12.0) / 2.0;
+        let switch = format!(
+            " Tj /F2 12 Tf <{:04X}{:04X}> Tj ET\n",
+            glyph('日'),
+            glyph('本')
+        );
+        assert!(
+            content.contains(&format!("BT /F1 12 Tf 1 0 0 -1 {} ", num(x)))
+                && content.contains(&switch),
+            "{content}"
+        );
+        // A line that starts with the fallback font.
+        assert!(content.contains("BT /F2 8 Tf "), "{content}");
+
+        // Only the glyphs used are embedded.
+        let font_files: Vec<Vec<u8>> = objects
+            .values()
+            .filter(|o| String::from_utf8_lossy(o).contains("/Length1 "))
+            .map(|o| stream_data(o))
+            .collect();
+        assert_eq!(font_files.len(), 2);
+        assert!(
+            pdf.len() < text::fallback_data().len() / 10,
+            "{} bytes",
+            pdf.len()
+        );
+        let small = ttf_parser::Face::parse(&font_files[1], 0).unwrap();
+        let mut sink = Sink(0);
+        assert!(small
+            .outline_glyph(ttf_parser::GlyphId(glyph('日')), &mut sink)
+            .is_some());
+        assert!(small
+            .outline_glyph(ttf_parser::GlyphId(glyph('中')), &mut sink)
+            .is_none());
+    }
+
+    /// A figure whose text is all in its own font embeds that font alone,
+    /// and a character in neither font is the font's "missing character"
+    /// glyph (glyph 0), with nothing for copying.
+    #[test]
+    fn the_fallback_font_is_embedded_only_when_used() {
+        let mut figure = Figure::new(100.0, 20.0);
+        figure.text(1.0, 10.0, "Bactériophage_ß", TextStyle::new(8.0));
+        let pdf = to_pdf(&figure);
+        assert!(!String::from_utf8_lossy(&pdf).contains("/F2"));
+        assert_eq!(extract_text(&pdf), ["Bactériophage_ß"]);
+
+        // U+10FFFD is a private-use character neither font has.
+        figure.text(1.0, 18.0, "a\u{10FFFD}", TextStyle::new(8.0));
+        let pdf = to_pdf(&figure);
+        assert!(!String::from_utf8_lossy(&pdf).contains("/F2"));
+        assert_eq!(extract_text(&pdf)[1], "a\u{fffd}");
+    }
+
     #[test]
     fn text_is_centred_by_the_width_of_its_glyphs() {
         let mut figure = Figure::new(100.0, 100.0);
@@ -946,7 +1181,7 @@ mod tests {
         figure.circle(5.0, 5.0, f64::INFINITY, Some(Color::BLACK), None);
         figure.text(1.0, 1.0, "x", TextStyle::new(f64::INFINITY));
         let mut glyphs = Glyphs::default();
-        let content = content_stream(&figure, figure.font.face(), &mut glyphs);
+        let content = content_stream(&figure, &mut glyphs);
         // No path closed with nothing in it, no circle and no text.
         assert!(!content.lines().any(|l| l == "h"), "{content}");
         assert!(

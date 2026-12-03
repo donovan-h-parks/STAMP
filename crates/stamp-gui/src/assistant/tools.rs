@@ -8,7 +8,7 @@
 
 use serde_json::{json, Map, Value};
 use stamp_core::stats::ci::SampleCi;
-use stamp_core::stats::community_analysis::DiversityTest;
+use stamp_core::stats::community_analysis::{permutations_range_text, DiversityTest, PERMUTATIONS};
 use stamp_core::stats::correction::Correction;
 use stamp_core::stats::correlation::CorrelationMethod;
 use stamp_core::stats::diversity::{Distance, Normalisation};
@@ -259,7 +259,9 @@ pub fn list() -> Vec<ToolInfo> {
                     "rarefy": {"type": "boolean",
                                "description": "Rarefy every sample to the smallest before \
                                                distances and diversity are measured."},
-                    "permutations": {"type": "integer", "minimum": 9, "maximum": 99999,
+                    "permutations": {"type": "integer",
+                                     "minimum": *PERMUTATIONS.start(),
+                                     "maximum": *PERMUTATIONS.end(),
                                      "description": "Permutations of each community test."},
                     "diversity_test": {"type": "string",
                                        "description": "Test of alpha diversity between \
@@ -1676,8 +1678,11 @@ fn set_analysis(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome
         Some(_) => return Err("'rarefy' must be true or false.".to_string()),
     };
     let permutations = optional_count(args, "permutations")?;
-    if permutations.is_some_and(|n| !(9..=99_999).contains(&n)) {
-        return Err("'permutations' must be between 9 and 99999.".to_string());
+    if permutations.is_some_and(|n| !PERMUTATIONS.contains(&n)) {
+        return Err(format!(
+            "'permutations' must be from {}.",
+            permutations_range_text()
+        ));
     }
     let diversity_test = optional_str(args, "diversity_test")?
         .map(|wanted| {

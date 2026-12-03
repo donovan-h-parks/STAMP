@@ -81,10 +81,17 @@ fn points_attr(points: &[(f64, f64)]) -> String {
 pub fn to_svg(figure: &Figure) -> String {
     let (w, h) = (n(figure.width), n(figure.height));
     let mut out = String::new();
+    // The fallback font is named only where text needs it, so viewers draw
+    // characters the figure's font lacks with it (or another font that has
+    // them) glyph by glyph.
+    let families = if figure.needs_fallback_font() {
+        figure.font.css_families_with_fallback()
+    } else {
+        figure.font.css_families().to_string()
+    };
     let _ = writeln!(
         out,
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}pt\" height=\"{h}pt\" viewBox=\"0 0 {w} {h}\" font-family=\"{}\">",
-        figure.font.css_families()
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}pt\" height=\"{h}pt\" viewBox=\"0 0 {w} {h}\" font-family=\"{families}\">"
     );
     write_body(figure, &mut out);
     out
@@ -288,6 +295,25 @@ mod tests {
         assert_eq!(figure.font, crate::text::PlotFont::TimesNewRoman);
         assert!(to_svg(&figure)
             .contains("font-family=\"Times New Roman, Times, Liberation Serif, serif\""));
+    }
+
+    /// Text with characters the figure's font lacks keeps them, and names
+    /// the fallback font that draws them; other text names only the
+    /// figure's font, as before there was a fallback font.
+    #[test]
+    fn the_fallback_font_is_named_for_text_that_needs_it() {
+        let mut figure = Figure::new(100.0, 20.0);
+        figure.text(1.0, 10.0, "Bactériophage_ß", TextStyle::new(8.0));
+        assert!(!figure.needs_fallback_font());
+        assert!(to_svg(&figure)
+            .contains("font-family=\"Arial, Helvetica, Liberation Sans, sans-serif\""));
+        figure.text(1.0, 18.0, "Bactériophage_ß_日本", TextStyle::new(8.0));
+        assert!(figure.needs_fallback_font());
+        let svg = to_svg(&figure);
+        assert!(svg.contains(
+            "font-family=\"Arial, Helvetica, Liberation Sans, Droid Sans Fallback, sans-serif\""
+        ));
+        assert!(svg.contains(">Bactériophage_ß_日本</text>"), "{svg}");
     }
 
     /// Vertical alignment uses the figure's font, whatever font is in force

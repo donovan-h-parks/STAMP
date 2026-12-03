@@ -3595,11 +3595,13 @@ dependencies = [
  "egui_tiles",
  "flate2",
  "png 0.17.16",
+ "raw-window-handle",
  "rfd",
  "serde",
  "serde_json",
  "stamp-core",
  "stamp-plot",
+ "windows-sys 0.61.2",
  "winresource",
 ]
 
@@ -3609,6 +3611,7 @@ version = "3.0.0"
 dependencies = [
  "earcut",
  "flate2",
+ "png 0.17.16",
  "resvg",
  "serde",
  "serde_json",

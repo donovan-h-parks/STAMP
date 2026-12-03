@@ -6,6 +6,26 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-03). Windows GUI findings (W-1 to W-28) fixed and committed
+in the commit that adds this text; pushed; Windows package built from it.**
+Report: `~/.claude/uploads/local_f2cd221f-…/stamp_windows_findings.md`;
+causes and fixes in `WINDOWS_FINDINGS_ASSESSMENT.md` (untracked). Decisions:
+W-1 left as is (zoom is the user's); undefined eta-squared is NaN (CHANGES
+bug 45); CJK fallback font bundled (Droid Sans Fallback, Apache-2.0,
+behaviour 113); W-28 Pages settings left to the user (URL now
+`…/STAMP/docs/`); everything else as recommended (behaviour 112, 114-116;
+NEW_FEATURES: Fit zoom, frozen Profile table names, suggested plot file
+names, CJK, marker sizes, slanted group names). DEFAULTS_VERSION 7,
+LAYOUT_VERSION 9. fmt, clippy, all 1026 tests and Sphinx -W pass.
+Not verified (Windows only, compiles): W-3 focus, W-10 dialog parent,
+W-9 placement on real monitors, dialogs after the W-5 delay.
+For the user's eye: Classic/Light scroll-bar handle is now black (heavy);
+specificity-view shared grey (150 at 0.7) is about as dark as the pastel
+group colours.
+Follow-up review (`code_review_rust_port_followup.md`) verified; verdicts
+and proposed fixes in `CODE_REVIEW_FOLLOWUP_ASSESSMENT.md` (untracked); no
+fixes asked yet.
+
 **Idle (2026-12-03). Code review: the "Cheap fixes worth doing when nearby" table of `CODE_REVIEW_ASSESSMENT.md` plus H19 and H17 — committed as c01cd66, pushed; Windows zip packaged from c01cd66. fmt, clippy, all 985 tests and Sphinx -W pass.**
 Then every finding H1–L10 was re-checked against c01cd66 (three read-only
 agents): all fixed or deliberately left in the assessment's scope.

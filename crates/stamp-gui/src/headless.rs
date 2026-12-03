@@ -174,6 +174,11 @@ impl Renderer {
         rects
     }
 
+    /// Every text drawn in the last frame, with where it was drawn.
+    pub fn texts(&self) -> &[(String, Rect)] {
+        &self.texts
+    }
+
     /// Run frames of `ui` without painting, to let layout and animations
     /// settle.
     pub fn run(&mut self, frames: usize, mut ui: impl FnMut(&mut egui::Ui)) {
