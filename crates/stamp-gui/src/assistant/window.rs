@@ -258,7 +258,7 @@ pub fn open_agent_outside(
             folder.display()
         )
     })?;
-    super::launch::open_terminal(&script)
+    super::launch::open_terminal(&script, name)
 }
 
 /// The assistant panel: a tab for each assistant program opened (Claude

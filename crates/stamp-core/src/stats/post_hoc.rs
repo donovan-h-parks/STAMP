@@ -112,6 +112,9 @@ impl PostHocTest {
         if groups.len() != group_names.len() {
             return Err(StampError::new("One name is required for each group."));
         }
+        // Checked for every test: Scheffè's and Welch's gave intervals of
+        // NaN for a coverage outside (0, 1).
+        check_coverage(coverage)?;
         let (stats, note) = match self {
             PostHocTest::Dunn => dunn(groups, coverage)?,
             PostHocTest::GamesHowell => games_howell(groups, coverage)?,
@@ -166,7 +169,6 @@ fn studentized_range(q: f64, k: usize, df: f64, coverage: f64) -> (f64, f64) {
 }
 
 fn tukey_kramer(groups: &[&[f64]], coverage: f64) -> Result<(PairStats, &'static str)> {
-    check_coverage(coverage)?;
     let k = groups.len();
     let n: usize = groups.iter().map(|g| g.len()).sum();
     let df = n as f64 - k as f64;
@@ -200,7 +202,6 @@ fn tukey_kramer(groups: &[&[f64]], coverage: f64) -> Result<(PairStats, &'static
 }
 
 fn games_howell(groups: &[&[f64]], coverage: f64) -> Result<(PairStats, &'static str)> {
-    check_coverage(coverage)?;
     let k = groups.len();
     let mut note = "";
 
@@ -268,12 +269,16 @@ fn scheffe(groups: &[&[f64]], coverage: f64) -> (PairStats, &'static str) {
     let critical = df_between * f_ppf(coverage, df_between, df_within);
 
     let mut within_var = pooled_sum_of_squares(groups) / df_within;
-    let within_sd = within_var.sqrt();
     let mut note = "";
     if within_var == 0.0 {
         note = ZERO_WITHIN_VARIANCE;
         within_var = 1e-6;
     }
+    // Taken after the variance is replaced, so that the interval is as wide
+    // as the variance the p-value uses. STAMP v2 took it before, which gave
+    // intervals of no width ([es, es]) that excluded zero for differences
+    // the test found not significant.
+    let within_sd = within_var.sqrt();
 
     let mut stats = Vec::new();
     for i in 0..k {
@@ -306,7 +311,6 @@ fn scheffe(groups: &[&[f64]], coverage: f64) -> (PairStats, &'static str) {
 /// post-hoc tests, and its interval is Welch's at the confidence level
 /// that the same adjustment gives each pair.
 fn dunn(groups: &[&[f64]], coverage: f64) -> Result<(PairStats, &'static str)> {
-    check_coverage(coverage)?;
     let k = groups.len();
     let pairs = (k * k.saturating_sub(1) / 2).max(1) as f64;
     let n: usize = groups.iter().map(|g| g.len()).sum();
@@ -382,7 +386,6 @@ fn dunn(groups: &[&[f64]], coverage: f64) -> Result<(PairStats, &'static str)> {
 /// interval that of the paired t-test at the confidence level a Bonferroni
 /// adjustment gives each pair.
 fn wilcoxon_holm(groups: &[&[f64]], coverage: f64) -> Result<(PairStats, &'static str)> {
-    check_coverage(coverage)?;
     let k = groups.len();
     let n = groups.first().map_or(0, |g| g.len());
     if groups.iter().any(|g| g.len() != n) {
@@ -734,8 +737,42 @@ mod tests {
         }
         assert!(PostHocTest::Scheffe.run(&[&A, &B], 0.95, &["a"]).is_err());
         for test in PostHocTest::ALL {
+            for coverage in [0.0, 1.0, f64::NAN] {
+                assert!(
+                    test.run(&[&A, &B], coverage, &["a", "b"]).is_err(),
+                    "{} {coverage}",
+                    test.name()
+                );
+            }
+        }
+        for test in PostHocTest::ALL {
             assert_eq!(PostHocTest::from_name(test.name()), Some(test));
         }
+    }
+
+    /// Without variation within the groups, Scheffè's variance is set to
+    /// 1e-6 and its intervals use that variance too, as Tukey-Kramer's do
+    /// (STAMP v2 took the standard deviation before replacing the variance,
+    /// so every interval had no width, and excluded zero).
+    #[test]
+    fn scheffe_intervals_use_the_replaced_variance() {
+        let groups: [&[f64]; 3] = [&[0.0, 0.0], &[0.0, 0.0], &[1e-4, 1e-4]];
+        let r = PostHocTest::Scheffe
+            .run(&groups, 0.95, &["a", "b", "c"])
+            .unwrap();
+        assert_eq!(r.note, ZERO_WITHIN_VARIANCE);
+        let same = &r.comparisons[0];
+        let PostHocP::Value(p) = same.p_value;
+        assert_eq!((same.effect_size, p), (0.0, 1.0));
+        assert!(same.lower_ci < 0.0 && same.upper_ci > 0.0);
+        // The half-width is sqrt(critical * (1/2 + 1/2)) * sqrt(1e-6).
+        let critical = 2.0 * f_ppf(0.95, 2.0, 3.0);
+        let half_width = critical.sqrt() * 1e-3;
+        assert!((same.upper_ci - half_width).abs() < 1e-12);
+        // A difference far inside the interval is not significant.
+        let small = &r.comparisons[1];
+        let PostHocP::Value(p) = small.p_value;
+        assert!(p > 0.05 && small.lower_ci < 0.0 && small.upper_ci > 0.0);
     }
 
     #[test]

@@ -718,10 +718,19 @@ pub fn multiple_comparison(results: &SampleResults, options: &MultCompOptions) -
         }
     };
     let grey = Color::grey(0.5);
+    // Each panel's x axis runs from 0 to a p-value: no further than 1, and
+    // far enough to be drawn (a limit that is not a number is 1).
+    let x_limit = |limit: f64| {
+        if limit.is_finite() {
+            limit.clamp(1e-6, 1.0)
+        } else {
+            1.0
+        }
+    };
 
     // 1. Histogram of corrected values.
     let frame = panel(0);
-    let limit = options.histogram_limit;
+    let limit = x_limit(options.histogram_limit);
     let bins = ((limit / options.bin_width).ceil() as usize).clamp(1, 10_000);
     let mut counts = vec![0usize; bins];
     for (corrected, _) in pairs.iter().filter(|(c, _)| *c <= limit) {
@@ -779,7 +788,7 @@ pub fn multiple_comparison(results: &SampleResults, options: &MultCompOptions) -
 
     // 2. Corrected against uncorrected values.
     let frame = panel(1);
-    let limit = options.correction_limit;
+    let limit = x_limit(options.correction_limit);
     let shown: Vec<&(f64, f64)> = pairs.iter().filter(|(c, _)| *c <= limit).collect();
     let y_ticks = Ticks::covering(
         0.0,
@@ -823,7 +832,7 @@ pub fn multiple_comparison(results: &SampleResults, options: &MultCompOptions) -
 
     // 3. Number of significant features at each level.
     let frame = panel(2);
-    let limit = options.significant_limit;
+    let limit = x_limit(options.significant_limit);
     let within = pairs.iter().filter(|(c, _)| *c <= limit).count();
     let y_ticks = Ticks::covering(0.0, (within.max(1)) as f64);
     let (x, y) = (
@@ -1286,6 +1295,26 @@ mod tests {
             .shapes
             .len(),
             1
+        );
+        // Limits of the x axes beyond 0 to 1, or not numbers, are brought
+        // within it.
+        let odd = multiple_comparison(
+            &results,
+            &MultCompOptions {
+                histogram_limit: f64::NAN,
+                correction_limit: 5.0,
+                significant_limit: 0.0,
+                ..Default::default()
+            },
+        );
+        let svg = crate::svg::to_svg(&odd);
+        assert!(!svg.contains("NaN"));
+        assert_eq!(
+            odd.shapes
+                .iter()
+                .filter(|s| matches!(s, Shape::Circle { .. }))
+                .count(),
+            12
         );
     }
 }

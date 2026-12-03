@@ -22,8 +22,10 @@ fn escape(text: &str) -> String {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
-            // Control characters are not allowed in XML.
+            // Control characters, and the two non-characters U+FFFE and
+            // U+FFFF, are not allowed in XML.
             c if (c as u32) < 0x20 && c != '\t' => out.push(' '),
+            '\u{fffe}' | '\u{ffff}' => out.push(' '),
             c => out.push(c),
         }
     }
@@ -160,7 +162,7 @@ fn write_body(figure: &Figure, out: &mut String) {
             }
             Shape::Area { rings, fill, .. } => {
                 let mut d = String::new();
-                for ring in rings {
+                for ring in rings.iter().filter(|r| !r.is_empty()) {
                     for (i, (x, y)) in ring.iter().enumerate() {
                         let _ = write!(d, "{}{},{}", if i == 0 { "M" } else { "L" }, n(*x), n(*y));
                     }
@@ -209,6 +211,12 @@ fn write_body(figure: &Figure, out: &mut String) {
 mod tests {
     use super::*;
     use crate::figure::{TextStyle, VAlign};
+
+    #[test]
+    fn characters_xml_does_not_allow_become_spaces() {
+        assert_eq!(escape("a\u{fffe}b\u{ffff}c\u{1}d"), "a b c d");
+        assert_eq!(escape("<&\">\t"), "&lt;&amp;&quot;&gt;\t");
+    }
 
     #[test]
     fn writes_every_shape() {

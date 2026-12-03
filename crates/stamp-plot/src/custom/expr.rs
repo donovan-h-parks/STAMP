@@ -106,6 +106,28 @@ fn tokens(text: &str) -> Result<Vec<Token>, String> {
 struct Parser {
     tokens: Vec<Token>,
     at: usize,
+    /// How many brackets, conditionals and prefix operators the parser is
+    /// inside, so that a deeply nested expression is refused instead of
+    /// overflowing the stack.
+    nesting: usize,
+}
+
+/// The deepest an expression may nest.
+const MAX_DEPTH: usize = 128;
+
+fn too_deep() -> String {
+    format!("the expression is nested too deeply (more than {MAX_DEPTH} levels)")
+}
+
+/// How deeply an expression nests.
+fn depth(expr: &Expr) -> usize {
+    1 + match expr {
+        Expr::Value(_) | Expr::Field(_) => 0,
+        Expr::Unary(_, e) => depth(e),
+        Expr::Binary(_, a, b) => depth(a).max(depth(b)),
+        Expr::Conditional(a, b, c) => depth(a).max(depth(b)).max(depth(c)),
+        Expr::Call(_, args) => args.iter().map(depth).max().unwrap_or(0),
+    }
 }
 
 /// Binding power of binary operators, lowest first.
@@ -139,7 +161,22 @@ impl Parser {
         }
     }
 
+    /// Run `parse` one level deeper, refusing to go too deep.
+    fn nested(&mut self, parse: fn(&mut Parser) -> Result<Expr, String>) -> Result<Expr, String> {
+        if self.nesting >= MAX_DEPTH {
+            return Err(too_deep());
+        }
+        self.nesting += 1;
+        let result = parse(self);
+        self.nesting -= 1;
+        result
+    }
+
     fn conditional(&mut self) -> Result<Expr, String> {
+        self.nested(Parser::conditional_here)
+    }
+
+    fn conditional_here(&mut self) -> Result<Expr, String> {
         let test = self.binary(0)?;
         if self.peek() == Some(&Token::Symbol("?")) {
             self.next();
@@ -167,11 +204,19 @@ impl Parser {
             self.next();
             let right = self.binary(power)?;
             left = Expr::Binary(op, Box::new(left), Box::new(right));
+            // A long run of operators nests to the left without recursing.
+            if depth(&left) > MAX_DEPTH {
+                return Err(too_deep());
+            }
         }
         Ok(left)
     }
 
     fn unary(&mut self) -> Result<Expr, String> {
+        self.nested(Parser::unary_here)
+    }
+
+    fn unary_here(&mut self) -> Result<Expr, String> {
         match self.peek() {
             Some(Token::Symbol("!")) => {
                 self.next();
@@ -279,6 +324,7 @@ pub fn parse(text: &str) -> Result<Expr, String> {
     let mut parser = Parser {
         tokens: tokens(text)?,
         at: 0,
+        nesting: 0,
     };
     let expr = parser.conditional()?;
     if parser.at < parser.tokens.len() {
@@ -438,6 +484,22 @@ fn call(name: &str, args: &[Expr], field: &dyn Fn(&str) -> Cell) -> Cell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deep_nesting_is_refused_not_a_crash() {
+        let deep = format!("{}1{}", "(".repeat(100_000), ")".repeat(100_000));
+        assert!(parse(&deep).unwrap_err().contains("nested too deeply"));
+        let signs = format!("{}1", "-".repeat(100_000));
+        assert!(parse(&signs).unwrap_err().contains("nested too deeply"));
+        let long = vec!["1"; 100_000].join(" + ");
+        assert!(parse(&long).unwrap_err().contains("nested too deeply"));
+        let conditionals = format!("{}1{}", "true ? (".repeat(10_000), ") : 0".repeat(10_000));
+        assert!(parse(&conditionals).is_err());
+        // Ordinary nesting is fine.
+        let fine = format!("{}1{}", "(".repeat(20), ")".repeat(20));
+        assert_eq!(run(&fine), Cell::Num(1.0));
+        assert_eq!(run(&vec!["1"; 100].join(" + ")), Cell::Num(100.0));
+    }
 
     fn run(text: &str) -> Cell {
         let expr = parse(text).unwrap();

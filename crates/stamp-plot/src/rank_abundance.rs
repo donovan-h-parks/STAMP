@@ -4,12 +4,13 @@
 //! one is even.
 
 use crate::axes::{
-    legend, scaled_ticks, x_axis, y_axis, y_axis_width, Frame, LabelRotation, LegendPosition,
-    AXES_COLOR, INCH,
+    fonts, legend, line_height, scale_label, scaled_ticks, x_axis, y_axis, y_axis_width, Frame,
+    LabelRotation, LegendPosition, AXES_COLOR, INCH, TICK_PAD,
 };
 use crate::axis::{LinearScale, Ticks};
 use crate::composition;
 use crate::figure::{Color, Figure, Stroke};
+use crate::text;
 
 /// What each curve stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -79,7 +80,7 @@ pub fn plot(data: &composition::Data, options: &Options) -> Figure {
             let mut values: Vec<f64> = kept
                 .iter()
                 .map(|&f| shown.values[f][s])
-                .filter(|v| *v > 0.0)
+                .filter(|v| v.is_finite() && *v > 0.0)
                 .collect();
             values.sort_by(|a, b| b.total_cmp(a));
             (
@@ -109,8 +110,19 @@ pub fn plot(data: &composition::Data, options: &Options) -> Figure {
     };
     let mut figure = Figure::with_size_inches(options.width, options.height);
     let padding = 0.2 * INCH;
+    // Room for the tick labels drawn: on a logarithmic axis the values
+    // (0.0001), not the powers that the ticks hold (-4).
+    let y_axis_room = if options.log_scale {
+        let widest = y_labels
+            .iter()
+            .map(|(_, label)| text::width(label, fonts().tick))
+            .fold(0.0, f64::max);
+        TICK_PAD + widest + 4.0 + line_height(fonts().axis_label)
+    } else {
+        y_axis_width(&y_ticks, true)
+    };
     let frame = Frame {
-        left: padding + y_axis_width(&y_ticks, true) + 0.1 * INCH,
+        left: padding + y_axis_room + 0.1 * INCH,
         top: padding,
         right: figure.width - padding,
         bottom: figure.height - padding - crate::axes::x_axis_room(),
@@ -182,7 +194,7 @@ pub fn plot(data: &composition::Data, options: &Options) -> Figure {
         &mut figure,
         &frame,
         &y_ticks_drawn,
-        Some("Proportions (%)"),
+        Some(&scale_label("Proportions (%)", options.log_scale)),
         AXES_COLOR,
     );
     let mut used: Vec<usize> = curves.iter().map(|c| c.1).collect();
@@ -238,7 +250,15 @@ mod tests {
         assert!(figure.regions[1].tooltip.contains("Features present: 2"));
         assert!(figure.regions[0].tooltip.contains("Group: A"));
         let shown = texts(&figure);
-        for label in ["Rank", "Proportions (%)", "1", "10", "100", "A", "B"] {
+        for label in [
+            "Rank",
+            "Proportions (%) (log scale)",
+            "1",
+            "10",
+            "100",
+            "A",
+            "B",
+        ] {
             assert!(shown.contains(&label.to_string()), "{label}: {shown:?}");
         }
         let groups = plot(
@@ -262,6 +282,35 @@ mod tests {
         assert_eq!(names, ["0.01", "0.1", "1", "10", "100"]);
         let (ticks, _) = log_ticks(10.0, 10.0);
         assert!(ticks.max > ticks.min);
+    }
+
+    #[test]
+    fn room_is_left_for_the_labels_of_tiny_proportions() {
+        let mut tiny = data();
+        tiny.values[1] = vec![0.000002, 0.0, 30.0];
+        let figure = plot(&tiny, &Options::default());
+        let shown = texts(&figure);
+        assert!(shown.contains(&"0.000001".to_string()), "{shown:?}");
+        // The axis title, upright, lies wholly within the figure.
+        let title_left = figure
+            .shapes
+            .iter()
+            .find_map(|s| match s {
+                Shape::Text { x, text, .. } if text == "Proportions (%) (log scale)" => Some(*x),
+                _ => None,
+            })
+            .unwrap()
+            - line_height(fonts().axis_label);
+        assert!(title_left >= 0.0, "{title_left}");
+        // On a linear scale the title says nothing of a log scale.
+        let linear = plot(
+            &tiny,
+            &Options {
+                log_scale: false,
+                ..Options::default()
+            },
+        );
+        assert!(texts(&linear).contains(&"Proportions (%)".to_string()));
     }
 
     #[test]

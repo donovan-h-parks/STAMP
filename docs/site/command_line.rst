@@ -786,8 +786,10 @@ abundance of Acidobacteriaceae (the area is then found around them, at
        --plot alps.png --plot-type map --color-by feature:Acidobacteriaceae
 
 ``--map-lat-field FIELD``, ``--map-lon-field FIELD``
-   The fields holding latitude and longitude in decimal degrees (an ``N``,
-   ``S``, ``E`` or ``W`` after the number is understood). Default: a field
+   The fields holding latitude and longitude in decimal degrees (an ``N``
+   or ``S`` after a latitude, and an ``E`` or ``W`` after a longitude, is
+   understood; ``-1.95S`` is south, and ``-1.95N``, which contradicts
+   itself, is left out). Default: a field
    named ``latitude`` or ``lat``, and ``longitude``, ``lon``, ``long`` or
    ``lng`` (any case). Samples without both are left out, and counted.
 ``--map-extent EXTENT``

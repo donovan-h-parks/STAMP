@@ -25,7 +25,13 @@ use stamp_core::{ProfileTree, Unclassified};
 use crate::axes::group_color;
 use crate::feature_plots::{self, BoxOptions, FeatureData, Field, Group};
 use crate::figure::{Color, Figure};
+use crate::p_values::p_value_text;
 use crate::{correlation_plot, ordination_plot};
+
+/// A p-value written "p = 0.012", or "p < 1e-15" for a bound.
+fn p_is(p: f64) -> String {
+    p_value_text(&format_p_value(p, -15), None)
+}
 
 /// The methods of the ordination plot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -401,8 +407,8 @@ pub fn alpha_correlation(
                 format!(", adjusted for {}", covariates.names().join(", "))
             };
             format!(
-                "{name} = {coefficient:.3}, p = {} (n = {}){adjusted}",
-                format_p_value(test.p_value, -15),
+                "{name} = {coefficient:.3}, {} (n = {}){adjusted}",
+                p_is(test.p_value),
                 pairs.0.len()
             )
         }
@@ -472,10 +478,10 @@ pub fn groups_test_summary(test: &GroupsTest) -> String {
             .map(|r2| format!(", R\u{b2} = {r2:.3}"))
             .unwrap_or_default();
         format!(
-            "{name}: {} = {:.3}{size}, p = {}",
+            "{name}: {} = {:.3}{size}, {}",
             test.test.statistic_name(),
             result.statistic,
-            format_p_value(result.p_value, -15),
+            p_is(result.p_value),
         )
     }
 }
@@ -516,11 +522,11 @@ pub fn community_test_lines(results: &CommunityResults) -> Vec<String> {
             )
         } else {
             format!(
-                "Mantel test against {}: {} = {:.3}, p = {} ({} permutations)",
+                "Mantel test against {}: {} = {:.3}, {} ({} permutations)",
                 crate::axes::field_label(&results.field),
                 results.settings.correlation.coefficient_name(),
                 mantel.statistic,
-                format_p_value(mantel.p_value, -15),
+                p_is(mantel.p_value),
                 mantel.permutations
             )
         });
@@ -532,10 +538,10 @@ pub fn community_test_lines(results: &CommunityResults) -> Vec<String> {
                 format!("PERMANOVA of {label}: adds nothing to the other variables")
             } else {
                 format!(
-                    "PERMANOVA of {label}: pseudo-F = {:.3}, R\u{b2} = {:.3}, p = {}",
+                    "PERMANOVA of {label}: pseudo-F = {:.3}, R\u{b2} = {:.3}, {}",
                     term.statistic,
                     term.r2,
-                    format_p_value(term.p_value, -15)
+                    p_is(term.p_value)
                 )
             });
         }
@@ -606,11 +612,11 @@ impl Pairwise {
             format!("{} vs {}: too few samples", self.first, self.second)
         } else {
             format!(
-                "{} vs {}: pseudo-F = {:.3}, p = {}",
+                "{} vs {}: pseudo-F = {:.3}, {}",
                 self.first,
                 self.second,
                 self.statistic,
-                format_p_value(self.p_value_corrected, -15)
+                p_is(self.p_value_corrected)
             )
         }
     }
@@ -849,9 +855,9 @@ fn constrained_test_line(test: &ConstrainedTest, explained_of: &str) -> String {
         return format!("{name}: adds nothing to the other variables");
     }
     format!(
-        "{name}: {share}pseudo-F = {:.3}, p = {} ({} permutations)",
+        "{name}: {share}pseudo-F = {:.3}, {} ({} permutations)",
         test.statistic,
-        format_p_value(test.p_value, -15),
+        p_is(test.p_value),
         test.permutations
     )
 }
@@ -1056,10 +1062,10 @@ pub fn draw_mantel(
         }
         Some(test) => {
             format!(
-                "Mantel test: {} = {:.3}, p = {} ({} permutations)",
+                "Mantel test: {} = {:.3}, {} ({} permutations)",
                 method.coefficient_name(),
                 test.statistic,
-                format_p_value(test.p_value, -15),
+                p_is(test.p_value),
                 test.permutations
             )
         }
@@ -1454,6 +1460,12 @@ fn pcoa_result(community: &Community, distance: Distance, ordination: Ordination
 mod tests {
     use super::*;
     use crate::figure::Shape;
+
+    #[test]
+    fn p_values_of_the_community_tests_are_written_as_values_or_bounds() {
+        assert_eq!(p_is(0.012), "p = 0.012");
+        assert_eq!(p_is(0.0), "p < 1e-15");
+    }
     use stamp_core::stats::community_analysis::DiversityTest;
     use stamp_core::stats::rng_from_seed;
 

@@ -58,10 +58,12 @@ impl AlphaMetric {
         };
         match self {
             AlphaMetric::Observed => abundances.iter().filter(|a| **a > 0.0).count() as f64,
-            AlphaMetric::Shannon => -proportions().map(|p| p * p.ln()).sum::<f64>(),
+            // `+ 0.0` turns the -0 of a single feature into 0, and Simpson's
+            // index of a single feature can be rounding error below zero.
+            AlphaMetric::Shannon => -proportions().map(|p| p * p.ln()).sum::<f64>() + 0.0,
             AlphaMetric::Simpson => {
                 if total > 0.0 {
-                    1.0 - proportions().map(|p| p * p).sum::<f64>()
+                    (1.0 - proportions().map(|p| p * p).sum::<f64>()).max(0.0)
                 } else {
                     0.0
                 }
@@ -991,6 +993,24 @@ fn principal_axes(positions: Vec<Vec<f64>>, dimensions: usize) -> Vec<Vec<f64>> 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// A sample of a single feature has a diversity of 0, not -0 (which
+    /// was written "-0"), and no index is below zero.
+    #[test]
+    fn single_feature_diversity_is_zero() {
+        for abundances in [&[5.0][..], &[0.0, 0.3, 0.0], &[7.0, 0.0]] {
+            for metric in [AlphaMetric::Shannon, AlphaMetric::Simpson] {
+                let value = metric.value(abundances);
+                assert!(
+                    value == 0.0 && value.is_sign_positive(),
+                    "{metric:?}: {value}"
+                );
+            }
+        }
+        for abundances in [&[1.0, 1e-17][..], &[0.1, 0.2, 0.7], &[3.0, 1e-300]] {
+            assert!(AlphaMetric::Simpson.value(abundances) >= 0.0);
+        }
+    }
 
     /// Seven samples of five features; reference values below are from
     /// scikit-bio 0.7.4 on the same table.

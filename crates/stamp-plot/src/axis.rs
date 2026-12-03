@@ -49,6 +49,15 @@ fn nice_step(min: f64, max: f64, max_intervals: usize) -> f64 {
     10.0 * magnitude
 }
 
+/// Custom limits of an axis if they can be used: finite, and the upper
+/// above the lower.
+pub fn usable_limits(limits: Option<(f64, f64)>) -> Option<(f64, f64)> {
+    limits.filter(|(low, high)| low.is_finite() && high.is_finite() && high > low)
+}
+
+/// The most ticks [`Ticks::within`] places.
+pub const MAX_TICKS: usize = 1000;
+
 /// Tick positions for an axis, and its limits widened to the nearest ticks.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ticks {
@@ -64,7 +73,7 @@ impl Ticks {
     /// their limits.
     pub fn covering(min: f64, max: f64) -> Ticks {
         let (mut min, mut max) = if min <= max { (min, max) } else { (max, min) };
-        if !(min.is_finite() && max.is_finite()) {
+        if !(min.is_finite() && max.is_finite() && (max - min).is_finite()) {
             (min, max) = (0.0, 1.0);
         }
         if min == max {
@@ -87,11 +96,22 @@ impl Ticks {
         }
     }
 
-    /// Ticks at multiples of `step` inside fixed limits.
+    /// Ticks at multiples of `step` inside fixed limits; none if the
+    /// limits are not finite, or would need more than [`MAX_TICKS`].
     pub fn within(min: f64, max: f64, step: f64) -> Ticks {
-        let first = (min / step - 1e-9).ceil() as i64;
-        let last = (max / step + 1e-9).floor() as i64;
-        let positions = (first..=last).map(|i| i as f64 * step).collect();
+        let first = (min / step - 1e-9).ceil();
+        let last = (max / step + 1e-9).floor();
+        let positions = if first.is_finite()
+            && last.is_finite()
+            && step > 0.0
+            && last - first < MAX_TICKS as f64
+        {
+            (first as i64..=last as i64)
+                .map(|i| i as f64 * step)
+                .collect()
+        } else {
+            Vec::new()
+        };
         Ticks {
             min,
             max,
@@ -159,7 +179,10 @@ pub fn log_ticks(low: i32, high: i32) -> Vec<(f64, String)> {
 
 /// [`log_ticks`] with at most `labels` labelled ticks (at least two).
 pub fn log_ticks_at_most(low: i32, high: i32, labels: usize) -> Vec<(f64, String)> {
-    let high = high.max(low + 1);
+    // The powers of ten a double can hold (the logarithm of zero cast to
+    // an integer would otherwise be i32::MIN).
+    let low = low.clamp(-330, 310);
+    let high = high.clamp(-330, 310).max(low + 1);
     let span = high - low;
     let intervals = labels.max(2) as i32 - 1;
     let step = (span + intervals - 1) / intervals;
@@ -244,6 +267,25 @@ mod tests {
         assert_eq!((t.min, t.max), (-3.0, 7.5));
         assert_eq!(t.positions.first(), Some(&-2.0));
         assert_eq!(t.positions.last(), Some(&6.0));
+    }
+
+    #[test]
+    fn limits_that_are_not_finite_give_no_endless_ticks() {
+        assert!(Ticks::inside(0.0, f64::INFINITY).positions.is_empty());
+        assert!(Ticks::inside(f64::NEG_INFINITY, 1.0).positions.is_empty());
+        assert!(Ticks::within(0.0, 1e300, 1e-300).positions.is_empty());
+        assert!(Ticks::within(0.0, 1.0, 0.0).positions.is_empty());
+        assert!(Ticks::within(0.0, 1.0, f64::NAN).positions.is_empty());
+        // A range too wide for a double falls back to 0 to 1.
+        let t = Ticks::covering(-f64::MAX, f64::MAX);
+        assert_eq!((t.min, t.max), (0.0, 1.0));
+        assert_eq!(usable_limits(Some((0.0, f64::INFINITY))), None);
+        assert_eq!(usable_limits(Some((f64::NAN, 1.0))), None);
+        assert_eq!(usable_limits(Some((2.0, 1.0))), None);
+        assert_eq!(usable_limits(Some((1.0, 2.0))), Some((1.0, 2.0)));
+        // The logarithm of zero, cast to an integer, is i32::MIN.
+        let ticks = log_ticks(i32::MIN, 2);
+        assert!(!ticks.is_empty() && ticks.len() <= 10);
     }
 
     #[test]

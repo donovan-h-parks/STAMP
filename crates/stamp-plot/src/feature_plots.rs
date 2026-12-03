@@ -308,7 +308,7 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
         .collect();
     let num_samples = sample_labels.len() as f64;
 
-    let limited = options.value_limits.filter(|(low, high)| high > low);
+    let limited = crate::axis::usable_limits(options.value_limits);
     let axis = if options.log_scale || limited.is_some() {
         crate::multi_box::ValueAxis::with_limits(
             data.groups.iter().flat_map(|g| g.values.iter().copied()),

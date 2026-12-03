@@ -391,6 +391,7 @@ impl Terminal {
                 let mode = *term.mode();
                 let column = ((pointer.x - rect.min.x) / self.cell.x).max(0.0) as usize;
                 let row = ((pointer.y - rect.min.y) / self.cell.y).max(0.0) as usize;
+                let row = row.min(self.size.lines.saturating_sub(1));
                 match wheel_input(lines, mode, column.min(self.size.columns - 1), row) {
                     Some(bytes) => {
                         drop(term);

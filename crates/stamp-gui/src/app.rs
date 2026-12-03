@@ -2780,7 +2780,7 @@ impl StampApp {
             alpha: saved.ancom.alpha.clamp(0.0001, 0.5),
             ..saved.ancom
         };
-        self.plot_settings = saved.plots;
+        self.plot_settings = saved.plots.with_finite_limits();
         if let Some(agent) = assistant::launch::Agent::ALL
             .into_iter()
             .find(|agent| agent.name() == saved.assistant_program)

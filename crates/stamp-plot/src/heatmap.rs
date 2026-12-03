@@ -867,6 +867,9 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     if standardised {
         // Centred on the mean of each feature.
         let furthest = low.abs().max(high.abs());
+        // Every feature constant: every z-score is 0, the middle of the
+        // scale.
+        let furthest = if furthest > 0.0 { furthest } else { 1.0 };
         (low, high) = (-furthest, furthest);
     } else if options.grey_zeros && !log {
         // Apart from the zeros, the scale still starts at zero.
@@ -1457,6 +1460,36 @@ mod tests {
         // others: its highest sample has the largest z-score of its row.
         let alpha = z_scores(&data().values[1]);
         assert!(alpha[3] > 1.0);
+    }
+
+    #[test]
+    fn rows_that_do_not_vary_take_the_middle_colour_when_standardised() {
+        let mut flat = data();
+        for row in &mut flat.values {
+            let first = row[0];
+            row.iter_mut().for_each(|v| *v = first);
+        }
+        let options = Options {
+            standardise: true,
+            ..Options::default()
+        };
+        let figure = plot(&flat, &options);
+        // The cells come first (then the colour bar).
+        let cells = flat.values.len() * flat.values[0].len();
+        let fills: Vec<Color> = cell_fills(&figure)
+            .iter()
+            .take(cells)
+            .map(|c| c.2)
+            .collect();
+        assert_eq!(fills.len(), cells);
+        // Every z-score is 0, the middle of a scale from -1 to 1.
+        let middle = options.color_map.color(0.5);
+        assert!(fills.iter().all(|&c| c == middle), "{fills:?} {middle:?}");
+        let ends: Vec<f64> = texts(&figure)
+            .iter()
+            .filter_map(|t| t.parse().ok())
+            .collect();
+        assert_eq!(ends, [-1.0, 1.0]);
     }
 
     #[test]

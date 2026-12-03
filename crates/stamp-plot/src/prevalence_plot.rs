@@ -559,25 +559,29 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             Some(Stroke::solid(AXES_COLOR, 1.0)),
         );
         let bottom_row = i + columns >= n;
-        x_axis(
-            &mut figure,
-            &frame,
-            &labelled.scaled(&x),
-            bottom_row.then_some(x_label(options.mean_over)),
-            LabelRotation::Horizontal,
-            AXES_COLOR,
-        );
         let y_name = data.y_label();
-        y_axis(
-            &mut figure,
-            &frame,
-            &y_labels
-                .iter()
-                .map(|(p, l)| (y.map(*p), l.clone()))
-                .collect::<Vec<_>>(),
-            (c == 0).then_some(y_name.as_str()),
-            AXES_COLOR,
-        );
+        // The grid lines are drawn above, at every power of ten; the axes
+        // would draw them again.
+        crate::axes::with_grid(false, || {
+            x_axis(
+                &mut figure,
+                &frame,
+                &labelled.scaled(&x),
+                bottom_row.then_some(x_label(options.mean_over)),
+                LabelRotation::Horizontal,
+                AXES_COLOR,
+            );
+            y_axis(
+                &mut figure,
+                &frame,
+                &y_labels
+                    .iter()
+                    .map(|(p, l)| (y.map(*p), l.clone()))
+                    .collect::<Vec<_>>(),
+                (c == 0).then_some(y_name.as_str()),
+                AXES_COLOR,
+            );
+        });
         if let Some(title) = title {
             figure.text(
                 (frame.left + frame.right) / 2.0,
@@ -706,6 +710,22 @@ mod tests {
         assert_eq!(lines(false, false), 0);
         assert!(lines(true, false) > 0);
         assert!(lines(false, true) > 0);
+        // Each grid line is drawn once.
+        let figure = crate::axes::with_grids(true, true, || plot(&data(), &Options::default()));
+        let mut grid: Vec<String> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Line { points, stroke } if stroke.color == crate::axes::GRID_COLOR => {
+                    Some(format!("{points:?}"))
+                }
+                _ => None,
+            })
+            .collect();
+        let all = grid.len();
+        grid.sort();
+        grid.dedup();
+        assert_eq!(grid.len(), all);
     }
 
     #[test]

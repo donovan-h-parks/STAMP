@@ -170,7 +170,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     };
     // Linear axes fitted to the samples have a little room either side of
     // the values, and start at zero for the proportions.
-    let chosen = |limits: Option<(f64, f64)>| limits.filter(|(low, high)| high > low);
+    let chosen = crate::axis::usable_limits;
     let x_values = points.iter().map(|p| p.value);
     let x_axis_ = if options.log_x || chosen(options.x_limits).is_some() {
         ValueAxis::with_limits(x_values, options.log_x, options.x_limits)
@@ -240,7 +240,20 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             .map(|i| from + (to - from) * i as f64 / steps as f64)
             .map(|u| (if x_axis_.log { 10f64.powf(u) } else { u }, x.map(u)))
             .collect();
-        let height = |value: f64| y.map(y_axis_.clamped(value));
+        // Neither the line nor its band crosses the break of a logarithmic
+        // y axis into the zeros.
+        let floor = y_axis_.break_at.unwrap_or(y_axis_.min);
+        let height = |value: f64| {
+            y.map(
+                y_axis_
+                    .coord_unclamped(value)
+                    .clamp(floor.min(y_axis_.max), y_axis_.max),
+            )
+        };
+        let above_break = Frame {
+            bottom: y.map(floor),
+            ..frame
+        };
         if to > from {
             if options.show_band {
                 // The band: its upper edge left to right, then its lower
@@ -286,7 +299,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                         pair[1].1,
                         y.map(y_axis_.coord_unclamped(line.at(pair[1].0))),
                     ),
-                    &frame,
+                    &above_break,
                 );
                 match ends {
                     Some([a, b]) => {
@@ -643,6 +656,48 @@ mod tests {
             })
             .collect();
         assert_eq!(fills, [128; 5]);
+    }
+
+    #[test]
+    fn the_line_and_its_band_stop_at_the_break_before_the_zeros() {
+        let mut zeros = data();
+        for (point, y) in zeros.points.iter_mut().zip([0.0, 0.5, 2.0, 3.0, 4.0]) {
+            point.percent = y;
+        }
+        let figure = plot(
+            &zeros,
+            &Options {
+                log_y: true,
+                show_line: true,
+                show_band: true,
+                ..Options::default()
+            },
+        );
+        let break_y = figure
+            .shapes
+            .iter()
+            .find_map(|s| match s {
+                Shape::Line { points, stroke }
+                    if stroke.dash == Some((2.0, 2.0)) && points[0].1 == points[1].1 =>
+                {
+                    Some(points[0].1)
+                }
+                _ => None,
+            })
+            .expect("a break in the y axis");
+        let mut drawn = 0;
+        for shape in &figure.shapes {
+            let points: Vec<(f64, f64)> = match shape {
+                Shape::Line { points, stroke } if stroke.color == LINE => points.clone(),
+                Shape::Area { rings, .. } => rings.iter().flatten().copied().collect(),
+                _ => continue,
+            };
+            drawn += 1;
+            for (_, y) in points {
+                assert!(y <= break_y + 1e-9, "{y} below the break at {break_y}");
+            }
+        }
+        assert!(drawn >= 2);
     }
 
     #[test]

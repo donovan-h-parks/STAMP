@@ -96,8 +96,9 @@ has it:
   one axis has only the other: the extended error bar, post-hoc and
   two-sample bar plots vertical lines (in both panels), the bar plot of a
   feature and the profile bar plot horizontal ones. Each plot keeps its
-  own. The heatmaps and the map, which have no axes of numbers, and the
-  composition bar plot, whose stacked bars they would cross, have none.
+  own. The heatmaps and the map, which have no axes of numbers, the
+  composition bar plot, whose stacked bars they would cross, and the
+  shared features plot have none.
   On the command line both are drawn only with ``--plot-grid``.
 * **Marker size**: the area of a marker in square points, on every plot
   that draws markers (a round marker of size 30 is about 6 points across).
@@ -1282,7 +1283,8 @@ Map of sample locations
 
 *Two groups, multiple groups, correlation.* Each sample placed on a map of
 the world or a region by its latitude and longitude, two metadata fields in
-decimal degrees (``-1.95`` or ``1.95S``; south and west are negative). The
+decimal degrees (``-1.95`` or ``1.95S``; south and west are negative; a
+value whose letter contradicts its sign, such as ``-1.95N``, is left out). The
 fields are found by name (``Latitude``/``Lat`` and
 ``Longitude``/``Lon``/``Long``/``Lng``, in any case) or chosen in **Sample
 locations** (``--map-lat-field`` and ``--map-lon-field``). Samples without

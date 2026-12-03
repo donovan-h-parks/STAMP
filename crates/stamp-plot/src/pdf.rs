@@ -199,6 +199,9 @@ fn paint(
 }
 
 fn path(out: &mut String, points: &[(f64, f64)], close: bool) {
+    if points.is_empty() {
+        return;
+    }
     for (i, (x, y)) in points.iter().enumerate() {
         let _ = writeln!(
             out,
@@ -273,7 +276,7 @@ fn content_stream(figure: &Figure, face: &ttf_parser::Face<'_>, glyphs: &mut Gly
                 fill,
                 stroke,
             } => {
-                if radius.is_nan() || *radius <= 0.0 {
+                if !radius.is_finite() || *radius <= 0.0 {
                     continue;
                 }
                 circle(&mut out, *cx, *cy, *radius);
@@ -291,6 +294,8 @@ fn content_stream(figure: &Figure, face: &ttf_parser::Face<'_>, glyphs: &mut Gly
                 paint(&mut out, &mut state, glyphs, *fill, stroke.as_ref(), false);
             }
             Shape::Area { rings, fill, .. } => {
+                // A ring of fewer than three points encloses nothing.
+                let rings: Vec<&Vec<(f64, f64)>> = rings.iter().filter(|r| r.len() >= 3).collect();
                 if rings.is_empty() {
                     continue;
                 }
@@ -300,7 +305,7 @@ fn content_stream(figure: &Figure, face: &ttf_parser::Face<'_>, glyphs: &mut Gly
                 paint(&mut out, &mut state, glyphs, Some(*fill), None, true);
             }
             Shape::Text { x, y, text, style } => {
-                if text.is_empty() || style.size.is_nan() || style.size <= 0.0 {
+                if text.is_empty() || !style.size.is_finite() || style.size <= 0.0 {
                     continue;
                 }
                 let units = f64::from(face.units_per_em());
@@ -928,6 +933,26 @@ mod tests {
         let objects = objects(&pdf);
         assert_eq!(objects.len(), 5);
         assert!(!String::from_utf8_lossy(&pdf).contains("/Font"));
+    }
+
+    #[test]
+    fn shapes_with_nothing_to_draw_are_left_out() {
+        let mut figure = Figure::new(10.0, 20.0);
+        figure.shapes.push(Shape::Area {
+            rings: vec![Vec::new(), vec![(1.0, 1.0), (2.0, 2.0)]],
+            triangles: Vec::new(),
+            fill: Color::BLACK,
+        });
+        figure.circle(5.0, 5.0, f64::INFINITY, Some(Color::BLACK), None);
+        figure.text(1.0, 1.0, "x", TextStyle::new(f64::INFINITY));
+        let mut glyphs = Glyphs::default();
+        let content = content_stream(&figure, figure.font.face(), &mut glyphs);
+        // No path closed with nothing in it, no circle and no text.
+        assert!(!content.lines().any(|l| l == "h"), "{content}");
+        assert!(
+            !content.contains(" c\n") && !content.contains("Tj"),
+            "{content}"
+        );
     }
 
     /// The embedded font holds the glyphs used (and the parts of composite

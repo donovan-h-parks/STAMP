@@ -34,7 +34,8 @@ struct Line<'a> {
 fn parse_line(line: &str) -> Option<Line<'_>> {
     let fields: Vec<&str> = line.trim_end_matches(['\r', '\n']).split('\t').collect();
     let n = fields.len();
-    if !(6..=8).contains(&n) {
+    // Six columns, or eight with Kraken 2's minimizer columns.
+    if n != 6 && n != 8 {
         return None;
     }
     fields[0].trim().parse::<f64>().ok()?;
@@ -46,7 +47,8 @@ fn parse_line(line: &str) -> Option<Line<'_>> {
     let rank_ok = rank == "-"
         || (chars.next().is_some_and(|c| "URDKPCOFGS".contains(c))
             && chars.all(|c| c.is_ascii_digit()));
-    if !rank_ok || !fields[n - 2].trim().chars().all(|c| c.is_ascii_digit()) {
+    let taxid = fields[n - 2].trim();
+    if !rank_ok || taxid.is_empty() || !taxid.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
     let raw = fields[n - 1];
@@ -356,11 +358,17 @@ pub fn bracken_tables_to_spf(files: &[NamedText<'_>]) -> Result<String> {
     let mut tables = Vec::new();
     for file in files {
         let lines = text::lines(file.text.strip_prefix('\u{feff}').unwrap_or(file.text));
+        // Blank lines before the header are skipped, as when the table is
+        // recognised (`looks_like_bracken_table`).
+        let start = lines
+            .iter()
+            .position(|l| !l.trim().is_empty())
+            .unwrap_or(lines.len());
         let header: Vec<&str> = lines
-            .first()
+            .get(start)
             .map_or(Vec::new(), |l| l.split('\t').map(str::trim).collect());
         if !lines
-            .first()
+            .get(start)
             .is_some_and(|l| l.starts_with(BRACKEN_COLUMNS))
         {
             return Err(StampError::new(format!(
@@ -384,7 +392,7 @@ pub fn bracken_tables_to_spf(files: &[NamedText<'_>]) -> Result<String> {
             )));
         }
         let mut rows = Vec::new();
-        for (number, line) in lines.iter().enumerate().skip(1) {
+        for (number, line) in lines.iter().enumerate().skip(start + 1) {
             if line.trim().is_empty() {
                 continue;
             }
@@ -606,6 +614,33 @@ mod tests {
             error.0.contains("Bracken estimates one level at a time"),
             "{error}"
         );
+        // Blank lines before the header are skipped, as when the table is
+        // recognised; lines keep their numbers in messages.
+        let blank = format!("\n  \n{table}");
+        assert!(looks_like_bracken_table(&blank));
+        let spf = bracken_tables_to_spf(&named(&[("a", &blank), ("b", table)])).unwrap();
+        assert_eq!(
+            spf,
+            "Species\ta\tb\nEscherichia coli\t550\t550\nBacillus subtilis\t450\t450\n"
+        );
+        let bad = format!("\n{table}Bacillus cereus\t1396\tS\t1\t1\tmany\t0.1\n");
+        let error = bracken_tables_to_spf(&named(&[("a", &bad)])).unwrap_err();
+        assert!(error.0.starts_with("Line 5 of a:"), "{error}");
+    }
+
+    /// A report line has six columns, or eight with minimizer data, and a
+    /// taxonomy id.
+    #[test]
+    fn report_lines_need_six_or_eight_columns_and_a_taxid() {
+        let line = |text: &str| parse_line(text).is_some();
+        assert!(line("90.00\t900\t5\tR\t1\troot"));
+        assert!(line("80.00\t80\t80\t1688\t18\tD\t2\tBacteria"));
+        assert!(!line("80.00\t80\t80\t1688\tD\t2\tBacteria"));
+        assert!(!line("90.00\t900\t5\tR\t\troot"));
+        let seven = " 20.00\t20\t20\t5\tU\t0\tunclassified\n\
+             80.00\t80\t0\t9\tR\t1\troot\n\
+             80.00\t80\t80\t9\tD\t2\t  Bacteria\n";
+        assert_eq!(report_kind(seven), None);
     }
 
     #[test]

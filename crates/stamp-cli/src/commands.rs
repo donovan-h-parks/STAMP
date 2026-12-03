@@ -218,11 +218,11 @@ fn read_directory(
         } else {
             format!("{} files that are not {kind} profiles", skipped.len())
         };
-        eprintln!(
+        crate::progress::note(&format!(
             "note: skipped {what} in {}: {}",
             path.display(),
             skipped.join(", ")
-        );
+        ));
     }
     Ok((names, texts))
 }
@@ -1266,6 +1266,13 @@ fn multi_group_profile_and_metadata(
     pair_field: Option<&str>,
     adjust_for: &[String],
 ) -> CliResult<(MultiGroupProfile, Metadata)> {
+    // A group named twice would be compared with itself (a matched
+    // design would match each sample with itself).
+    for (i, group) in requested.iter().enumerate() {
+        if requested[..i].contains(group) {
+            return Err(format!("'{group}' is given twice in --group"));
+        }
+    }
     let metadata = load_metadata(
         tree,
         &metadata_args.metadata,

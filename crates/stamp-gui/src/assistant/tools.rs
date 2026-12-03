@@ -479,6 +479,9 @@ pub fn call(app: &mut StampApp, name: &str, args: &Value) -> Outcome {
         Value::Null => &empty,
         _ => return Outcome::error("The arguments must be a JSON object."),
     };
+    if let Err(message) = check_known_keys(name, args) {
+        return Outcome::error(message);
+    }
     let result = match name {
         "get_session" => Ok(Outcome::text(describe::session(app))),
         "get_results" => get_results(app, args),
@@ -501,6 +504,29 @@ pub fn call(app: &mut StampApp, name: &str, args: &Value) -> Outcome {
         _ => Err(format!("STAMP has no tool named {name}.")),
     };
     result.unwrap_or_else(Outcome::error)
+}
+
+/// Refuse arguments that tool `name` does not take (the properties of its
+/// input schema), rather than ignore them: a misspelt setting would
+/// otherwise change nothing without saying so.
+fn check_known_keys(name: &str, args: &Map<String, Value>) -> Result<(), String> {
+    let Some(tool) = list().into_iter().find(|t| t.name == name) else {
+        return Ok(());
+    };
+    let known: Vec<&str> = tool.input_schema["properties"]
+        .as_object()
+        .map(|p| p.keys().map(String::as_str).collect())
+        .unwrap_or_default();
+    match args.keys().find(|k| !known.contains(&k.as_str())) {
+        None => Ok(()),
+        Some(key) if known.is_empty() => {
+            Err(format!("{name} has no setting {key}; it takes none."))
+        }
+        Some(key) => Err(format!(
+            "{name} has no setting {key}; it takes {}.",
+            known.join(", ")
+        )),
+    }
 }
 
 /// What is shown once a change has been carried out: the analysis, the
@@ -804,13 +830,6 @@ fn no_custom_plot(app: &StampApp, name: &str) -> String {
 }
 
 fn show_custom_plot(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
-    const KNOWN: [&str; 3] = ["spec", "plot", "name"];
-    if let Some(key) = args.keys().find(|k| !KNOWN.contains(&k.as_str())) {
-        return Err(format!(
-            "show_custom_plot has no setting {key}; it takes {}.",
-            KNOWN.join(", ")
-        ));
-    }
     // The plot changed, if it is not a new one.
     let replace = match optional_str(args, "plot")? {
         Some(name) => Some(
@@ -1252,19 +1271,6 @@ fn choose_string(what: &str, wanted: &str, choices: &[String]) -> Result<String,
 /// Open the files named by the assistant: a profile, its metadata, or
 /// both. Every file is read before anything changes.
 fn load_data(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
-    const KNOWN: [&str; 5] = [
-        "profile",
-        "metadata",
-        "biom_metadata_field",
-        "mothur_groups",
-        "mothur_names",
-    ];
-    if let Some(key) = args.keys().find(|k| !KNOWN.contains(&k.as_str())) {
-        return Err(format!(
-            "load_data has no setting {key}; it takes {}.",
-            KNOWN.join(", ")
-        ));
-    }
     let profile: Vec<&str> = match args.get("profile") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::String(path)) => vec![path.as_str()],
@@ -1421,6 +1427,9 @@ fn load_profile(
     }
 }
 
+/// The largest file `load_data` reads.
+const MAX_FILE_BYTES: u64 = 2 << 30;
+
 /// Read a file named by the assistant, by its full path.
 fn read_file(path: &str) -> Result<crate::platform::OpenedFile, String> {
     use std::path::{Path, PathBuf};
@@ -1441,13 +1450,39 @@ fn read_file(path: &str) -> Result<crate::platform::OpenedFile, String> {
              the home folder)."
         ));
     }
-    if full.is_dir() {
+    let could_not_read = |e: std::io::Error| format!("Could not read {path}: {e}.");
+    let metadata = std::fs::metadata(&full).map_err(could_not_read)?;
+    if metadata.is_dir() {
         return Err(format!(
             "{path} is a folder: give the files in it (several files of one profiler, such \
              as Kraken reports, are combined)."
         ));
     }
-    let bytes = std::fs::read(&full).map_err(|e| format!("Could not read {path}: {e}."))?;
+    // Not a device or a pipe, which could be read without end (and the
+    // window waits while this one is read).
+    if !metadata.is_file() {
+        return Err(format!("{path} is not a file."));
+    }
+    let too_large = || {
+        format!(
+            "{path} is too large to open this way (over {} GB): the user can open it with \
+             File > Load profile file.",
+            MAX_FILE_BYTES >> 30
+        )
+    };
+    if metadata.len() > MAX_FILE_BYTES {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(&full)
+        .and_then(|file| {
+            use std::io::Read;
+            file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)
+        })
+        .map_err(could_not_read)?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(too_large());
+    }
     let name = Path::new(&full)
         .file_name()
         .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
@@ -1473,35 +1508,6 @@ fn optional_count(args: &Map<String, Value>, key: &str) -> Result<Option<usize>,
 }
 
 fn set_analysis(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
-    const KNOWN: [&str; 24] = [
-        "mode",
-        "profile_level",
-        "parent_level",
-        "group_field",
-        "sample1",
-        "sample2",
-        "group1",
-        "group2",
-        "groups",
-        "pair_field",
-        "correlation_field",
-        "test",
-        "test_type",
-        "ci_method",
-        "coverage",
-        "correction",
-        "transform",
-        "post_hoc_test",
-        "p_value_filter",
-        "adjust_for",
-        "distance",
-        "rarefy",
-        "permutations",
-        "diversity_test",
-    ];
-    if let Some(key) = args.keys().find(|k| !KNOWN.contains(&k.as_str())) {
-        return Err(format!("set_analysis has no setting {key}."));
-    }
     if args.is_empty() {
         return Err("Give at least one setting to change.".to_string());
     }
@@ -1837,7 +1843,15 @@ fn set_analysis(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome
     if profile_level.is_some() || parent_level.is_some() {
         let parent = match parent_level {
             Some(parent) => parent,
-            None => app.session.parent_level.clone(),
+            // The parent level must stay above the profile level, as in
+            // the wizard: one that no longer is becomes the entire sample.
+            None => {
+                let depth = headings.iter().position(|h| *h == level).unwrap_or(0);
+                app.session
+                    .parent_level
+                    .clone()
+                    .filter(|p| headings[..depth].contains(p))
+            }
         };
         app.set_profile_level(&level, parent.as_deref());
     }

@@ -370,7 +370,12 @@ pub fn diversity_test(
                     }
                 }
             }
-            CommunityDesign::Numeric { .. } => settings.correlation.name().to_string(),
+            // With covariates the partial correlation would have run, as
+            // below.
+            CommunityDesign::Numeric { .. } if covariates.is_empty() => {
+                settings.correlation.name().to_string()
+            }
+            CommunityDesign::Numeric { .. } => adjusted(PARTIAL_CORRELATION),
         };
         result.note = CHAO1_NEEDS_COUNTS.to_string();
         return result;
@@ -965,6 +970,45 @@ mod tests {
         let observed = results.diversity_of(AlphaMetric::Shannon).unwrap();
         assert_eq!(observed.test, "Spearman rank correlation");
         assert_eq!(observed.statistic.unwrap().0, "rho");
+    }
+
+    /// Chao1 of fractional values is not tested; the test named is the one
+    /// that would have run: the partial correlation when there are
+    /// covariates (it named the unadjusted correlation).
+    #[test]
+    fn untested_chao1_names_the_adjusted_correlation() {
+        use crate::Metadata;
+        let samples: Vec<String> = (0..12).map(|i| format!("S{i}")).collect();
+        let mut text = "Id\tAge\n".to_string();
+        for (i, s) in samples.iter().enumerate() {
+            text.push_str(&format!("{s}\t{}\n", 20 + (i * 7) % 11));
+        }
+        let profile = format!("F\t{}\nx\t{}\n", samples.join("\t"), ["1"; 12].join("\t"));
+        let tree = crate::ProfileTree::read(&profile).unwrap();
+        let (metadata, _) = Metadata::read(&text, &tree).unwrap();
+        let covariates =
+            Covariates::from_metadata(&metadata, &["Age".to_string()], &samples).unwrap();
+        let design = CommunityDesign::Numeric {
+            field: "Depth".to_string(),
+            values: (0..12).map(f64::from).collect(),
+        };
+        let values = vec![f64::NAN; 12];
+        let settings = CommunitySettings::default();
+        let plain = diversity_test(
+            AlphaMetric::Chao1,
+            &values,
+            &design,
+            &Covariates::none(),
+            &settings,
+        );
+        assert_eq!(plain.test, settings.correlation.name());
+        let adjusted = diversity_test(AlphaMetric::Chao1, &values, &design, &covariates, &settings);
+        assert_eq!(adjusted.note, CHAO1_NEEDS_COUNTS);
+        let expected = covariates
+            .adjustment(AdjustedMethod::LinearModel)
+            .named(PARTIAL_CORRELATION);
+        assert_eq!(adjusted.test, expected);
+        assert_ne!(adjusted.test, plain.test);
     }
 
     #[test]

@@ -214,8 +214,13 @@ pub fn opencode_command(opencode: &Path) -> (String, Vec<String>) {
 /// The major version of OpenCode installed at `opencode`, from
 /// `opencode --version` ("opencode v2.3.0", or "1.19.5" from OpenCode 1).
 /// Remembered for each installation, so that preparing the folder and
-/// starting it ask once.
+/// starting it ask once. A program that did not answer in time (busy, or
+/// updating itself) is asked again next time.
 pub fn opencode_major(opencode: &Path) -> Option<u32> {
+    opencode_major_within(opencode, std::time::Duration::from_secs(15))
+}
+
+fn opencode_major_within(opencode: &Path, wait: std::time::Duration) -> Option<u32> {
     use std::collections::HashMap;
     use std::sync::Mutex;
     type Known = HashMap<(PathBuf, Option<std::time::SystemTime>), Option<u32>>;
@@ -225,15 +230,22 @@ pub fn opencode_major(opencode: &Path) -> Option<u32> {
     if let Some(&major) = KNOWN.lock().ok()?.get_or_insert_default().get(&key) {
         return major;
     }
-    let major = ask_version(opencode).as_deref().and_then(major_version);
+    let major = ask_version(opencode, wait)
+        .ok()?
+        .as_deref()
+        .and_then(major_version);
     if let Ok(mut known) = KNOWN.lock() {
         known.get_or_insert_default().insert(key, major);
     }
     major
 }
 
-/// What `program --version` prints, if it answers within a few seconds.
-fn ask_version(program: &Path) -> Option<String> {
+/// `program --version` did not answer within the time allowed.
+struct TimedOut;
+
+/// What `program --version` prints (`None` if it could not be run), if it
+/// answers within `wait`.
+fn ask_version(program: &Path, wait: std::time::Duration) -> Result<Option<String>, TimedOut> {
     use std::io::Read;
     let (name, args) = wrapped(program, vec!["--version".to_string()]);
     let mut command = std::process::Command::new(name);
@@ -249,24 +261,34 @@ fn ask_version(program: &Path) -> Option<String> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    let mut child = command.spawn().ok()?;
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    let Ok(mut child) = command.spawn() else {
+        return Ok(None);
+    };
+    let end = std::time::Instant::now() + wait;
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) if std::time::Instant::now() < end => {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
-            _ => {
+            Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return None;
+                return Err(TimedOut);
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Ok(None);
             }
         }
     }
     let mut text = String::new();
-    child.stdout.take()?.read_to_string(&mut text).ok()?;
-    Some(text)
+    let read = child
+        .stdout
+        .take()
+        .map(|mut out| out.read_to_string(&mut text));
+    Ok(matches!(read, Some(Ok(_))).then_some(text))
 }
 
 /// The major version in what a program printed for `--version`: its last
@@ -768,15 +790,25 @@ pub fn prepare_antigravity_install(
     }
 }
 
-/// A file only its owner can read: it holds the access token.
+/// A file only its owner can read: it holds the access token. It is made
+/// that way, rather than made readable by others and then changed, and a
+/// file left by an earlier run is changed before the new token is written.
 pub(crate) fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
-    std::fs::write(path, text)?;
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
     }
-    Ok(())
+    file.write_all(text.as_bytes())
 }
 
 /// A script that runs `commands` in `folder`: `name.cmd` on Windows,
@@ -822,28 +854,46 @@ const UNIX_TERMINALS: [(&str, &[&str]); 10] = [
 
 /// The program and arguments that open a terminal running `script`, on
 /// Linux and other Unix desktops. `exists` says whether a program is
-/// installed. `$TERMINAL`, if set, is tried first.
+/// installed. `$TERMINAL`, if set, is tried first, with the arguments of
+/// the program of that name in the list, or `-e` (xterm's) for another.
 fn unix_terminal(
     script: &Path,
     preferred: Option<String>,
     exists: impl Fn(&str) -> bool,
 ) -> Option<(String, Vec<String>)> {
     let script = script.display().to_string();
+    let with_script = |before: &[&str]| {
+        let mut args: Vec<String> = before.iter().map(|a| a.to_string()).collect();
+        args.push(script.clone());
+        args
+    };
     if let Some(preferred) = preferred.filter(|t| exists(t)) {
-        return Some((preferred, vec!["-e".to_string(), script]));
+        let name = Path::new(&preferred)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let before = UNIX_TERMINALS
+            .iter()
+            .find(|(program, _)| *program == name)
+            .map_or(&["-e"][..], |(_, before)| before);
+        let args = with_script(before);
+        return Some((preferred, args));
     }
     UNIX_TERMINALS
         .iter()
         .find(|(program, _)| exists(program))
-        .map(|(program, before)| {
-            let mut args: Vec<String> = before.iter().map(|a| a.to_string()).collect();
-            args.push(script);
-            (program.to_string(), args)
-        })
+        .map(|(program, before)| (program.to_string(), with_script(before)))
 }
 
-/// Open the computer's terminal running `script`.
-pub fn open_terminal(script: &Path) -> Result<(), String> {
+/// A window title for cmd's `start`, which takes a first argument in double
+/// quotes as one.
+fn start_title(title: &str) -> String {
+    format!("\"{}\"", title.replace('"', ""))
+}
+
+/// Open the computer's terminal running `script`, with the window titled
+/// `title` where STAMP chooses it (Windows without Windows Terminal).
+pub fn open_terminal(script: &Path, title: &str) -> Result<(), String> {
     let folder = script.parent().unwrap_or(Path::new("."));
     let mut command = if cfg!(windows) {
         let is_powershell = script.extension().is_some_and(|e| e == "ps1");
@@ -865,7 +915,18 @@ pub fn open_terminal(script: &Path) -> Result<(), String> {
             command
         } else {
             let mut command = std::process::Command::new("cmd");
-            command.args(["/c", "start", "Claude Code"]).args(run);
+            command.args(["/c", "start"]);
+            // `start` takes its first argument as the title only when it
+            // is in double quotes, which Rust adds only around spaces.
+            let title = start_title(title);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                command.raw_arg(title);
+            }
+            #[cfg(not(windows))]
+            command.arg(title);
+            command.args(run);
             command
         }
     } else if cfg!(target_os = "macos") {
@@ -1165,5 +1226,69 @@ mod tests {
             "foot"
         );
         assert_eq!(unix_terminal(script, None, |_| false), None);
+        // A terminal named by `$TERMINAL` that is in the list gets its own
+        // arguments, not `-e`.
+        assert_eq!(
+            unix_terminal(script, Some("/usr/bin/wezterm".to_string()), |_| true),
+            Some((
+                "/usr/bin/wezterm".to_string(),
+                ["start", "--", "/x/start-claude.sh"]
+                    .map(String::from)
+                    .to_vec()
+            ))
+        );
+        assert_eq!(
+            unix_terminal(script, Some("gnome-terminal".to_string()), |_| true)
+                .unwrap()
+                .1,
+            ["--", "/x/start-claude.sh"]
+        );
+        assert_eq!(
+            unix_terminal(script, Some("foot".to_string()), |_| true)
+                .unwrap()
+                .1,
+            ["-e", "/x/start-claude.sh"]
+        );
+        // On Windows, the window is titled with the assistant's name, in
+        // quotes even without a space.
+        assert_eq!(start_title(Agent::OpenCode.name()), "\"OpenCode\"");
+        assert_eq!(start_title("a \"b\""), "\"a b\"");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_version_not_given_in_time_is_asked_again() {
+        let folder = scratch("slow-version");
+        std::fs::create_dir_all(&folder).unwrap();
+        let program =
+            write_script(&folder, "opencode", "sleep 1\necho 'opencode v2.3.0'\n").unwrap();
+        let short = std::time::Duration::from_millis(100);
+        assert_eq!(opencode_major_within(&program, short), None);
+        // Not remembered as unknown.
+        let long = std::time::Duration::from_secs(15);
+        assert_eq!(opencode_major_within(&program, long), Some(2));
+        // An answer is remembered.
+        assert_eq!(opencode_major_within(&program, short), Some(2));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_files_are_made_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = scratch("private");
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("token.json");
+        write_private(&path, "first").unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        // Left readable by others (by an earlier version): made private
+        // again, and replaced.
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(&path, "second").unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

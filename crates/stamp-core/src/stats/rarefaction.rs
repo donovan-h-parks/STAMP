@@ -16,9 +16,9 @@ pub fn whole_counts(values: &[f64]) -> Option<Vec<u64>> {
         .collect()
 }
 
-/// Natural logarithm of the number of ways to choose `k` of `n`.
-fn ln_choose(n: u64, k: u64) -> f64 {
-    ln_gamma(n as f64 + 1.0) - ln_gamma(k as f64 + 1.0) - ln_gamma((n - k) as f64 + 1.0)
+/// Natural logarithm of `n!`.
+fn ln_factorial(n: u64) -> f64 {
+    ln_gamma(n as f64 + 1.0)
 }
 
 /// Probability that a subsample of `depth` of `total` sequences contains
@@ -41,7 +41,14 @@ fn miss_probability(total: u64, count: u64, depth: u64) -> f64 {
             .map(|j| (total - many - j) as f64 / (total - j) as f64)
             .product()
     } else {
-        (ln_choose(total - count, depth) - ln_choose(total, depth)).exp()
+        // C(total - count, depth) / C(total, depth), with the depth! of
+        // both left out. The differences of large log-factorials can leave
+        // a ratio just above one (by about 1e-5 at 1e8 sequences); it is a
+        // probability, so it is capped there.
+        let ln_ratio = ln_factorial(total - count) - ln_factorial(total - count - depth)
+            + ln_factorial(total - depth)
+            - ln_factorial(total);
+        ln_ratio.min(0.0).exp()
     }
 }
 
@@ -230,6 +237,29 @@ pub fn chao1(counts: &[u64]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The probability of missing a feature agrees with the product of its
+    /// factors, and stays a probability at depths of 1e8 sequences and
+    /// more, where differences of log-factorials lose precision.
+    #[test]
+    fn miss_probability_is_a_probability() {
+        let (total, count, depth) = (1_000_000u64, 100u64, 1_000u64);
+        let product: f64 = (0..count)
+            .map(|j| (total - depth - j) as f64 / (total - j) as f64)
+            .product();
+        let p = miss_probability(total, count, depth);
+        // Log-factorials near 1.3e7 carry about 3e-9 of rounding each.
+        assert!(
+            (p - product).abs() < 1e-7 * product,
+            "{p} against {product}"
+        );
+        for total in [100_000_000u64, 1_000_000_000, 1_000_000_000_000] {
+            for (count, depth) in [(65, 65), (100, 1000), (1000, total / 2)] {
+                let p = miss_probability(total, count, depth);
+                assert!((0.0..=1.0).contains(&p), "{total} {count} {depth}: {p}");
+            }
+        }
+    }
 
     fn close(actual: f64, expected: f64) {
         assert!(

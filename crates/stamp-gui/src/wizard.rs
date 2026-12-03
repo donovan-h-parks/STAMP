@@ -923,6 +923,21 @@ pub struct Wizard {
 const ADJUSTED_CAUTION: &str = "The adjustment accounts only for the fields chosen, and for a \
     numeric field only for a straight-line relationship. The box and bar plots show the \
     proportions as they are, not adjusted.";
+/// [`ADJUSTED_CAUTION`] for the multi-factor PERMANOVA.
+const ADJUSTED_COMMUNITIES_CAUTION: &str = "The adjustment accounts only for the fields chosen, \
+    and for a numeric field only for a straight-line relationship. The ordination and the \
+    distance box plot show the samples as they are, not adjusted.";
+/// [`ADJUSTED_CAUTION`] for an adjusted test of alpha diversity, with the
+/// caution about sequencing depth that the unadjusted test has.
+const ADJUSTED_DIVERSITY_CAUTION: &str = "The adjustment accounts only for the fields chosen, and \
+    for a numeric field only for a straight-line relationship. The alpha diversity plot shows \
+    each sample's diversity as it is, not adjusted. The number of features found rises with the \
+    number of sequences read: rarefy the samples (Statistics > Community statistics) unless they \
+    were sequenced to similar depths.";
+/// [`ADJUSTED_CAUTION`] for the partial correlation.
+const ADJUSTED_FOLLOW_CAUTION: &str = "The adjustment accounts only for the fields chosen, and \
+    only for straight-line relationships with them. The correlation scatter plot shows the \
+    proportions as they are, not adjusted.";
 
 impl Wizard {
     /// True if the answers lead to an adjusted test but no field to adjust
@@ -1264,9 +1279,9 @@ impl Wizard {
                     .collect();
                 r.settings.push(("Adjust for", self.covariates_text()));
                 r.change.adjust_for = Some(fields);
-                r.caution = Some(ADJUSTED_CAUTION);
                 match question {
                     Question::Communities => {
+                        r.caution = Some(ADJUSTED_COMMUNITIES_CAUTION);
                         r.heading = self.heading("Multi-factor PERMANOVA", true);
                         r.why.push_str(
                             " Since the groups differ in another variable, a multi-factor \
@@ -1302,9 +1317,16 @@ impl Wizard {
                              asks whether the groups differ in it among samples alike in that \
                              variable. The measure is chosen in Configure plot."
                         );
+                        r.report = Some(
+                            "Report the diversity measure, whether the samples were rarefied and \
+                             to what depth, the adjusted rank test and the fields it was adjusted \
+                             for, and its p-value.",
+                        );
+                        r.caution = Some(ADJUSTED_DIVERSITY_CAUTION);
                     }
                     _ => {
                         // A feature that follows a variable, given others.
+                        r.caution = Some(ADJUSTED_FOLLOW_CAUTION);
                         r.heading =
                             self.heading(stamp_core::stats::adjusted::PARTIAL_CORRELATION, true);
                         r.settings.retain(|(name, _)| *name != "Correlation");
@@ -1556,7 +1578,7 @@ impl Wizard {
             if clr && design == Design::Independent {
                 plots.push((
                     PlotKind::Ancom,
-                    "a second method designed for sparse data, as confirmation",
+                    "a second method based on log-ratios, as confirmation",
                 ));
             }
             let alternatives = match test {
@@ -1827,7 +1849,7 @@ impl Wizard {
         if clr && design == Design::Independent {
             plots.push((
                 PlotKind::Ancom,
-                "a second method designed for sparse data, as confirmation",
+                "a second method based on log-ratios, as confirmation",
             ));
         }
         Some(Recommendation {
@@ -1875,13 +1897,27 @@ impl Wizard {
                     vec!["Kruskal-Wallis H test, to compare abundance instead of presence."]
                 }
             },
-            report: Some(if test.is_presence() {
-                "For each feature, report the number of samples of each group that have it, and \
-                 the corrected p-value (q-value). Name the test and the correction."
-            } else {
-                "For each feature, report the mean proportion in each group, the corrected \
-                 p-value (q-value) of the main test, and the post-hoc p-values of the pairs \
-                 discussed. Name both tests and the correction."
+            report: Some(match (test.is_presence(), adjusted) {
+                (true, true) => {
+                    "For each feature, report the number of samples of each group that have it, \
+                     and the corrected p-value (q-value) of the adjusted test. Name the test, the \
+                     fields it was adjusted for and the correction."
+                }
+                (true, false) => {
+                    "For each feature, report the number of samples of each group that have it, \
+                     and the corrected p-value (q-value). Name the test and the correction."
+                }
+                (false, true) => {
+                    "For each feature, report the mean proportion in each group, the corrected \
+                     p-value (q-value) of the adjusted main test, and the post-hoc p-values of \
+                     the pairs discussed, which are not adjusted. Name both tests, the fields \
+                     the main test was adjusted for and the correction."
+                }
+                (false, false) => {
+                    "For each feature, report the mean proportion in each group, the corrected \
+                     p-value (q-value) of the main test, and the post-hoc p-values of the pairs \
+                     discussed. Name both tests and the correction."
+                }
             }),
             caution: adjusted.then_some(
                 "The adjustment applies to the main test. The post-hoc test compares each \
@@ -2034,7 +2070,7 @@ pub enum Picture {
 }
 
 /// The tests of the "At a glance" table, in the order they are listed.
-pub const GLANCE: [Row; 24] = {
+pub const GLANCE: [Row; 26] = {
     use Comparison::{MultipleGroups, TwoGroups, TwoSamples, Variable};
     const fn differ(
         goal: Goal,
@@ -2196,7 +2232,7 @@ pub const GLANCE: [Row; 24] = {
         differ(
             Goal::TwoGroups,
             "Stratified Wilcoxon test or ordinal regression",
-            &[TwoGroups, MultipleGroups],
+            &[TwoGroups],
             Design::Adjusted,
             Data::SmallOrExtreme,
             [
@@ -2292,6 +2328,25 @@ pub const GLANCE: [Row; 24] = {
         ),
         differ(
             Goal::MultipleGroups,
+            "Stratified Kruskal-Wallis test or ordinal regression",
+            &[MultipleGroups],
+            Design::Adjusted,
+            Data::SmallOrExtreme,
+            [
+                "You want to know which features tend to be higher in some of three or more \
+                 groups that also differ in another variable.",
+                "Asks whether the samples of some groups tend to rank higher among samples \
+                 alike in the other variable: within its categories, or by ordinal \
+                 regression for a number or several fields. Dunn's test then says which \
+                 pairs of groups differ, without the adjustment.",
+                "Different subjects in each group. Another metadata field to adjust for \
+                 (age, sex, site); the groups differ the same way at every value of it. \
+                 Suited to few samples, or some with extreme values. Nothing about the \
+                 shape of the data.",
+            ],
+        ),
+        differ(
+            Goal::MultipleGroups,
             "Friedman test",
             &[MultipleGroups],
             Design::Matched,
@@ -2358,7 +2413,7 @@ pub const GLANCE: [Row; 24] = {
         differ(
             Goal::Presence,
             "Logistic regression (Firth)",
-            &[TwoGroups, MultipleGroups],
+            &[TwoGroups],
             Design::Adjusted,
             Data::Presence,
             [
@@ -2366,6 +2421,21 @@ pub const GLANCE: [Row; 24] = {
                  groups that also differ in another variable.",
                 "Asks whether the chance of finding the feature differs between the groups \
                  among samples alike in the other variable; gives an odds ratio.",
+                "Different subjects in each group. Another metadata field to adjust for \
+                 (age, sex, site). Samples sequenced to a similar depth, or rarefied.",
+            ],
+        ),
+        differ(
+            Goal::Presence,
+            "Logistic regression (Firth)",
+            &[MultipleGroups],
+            Design::Adjusted,
+            Data::Presence,
+            [
+                "You want to know which features are found more often in some of three or \
+                 more groups that also differ in another variable.",
+                "Asks whether the chance of finding the feature differs among the groups for \
+                 samples alike in the other variable.",
                 "Different subjects in each group. Another metadata field to adjust for \
                  (age, sex, site). Samples sequenced to a similar depth, or rarefied.",
             ],
@@ -2993,6 +3063,110 @@ mod tests {
         assert_eq!(wizard.step(), Step::Result);
         wizard.restart();
         assert_eq!(wizard, Wizard::default());
+    }
+
+    /// Adjusted tests of diversity, of communities and of a variable say
+    /// what to report and what the plots show for that test, not for the
+    /// tests of features; ANCOM beside the log-ratio tests is not called a
+    /// method for sparse data.
+    #[test]
+    fn adjusted_recommendations_describe_their_own_test() {
+        use Choice as C;
+        let facts = facts();
+        let adjusted = |comparison, question| {
+            let mut wizard = walk(
+                &[
+                    C::Comparison(comparison),
+                    C::Question(question),
+                    C::Design(Design::Adjusted),
+                ],
+                &facts,
+            );
+            wizard.covariates = vec!["pH".to_string()];
+            wizard.recommendation(&facts).unwrap()
+        };
+        for comparison in [Comparison::TwoGroups, Comparison::MultipleGroups] {
+            let diversity = adjusted(comparison, Question::Diversity);
+            let report = diversity.report.unwrap();
+            assert!(!report.contains("Mann-Whitney") && !report.contains("Kruskal-Wallis"));
+            assert!(report.contains("adjusted"), "{report}");
+            let caution = diversity.caution.unwrap();
+            assert!(caution.contains("alpha diversity plot"), "{caution}");
+            assert!(caution.contains("rarefy"), "{caution}");
+            let communities = adjusted(comparison, Question::Communities);
+            assert!(communities.caution.unwrap().contains("ordination"));
+        }
+        let follow = adjusted(Comparison::Variable, Question::Follow);
+        assert!(follow.caution.unwrap().contains("scatter plot"));
+        assert!(!follow.caution.unwrap().contains("box"));
+
+        for comparison in [Comparison::TwoGroups, Comparison::MultipleGroups] {
+            let wizard = walk(
+                &[
+                    C::Comparison(comparison),
+                    C::Question(Question::Differ),
+                    C::Design(Design::Independent),
+                    C::Data(Data::Dominated),
+                ],
+                &facts,
+            );
+            let recommendation = wizard.recommendation(&facts).unwrap();
+            let (_, ancom) = recommendation
+                .plots
+                .iter()
+                .find(|(kind, _)| *kind == PlotKind::Ancom)
+                .unwrap();
+            assert!(!ancom.contains("sparse"), "{ancom}");
+        }
+        // The adjusted tests of three or more groups name the fields in
+        // what to report.
+        for data in [Data::SmallOrExtreme, Data::Presence] {
+            let mut wizard = walk(
+                &[
+                    C::Comparison(Comparison::MultipleGroups),
+                    C::Question(Question::Differ),
+                    C::Design(Design::Adjusted),
+                    C::Data(data),
+                ],
+                &facts,
+            );
+            wizard.covariates = vec!["pH".to_string()];
+            let report = wizard.recommendation(&facts).unwrap().report.unwrap();
+            assert!(report.contains("adjusted for"), "{data:?}: {report}");
+        }
+    }
+
+    /// The adjusted rank and presence tests have a row for two groups and
+    /// one for three or more, so that both can be followed from the table
+    /// when the data have three or more groups.
+    #[test]
+    fn adjusted_tests_of_several_groups_have_rows_of_their_own() {
+        let facts = facts();
+        for (goal, test) in [
+            (
+                Goal::TwoGroups,
+                "Stratified Wilcoxon test or ordinal regression",
+            ),
+            (
+                Goal::MultipleGroups,
+                "Stratified Kruskal-Wallis test or ordinal regression",
+            ),
+            (Goal::Presence, "Logistic regression (Firth)"),
+        ] {
+            assert!(GLANCE.iter().any(|r| r.goal == goal && r.test == test));
+        }
+        let rows: Vec<&Row> = GLANCE
+            .iter()
+            .filter(|r| r.design == Some(Design::Adjusted) && r.question == Question::Differ)
+            .collect();
+        for comparison in [Comparison::TwoGroups, Comparison::MultipleGroups] {
+            for data in [Data::Typical, Data::SmallOrExtreme, Data::Presence] {
+                let row = rows
+                    .iter()
+                    .find(|r| r.data == Some(data) && r.comparison(&facts) == Ok(comparison));
+                assert!(row.is_some(), "{comparison:?} {data:?}");
+            }
+        }
     }
 
     #[test]

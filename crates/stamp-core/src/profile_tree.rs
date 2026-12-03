@@ -68,6 +68,23 @@ impl ProfileTree {
                 "Profile file must contain a column indicating feature names.",
             ));
         }
+        // Levels are chosen by their heading, so two with the same heading,
+        // or one named as the level above them all, would be taken for
+        // another level.
+        for (i, heading) in hierarchy_headings.iter().enumerate() {
+            if heading == ENTIRE_SAMPLE {
+                return Err(StampError::new(format!(
+                    "A hierarchical level of the profile file is named '{ENTIRE_SAMPLE}', \
+                     which is STAMP's name for the whole sample. Please rename it."
+                )));
+            }
+            if hierarchy_headings[..i].contains(heading) {
+                return Err(StampError::new(format!(
+                    "Profile file contains more than one hierarchical level named \
+                     '{heading}'."
+                )));
+            }
+        }
 
         let mut sample_index = HashMap::new();
         for (i, name) in sample_names.iter().enumerate() {
@@ -420,6 +437,23 @@ mod tests {
         // Zero, negative zero and fractions are fine.
         let tree = ProfileTree::read("A\tS1\tS2\nx\t0\t-0\ny\t0.5\t2e3\n").unwrap();
         assert_eq!(tree.sample_total("S2"), Some(2000.0));
+    }
+
+    /// Levels are looked up by heading: a repeated heading, or one named
+    /// "Entire sample", would resolve to the wrong level.
+    #[test]
+    fn rejects_headings_that_name_another_level() {
+        assert_eq!(
+            error("Level\tLevel\tS1\tS2\np\tc\t1\t2\n"),
+            "Profile file contains more than one hierarchical level named 'Level'."
+        );
+        assert_eq!(
+            error("Entire sample\tB\tS1\tS2\np\tc\t1\t2\n"),
+            "A hierarchical level of the profile file is named 'Entire sample', which is \
+             STAMP's name for the whole sample. Please rename it."
+        );
+        // A sample may share a level's name.
+        ProfileTree::read("A\tB\tA\tS2\np\tc\t1\t2\n").unwrap();
     }
 
     #[test]

@@ -7,7 +7,7 @@ use stamp_core::stats::co_occurrence::{
     co_occurrence, partners, top_features, CoOccurrence, FeatureRanking, Partner,
 };
 use stamp_core::stats::correlation::{correlation_p_value, CorrelationMethod};
-use stamp_core::stats::results::clr_values;
+use stamp_core::stats::results::{clr_values, format_p_value};
 use stamp_core::Profile;
 
 use crate::axes::{fonts, INCH, NOTE_SIZE};
@@ -15,7 +15,7 @@ use crate::correlation_plot;
 use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
 use crate::group_heatmap::{color_bar, color_bar_height, text_color_on};
 use crate::heatmap::{arrange, dendrogram, ColorMap, Order};
-use crate::p_values::{tooltip_lines, PValueKind};
+use crate::p_values::{p_value_text, tooltip_lines, PValueKind};
 use crate::text;
 
 /// What is shown.
@@ -318,12 +318,12 @@ pub fn pair_data(
     let (proportions, values) = feature_values(profile, Some(columns), settings.clr);
     let statistics = match settings.method.coefficient(&values[x], &values[y]) {
         Some(coefficient) => format!(
-            "{} = {:.3}, p = {} (n = {})",
+            "{} = {:.3}, {} (n = {})",
             coefficient_label(settings.method, settings.clr),
             coefficient,
-            stamp_core::stats::results::format_p_value(
-                correlation_p_value(coefficient, columns.len()),
-                -15
+            p_value_text(
+                &format_p_value(correlation_p_value(coefficient, columns.len()), -15),
+                None
             ),
             columns.len()
         ),
@@ -386,6 +386,9 @@ pub struct Options {
     pub show_color_scale: bool,
     pub truncate_labels: Option<usize>,
     pub label_font_size: f64,
+    /// p- and q-values below ten to this power are shown as a bound in the
+    /// tooltips.
+    pub min_p_value_exponent: i32,
 }
 
 impl Default for Options {
@@ -405,6 +408,7 @@ impl Default for Options {
             show_color_scale: true,
             truncate_labels: Some(40),
             label_font_size: NOTE_SIZE,
+            min_p_value_exponent: -15,
         }
     }
 }
@@ -573,8 +577,8 @@ pub fn matrix_plot(data: &Data, settings: &Settings, options: &Options) -> Figur
                     result.features[j],
                     result.method.coefficient_name(),
                     tooltip_lines(
-                        &crate::group_heatmap::format_significant(result.p_values[i][j], 3),
-                        &crate::group_heatmap::format_significant(q, 3),
+                        &format_p_value(result.p_values[i][j], options.min_p_value_exponent),
+                        &format_p_value(q, options.min_p_value_exponent),
                         PValueKind::QValue,
                     ),
                 ),
@@ -797,8 +801,8 @@ pub fn partner_plot(
                 settings.method.coefficient_name(),
                 partner.coefficient,
                 tooltip_lines(
-                    &crate::group_heatmap::format_significant(partner.p_value, 3),
-                    &crate::group_heatmap::format_significant(partner.q_value, 3),
+                    &format_p_value(partner.p_value, options.min_p_value_exponent),
+                    &format_p_value(partner.q_value, options.min_p_value_exponent),
                     PValueKind::QValue,
                 ),
             ),
@@ -956,6 +960,32 @@ mod tests {
         assert!(texts(&matrix_plot(&data, &settings, &values))
             .iter()
             .any(|t| t == "-1.00"));
+    }
+
+    #[test]
+    fn small_p_values_are_written_as_a_bound() {
+        let settings = Settings {
+            top: 3,
+            ..Settings::default()
+        };
+        let data = Data::compute(&profile(), None, &settings).unwrap();
+        // The preference for the smallest p-value written.
+        let options = Options {
+            min_p_value_exponent: -2,
+            ..Options::default()
+        };
+        let figure = matrix_plot(&data, &settings, &options);
+        assert!(figure
+            .regions
+            .iter()
+            .any(|r| r.tooltip.contains("Uncorrected p-value: < 1e-2")));
+        let found = compute_partners(&profile(), None, "a", &settings).unwrap();
+        let figure = partner_plot("a", &found, 6, false, &settings, &options);
+        assert!(figure.regions.iter().any(|r| r.tooltip.contains("< 1e-2")));
+        // a and c are perfectly anti-correlated: p = 0, written as a bound.
+        let pair = pair_data(&profile(), None, "a", Some("c"), None, &settings).unwrap();
+        let statistics = pair.statistics.unwrap();
+        assert!(statistics.contains(", p < 1e-15 (n = 6)"), "{statistics}");
     }
 
     #[test]

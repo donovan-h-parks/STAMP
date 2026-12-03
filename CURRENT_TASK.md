@@ -6,13 +6,20 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Working (2026-12-03). Code review: the "Cheap fixes worth doing when nearby" table of `CODE_REVIEW_ASSESSMENT.md` plus H19 and H17.**
+**Idle (2026-12-03). Code review: the "Cheap fixes worth doing when nearby" table of `CODE_REVIEW_ASSESSMENT.md` plus H19 and H17 — done, not committed. fmt, clippy, all 985 tests and Sphinx -W pass.**
 Asked: "Remove the review worktree and branch. Do the small fixes and the
 optional hardening (H19 and H17)." Review worktree and branch removed;
 rust-port fast-forwarded to e809bdf. Plan: three subagents in their own
 worktrees (stamp-core + H17; stamp-plot + H19; stamp-gui/assistant/CLI),
 none commits; their diffs are applied here, then records (CHANGES,
-NEW_FEATURES) and the full checks. Nothing on disk here yet.
+NEW_FEATURES) and the full checks. All three diffs applied here,
+uncommitted; agent worktrees removed.
+- stamp-core: H3 H13 H17 M8 M9 M10 M14 M15 M17 M23 M26 L1 L2 L3 L4.
+- stamp-plot: H19 H22-H26 H34 M30 M31 M33 M34 M36-M39 L7 L8
+  (mg_rank_abundance.png regenerated).
+- GUI/assistant/CLI: H37 H45 H46 M12 M42 M46 (test only) M47 M48 (part)
+  M49 M50 M51 M52 L9.
+- CHANGES bugs 42-43, behaviour 104-111.
 
 **Also (2026-12-03, another session): co-occurrence pair view settings, committed (not pushed).**
 The scatter view has its own `co_occurrence_pair_options`

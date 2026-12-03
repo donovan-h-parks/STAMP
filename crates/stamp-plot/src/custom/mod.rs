@@ -1945,7 +1945,11 @@ impl<'a> Builder<'a> {
         let usable: Vec<f64> = numbers
             .iter()
             .copied()
-            .filter(|v| kind != NumKind::Log || *v > 0.0)
+            .filter(|v| match kind {
+                NumKind::Log => *v > 0.0,
+                NumKind::Sqrt => *v >= 0.0,
+                NumKind::Linear => true,
+            })
             .collect();
         let (mut min, mut max) = usable
             .iter()
@@ -1998,6 +2002,13 @@ impl<'a> Builder<'a> {
                 let t = Ticks::inside(min, max);
                 (min, max, ticked(&t))
             }
+        };
+        // A square-root scale has nothing below zero; widening a range of
+        // zeros (or a domain) below it would leave every mark unplaced.
+        let (lo, hi) = if kind == NumKind::Sqrt && lo < 0.0 {
+            (0.0, if hi > 0.0 { hi } else { 1.0 })
+        } else {
+            (lo, hi)
         };
         Ok(AxisPlan {
             scale: Scale::Num {
@@ -2152,9 +2163,21 @@ impl<'a> Builder<'a> {
                     None,
                     Some(Stroke::solid(Color::grey(0.5), 0.5)),
                 );
-                let ticks = Ticks::inside(*low, *high);
-                for (v, label) in ticks.positions.iter().zip(ticks.labels()) {
-                    let ty = y + (high - v) / (high - low) * bar_h;
+                // One value (or a domain of one) gets a single tick in the
+                // middle; a reversed domain is ticked low to high.
+                let (positions, labels) = if high == low {
+                    (vec![*low], vec![data::format_number(*low)])
+                } else {
+                    let ticks = Ticks::inside(low.min(*high), low.max(*high));
+                    let labels = ticks.labels();
+                    (ticks.positions, labels)
+                };
+                for (v, label) in positions.iter().zip(labels) {
+                    let ty = if high == low {
+                        y + bar_h / 2.0
+                    } else {
+                        y + (high - v) / (high - low) * bar_h
+                    };
                     figure.line(
                         &[(x + 12.0, ty), (x + 15.0, ty)],
                         Stroke::solid(Color::grey(0.5), 0.5),
@@ -2444,7 +2467,7 @@ impl<'a> Builder<'a> {
                 let value2 = format!("{value}2");
                 let stacking = stack_mode(unit, value, &value2, band, horizontal);
                 let stacks = match stacking {
-                    Some(mode) => Some(stack(unit, band, value, mode, &get, self)?),
+                    Some(mode) => Some(stack(unit, band, value, mode, &get, self, !is_band(band))?),
                     None => None,
                 };
                 if rect {
@@ -2719,7 +2742,7 @@ impl<'a> Builder<'a> {
                 for row in rows {
                     let key: String = group_fields
                         .iter()
-                        .map(|n| get(n, row).to_text())
+                        .map(|n| get(n, row).key())
                         .collect::<Vec<_>>()
                         .join("\u{1f}");
                     let at = *index.entry(key.clone()).or_insert_with(|| {
@@ -2740,6 +2763,7 @@ impl<'a> Builder<'a> {
                             .unwrap_or(StackMode::Zero),
                         &get,
                         self,
+                        !is_band(indep),
                     )?)
                 } else {
                     None
@@ -3345,7 +3369,10 @@ fn stack_mode(
 }
 
 /// Where each row's piece of a stack begins and ends, rows taken in the
-/// order of the colour scale.
+/// order of the colour scale. Rows stack together where they share a
+/// place along `band`: the same category (its label), or with `exact` the
+/// same number.
+#[allow(clippy::too_many_arguments)]
 fn stack(
     unit: &Unit,
     band: &str,
@@ -3353,8 +3380,17 @@ fn stack(
     mode: StackMode,
     get: &dyn Fn(&str, usize) -> Cell,
     builder: &Builder,
+    exact: bool,
 ) -> Result<HashMap<usize, (f64, f64)>, String> {
     let t = &unit.table;
+    let place = |r: usize| -> String {
+        let cell = get(band, r);
+        if exact {
+            cell.key()
+        } else {
+            cell.to_text()
+        }
+    };
     let color_rank = |row: usize| -> usize {
         match (
             &builder.colors,
@@ -3376,7 +3412,7 @@ fn stack(
     if mode == StackMode::Normalize {
         for &r in &order {
             if let Some(v) = get(value, r).finite() {
-                *totals.entry(get(band, r).to_text()).or_default() += v.abs();
+                *totals.entry(place(r)).or_default() += v.abs();
             }
         }
     }
@@ -3386,7 +3422,7 @@ fn stack(
         let Some(mut v) = get(value, r).finite() else {
             continue;
         };
-        let key = get(band, r).to_text();
+        let key = place(r);
         if mode == StackMode::Normalize {
             let total = totals.get(&key).copied().unwrap_or(0.0);
             v = if total > 0.0 { v / total } else { 0.0 };

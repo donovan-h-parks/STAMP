@@ -710,6 +710,7 @@ impl PlotSettings {
                 | PlotKind::CoOccurrence
                 | PlotKind::Map
                 | PlotKind::Composition
+                | PlotKind::SharedFeatures
                 | PlotKind::Custom
         );
         let rows = matches!(kind, PlotKind::ExtendedErrorBar | PlotKind::PostHoc)
@@ -861,7 +862,58 @@ impl Default for PlotSettings {
     }
 }
 
+/// The largest custom axis limit, either way.
+pub const AXIS_LIMIT: f64 = 1e12;
+
+/// Custom axis limits made usable: within [`AXIS_LIMIT`] of zero, a limit
+/// that is not a number (or infinite) replaced by that of `default`, and
+/// the upper above the lower.
+pub fn finite_limits(limits: Option<(f64, f64)>, default: (f64, f64)) -> Option<(f64, f64)> {
+    limits.map(|(low, high)| {
+        let fix = |value: f64, default: f64| {
+            if value.is_finite() {
+                value.clamp(-AXIS_LIMIT, AXIS_LIMIT)
+            } else {
+                default
+            }
+        };
+        let (low, high) = (fix(low, default.0), fix(high, default.1));
+        (low, if high > low { high } else { low + 1.0 })
+    })
+}
+
 impl PlotSettings {
+    /// The same settings with every custom axis limit finite: a limit that
+    /// is not (remembered from a build that let one be typed) makes the
+    /// axis automatic again.
+    pub fn with_finite_limits(mut self) -> PlotSettings {
+        let fix = |limits: &mut Option<(f64, f64)>| {
+            *limits = finite_limits(
+                limits.filter(|(low, high)| low.is_finite() && high.is_finite()),
+                (0.0, 1.0),
+            );
+        };
+        fix(&mut self.error_bar.effect_limits);
+        fix(&mut self.post_hoc.effect_limits);
+        fix(&mut self.bar.value_limits);
+        for boxes in [
+            &mut self.box_plot,
+            &mut self.alpha_box,
+            &mut self.distance_box,
+        ] {
+            fix(&mut boxes.value_limits);
+        }
+        for options in [&mut self.correlation, &mut self.mantel] {
+            fix(&mut options.x_limits);
+            fix(&mut options.y_limits);
+        }
+        fix(&mut self.scatter.limits);
+        fix(&mut self.sequence_histogram.x_limits);
+        fix(&mut self.volcano.x_limits);
+        fix(&mut self.volcano.y_limits);
+        self
+    }
+
     /// Return the settings of one plot to their defaults.
     pub fn reset(&mut self, mode: Mode, kind: PlotKind) {
         let defaults = PlotSettings::default();
@@ -1080,7 +1132,10 @@ fn co_occurrence_figure(
         only: settings.co_occurrence_only_active.then(|| active.to_vec()),
         ..settings.co_occurrence.clone()
     };
-    let options = &settings.co_occurrence_options;
+    let options = &co_occurrence_plot::Options {
+        min_p_value_exponent: settings.min_p_exponent,
+        ..settings.co_occurrence_options.clone()
+    };
     let samples = columns
         .as_ref()
         .map_or(profile.sample_names.len(), Vec::len);

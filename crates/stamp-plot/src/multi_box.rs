@@ -78,6 +78,12 @@ impl ValueAxis {
             let high = (largest.log10() - 1e-9).ceil() as i32;
             (low, high.max(low + 1))
         };
+        Some(ValueAxis::logarithmic(low, high, has_zero))
+    }
+
+    /// A logarithmic axis from ten to the power `low` to ten to the power
+    /// `high`, with a line for zeros below a break if `has_zero`.
+    fn logarithmic(low: i32, high: i32, has_zero: bool) -> ValueAxis {
         let mut ticks = axis::log_ticks(low, high);
         let (mut min, mut zero, mut break_at) = (low as f64, None, None);
         if has_zero {
@@ -88,14 +94,14 @@ impl ValueAxis {
             min = z - 0.4 * gap;
             ticks.insert(0, (z, "0".to_string()));
         }
-        Some(ValueAxis {
+        ValueAxis {
             min,
             max: high as f64,
             log: true,
             zero,
             break_at,
             ticks,
-        })
+        }
     }
 
     /// A linear axis with the limits and ticks of `ticks`.
@@ -116,15 +122,16 @@ impl ValueAxis {
     }
 
     /// An axis covering `values`, or from the lower to the upper of
-    /// `limits` if they are given (and the right way round). A logarithmic
-    /// axis runs between the powers of ten that enclose the limits; a
-    /// lower limit of zero or less leaves its lower end to the values.
+    /// `limits` if they are given (finite, and the right way round). A
+    /// logarithmic axis runs between the powers of ten that enclose the
+    /// limits; a lower limit of zero or less leaves its lower end to the
+    /// values.
     pub fn with_limits(
         values: impl IntoIterator<Item = f64>,
         log: bool,
         limits: Option<(f64, f64)>,
     ) -> Option<ValueAxis> {
-        let Some((lower, upper)) = limits.filter(|(low, high)| high > low) else {
+        let Some((lower, upper)) = axis::usable_limits(limits) else {
             return ValueAxis::new(values, log);
         };
         if !log {
@@ -152,15 +159,9 @@ impl ValueAxis {
             .collect();
         let fitted = ValueAxis::new(kept, true)?;
         let low = (fitted.ticks_min().round() as i32).min(high - 1);
-        let mut ticks = axis::log_ticks(low, high);
-        if let Some(zero) = fitted.zero {
-            ticks.insert(0, (zero, "0".to_string()));
-        }
-        Some(ValueAxis {
-            max: high as f64,
-            ticks,
-            ..fitted
-        })
+        // The zero line and the break go below the lowest power drawn,
+        // which a small upper limit can push below the values'.
+        Some(ValueAxis::logarithmic(low, high, fitted.zero.is_some()))
     }
 
     /// True if a value lies within the axis.
@@ -1975,6 +1976,33 @@ mod tests {
         let axis = ValueAxis::new([10.0, 34.0], false).unwrap();
         assert_eq!((axis.min, axis.max), (10.0, 35.0));
         assert!(ValueAxis::new([f64::NAN], true).is_none());
+    }
+
+    #[test]
+    fn limits_of_a_logarithmic_axis_keep_it_the_right_way_up() {
+        // Zeros, and an upper limit below the smallest positive value: the
+        // zero line and the break go below the lowest power drawn.
+        let axis = ValueAxis::with_limits([0.0, 0.5, 3.0], true, Some((0.0, 0.01))).unwrap();
+        assert_eq!(axis.max, -2.0);
+        let zero = axis.zero.unwrap();
+        let lowest = axis.ticks_min();
+        assert!(axis.min < zero && zero < axis.break_at.unwrap());
+        assert!(axis.break_at.unwrap() < lowest && lowest < axis.max);
+        // Limits that are not finite are ignored, as limits the wrong way
+        // round are.
+        let values = [1.0, 2.0, 30.0];
+        let auto = ValueAxis::new(values, false);
+        for limits in [
+            (0.0, f64::INFINITY),
+            (f64::NAN, 3.0),
+            (f64::NEG_INFINITY, 0.0),
+        ] {
+            assert_eq!(ValueAxis::with_limits(values, false, Some(limits)), auto);
+            assert_eq!(
+                ValueAxis::with_limits(values, true, Some(limits)),
+                ValueAxis::new(values, true)
+            );
+        }
     }
 
     #[test]

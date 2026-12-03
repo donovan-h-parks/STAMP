@@ -66,6 +66,18 @@ impl Cell {
             Cell::Str(s) => s.to_string(),
         }
     }
+
+    /// The value as an exact key, for grouping and matching rows: numbers
+    /// in full (as JavaScript would turn them into text, so the number 1
+    /// still matches the text "1"), not rounded as [`Cell::to_text`]
+    /// rounds them for labels.
+    pub fn key(&self) -> String {
+        match self {
+            Cell::Num(n) if *n == 0.0 => "0".to_string(), // -0 is 0
+            Cell::Num(n) => n.to_string(),
+            other => other.to_text(),
+        }
+    }
 }
 
 /// A number for a tooltip or label: integers whole, others to four
@@ -180,7 +192,7 @@ pub fn group_rows(table: &Table, columns: &[usize]) -> Vec<Vec<usize>> {
     let mut index: HashMap<Vec<String>, usize> = HashMap::new();
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (r, row) in table.rows.iter().enumerate() {
-        let key: Vec<String> = columns.iter().map(|&c| row[c].to_text()).collect();
+        let key: Vec<String> = columns.iter().map(|&c| row[c].key()).collect();
         let at = *index.entry(key).or_insert_with(|| {
             groups.push(Vec::new());
             groups.len() - 1
@@ -233,7 +245,7 @@ pub fn aggregate(op: &str, values: &[Cell]) -> Result<Cell, String> {
         "valid" => values.iter().filter(|v| v.is_valid()).count() as f64,
         "missing" => values.iter().filter(|v| !v.is_valid()).count() as f64,
         "distinct" => {
-            let mut seen: Vec<String> = values.iter().map(Cell::to_text).collect();
+            let mut seen: Vec<String> = values.iter().map(Cell::key).collect();
             seen.sort();
             seen.dedup();
             seen.len() as f64
@@ -264,6 +276,10 @@ pub fn aggregate(op: &str, values: &[Cell]) -> Result<Cell, String> {
         }
     };
     if numbers.is_empty() && !matches!(op, "count" | "valid" | "missing" | "distinct" | "sum") {
+        return Ok(Cell::Null);
+    }
+    // The sample variance needs two values.
+    if numbers.len() < 2 && matches!(op, "variance" | "stdev" | "stderr") {
         return Ok(Cell::Null);
     }
     Ok(Cell::Num(value))
@@ -397,8 +413,8 @@ impl Predicate {
                         &|_| Cell::Null,
                     )),
                     FieldTest::OneOf(values) => {
-                        let text = value.to_text();
-                        values.iter().any(|v| v.to_text() == text)
+                        let key = value.key();
+                        values.iter().any(|v| v.key() == key)
                     }
                     FieldTest::Lt(x) => n.is_some_and(|n| n < *x),
                     FieldTest::Lte(x) => n.is_some_and(|n| n <= *x),
@@ -627,14 +643,14 @@ pub fn transform(
             .rows
             .iter()
             .enumerate()
-            .map(|(r, row)| (row[other_key].to_text(), r))
+            .map(|(r, row)| (row[other_key].key(), r))
             .rev()
             .collect();
         let mut table = table;
         let k = table.field(key)?;
         let targets: Vec<usize> = names.iter().map(|n| table.column_or_add(n)).collect();
         for row in &mut table.rows {
-            let found = index.get(&row[k].to_text()).copied();
+            let found = index.get(&row[k].key()).copied();
             for (&t, &s) in targets.iter().zip(&source) {
                 row[t] = found.map_or(Cell::Null, |r| other.rows[r][s].clone());
             }
@@ -672,7 +688,13 @@ pub fn bins(bin: &Value, min: f64, max: f64) -> Result<(f64, f64), String> {
         .and_then(|o| o.get("extent"))
         .and_then(Value::as_array)
     {
-        Some(e) if e.len() == 2 => (e[0].as_f64().unwrap_or(min), e[1].as_f64().unwrap_or(max)),
+        Some(e) if e.len() == 2 => {
+            let (low, high) = (e[0].as_f64().unwrap_or(min), e[1].as_f64().unwrap_or(max));
+            if high <= low {
+                return Err("the 'extent' of a bin must be [low, high], low below high".to_string());
+            }
+            (low, high)
+        }
         _ => (min, max),
     };
     let step = match get("step") {
@@ -733,11 +755,12 @@ pub fn bin_column(
     Ok(())
 }
 
-/// A sort of rows: fields, each ascending or descending.
-pub fn sort_rows(table: &Table, rows: &mut [usize], sort: &Value) -> Result<(), String> {
+/// The columns of a sort (a field name, a {field, order} object or an
+/// array of them), each with whether it is descending.
+fn sort_keys(table: &Table, sort: &Value) -> Result<Vec<(usize, bool)>, String> {
     let items: Vec<&Value> = match sort {
         Value::Array(items) => items.iter().collect(),
-        Value::Null => return Ok(()),
+        Value::Null => return Ok(Vec::new()),
         other => vec![other],
     };
     let mut keys = Vec::new();
@@ -753,6 +776,15 @@ pub fn sort_rows(table: &Table, rows: &mut [usize], sort: &Value) -> Result<(), 
             _ => return Err("a sort is {field, order}".to_string()),
         };
         keys.push((table.field(field)?, descending));
+    }
+    Ok(keys)
+}
+
+/// A sort of rows: fields, each ascending or descending.
+pub fn sort_rows(table: &Table, rows: &mut [usize], sort: &Value) -> Result<(), String> {
+    let keys = sort_keys(table, sort)?;
+    if keys.is_empty() {
+        return Ok(());
     }
     rows.sort_by(|&a, &b| {
         for &(c, descending) in &keys {
@@ -811,21 +843,18 @@ fn window(table: Table, step: &Map<String, Value>) -> Result<Table, String> {
     let mut table = table;
     let groups = group_rows(&table, &keys);
     let sort = step.get("sort").cloned().unwrap_or(Value::Null);
-    let sort_columns: Vec<usize> = match &sort {
-        Value::Array(items) => items
-            .iter()
-            .filter_map(|i| i.get("field").and_then(Value::as_str).or(i.as_str()))
-            .filter_map(|f| table.column(f))
-            .collect(),
-        _ => Vec::new(),
-    };
+    // Rows tie for rank where they agree in every column of the sort.
+    let sort_columns: Vec<usize> = sort_keys(&table, &sort)?
+        .into_iter()
+        .map(|(c, _)| c)
+        .collect();
     let mut results: Vec<Vec<Cell>> = vec![vec![Cell::Null; table.rows.len()]; ops.len()];
     for mut rows in groups {
         sort_rows(&table, &mut rows, &sort)?;
         let tie_key = |r: usize| -> Vec<String> {
             sort_columns
                 .iter()
-                .map(|&c| table.rows[r][c].to_text())
+                .map(|&c| table.rows[r][c].key())
                 .collect()
         };
         for (o, op) in ops.iter().enumerate() {
@@ -998,6 +1027,77 @@ mod tests {
         assert_eq!(format_number(0.000012345), "1.234e-5");
         assert_eq!(format_number(12.34567), "12.35");
         assert_eq!(format_number(42.0), "42");
+    }
+
+    #[test]
+    fn windows_rank_by_a_sort_of_one_field() {
+        // A sort given as one object or a field name, not an array.
+        for sort in [
+            json!({"field": "count", "order": "descending"}),
+            json!("count"),
+        ] {
+            let t = apply(
+                sample(),
+                json!({"window": [{"op": "rank", "as": "rank"}, {"op": "dense_rank", "as": "dense"}],
+                       "sort": sort, "groupby": ["site"]}),
+            )
+            .unwrap();
+            let ranks: Vec<Cell> = (0..2).map(|r| t.get(r, "rank")).collect();
+            assert_ne!(ranks[0], ranks[1], "{ranks:?}");
+            assert_eq!(t.get(3, "dense"), t.get(3, "rank"));
+        }
+    }
+
+    #[test]
+    fn values_that_print_alike_are_kept_apart() {
+        let close = Table::from_json(
+            json!([
+                {"x": 0.0012341, "n": 1},
+                {"x": 0.0012344, "n": 2},
+                {"x": 0.0012341, "n": 4}
+            ])
+            .as_array()
+            .unwrap(),
+        )
+        .unwrap();
+        // Both print as 0.001234.
+        assert_eq!(close.get(0, "x").to_text(), close.get(1, "x").to_text());
+        let t = apply(
+            close.clone(),
+            json!({"aggregate": [{"op": "sum", "field": "n", "as": "total"}], "groupby": ["x"]}),
+        )
+        .unwrap();
+        assert_eq!(t.rows.len(), 2);
+        assert_eq!(t.get(0, "total"), Cell::Num(5.0));
+        let t = apply(
+            close.clone(),
+            json!({"aggregate": [{"op": "distinct", "field": "x", "as": "d"}]}),
+        )
+        .unwrap();
+        assert_eq!(t.get(0, "d"), Cell::Num(2.0));
+        let t = apply(
+            close,
+            json!({"window": [{"op": "rank", "as": "rank"}], "sort": [{"field": "x"}]}),
+        )
+        .unwrap();
+        // 0.0012341 twice (rank 1), then 0.0012344 (rank 3).
+        assert_eq!(t.get(1, "rank"), Cell::Num(3.0));
+        // A number still matches the same number written as text, and -0
+        // matches 0.
+        assert_eq!(Cell::Num(1.0).key(), Cell::text("1").key());
+        assert_eq!(Cell::Num(-0.0).key(), Cell::Num(0.0).key());
+    }
+
+    #[test]
+    fn bins_and_variances_of_too_little() {
+        assert!(bins(&json!({"extent": [10, 0]}), 0.0, 10.0).is_err());
+        assert!(bins(&json!({"extent": [5, 5]}), 0.0, 10.0).is_err());
+        assert!(bins(&json!({"extent": [0, 10]}), 0.0, 10.0).is_ok());
+        let one = [Cell::Num(3.0)];
+        for op in ["variance", "stdev", "stderr"] {
+            assert_eq!(aggregate(op, &one).unwrap(), Cell::Null, "{op}");
+        }
+        assert_eq!(aggregate("variancep", &one).unwrap(), Cell::Num(0.0));
     }
 
     #[test]

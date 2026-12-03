@@ -730,6 +730,47 @@ fn configure_plot_is_shown_at_start() {
     assert!(!next.app.frame_shown(Frame::ConfigurePlot));
 }
 
+/// Custom axis limits that are not finite, remembered from a build that let
+/// one be typed, make the axis automatic again when the settings are
+/// restored, rather than asking for endless ticks on every start.
+#[test]
+fn custom_axis_limits_that_are_not_finite_are_not_restored() {
+    use stamp_gui::plots::{finite_limits, AXIS_LIMIT};
+    let harness = Harness::enterotypes();
+    let mut saved = harness.app.saved();
+    saved.plots.box_plot.value_limits = Some((0.0, f64::INFINITY));
+    saved.plots.volcano.y_limits = Some((f64::NAN, 3.0));
+    saved.plots.error_bar.effect_limits = Some((-2.0, 2.0));
+    // (The store keeps them: RON writes infinities as `inf`.)
+    let mut next = Harness::enterotypes();
+    let ctx = next.renderer.ctx.clone();
+    next.app.restore(&ctx, saved.up_to_date());
+    let settings = next.app.plot_settings();
+    assert_eq!(settings.box_plot.value_limits, None);
+    assert_eq!(settings.volcano.y_limits, None);
+    assert_eq!(settings.error_bar.effect_limits, Some((-2.0, 2.0)));
+    for kind in [PlotKind::Box, PlotKind::Volcano] {
+        next.app.set_plot_kind(kind);
+        next.settle();
+    }
+
+    // The limits the Configure plot frame keeps are finite, within reach,
+    // and the right way round.
+    assert_eq!(
+        finite_limits(Some((f64::NEG_INFINITY, 5.0)), (0.0, 100.0)),
+        Some((0.0, 5.0))
+    );
+    assert_eq!(
+        finite_limits(Some((1e300, f64::NAN)), (0.0, 100.0)),
+        Some((AXIS_LIMIT, AXIS_LIMIT + 1.0))
+    );
+    assert_eq!(
+        finite_limits(Some((3.0, 3.0)), (0.0, 1.0)),
+        Some((3.0, 4.0))
+    );
+    assert_eq!(finite_limits(None, (0.0, 1.0)), None);
+}
+
 /// The composition bar plot draws the unclassified sequences in the colour
 /// chosen in the preferences.
 #[test]
@@ -5042,6 +5083,224 @@ fn map_settings_dialog() {
     }
 }
 
+/// The composition bar plot of a correlation has its samples as one group
+/// along the numeric field: its settings offer no "Bars for" (there is no
+/// group to average) and only the numeric field or a metadata field as the
+/// order, whatever order the plot was given in another analysis.
+#[test]
+fn correlation_composition_offers_only_the_orders_it_draws() {
+    use stamp_gui::plot_config::{show, Context};
+    use stamp_gui::plots::PlotSettings;
+    use stamp_plot::composition::SampleOrder;
+    let context = Context {
+        fields: vec!["Depth".into(), "Site".into()],
+        numeric_fields: vec!["Depth".into()],
+        ..Context::default()
+    };
+    let mut renderer = Renderer::new(420.0, 1010.0, 1.0);
+    for (order, shown) in [
+        (SampleOrder::Composition, "The numeric field"),
+        (SampleOrder::DominantFeature, "The numeric field"),
+        (SampleOrder::MetadataField, "Metadata field"),
+    ] {
+        let mut settings = PlotSettings::default();
+        settings.composition.sample_order = order;
+        renderer.run(2, |ui| {
+            show(
+                ui,
+                Mode::Correlation,
+                PlotKind::Composition,
+                &mut settings,
+                &context,
+            );
+        });
+        assert!(renderer.text_rects("Bars for:").is_empty());
+        assert!(renderer.text_rects(order.name()).len() <= usize::from(shown == order.name()));
+        assert_eq!(renderer.text_rects(shown).len(), 1, "{order:?}");
+    }
+    // In a comparison of groups, both are offered.
+    let mut settings = PlotSettings::default();
+    renderer.run(2, |ui| {
+        show(
+            ui,
+            Mode::MultipleGroups,
+            PlotKind::Composition,
+            &mut settings,
+            &context,
+        );
+    });
+    assert_eq!(renderer.text_rects("Bars for:").len(), 1);
+    assert_eq!(renderer.text_rects("Composition").len(), 1);
+}
+
+/// Controls greyed out because the option they depend on is off cannot be
+/// changed: the length that sample names are truncated to while samples
+/// are not named, and the feature to plot against outside the scatter view
+/// of the co-occurrence plot.
+#[test]
+fn greyed_out_controls_do_not_change() {
+    use stamp_gui::plot_config::{show, Context};
+    use stamp_gui::plots::PlotSettings;
+    use stamp_plot::co_occurrence_plot::View;
+    let context = Context {
+        groups: vec!["A".into(), "B".into()],
+        group_field: Some("Group".into()),
+        features: vec!["Alpha".into(), "Beta".into()],
+        ..Context::default()
+    };
+    let mut renderer = Renderer::new(420.0, 1400.0, 1.0);
+    // Drag the "50 characters" box to the right.
+    let drag_truncation = |renderer: &mut Renderer, settings: &mut PlotSettings| {
+        let mut ui = |ui: &mut egui::Ui| {
+            show(
+                ui,
+                Mode::MultipleGroups,
+                PlotKind::Ordination,
+                settings,
+                &context,
+            );
+        };
+        renderer.run(2, &mut ui);
+        // The number and its unit are drawn as separate texts.
+        let at = renderer.text_rects("50")[0].center();
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        };
+        renderer.move_pointer(at);
+        renderer.send_events(vec![button(at, true)], &mut ui);
+        let to = at + egui::vec2(60.0, 0.0);
+        renderer.move_pointer(to);
+        renderer.send_events(Vec::new(), &mut ui);
+        renderer.send_events(vec![button(to, false)], &mut ui);
+    };
+    for named in [true, false] {
+        let mut settings = PlotSettings::default();
+        settings.ordination.label_samples = named;
+        settings.ordination.truncate_labels = Some(50);
+        drag_truncation(&mut renderer, &mut settings);
+        assert_eq!(
+            settings.ordination.truncate_labels != Some(50),
+            named,
+            "{:?}",
+            settings.ordination.truncate_labels
+        );
+    }
+
+    // The list of features opens only in the scatter view.
+    // (Greyed first: a list opened stays open.)
+    for view in [View::Matrix, View::Pair] {
+        let mut settings = PlotSettings::default();
+        settings.co_occurrence.view = view;
+        let mut ui = |ui: &mut egui::Ui| {
+            show(
+                ui,
+                Mode::MultipleGroups,
+                PlotKind::CoOccurrence,
+                &mut settings,
+                &context,
+            );
+        };
+        renderer.run(2, &mut ui);
+        let combo = renderer.text_rects("Most strongly correlated")[0].center();
+        renderer.click(combo, &mut ui);
+        let opened = !renderer.text_rects("Beta").is_empty();
+        assert_eq!(opened, view == View::Pair, "{view:?}");
+    }
+}
+
+/// Settings that are switched off or replaced by another choice come back
+/// as they were when switched on or chosen again: the p-value histogram's
+/// inset and the map's custom area.
+#[test]
+fn settings_switched_off_come_back_as_they_were() {
+    use stamp_gui::plot_config::{show, Context};
+    use stamp_gui::plots::PlotSettings;
+    use stamp_plot::histogram::Inset;
+    use stamp_plot::map_plot::Extent;
+    let context = Context {
+        fields: vec!["Latitude".into(), "Longitude".into()],
+        numeric_fields: vec!["Latitude".into(), "Longitude".into()],
+        lat_field: Some("Latitude".into()),
+        lon_field: Some("Longitude".into()),
+        ..Context::default()
+    };
+    let mut renderer = Renderer::new(420.0, 1010.0, 1.0);
+    let mut settings = PlotSettings::default();
+    let inset = Inset {
+        width_percent: 33.0,
+        height_percent: 44.0,
+        bin_width: 0.004,
+        x_limit: 0.1,
+        log_scale: true,
+    };
+    settings.p_value_histogram.inset = Some(inset.clone());
+    let draw = |renderer: &mut Renderer,
+                settings: &mut PlotSettings,
+                kind: PlotKind,
+                at: Option<egui::Pos2>| {
+        let mut ui = |ui: &mut egui::Ui| {
+            egui::Frame::window(ui.style()).show(ui, |ui| {
+                show(ui, Mode::TwoGroups, kind, settings, &context);
+            });
+        };
+        match at {
+            Some(at) => renderer.click(at, &mut ui),
+            None => renderer.run(2, &mut ui),
+        }
+    };
+    draw(
+        &mut renderer,
+        &mut settings,
+        PlotKind::PValueHistogram,
+        None,
+    );
+    let tick = renderer.text_rects("Show inset:")[0].center();
+    draw(
+        &mut renderer,
+        &mut settings,
+        PlotKind::PValueHistogram,
+        Some(tick),
+    );
+    assert_eq!(settings.p_value_histogram.inset, None);
+    draw(
+        &mut renderer,
+        &mut settings,
+        PlotKind::PValueHistogram,
+        None,
+    );
+    draw(
+        &mut renderer,
+        &mut settings,
+        PlotKind::PValueHistogram,
+        Some(tick),
+    );
+    assert_eq!(settings.p_value_histogram.inset, Some(inset));
+
+    let custom = Extent::Custom {
+        west: -20.0,
+        east: 55.0,
+        south: -37.0,
+        north: 39.0,
+    };
+    settings.map.extent = custom;
+    draw(&mut renderer, &mut settings, PlotKind::Map, None);
+    settings.map.extent = Extent::World;
+    draw(&mut renderer, &mut settings, PlotKind::Map, None);
+    let area = renderer.text_rects("World")[0].center();
+    draw(&mut renderer, &mut settings, PlotKind::Map, Some(area));
+    let option = *renderer.text_rects("Custom").last().unwrap();
+    draw(
+        &mut renderer,
+        &mut settings,
+        PlotKind::Map,
+        Some(option.center()),
+    );
+    assert_eq!(settings.map.extent, custom);
+}
+
 /// The picture of a plot being computed in the documentation: the NMDS of
 /// the large example dataset part-way through its iterations. Taken only if
 /// a frame falls in the middle of them, which depends on the speed of the
@@ -7014,7 +7273,7 @@ fn every_test_of_the_wizard_has_its_own_drawing() {
             drawn = stamp_gui::wizard_ui::picture_sheet(ui);
         });
     });
-    assert_eq!(drawn.len(), 24);
+    assert_eq!(drawn.len(), stamp_gui::wizard::GLANCE.len());
     let pixels = |rect: &egui::Rect| -> Vec<egui::Color32> {
         let (left, top) = (rect.min.x as usize, rect.min.y as usize);
         (0..rect.height() as usize)
@@ -7545,6 +7804,35 @@ fn click_and_refine(harness: &mut Harness, at: egui::Pos2) {
     for _ in 0..8 {
         harness.settle();
     }
+}
+
+/// "Fit to window" finishes its steps with no input after the click: each
+/// step asks for the frame that takes the next, as a window on the
+/// desktop draws only when asked to.
+#[test]
+fn fit_to_window_finishes_without_input() {
+    let mut harness = coal_with_pairs_and_depths();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Composition);
+    harness.app.set_zoom(1.25);
+    harness.settle();
+    harness.app.show_plot_config(true);
+    harness.settle();
+    let buttons = harness.renderer.text_rects("Fit to window");
+    // Nothing else asks for frames: no animations, and the button's
+    // tooltip shown at once.
+    harness.renderer.ctx.all_styles_mut(|style| {
+        style.animation_time = 0.0;
+        style.interaction.tooltip_delay = 0.0;
+    });
+    let app = &mut harness.app;
+    harness
+        .renderer
+        .press_and_release(buttons[0].center(), |ui| app.draw(ui));
+    let frames = harness.renderer.run_as_asked(200, |ui| app.draw(ui));
+    assert!(frames < 200, "the window never came to rest");
+    let (across, _) = plot_shares(&harness);
+    assert!((across - 0.96).abs() < 0.005, "{across}");
 }
 
 /// A tick box on a row of its own has its label in the first column,

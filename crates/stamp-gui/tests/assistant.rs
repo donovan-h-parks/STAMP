@@ -782,6 +782,33 @@ fn mistakes_are_explained_and_change_nothing() {
             json!({"flavour": "mint"}),
             "no setting flavour",
         ),
+        // Every tool refuses settings it does not take, rather than
+        // ignoring them.
+        (
+            "show_plot",
+            json!({"plot": "Volcano", "colour": "red"}),
+            "show_plot has no setting colour; it takes",
+        ),
+        (
+            "set_plot_fonts",
+            json!({"tick_labels": 12, "title": 20}),
+            "set_plot_fonts has no setting title",
+        ),
+        (
+            "get_results",
+            json!({"row": 5}),
+            "get_results has no setting row",
+        ),
+        (
+            "get_session",
+            json!({"verbose": true}),
+            "get_session has no setting verbose; it takes none",
+        ),
+        (
+            "switch_samples",
+            json!({"all": true, "on": true}),
+            "no setting on",
+        ),
         ("no_such_tool", json!({}), "no tool named"),
     ] {
         let outcome = h.call(tool, args);
@@ -794,6 +821,40 @@ fn mistakes_are_explained_and_change_nothing() {
     }
     assert!(!h.app.can_undo_assistant_change());
     assert_eq!(h.app.plot_kind(), PlotKind::ExtendedErrorBar);
+    // set_plot_fonts changed nothing for the size it was given.
+    assert_ne!(h.app.plot_settings().fonts.tick, 12.0);
+}
+
+/// A profile level chosen at or above the parent level drops the parent
+/// (to the entire sample), as the wizard does, rather than keeping a
+/// parent that is not above it.
+#[test]
+fn set_analysis_keeps_the_parent_above_the_profile_level() {
+    let mut h = Harness::coal();
+    let headings: Vec<String> = h
+        .app
+        .session
+        .tree
+        .as_ref()
+        .unwrap()
+        .hierarchy_headings()
+        .to_vec();
+    assert!(headings.len() >= 3, "{headings:?}");
+    let outcome = h.call(
+        "set_analysis",
+        json!({"profile_level": headings[2], "parent_level": headings[1]}),
+    );
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert_eq!(h.app.session.parent_level.as_deref(), Some(&*headings[1]));
+    // Still above: kept.
+    let outcome = h.call("set_analysis", json!({"profile_level": headings.last()}));
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert_eq!(h.app.session.parent_level.as_deref(), Some(&*headings[1]));
+    // The parent level itself: dropped.
+    let outcome = h.call("set_analysis", json!({"profile_level": headings[1]}));
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert_eq!(h.app.session.profile_level, headings[1]);
+    assert_eq!(h.app.session.parent_level, None);
 }
 
 #[test]
@@ -1697,6 +1758,18 @@ fn load_data_opens_files_by_path() {
         assert_eq!(h.app.session.profile_name, "Enterotypes.profile.spf");
         assert_eq!(h.app.session.metadata_name, "Enterotypes.metadata.tsv");
         assert!(h.app.pending_profile().is_none());
+    }
+    // A device, which would be read without end, is not read at all.
+    #[cfg(unix)]
+    for device in ["/dev/zero", "/dev/null"] {
+        for args in [json!({"profile": device}), json!({"metadata": device})] {
+            let outcome = h.call("load_data", args.clone());
+            assert!(
+                outcome.is_error && text(&outcome).contains("is not a file"),
+                "{args}: {}",
+                text(&outcome)
+            );
+        }
     }
     assert!(h.app.can_undo_assistant_change());
 

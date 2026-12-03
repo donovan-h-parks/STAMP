@@ -533,7 +533,15 @@ fn fit(
                 gram[k * n + i] = value;
             }
         }
-        if let Some((coordinates, fractions)) = super::pca::coordinates(&gram, n, wanted) {
+        // A model that explains everything leaves only rounding error, whose
+        // axes would be noise: none are given, as no constrained axis is
+        // given below the same tolerance.
+        let coordinates = if residual_total > tolerance {
+            super::pca::coordinates(&gram, n, wanted)
+        } else {
+            None
+        };
+        if let Some((coordinates, fractions)) = coordinates {
             for (row, (extra, d)) in positions.iter_mut().zip(coordinates.iter().zip(&divisor)) {
                 row.extend(extra.iter().map(|x| x / d));
             }
@@ -560,7 +568,16 @@ fn fit(
             .map(|(x, w)| (x - mean) * w.sqrt())
             .collect();
         let norm = dot(&centred, &centred).sqrt();
-        if norm <= 0.0 {
+        // A constant variable leaves only rounding once centred, which would
+        // give an arrow of noise: it is left out by the same test as in
+        // `basis`, which leaves it out of the model.
+        let scale: f64 = column
+            .iter()
+            .zip(&weights)
+            .map(|(x, w)| x * x * w)
+            .sum::<f64>()
+            .sqrt();
+        if !(norm > 1e-10 * scale && norm.is_finite()) {
             continue;
         }
         let correlations: Vec<f64> = (0..plotted)
@@ -1264,6 +1281,50 @@ mod tests {
         let tests = model.tests(0, &mut rng_from_seed(1));
         close(tests.overall.statistic, permanova.statistic, 1e-9);
         assert!(tests.overall.p_value.is_nan());
+    }
+
+    /// Samples on a line, fitted to their positions along it: the model
+    /// explains everything, and the residuals are rounding error, which
+    /// gives no unconstrained axes (they were axes of noise).
+    #[test]
+    fn a_model_that_explains_everything_has_no_unconstrained_axes() {
+        let x = [0.3, 1.7, 2.2, 4.1, 5.9, 6.4, 8.8];
+        // Two features adding up to 10: as counts or proportions, the
+        // samples lie on a line.
+        let line: Vec<Vec<f64>> = x.iter().map(|&v| vec![v, 10.0 - v]).collect();
+        let matrix = distances(&line, Distance::Euclidean);
+        let variable = Variable {
+            name: "x".to_string(),
+            values: Values::Numbers(x.to_vec()),
+        };
+        let model = db_rda(&matrix, &[variable], 3).unwrap();
+        let o = &model.ordination;
+        close(o.explained, 1.0, 1e-12);
+        assert_eq!(o.axis_names, ["dbRDA1"]);
+        assert!(o.positions.iter().all(|p| p.len() == 1));
+        close(o.axis_fractions[0], 1.0, 1e-12);
+    }
+
+    /// A numeric variable that is the same in every sample adds nothing to
+    /// the model and gets no arrow (it got one of rounding error).
+    #[test]
+    fn a_constant_variable_has_no_arrow() {
+        let constant = Variable {
+            name: "Depth".to_string(),
+            values: Values::Numbers(vec![0.7; 10]),
+        };
+        for model in [
+            db_rda(&bray_curtis(), &[ph(), constant.clone()], 2).unwrap(),
+            cca(&table(), &[ph(), constant.clone()], 2).unwrap(),
+        ] {
+            let names: Vec<&str> = model
+                .ordination
+                .arrows
+                .iter()
+                .map(|a| a.name.as_str())
+                .collect();
+            assert_eq!(names, ["pH"]);
+        }
     }
 
     #[test]

@@ -158,6 +158,9 @@ Marked `DELIBERATE` in the tests.
   other groups; its Levene test counts a spread of zero).
 * Welch's ANOVA with a constant group: the limit as its spread goes to zero
   (R: `NaN`).
+* Scheffé's test without variation within any group: the within-group
+  variance is taken as 1e-6 for the intervals as well as the p-values, as
+  for Tukey-Kramer (DescTools, like STAMP v2, gives intervals of no width).
 * Ratios with a count of zero use the pseudocount (R: 0, infinite or
   undefined).
 * Mann-Whitney: exact without ties when a group has eight samples or fewer,

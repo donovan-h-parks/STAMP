@@ -244,7 +244,8 @@ Bootstrap, Permutation
    sample's sequences from the pooled proportion; the **permutation** test
    reshuffles the pooled sequences between the two samples. They need no
    approximation but take longer, and their p-values are limited by the
-   number of replicates.
+   number of replicates. Sequences are drawn whole, so fractional counts
+   are rounded to whole numbers, as for Fisher's test.
 
 .. note::
 

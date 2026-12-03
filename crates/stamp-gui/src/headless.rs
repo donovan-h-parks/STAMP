@@ -49,6 +49,9 @@ pub struct Renderer {
     /// Each text drawn in the last frame and where, for finding a button
     /// to click.
     texts: Vec<(String, Rect)>,
+    /// How soon the last frame asked to be followed by another, as a
+    /// window would wait before drawing again without input.
+    repaint_delay: std::time::Duration,
 }
 
 impl Renderer {
@@ -67,7 +70,24 @@ impl Renderer {
             pointer_moved: false,
             time: 0.0,
             texts: Vec::new(),
+            repaint_delay: std::time::Duration::MAX,
         }
+    }
+
+    /// Run frames of `ui` only as a window would without input: each one
+    /// that the last asked for (waiting as long as it asked), up to `most`.
+    /// Returns the number run; fewer than `most` means the interface came
+    /// to rest.
+    pub fn run_as_asked(&mut self, most: usize, mut ui: impl FnMut(&mut egui::Ui)) -> usize {
+        for run in 0..most {
+            let delay = self.repaint_delay;
+            if delay > std::time::Duration::from_secs(1) {
+                return run;
+            }
+            std::thread::sleep(delay);
+            self.frame(Vec::new(), &mut ui);
+        }
+        most
     }
 
     /// Put the pointer at a position, in points, for the following frames.
@@ -105,6 +125,10 @@ impl Renderer {
     ) -> Vec<epaint::ClippedPrimitive> {
         let input = self.input(events);
         let mut output = self.ctx.run_ui(input, |root| ui(root));
+        self.repaint_delay = output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .map_or(std::time::Duration::MAX, |v| v.repaint_delay);
         for (id, deltas) in &output.textures_delta.set {
             for delta in deltas {
                 let egui::ImageData::Color(image) = &delta.image;
@@ -160,6 +184,13 @@ impl Renderer {
 
     /// Click the primary button at a position, in points.
     pub fn click(&mut self, position: Pos2, mut ui: impl FnMut(&mut egui::Ui)) {
+        self.press_and_release(position, &mut ui);
+        self.frame(Vec::new(), &mut ui);
+    }
+
+    /// Press and release the primary button at a position, a frame each,
+    /// with no frame after (see [`Renderer::run_as_asked`]).
+    pub fn press_and_release(&mut self, position: Pos2, mut ui: impl FnMut(&mut egui::Ui)) {
         self.move_pointer(position);
         let button = |pressed| egui::Event::PointerButton {
             pos: position,
@@ -169,7 +200,6 @@ impl Renderer {
         };
         self.frame(vec![button(true)], &mut ui);
         self.frame(vec![button(false)], &mut ui);
-        self.frame(Vec::new(), &mut ui);
     }
 
     /// Press and release a key while Ctrl (Command on macOS) is held, as for

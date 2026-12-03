@@ -71,13 +71,16 @@ pub fn tooltip_lines(p_value: &str, corrected: &str, kind: PValueKind) -> String
 
 /// A p-value as written on a plot: "Corrected p-value = 0.012", or
 /// "Corrected p-value < 1e-15" for a bound. The p-value of a single test
-/// (`kind` `None`) is written "p = 0.012".
+/// (`kind` `None`) is written "p = 0.012". Text in place of a p-value (a
+/// note that the test could not be done) is written as it is.
 pub fn p_value_text(p: &str, kind: Option<PValueKind>) -> String {
     let name = kind.map_or("p", PValueKind::label);
     if p.starts_with('<') || p.starts_with('>') {
         format!("{name} {p}")
-    } else {
+    } else if p.starts_with(|c: char| c.is_ascii_digit()) || p == "nan" {
         format!("{name} = {p}")
+    } else {
+        p.to_string()
     }
 }
 
@@ -119,6 +122,12 @@ mod tests {
         assert_eq!(
             p_value_text("< 1e-15", Some(PValueKind::Corrected)),
             "Corrected p-value < 1e-15"
+        );
+        assert_eq!(p_value_text("1.23e-5", None), "p = 1.23e-5");
+        // A note in place of a p-value is written as it is.
+        assert_eq!(
+            p_value_text("Mann-Whitney U test: too few samples", None),
+            "Mann-Whitney U test: too few samples"
         );
     }
 

@@ -219,6 +219,9 @@ impl Rows<'_> {
                     steps,
                 };
                 ui.data_mut(|d| d.insert_temp(id, progress));
+                // The next step is taken once the plot is drawn at this
+                // length, in a frame that nothing else may ask for.
+                ui.ctx().request_repaint();
                 *value = next;
                 true
             };
@@ -635,14 +638,19 @@ impl Rows<'_> {
         match value {
             Some((low, high)) => {
                 let mut changed = false;
+                // Finite limits only: an infinite one (typed as "inf")
+                // would ask for endless ticks.
+                let range = -crate::plots::AXIS_LIMIT..=crate::plots::AXIS_LIMIT;
                 self.ui.horizontal(|ui| {
-                    changed |= ui.add(egui::DragValue::new(low).speed(0.1)).changed();
+                    changed |= ui
+                        .add(egui::DragValue::new(low).speed(0.1).range(range.clone()))
+                        .changed();
                     ui.label("to");
-                    changed |= ui.add(egui::DragValue::new(high).speed(0.1)).changed();
+                    changed |= ui
+                        .add(egui::DragValue::new(high).speed(0.1).range(range))
+                        .changed();
                 });
-                if *high <= *low {
-                    *high = *low + 1.0;
-                }
+                *value = crate::plots::finite_limits(*value, default);
                 self.changed |= changed;
             }
             None => {
@@ -680,12 +688,14 @@ impl Rows<'_> {
             (true, None) => (MOST_CORRELATED.to_string(), MOST_CORRELATED.to_string()),
         };
         let mut changed = false;
+        let enabled = !self.disabled;
         let combo = egui::ComboBox::from_id_salt(id)
             .selected_text(shown.clone())
             .width(crate::app::COMBO_WIDTH)
             .truncate()
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show_ui(self.ui, |ui| {
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let combo = self.ui.add_enabled_ui(enabled, |ui| {
+            combo.show_ui(ui, |ui| {
                 let mut query: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
                 let search = ui.add(
                     egui::TextEdit::singleline(&mut query)
@@ -727,8 +737,9 @@ impl Rows<'_> {
                             ui.weak("No feature matches");
                         }
                     });
-            });
-        combo.response.on_hover_text(hover);
+            })
+        });
+        combo.inner.response.on_hover_text(hover);
         self.changed |= changed;
         self.ui.end_row();
     }
@@ -750,7 +761,7 @@ impl Rows<'_> {
                 let drag = egui::DragValue::new(length)
                     .range(5..=500)
                     .suffix(" characters");
-                self.changed |= self.ui.add(drag).changed();
+                self.changed |= self.put(drag);
             }
             None => {
                 self.ui.weak("not truncated");
@@ -1162,15 +1173,20 @@ impl Dialog<'_> {
             let projections: Vec<(Projection, &str)> =
                 Projection::ALL.iter().map(|&p| (p, p.name())).collect();
             rows.choice("Projection:", &mut o.projection, &projections);
-            // A custom area keeps its numbers while another is chosen.
+            // A custom area keeps its numbers while another is chosen (for
+            // as long as STAMP runs).
+            let kept = egui::Id::unique("plot-config-custom-area");
             let custom = match o.extent {
                 Extent::Custom { .. } => o.extent,
-                _ => Extent::Custom {
-                    west: -30.0,
-                    east: 60.0,
-                    south: -40.0,
-                    north: 40.0,
-                },
+                _ => rows
+                    .ui
+                    .data(|d| d.get_temp::<Extent>(kept))
+                    .unwrap_or(Extent::Custom {
+                        west: -30.0,
+                        east: 60.0,
+                        south: -40.0,
+                        north: 40.0,
+                    }),
             };
             let mut areas: Vec<(Extent, &str)> = vec![
                 (Extent::Auto, Extent::Auto.name()),
@@ -1216,6 +1232,8 @@ impl Dialog<'_> {
                     *north = (*south + 1.0).min(90.0);
                 }
                 rows.changed |= changed;
+                let area = o.extent;
+                rows.ui.data_mut(|d| d.insert_temp(kept, area));
             }
             let details: Vec<(Resolution, &str)> =
                 Resolution::ALL.iter().map(|&r| (r, r.name())).collect();
@@ -2103,7 +2121,9 @@ fn show_groups(
                     Some("A dashed line at the count expected in each bin if no feature differed"),
                 );
             });
-            // The inset keeps its settings while it is switched off.
+            // The inset keeps its settings while it is switched off (for as
+            // long as STAMP runs).
+            let kept = egui::Id::unique("plot-config-hidden-inset");
             let mut shown = o.inset.is_some();
             let defaults = || {
                 PlotSettings::default()
@@ -2117,7 +2137,11 @@ fn show_groups(
                         log_scale: false,
                     })
             };
-            let mut inset = o.inset.clone().unwrap_or_else(defaults);
+            let mut inset = o
+                .inset
+                .clone()
+                .or_else(|| dialog.ui.data(|d| d.get_temp::<Inset>(kept)))
+                .unwrap_or_else(defaults);
             dialog.group("Inset", |rows| {
                 rows.check("Show inset", &mut shown);
                 rows.measure_if(
@@ -2152,6 +2176,10 @@ fn show_groups(
                 );
                 rows.check_if(shown, "Log10 y-axis", &mut inset.log_scale);
             });
+            if !shown {
+                let hidden = inset.clone();
+                dialog.ui.data_mut(|d| d.insert_temp(kept, hidden));
+            }
             o.inset = shown.then_some(inset);
             dialog.group(AXES, |rows| rows.check("Log10 y-axis", &mut o.log_scale));
         }
@@ -3120,6 +3148,8 @@ mod tests {
         for grid in [Grid::Horizontal, Grid::Vertical] {
             assert!(has(Mode::TwoGroups, PlotKind::Volcano, grid));
             assert!(!has(Mode::TwoGroups, PlotKind::Composition, grid));
+            // An UpSet plot or a Venn diagram, drawn without grid lines.
+            assert!(!has(Mode::MultipleGroups, PlotKind::SharedFeatures, grid));
         }
         // Both on by default, and set apart.
         let mut settings = PlotSettings::default();

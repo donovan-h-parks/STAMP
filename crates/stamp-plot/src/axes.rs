@@ -609,6 +609,9 @@ fn segment_meets_box(
 /// The part of the segment from `a` to `b` that lies within a frame, if
 /// any does.
 pub fn clip_segment(a: (f64, f64), b: (f64, f64), frame: &Frame) -> Option<[(f64, f64); 2]> {
+    if ![a.0, a.1, b.0, b.1].iter().all(|v| v.is_finite()) {
+        return None;
+    }
     // Liang-Barsky clipping.
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
@@ -1033,6 +1036,22 @@ pub fn outside_legend(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_segment_with_an_end_that_is_not_a_number_is_not_drawn() {
+        let frame = Frame {
+            left: 0.0,
+            top: 0.0,
+            right: 10.0,
+            bottom: 10.0,
+        };
+        assert_eq!(
+            clip_segment((-5.0, 5.0), (15.0, 5.0), &frame),
+            Some([(0.0, 5.0), (10.0, 5.0)])
+        );
+        assert_eq!(clip_segment((f64::NAN, 5.0), (5.0, 5.0), &frame), None);
+        assert_eq!(clip_segment((1.0, 1.0), (f64::INFINITY, 1.0), &frame), None);
+    }
 
     #[test]
     fn grid_lines_one_way_or_both() {

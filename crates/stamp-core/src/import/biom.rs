@@ -1,8 +1,6 @@
 //! BIOM tables: the JSON format (version 1.0) and the HDF5 format (version
 //! 2.x), plain or gzip-compressed.
 
-use std::io::Read;
-
 use serde_json::Value;
 
 use crate::error::{Result, StampError};
@@ -37,24 +35,20 @@ const HDF5_MAGIC: &[u8] = b"\x89HDF";
 
 /// The bytes of a table, decompressed if they were gzip-compressed.
 fn decompress(bytes: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>> {
-    if !bytes.starts_with(&[0x1f, 0x8b]) {
-        return Ok(bytes.into());
-    }
-    let mut buffer = Vec::new();
-    flate2::read::MultiGzDecoder::new(bytes)
-        .read_to_end(&mut buffer)
-        .map_err(|e| invalid(format_args!("it could not be decompressed ({e})")))?;
-    Ok(buffer.into())
+    text::decompress(bytes).map_err(|e| invalid(format_args!("{e}")))
 }
 
+/// How much of a file (decompressed) [`looks_like_biom`] looks at.
+const SNIFF_BYTES: usize = 4096;
+
 /// True if a file looks like a BIOM table: HDF5 (format 2.x), JSON (format
-/// 1.0) or either of them gzip-compressed.
+/// 1.0) or either of them gzip-compressed. Only the start of the file is
+/// decompressed and looked at, so that a large compressed file is told
+/// quickly.
 pub fn looks_like_biom(bytes: &[u8]) -> bool {
-    let Ok(bytes) = decompress(bytes) else {
-        return false;
-    };
-    bytes.starts_with(HDF5_MAGIC)
-        || bytes
+    let start = text::decompressed_start(bytes, SNIFF_BYTES);
+    start.starts_with(HDF5_MAGIC)
+        || start
             .iter()
             .find(|b| !b.is_ascii_whitespace())
             .is_some_and(|b| *b == b'{')
@@ -225,11 +219,12 @@ fn read_json(bytes: &[u8], metadata_field: Option<&str>) -> Result<Table> {
     let mut lineages: Vec<Vec<String>> = vec![Vec::new(); rows.len()];
     if let Some(field) = metadata_field {
         for (lineage, row) in lineages.iter_mut().zip(rows) {
-            *lineage = match &row["metadata"][field] {
+            let levels: Vec<String> = match &row["metadata"][field] {
                 Value::Array(levels) => levels
                     .iter()
                     .map(|level| match level {
                         Value::String(s) => Ok(s.clone()),
+                        Value::Null => Ok(String::new()),
                         Value::Array(_) => Err(StampError::new(format!(
                             "'{field}' lists more than one hierarchy per observation, which \
                              cannot be used as the hierarchy of a profile."
@@ -238,9 +233,16 @@ fn read_json(bytes: &[u8], metadata_field: Option<&str>) -> Result<Table> {
                     })
                     .collect::<Result<_>>()?,
                 // A single string is split on ';', as QIIME writes taxonomy.
-                Value::String(s) => s.split(';').map(|l| text::strip(l).to_string()).collect(),
+                Value::String(s) => s.split(';').map(str::to_string).collect(),
                 _ => return Err(not_found(field)),
             };
+            // Empty levels (a trailing ';', padding, null) are dropped, as
+            // in the HDF5 format.
+            *lineage = levels
+                .iter()
+                .map(|level| text::strip(level).to_string())
+                .filter(|level| !level.is_empty())
+                .collect();
         }
     }
 
@@ -358,6 +360,23 @@ mod tests {
         assert_eq!(err.0, "'KEGG_Pathways' was not found in the BIOM table.");
     }
 
+    /// Empty and null levels, and a trailing ';', add no level, as in the
+    /// HDF5 format (they were kept as empty names and a literal "null").
+    #[test]
+    fn empty_levels_are_dropped() {
+        let table = r#"{"rows": [
+                {"id": "a", "metadata": {"taxonomy": ["k__Bacteria", " p__Firmicutes ", "", null]}},
+                {"id": "b", "metadata": {"taxonomy": "k__Archaea; p__Euryarchaeota;"}}
+            ],
+            "columns": [{"id": "S1"}, {"id": "S2"}], "data": [[0, 0, 1], [1, 1, 2]]}"#;
+        assert_eq!(
+            to_spf(table.as_bytes(), Some("taxonomy")).unwrap(),
+            "Level_1\tLevel_2\tObservation Ids\tS1\tS2\n\
+             k__Bacteria\tp__Firmicutes\ta\t1.0\t0.0\n\
+             k__Archaea\tp__Euryarchaeota\tb\t0.0\t2.0\n"
+        );
+    }
+
     #[test]
     fn dense_and_gzip_tables() {
         let dense = r#"{"matrix_type": "dense", "rows": [{"id": "a"}, {"id": "b"}],
@@ -369,6 +388,34 @@ mod tests {
         let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
         encoder.write_all(dense.as_bytes()).unwrap();
         assert_eq!(to_spf(&encoder.finish().unwrap(), None).unwrap(), expected);
+    }
+
+    /// Only the start of a compressed file is decompressed to tell whether
+    /// it is a BIOM table: the first part of a large one is enough (the
+    /// whole file was decompressed before, and a part was not recognised).
+    #[test]
+    fn a_compressed_table_is_told_from_its_start() {
+        use std::io::Write;
+        let rows: Vec<String> = (0..20000)
+            .map(|i| format!("{{\"id\": \"OTU_{i}\"}}"))
+            .collect();
+        let table = format!(
+            "  {{\"matrix_type\": \"sparse\", \"rows\": [{}], \"columns\": [], \"data\": []}}",
+            rows.join(", ")
+        );
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(table.as_bytes()).unwrap();
+        let compressed = encoder.finish().unwrap();
+        assert!(looks_like_biom(&compressed));
+        assert!(looks_like_biom(&compressed[..compressed.len() / 2]));
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(b"Phylum\tS1\tS2\n").unwrap();
+        assert!(!looks_like_biom(&encoder.finish().unwrap()));
+        // The whole file is still needed, and checked, to convert it.
+        assert!(to_spf(&compressed[..compressed.len() / 2], None)
+            .unwrap_err()
+            .0
+            .contains("could not be decompressed"));
     }
 
     #[test]

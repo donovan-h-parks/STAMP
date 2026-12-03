@@ -556,6 +556,30 @@ fn check_post_hoc(
                 } else {
                     (limits[0], limits[1])
                 };
+                if test == PostHocTest::Scheffe && every_group_constant {
+                    // DELIBERATE: with no variation within the groups,
+                    // DescTools (as STAMP v2) gives intervals of no width;
+                    // STAMP takes them from the variance the p-value uses
+                    // (1e-6, as Tukey-Kramer does), so they are centred on
+                    // the reference's, with a half-width of
+                    // sqrt(critical * (1/n_i + 1/n_j)) * 1e-3.
+                    let middle = (ours[k].2 + ours[k].3) / 2.0;
+                    let half = (ours[k].3 - ours[k].2) / 2.0;
+                    suite.holds(
+                        case,
+                        &format!(
+                            "{name} of pair {k} without variation: centred on the \
+                             reference's [{low}, {high}], of half-width 1e-3 or so \
+                             ({}, {})",
+                            ours[k].2, ours[k].3
+                        ),
+                        low == high
+                            && (middle - low).abs() <= 1e-12 * low.abs().max(1.0)
+                            && half > 1e-4
+                            && half < 1e-2,
+                    );
+                    continue;
+                }
                 suite.close(
                     case,
                     &format!("{name} lower of pair {k}"),

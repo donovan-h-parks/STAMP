@@ -369,6 +369,13 @@ pub(crate) fn own_values(clades: &[Clade]) -> Vec<Vec<f64>> {
         if let Some(parent) = parent {
             parent_of_some[parent] = true;
             for (s, &(value, rounding)) in clade.values.iter().enumerate() {
+                // A clade absent from a sample (written "0.0") takes nothing
+                // from its parent, nor adds its rounding: with a hundred
+                // absent children that rounding added up to the parent's own
+                // value and erased it.
+                if value == 0.0 {
+                    continue;
+                }
                 own[parent][s] -= value;
                 slack[parent][s] += rounding;
             }
@@ -555,5 +562,27 @@ mod tests {
         let mut deep = Lineages::new();
         let s = deep.sample("A");
         assert!(deep.add(s, &["a"; 8], 1.0).is_err());
+    }
+
+    /// Children written "0.0" (absent from the sample) leave the parent's
+    /// own value alone; before, each added 0.05 of rounding, and twenty of
+    /// them erased a remainder of 1.0.
+    #[test]
+    fn absent_children_leave_the_parent_its_own_value() {
+        let clade = |path: &[&str], value: &str| Clade {
+            path: path.iter().map(|s| s.to_string()).collect(),
+            values: vec![parse_value(value).unwrap()],
+        };
+        let mut clades = vec![clade(&["k"], "3.0"), clade(&["k", "p0"], "2.0")];
+        for i in 1..=20 {
+            clades.push(clade(&["k", &format!("p{i}")], "0.0"));
+        }
+        let own = own_values(&clades);
+        assert_eq!(own[0], [1.0]);
+        assert_eq!(own[1], [2.0]);
+        // A remainder within the rounding of the children that are present
+        // is still zero.
+        let own = own_values(&[clade(&["k"], "3.0"), clade(&["k", "p"], "2.96")]);
+        assert_eq!(own[0], [0.0]);
     }
 }

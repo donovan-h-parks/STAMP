@@ -112,18 +112,32 @@ impl Data {
 }
 
 /// A latitude (`limit` 90) or longitude (`limit` 180) in decimal degrees,
-/// optionally followed by N, S, E or W; `None` if missing or out of range.
+/// optionally followed by its hemisphere (N or S for a latitude, E or W for
+/// a longitude); `None` if missing, out of range, or with a hemisphere
+/// that is of the other axis or that contradicts the sign ("-12.5 N").
 pub fn coordinate(text: &str, limit: f64) -> Option<f64> {
     let text = text.trim();
     if is_missing(text) {
         return None;
     }
-    let (number, sign) = match text.chars().last()?.to_ascii_uppercase() {
-        'N' | 'E' => (&text[..text.len() - 1], 1.0),
-        'S' | 'W' => (&text[..text.len() - 1], -1.0),
-        _ => (text, 1.0),
+    let (north, south) = if limit <= 90.0 {
+        ('N', 'S')
+    } else {
+        ('E', 'W')
     };
-    let value = number.trim().trim_end_matches('°').parse::<f64>().ok()? * sign;
+    let last = text.chars().last()?.to_ascii_uppercase();
+    let (number, hemisphere) = match last {
+        'N' | 'S' | 'E' | 'W' => (&text[..text.len() - 1], Some(last)),
+        _ => (text, None),
+    };
+    let value = number.trim().trim_end_matches('°').parse::<f64>().ok()?;
+    let value = match hemisphere {
+        None => value,
+        Some(h) if h == north && value >= 0.0 => value,
+        // "12.5 S" and "-12.5 S" are both south.
+        Some(h) if h == south => -value.abs(),
+        Some(_) => return None,
+    };
     (value.is_finite() && value.abs() <= limit).then_some(value)
 }
 
@@ -774,8 +788,12 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     let legend_top = top + map_h + lon_label_room + 0.1 * INCH;
     let height = if beneath {
         legend_top + legend_height + padding
-    } else {
+    } else if beside {
+        // A legend beside the map may be taller than it.
         (top + map_h + lon_label_room + padding).max(top + legend_height + padding)
+    } else {
+        // Above the map, the legend is already in `top`.
+        top + map_h + lon_label_room + padding
     };
     let mut figure = Figure::new(width, height);
     let place = Placement {
@@ -1607,6 +1625,14 @@ mod tests {
         assert_eq!(coordinate("91", 90.0), None);
         assert_eq!(coordinate("NA", 90.0), None);
         assert_eq!(coordinate("north", 90.0), None);
+        // The hemisphere gives the sign, and must be of the right axis and
+        // agree with any sign given.
+        assert_eq!(coordinate("-12.5 S", 90.0), Some(-12.5));
+        assert_eq!(coordinate("-100.25 W", 180.0), Some(-100.25));
+        assert_eq!(coordinate("12.5 N", 90.0), Some(12.5));
+        assert_eq!(coordinate("-12.5 N", 90.0), None);
+        assert_eq!(coordinate("12.5 E", 90.0), None);
+        assert_eq!(coordinate("12.5 S", 180.0), None);
         let data = data();
         assert_eq!(data.samples[4].location, Some((13.4, 52.5)));
         assert_eq!(data.samples[5].location, None);
@@ -1917,6 +1943,33 @@ mod tests {
         assert!(below.unwrap().1 > lowest);
         assert!(taller.height > figure.height * 0.9);
         assert!(at(Legend::None).0.is_none());
+
+        // Above or beneath a map shorter than the legend, the figure grows
+        // by the legend's height once.
+        let height = |legend_position| {
+            plot(
+                &data,
+                &Options {
+                    legend_position,
+                    // A strip of the world, much wider than high.
+                    extent: Extent::Custom {
+                        west: -180.0,
+                        east: 180.0,
+                        south: -5.0,
+                        north: 5.0,
+                    },
+                    ..Options::default()
+                },
+            )
+            .height
+        };
+        let (above, below, none) = (
+            height(Legend::Above),
+            height(Legend::Below),
+            height(Legend::None),
+        );
+        assert!(above > none);
+        assert!((above - below).abs() < 1e-9, "{above} {below} {none}");
     }
 
     #[test]

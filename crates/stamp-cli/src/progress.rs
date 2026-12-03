@@ -15,6 +15,12 @@ use std::time::{Duration, Instant};
 /// Whether progress is shown at all.
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
+/// Whether a task is showing its progress. One is shown at a time: a step
+/// started within another (reading the files of a conversion) leaves the
+/// line to the one already shown, rather than two drawers taking turns on
+/// it.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+
 /// Setting this variable shows progress even when standard error is not a
 /// terminal, at once: for testing.
 const FORCE_VARIABLE: &str = "STAMP_FORCE_PROGRESS";
@@ -54,9 +60,10 @@ struct Shared {
 }
 
 impl Task {
-    /// Start showing `stage` (after a moment), with no count.
+    /// Start showing `stage` (after a moment), with no count; nothing if
+    /// another task is shown.
     pub fn start(stage: &str) -> Task {
-        if !ENABLED.load(Ordering::Relaxed) {
+        if !ENABLED.load(Ordering::Relaxed) || ACTIVE.swap(true, Ordering::SeqCst) {
             return Task { shared: None };
         }
         let state = Arc::new(Mutex::new(State {
@@ -109,8 +116,21 @@ impl Drop for Task {
             if let Some(drawer) = shared.drawer.take() {
                 let _ = drawer.join();
             }
+            ACTIVE.store(false, Ordering::SeqCst);
         }
     }
+}
+
+/// Write a line of text (a note or a warning) to standard error, on a line
+/// of its own: the progress being drawn, if any, is cleared first and drawn
+/// again beneath it.
+pub fn note(text: &str) {
+    let mut stderr = std::io::stderr().lock();
+    if ACTIVE.load(Ordering::SeqCst) {
+        let _ = write!(stderr, "\r\x1b[2K");
+    }
+    let _ = writeln!(stderr, "{text}");
+    let _ = stderr.flush();
 }
 
 /// Draw the progress every so often from `delay` on, until told to stop;
@@ -198,6 +218,25 @@ mod tests {
             line(&state, 1, Duration::from_secs(2)),
             "/ Reading profile.spf... 0:02"
         );
+    }
+
+    #[test]
+    fn one_task_is_shown_at_a_time() {
+        ENABLED.store(true, Ordering::Relaxed);
+        let outer = Task::start("Converting");
+        assert!(outer.shared.is_some());
+        // A step within it leaves the line to it.
+        let inner = Task::start("Reading");
+        assert!(inner.shared.is_none());
+        drop(inner);
+        assert!(ACTIVE.load(Ordering::SeqCst));
+        drop(outer);
+        assert!(!ACTIVE.load(Ordering::SeqCst));
+        // Once it has finished, the next is shown.
+        let next = Task::start("Writing");
+        assert!(next.shared.is_some());
+        drop(next);
+        ENABLED.store(false, Ordering::Relaxed);
     }
 
     #[test]

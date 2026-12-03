@@ -536,8 +536,8 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     stripes(&mut figure, left, right);
     let under = figure.shapes.len();
     let no_effect = if data.is_ratio { 1.0 } else { 0.0 };
-    let ticks = match options.effect_limits {
-        Some((min, max)) if max > min => Ticks::inside(min, max),
+    let ticks = match crate::axis::usable_limits(options.effect_limits) {
+        Some((min, max)) => Ticks::inside(min, max),
         _ => {
             let finite = |v: f64| v.is_finite();
             let low = drawn

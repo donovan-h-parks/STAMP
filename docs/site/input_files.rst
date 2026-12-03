@@ -40,6 +40,8 @@ level to the most specific; the remaining columns hold one sample each.
   its line.
 * The hierarchy must be strict: each name must have one parent. A genus
   listed under two different families is reported as an error.
+* Each level is chosen by its heading, so two levels cannot share one, and
+  none can be called *Entire sample*, STAMP's name for the whole sample.
 * Names containing **unclassified** stand for sequences that could not be
   assigned at that level. How they are treated is a choice (below).
 
@@ -121,7 +123,8 @@ names, exactly as in the profile; each further column is a **field**.
   pairs samples for the :ref:`paired tests <paired-tests>`.
 
 Samples in the profile that are missing from the metadata, or the other
-way round, are reported when the file is loaded.
+way round, are reported when the file is loaded, as is a field name used
+for more than one column (the first of them is used).
 
 Other formats
 -------------

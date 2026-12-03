@@ -278,11 +278,13 @@ fn fisher(seq1: f64, seq2: f64, total1: f64, total2: f64) -> TestOutcome {
     // `hi`.
     let (lo, hi) = ((r1 - c2).max(0.0), r1.min(c1));
     if lo.is_nan() || hi.is_nan() || lo > hi || a < lo || a > hi {
-        // Not a table of counts (more sequences than the sample holds).
+        // Not a table of counts (more sequences than the sample holds):
+        // nothing can be concluded. It was given p = 0, the most
+        // significant result there is.
         return TestOutcome {
-            one_sided: 0.0,
-            two_sided: 0.0,
-            note: "",
+            one_sided: 1.0,
+            two_sided: 1.0,
+            note: SUSPECT,
         };
     }
     let p_at = |i: f64| table_probability(i, r1 - i, c1 - i, c2 - r1 + i);
@@ -434,11 +436,27 @@ fn g_test_yates(seq1: f64, seq2: f64, total1: f64, total2: f64) -> TestOutcome {
 /// test: with a fractional count the observed table lay in neither tail,
 /// so p came out as 0.
 fn hypergeometric(seq1: f64, seq2: f64, total1: f64, total2: f64) -> TestOutcome {
-    let one_sided = fisher(seq1, seq2, total1, total2).one_sided;
+    let fisher = fisher(seq1, seq2, total1, total2);
     TestOutcome {
-        one_sided,
-        two_sided: (2.0 * one_sided).min(1.0),
-        note: "",
+        one_sided: fisher.one_sided,
+        two_sided: (2.0 * fisher.one_sided).min(1.0),
+        note: fisher.note,
+    }
+}
+
+/// The counts of a table rounded to whole numbers as for Fisher's test:
+/// the feature in each sample and the totals they make with the rest of the
+/// sample. `None` if they are not a table of counts.
+fn rounded_table(seq1: f64, seq2: f64, total1: f64, total2: f64) -> Option<(u64, u64, u64, u64)> {
+    let a = (seq1 + 0.5).floor();
+    let b = (seq2 + 0.5).floor();
+    let n1 = a + (total1 - seq1 + 0.5).floor();
+    let n2 = b + (total2 - seq2 + 0.5).floor();
+    let valid = |x: f64| x.is_finite() && x >= 0.0 && x < 2f64.powi(63);
+    if [a, b, n1, n2].into_iter().all(valid) && a <= n1 && b <= n2 {
+        Some((a as u64, b as u64, n1 as u64, n2 as u64))
+    } else {
+        None
     }
 }
 
@@ -469,21 +487,41 @@ fn bootstrap(
     replicates: usize,
     rng: &mut StampRng,
 ) -> TestOutcome {
-    if total1 == 0.0 || total2 == 0.0 || replicates == 0 {
+    // Sequences are drawn whole, so the counts are rounded as for Fisher's
+    // test, and the proportions are of the rounded totals. STAMP v2
+    // truncated the counts drawn from but divided by the unrounded totals,
+    // so with fractional counts the simulated differences could never
+    // reach the observed one. Whole counts are unchanged, and so are the
+    // random numbers drawn for them.
+    let Some((a, b, n1, n2)) = rounded_table(seq1, seq2, total1, total2) else {
+        return TestOutcome {
+            one_sided: 1.0,
+            two_sided: 1.0,
+            note: SUSPECT,
+        };
+    };
+    if n1 == 0 || n2 == 0 || replicates == 0 {
         return TestOutcome {
             one_sided: 1.0,
             two_sided: 1.0,
             note: ZERO_PARENT,
         };
     }
-    let pooled = ((seq1 + seq2) / (total1 + total2)).clamp(0.0, 1.0);
-    let draw1 = Binomial::new(total1 as u64, pooled).expect("valid binomial parameters");
-    let draw2 = Binomial::new(total2 as u64, pooled).expect("valid binomial parameters");
+    let (total1, total2) = (n1 as f64, n2 as f64);
+    let pooled = ((a + b) as f64 / (total1 + total2)).clamp(0.0, 1.0);
+    let (Ok(draw1), Ok(draw2)) = (Binomial::new(n1, pooled), Binomial::new(n2, pooled)) else {
+        return TestOutcome {
+            one_sided: 1.0,
+            two_sided: 1.0,
+            note: SUSPECT,
+        };
+    };
     let differences: Vec<f64> = (0..replicates)
         .map(|_| draw1.sample(rng) as f64 / total1 - draw2.sample(rng) as f64 / total2)
         .collect();
 
-    let (one_sided, two_sided) = resampled_p_values(&differences, seq1 / total1 - seq2 / total2);
+    let observed = a as f64 / total1 - b as f64 / total2;
+    let (one_sided, two_sided) = resampled_p_values(&differences, observed);
     TestOutcome {
         one_sided,
         two_sided,
@@ -499,18 +537,31 @@ fn permutation(
     replicates: usize,
     rng: &mut StampRng,
 ) -> TestOutcome {
-    if total1 == 0.0 || total2 == 0.0 || replicates == 0 {
+    // Counts rounded as for the bootstrap test (above).
+    let Some((a, b, n1, n2)) = rounded_table(seq1, seq2, total1, total2) else {
+        return TestOutcome {
+            one_sided: 1.0,
+            two_sided: 1.0,
+            note: SUSPECT,
+        };
+    };
+    if n1 == 0 || n2 == 0 || replicates == 0 {
         return TestOutcome {
             one_sided: 1.0,
             two_sided: 1.0,
             note: ZERO_PARENT,
         };
     }
+    let (total1, total2) = (n1 as f64, n2 as f64);
     // Randomly reassign the pooled sequences to the two samples.
-    let positive = (seq1 + seq2) as u64;
-    let everything = (total1 + total2) as u64;
-    let draw = Hypergeometric::new(everything, positive, total1 as u64)
-        .expect("valid hypergeometric parameters");
+    let positive = a + b;
+    let Ok(draw) = Hypergeometric::new(n1 + n2, positive, n1) else {
+        return TestOutcome {
+            one_sided: 1.0,
+            two_sided: 1.0,
+            note: SUSPECT,
+        };
+    };
     let differences: Vec<f64> = (0..replicates)
         .map(|_| {
             let c1 = draw.sample(rng) as f64;
@@ -518,7 +569,8 @@ fn permutation(
         })
         .collect();
 
-    let (one_sided, two_sided) = resampled_p_values(&differences, seq1 / total1 - seq2 / total2);
+    let observed = a as f64 / total1 - b as f64 / total2;
+    let (one_sided, two_sided) = resampled_p_values(&differences, observed);
     TestOutcome {
         one_sided,
         two_sided,
@@ -837,6 +889,48 @@ mod tests {
         assert_eq!((r.two_sided, r.note), (1.0, ZERO_PARENT));
         let r = run(SampleTest::Bootstrap, [0.0, 5.0, 0.0, 10.0]);
         assert_eq!((r.two_sided, r.note), (1.0, ZERO_PARENT));
+    }
+
+    /// A table that is not one of counts (more sequences in the feature
+    /// than in its parent) gives no result: p = 1 and a note, where Fisher's
+    /// and the hypergeometric test gave p = 0 and the resampling tests
+    /// panicked or gave p = 0.
+    #[test]
+    fn impossible_tables_are_not_significant() {
+        for test in [
+            SampleTest::Fisher,
+            SampleTest::Hypergeometric,
+            SampleTest::Bootstrap,
+            SampleTest::Permutation,
+        ] {
+            let r = run(test, [12.0, 3.0, 10.0, 10.0]);
+            assert_eq!(
+                (r.one_sided, r.two_sided, r.note),
+                (1.0, 1.0, SUSPECT),
+                "{test:?}"
+            );
+        }
+    }
+
+    /// The resampling tests round fractional counts as Fisher's test does
+    /// and take proportions of the rounded totals: a table that rounds to
+    /// TABLE1 gives exactly TABLE1's result from the same seed (the random
+    /// numbers drawn are those of the whole counts). STAMP v2 truncated the
+    /// counts drawn from but divided by the unrounded totals.
+    #[test]
+    fn resampling_tests_round_fractional_counts() {
+        for test in [SampleTest::Bootstrap, SampleTest::Permutation] {
+            assert_eq!(
+                run(test, [10.4, 7.6, 30.2, 39.9]),
+                run(test, TABLE1),
+                "{test:?}"
+            );
+            // 0.25 of 0.5 against 50 of 100: truncated, the first sample was
+            // simulated as 0 of 0 sequences but compared as 50%, and the
+            // one-sided p-value was 0. Rounded, it holds no whole sequence.
+            let r = run(test, [0.25, 50.0, 0.5, 100.0]);
+            assert_eq!((r.one_sided, r.note), (1.0, ZERO_PARENT), "{test:?}");
+        }
     }
 
     /// The exact p-values the resampling tests estimate, computed in R 4.5.3

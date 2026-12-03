@@ -601,9 +601,24 @@ pub const UNCLASSIFIED: &str = "Unclassified";
 /// The bars of each sample, group by group (in the order of the groups)
 /// and within a group in `order`.
 fn sample_order(data: &Data, order: SampleOrder) -> Vec<usize> {
-    // The feature most abundant on average, which lies lowest in the stacks.
+    // The feature most abundant on average, which lies lowest in the stacks:
+    // one of the classified features (those named unclassified are drawn
+    // at the top of the bars), unless there are none.
     let bars = data.samples.len().max(1) as f64;
-    let dominant = (0..data.values.len()).max_by(|&a, &b| {
+    let classified: Vec<usize> = (0..data.values.len())
+        .filter(|&f| {
+            !data
+                .features
+                .get(f)
+                .is_some_and(|name| stamp_core::profile::is_unclassified_feature(name))
+        })
+        .collect();
+    let candidates = if classified.is_empty() {
+        (0..data.values.len()).collect()
+    } else {
+        classified
+    };
+    let dominant = candidates.into_iter().max_by(|&a, &b| {
         let mean = |f: usize| data.values[f].iter().sum::<f64>() / bars;
         mean(a)
             .total_cmp(&mean(b))
@@ -749,6 +764,9 @@ fn draw_legend(
         );
     }
 }
+
+/// The thinnest a bar may be drawn, in points.
+const MIN_BAR: f64 = 0.5;
 
 /// The angle of the group names beneath bars of each sample, in degrees,
 /// unless another is chosen.
@@ -1047,13 +1065,26 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
                 + 3.0,
             top: padding + legend_above,
             right: figure.width - padding - legend_right,
-            bottom: figure.height - legend_below - crate::axes::x_axis_room(),
+            // The list of features beneath starts a padding above the
+            // bottom; keep the axis title clear of it.
+            bottom: figure.height
+                - legend_below
+                - crate::axes::x_axis_room()
+                - if options.legend == Legend::Below {
+                    padding
+                } else {
+                    0.0
+                },
         };
         if frame.width() < INCH || frame.height() < INCH {
             return too_small();
         }
         let x = frame.x_scale(y_ticks.min, y_ticks.max);
         let cell = (frame.height() - spaces) / bars as f64;
+        // The spaces between groups can leave no room for the bars.
+        if cell < MIN_BAR {
+            return too_small();
+        }
         let gap = (cell * 0.1).min(3.0);
         // Each bar is named where the bars are deep enough to tell the
         // names apart.
@@ -1139,10 +1170,21 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
     if let Some((name, angle, position)) = first {
         let cell = (right - left - spaces) / bars as f64;
         let centre = left + at(cell, position, 0);
-        let reach = text::width(&name, sizes.tick) * angle.to_radians().cos();
+        // A name written across is centred beneath its bar; one at an angle
+        // ends there.
+        let width = text::width(&name, sizes.tick);
+        let reach = if angle <= 0.0 {
+            width / 2.0
+        } else {
+            width * angle.to_radians().cos()
+        };
         left += (padding + legend_left - (centre - reach)).max(0.0);
     }
     let cell = (right - left - spaces) / bars as f64;
+    // The spaces between groups can leave no room for the bars.
+    if cell < MIN_BAR {
+        return too_small();
+    }
     let slanted_height = |name: &str, angle: f64| name_height(name, angle, sizes.tick);
     // Names are written upright beneath the bars where the bars are wide
     // enough to tell them apart, and across when there is room for that.
@@ -2048,6 +2090,128 @@ mod tests {
             .iter()
             .all(|n| texts.contains(&n.to_string())));
         assert!(!texts.contains(&"A".to_string()));
+    }
+
+    #[test]
+    fn too_many_groups_for_their_spaces_is_too_small_a_figure() {
+        let n = 100;
+        let data = Data {
+            features: vec!["common".into()],
+            samples: (0..n).map(|i| format!("s{i}")).collect(),
+            values: vec![vec![50.0; n]],
+            sample_groups: (0..n).collect(),
+            groups: (0..n).map(|i| format!("g{i}")).collect(),
+            group_colors: Vec::new(),
+            sort_keys: Vec::new(),
+            unclassified: Vec::new(),
+            totals: Vec::new(),
+        };
+        for horizontal in [false, true] {
+            let figure = plot(
+                &data,
+                &Options {
+                    group_space: 72.0,
+                    horizontal,
+                    ..Options::default()
+                },
+            );
+            assert!(figure.regions.is_empty());
+            assert!(texts(&figure).iter().any(|t| t.contains("too small")));
+            // With no space between them, the bars fit.
+            let fitting = plot(
+                &data,
+                &Options {
+                    group_space: 0.0,
+                    horizontal,
+                    ..Options::default()
+                },
+            );
+            assert_eq!(fitting.regions.len(), n);
+            assert!(rects(&fitting).iter().all(|r| r.2 > 0.0 && r.3 > 0.0));
+        }
+    }
+
+    #[test]
+    fn the_dominant_feature_is_a_classified_one() {
+        // "unclassified" is the largest on average, but is drawn at the top
+        // of the bars; the samples are ordered by "common".
+        let mut data = unsorted();
+        data.features.push("unclassified".into());
+        data.values.push(vec![60.0, 70.0, 95.0, 70.0]);
+        let figure = plot(
+            &data,
+            &Options {
+                sample_order: SampleOrder::DominantFeature,
+                ..Options::default()
+            },
+        );
+        assert_eq!(bar_order(&figure), ["z", "a", "m", "b1"]);
+    }
+
+    #[test]
+    fn the_axis_title_is_clear_of_a_list_beneath() {
+        let large = crate::axes::Fonts {
+            tick: 14.0,
+            axis_label: 16.0,
+            legend: 14.0,
+            ..crate::axes::Fonts::default()
+        };
+        let figure = crate::axes::with_fonts(large, || {
+            plot(
+                &data(),
+                &Options {
+                    horizontal: true,
+                    legend: Legend::Below,
+                    ..Options::default()
+                },
+            )
+        });
+        let title_bottom = figure
+            .shapes
+            .iter()
+            .find_map(|s| match s {
+                Shape::Text { y, text, .. } if text == "Proportions (%)" => {
+                    Some(y + crate::axes::line_height(16.0))
+                }
+                _ => None,
+            })
+            .unwrap();
+        // The swatches of the list, 14 by 6 points.
+        let list_top = rects(&figure)
+            .iter()
+            .filter(|r| r.2 == 14.0 && r.3 == 6.0)
+            .map(|r| r.1)
+            .fold(f64::INFINITY, f64::min);
+        let line = 14.0 + 3.0;
+        assert!(
+            title_bottom <= list_top - (line / 2.0 - 3.0),
+            "{title_bottom} {list_top}"
+        );
+    }
+
+    #[test]
+    fn a_name_written_across_takes_half_its_width_left_of_its_bar() {
+        let mut data = unsorted();
+        data.groups[0] = "A group with a very long name indeed, ".repeat(3);
+        let left_of_first_bar = |angle: f64| {
+            let figure = plot(
+                &data,
+                &Options {
+                    label_angle: Some(angle),
+                    truncate_names: None,
+                    sample_order: SampleOrder::File,
+                    ..Options::default()
+                },
+            );
+            figure
+                .regions
+                .iter()
+                .map(|r| r.x)
+                .fold(f64::INFINITY, f64::min)
+        };
+        // Centred beneath its three bars, the name reaches less far left
+        // than at a slight angle, where it ends beneath their middle.
+        assert!(left_of_first_bar(0.0) < left_of_first_bar(1.0));
     }
 
     #[test]

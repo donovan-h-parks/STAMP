@@ -1007,7 +1007,8 @@ impl Session {
         };
         if !adjustable {
             return Some(format!(
-                "The {name} cannot be adjusted for other fields; choose another test or                  clear \"Adjust for\"."
+                "The {name} cannot be adjusted for other fields; choose another test or \
+                 clear \"Adjust for\"."
             ));
         }
         if let Some(own) = own_field.filter(|f| fields.contains(f)) {
@@ -2296,6 +2297,22 @@ mod tests {
         session.load_profile("test.spf", SPF).unwrap();
         session.load_metadata("test.tsv", META).unwrap();
         session
+    }
+
+    /// A test without an adjusted form, adjusted for a field, says so in
+    /// one sentence without a run of spaces in the middle.
+    #[test]
+    fn a_test_that_cannot_be_adjusted_says_so() {
+        let mut session = loaded();
+        session.groups.adjust_for = vec!["Site".to_string()];
+        session.groups.analysis.test = GroupTest::Welch;
+        let problem = session.adjustment_problem(Mode::TwoGroups).unwrap();
+        assert_eq!(
+            problem,
+            "The Welch's t-test cannot be adjusted for other fields; choose another test or \
+             clear \"Adjust for\"."
+        );
+        assert!(!problem.contains("  "), "{problem}");
     }
 
     /// New metadata clears the pair fields, and a paired test chosen for

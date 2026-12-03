@@ -95,6 +95,23 @@ impl Metadata {
         }
 
         let mut warnings = Vec::new();
+        // A field is looked up by its name, which finds the first column of
+        // that name; the others cannot be used.
+        let mut repeated: Vec<&str> = Vec::new();
+        for (i, field) in metadata.fields.iter().enumerate() {
+            if !field.is_empty()
+                && metadata.fields[..i].contains(field)
+                && !repeated.contains(&field.as_str())
+            {
+                repeated.push(field);
+            }
+        }
+        if !repeated.is_empty() {
+            warnings.push(format!(
+                "Field(s) named more than once in metadata file (first column used): {}",
+                repeated.join(", ")
+            ));
+        }
         if !unknown.is_empty() {
             warnings.push(format!(
                 "Unknown sample(s) specified in metadata file: {}",
@@ -644,6 +661,23 @@ mod tests {
                 "Sample(s) listed more than once in metadata file (first entry used): S1",
                 "Missing metadata for the following samples: S4",
             ]
+        );
+    }
+
+    /// A field named twice is read from its first column (STAMP v2 took the
+    /// last), with a warning that names it once.
+    #[test]
+    fn repeated_field_names_are_reported() {
+        let text = "Id\tGroup\tAge\tGroup\tGroup\n\
+            S1\tA\t10\tX\tY\n\
+            S2\tB\t20\tX\tY\n\
+            S3\tA\t30\tX\tY\n\
+            S4\tB\t40\tX\tY\n";
+        let (meta, warnings) = Metadata::read(text, &tree()).unwrap();
+        assert_eq!(meta.value("S2", "Group"), Some("B"));
+        assert_eq!(
+            warnings,
+            ["Field(s) named more than once in metadata file (first column used): Group"]
         );
     }
 

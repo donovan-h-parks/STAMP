@@ -32,6 +32,11 @@ const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-11-25", "2025-03-26"];
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const MAX_HEADER_BYTES: usize = 32 * 1024;
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+/// Most connections served at once: each waits for the window, so a client
+/// that opened many more would only tie up threads.
+const MAX_CONNECTIONS: usize = 32;
+/// Longest wait for a client to send its request or read the answer.
+const IO_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The running server. Stopped when dropped.
 pub struct Server {
@@ -61,6 +66,7 @@ impl Server {
             clients: clients.clone(),
         });
         let stopped = stop.clone();
+        let open = Arc::new(AtomicUsize::new(0));
         std::thread::Builder::new()
             .name("stamp-mcp".to_string())
             .spawn(move || {
@@ -69,10 +75,24 @@ impl Server {
                         break;
                     }
                     let Ok(stream) = stream else { continue };
+                    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+                    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+                    let Some(slot) = Slot::take(&open) else {
+                        respond(
+                            &stream,
+                            "503 Service Unavailable",
+                            Some("text/plain"),
+                            b"too many connections",
+                        );
+                        continue;
+                    };
                     let shared = shared.clone();
                     let _ = std::thread::Builder::new()
                         .name("stamp-mcp-connection".to_string())
-                        .spawn(move || serve_connection(stream, &shared));
+                        .spawn(move || {
+                            let _slot = slot;
+                            serve_connection(stream, &shared);
+                        });
                 }
             })?;
         Ok(Server {
@@ -120,6 +140,26 @@ impl Drop for Server {
     }
 }
 
+/// One of the [`MAX_CONNECTIONS`] connections served at once, given back
+/// when dropped.
+struct Slot(Arc<AtomicUsize>);
+
+impl Slot {
+    fn take(open: &Arc<AtomicUsize>) -> Option<Slot> {
+        open.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+            (n < MAX_CONNECTIONS).then_some(n + 1)
+        })
+        .ok()
+        .map(|_| Slot(open.clone()))
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 struct Shared {
     port: u16,
     token: String,
@@ -164,7 +204,11 @@ impl HttpRequest {
     }
 }
 
-fn read_request(stream: &TcpStream) -> Result<HttpRequest, &'static str> {
+/// Why a request was not read: the HTTP status and the reason.
+type Refusal = (&'static str, &'static str);
+
+fn read_request(stream: &TcpStream) -> Result<HttpRequest, Refusal> {
+    const BAD: &str = "400 Bad Request";
     let mut reader = BufReader::new(stream);
     let mut head = Vec::new();
     loop {
@@ -173,13 +217,13 @@ fn read_request(stream: &TcpStream) -> Result<HttpRequest, &'static str> {
             .by_ref()
             .take((MAX_HEADER_BYTES + 1 - head.len().min(MAX_HEADER_BYTES)) as u64)
             .read_until(b'\n', &mut line)
-            .map_err(|_| "could not read the request")?;
+            .map_err(|_| (BAD, "could not read the request"))?;
         if n == 0 {
-            return Err("the connection closed");
+            return Err((BAD, "the connection closed"));
         }
         head.extend_from_slice(&line);
         if head.len() > MAX_HEADER_BYTES {
-            return Err("the request headers are too long");
+            return Err((BAD, "the request headers are too long"));
         }
         if line == b"\r\n" || line == b"\n" {
             break;
@@ -194,18 +238,32 @@ fn read_request(stream: &TcpStream) -> Result<HttpRequest, &'static str> {
         .filter_map(|line| line.split_once(':'))
         .map(|(n, v)| (n.trim().to_ascii_lowercase(), v.trim().to_string()))
         .collect();
-    let length: usize = headers
-        .iter()
-        .find(|(n, _)| n == "content-length")
-        .and_then(|(_, v)| v.parse().ok())
-        .unwrap_or(0);
+    // A body is read by its length only. A chunked one is refused rather
+    // than read as empty (MCP clients send a Content-Length), and so is a
+    // length that is not a number or is given twice.
+    const TOO_LARGE: Refusal = ("413 Content Too Large", "the request is too large");
+    if headers.iter().any(|(n, _)| n == "transfer-encoding") {
+        return Err((
+            "411 Length Required",
+            "send the request body with a Content-Length, not a Transfer-Encoding",
+        ));
+    }
+    let mut lengths = headers.iter().filter(|(n, _)| n == "content-length");
+    let length: usize = match (lengths.next(), lengths.next()) {
+        (None, _) => 0,
+        (Some((_, v)), None) if !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) => {
+            v.parse().map_err(|_| TOO_LARGE)?
+        }
+        (Some(_), None) => return Err((BAD, "the Content-Length is not a number")),
+        (Some(_), Some(_)) => return Err((BAD, "the Content-Length is given more than once")),
+    };
     if length > MAX_BODY_BYTES {
-        return Err("the request is too large");
+        return Err(TOO_LARGE);
     }
     let mut body = vec![0; length];
     reader
         .read_exact(&mut body)
-        .map_err(|_| "could not read the request body")?;
+        .map_err(|_| (BAD, "could not read the request body"))?;
     Ok(HttpRequest {
         method,
         path,
@@ -232,16 +290,10 @@ fn respond(mut stream: &TcpStream, status: &str, content_type: Option<&str>, bod
 }
 
 fn serve_connection(stream: TcpStream, shared: &Shared) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     let request = match read_request(&stream) {
         Ok(request) => request,
-        Err(reason) => {
-            respond(
-                &stream,
-                "400 Bad Request",
-                Some("text/plain"),
-                reason.as_bytes(),
-            );
+        Err((status, reason)) => {
+            respond(&stream, status, Some("text/plain"), reason.as_bytes());
             return;
         }
     };
@@ -518,6 +570,58 @@ mod tests {
             ping,
         );
         assert_eq!(status, "HTTP/1.1 200 OK", "{body}");
+    }
+
+    /// The status line of the answer to `head`, sent as it is.
+    fn send_head(port: u16, head: &str) -> String {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.write_all(head.as_bytes()).unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        response.lines().next().unwrap_or("").to_string()
+    }
+
+    #[test]
+    fn refuses_bodies_without_one_valid_length() {
+        let server = Server::start(|| {}).unwrap();
+        let port = server.port();
+        let start = format!(
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {}\r\n",
+            server.token()
+        );
+        // A chunked body used to be read as empty, and answered as bad JSON.
+        let status = send_head(port, &format!("{start}Transfer-Encoding: chunked\r\n\r\n"));
+        assert_eq!(status, "HTTP/1.1 411 Length Required");
+        for length in [
+            "Content-Length: abc",
+            "Content-Length: -1",
+            "Content-Length:",
+        ] {
+            let status = send_head(port, &format!("{start}{length}\r\n\r\n"));
+            assert_eq!(status, "HTTP/1.1 400 Bad Request", "{length}");
+        }
+        let status = send_head(
+            port,
+            &format!("{start}Content-Length: 0\r\nContent-Length: 0\r\n\r\n"),
+        );
+        assert_eq!(status, "HTTP/1.1 400 Bad Request");
+        let status = send_head(
+            port,
+            &format!("{start}Content-Length: 99999999999999999999999\r\n\r\n"),
+        );
+        assert_eq!(status, "HTTP/1.1 413 Content Too Large");
+    }
+
+    #[test]
+    fn connections_served_at_once_are_limited() {
+        let open = Arc::new(AtomicUsize::new(0));
+        let slots: Vec<Slot> = (0..MAX_CONNECTIONS)
+            .map(|_| Slot::take(&open).unwrap())
+            .collect();
+        assert!(Slot::take(&open).is_none());
+        drop(slots);
+        assert_eq!(open.load(Ordering::SeqCst), 0);
+        assert!(Slot::take(&open).is_some());
     }
 
     #[test]

@@ -326,7 +326,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
             (lo.min(v), hi.max(v))
         });
-    let chosen = |limits: Option<(f64, f64)>| limits.filter(|(low, high)| high > low);
+    let chosen = crate::axis::usable_limits;
     let x_ticks = if let Some((low, high)) = chosen(options.x_limits) {
         Ticks::inside(low, high)
     } else if data.sides.is_some() {
@@ -350,7 +350,9 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         .map(|p| height_of(p_of(p)))
         .fold(0.0, f64::max);
     let reach = if tallest > 0.0 { tallest * 1.05 } else { 0.1 };
-    let y_ticks = match chosen(options.y_limits) {
+    // Heights are never below zero: limits wholly below it are ignored.
+    let y_limits = chosen(options.y_limits).filter(|&(_, high)| high > 0.0);
+    let y_ticks = match y_limits {
         Some((low, high)) => Ticks::inside(low.max(0.0), high),
         None => Ticks::covering(0.0, if linear { reach.min(1.0) } else { reach }),
     };
@@ -905,6 +907,19 @@ mod tests {
             ..Options::default()
         };
         assert_eq!(plot(&data(), &wrong), plot(&data(), &Options::default()));
+        // So are limits that are not finite, and heights wholly below zero.
+        for (x_limits, y_limits) in [
+            (Some((0.0, f64::INFINITY)), None),
+            (Some((f64::NAN, 5.0)), Some((f64::NEG_INFINITY, 2.0))),
+            (None, Some((-2.0, -0.5))),
+        ] {
+            let odd = Options {
+                x_limits,
+                y_limits,
+                ..Options::default()
+            };
+            assert_eq!(plot(&data(), &odd), plot(&data(), &Options::default()));
+        }
 
         let faint = Options {
             opacity: 0.5,

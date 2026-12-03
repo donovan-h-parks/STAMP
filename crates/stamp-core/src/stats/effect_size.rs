@@ -172,31 +172,33 @@ impl GroupEffectSize {
 
 /// Eta-squared: the proportion of variance explained by group membership.
 /// Returns -1 when it is undefined (an empty group, or no variation at all).
+///
+/// Both sums of squares are taken about the means, so that values that are
+/// all the same give no variation at all. The between-groups sum written as
+/// the groups' `sum^2 / n` less the grand total's was rounding error of
+/// either sign for identical values such as 0.1, and divided by a total of
+/// the same size it gave 2.4e16.
 pub fn eta_squared(groups: &[&[f64]]) -> f64 {
     if groups.iter().any(|g| g.is_empty()) {
         return -1.0;
     }
-    let n: f64 = groups.iter().map(|g| g.len() as f64).sum();
-    let total_sum: f64 = groups.iter().flat_map(|g| g.iter()).sum();
-    let grand_mean = total_sum / n;
-
-    let mut total_ss = 0.0;
-    let mut between_ss = 0.0;
-    for group in groups {
-        let mut group_sum = 0.0;
-        for &x in group.iter() {
-            total_ss += (x - grand_mean) * (x - grand_mean);
-            group_sum += x;
-        }
-        between_ss += group_sum * group_sum / group.len() as f64;
+    let all: Vec<f64> = groups.iter().flat_map(|g| g.iter().copied()).collect();
+    let grand_mean = super::mean(&all);
+    let total_ss: f64 = all
+        .iter()
+        .map(|x| (x - grand_mean) * (x - grand_mean))
+        .sum();
+    if total_ss == 0.0 {
+        return -1.0;
     }
-    between_ss -= total_sum * total_sum / n;
-
-    if total_ss != 0.0 {
-        between_ss / total_ss
-    } else {
-        -1.0
-    }
+    let between_ss: f64 = groups
+        .iter()
+        .map(|g| {
+            let d = super::mean(g) - grand_mean;
+            g.len() as f64 * d * d
+        })
+        .sum();
+    (between_ss / total_ss).clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
@@ -317,5 +319,18 @@ mod tests {
         );
         assert_eq!(eta_squared(&[g(&[1.0, 1.0]), g(&[1.0])]), -1.0);
         assert_eq!(eta_squared(&[g(&[1.0, 2.0]), g(&[])]), -1.0);
+    }
+
+    /// Identical values that are not exact in binary give no variation, not
+    /// a ratio of two rounding errors (2.4e16 before); a ratio is never
+    /// outside [0, 1].
+    #[test]
+    fn eta_squared_of_identical_values_is_undefined() {
+        let same: &[f64] = &[0.1, 0.1, 0.1];
+        assert_eq!(eta_squared(&[same, same, same]), -1.0);
+        let all = [0.7; 5];
+        assert_eq!(eta_squared(&[&all[..2], &all[2..]]), -1.0);
+        let eta = eta_squared(&[&[0.1, 0.1, 0.1], &[0.1, 0.1, 0.2]]);
+        assert!((0.0..=1.0).contains(&eta), "{eta}");
     }
 }

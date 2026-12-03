@@ -9,7 +9,7 @@
 use serde_json::Value;
 
 use super::lineage::{strip_rank_prefix, Lineages};
-use super::NamedText;
+use super::{sample_name_of, NamedText};
 use crate::error::{Result, StampError};
 
 /// True if a file looks like a Sandpiper condensed profile: a JSON object
@@ -23,13 +23,6 @@ pub fn looks_like_sandpiper(bytes: &[u8]) -> bool {
         return false;
     };
     rest.trim_start().starts_with("\"condensed\"") || text.contains("\"condensed_depth\"")
-}
-
-/// Sample name of a file without one: the file name without its directory
-/// and extension.
-fn file_stem(name: &str) -> &str {
-    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
-    base.strip_suffix(".json").unwrap_or(base)
 }
 
 /// Combine Sandpiper condensed profiles, one sample per file, into a STAMP
@@ -50,12 +43,15 @@ pub fn to_spf(files: &[NamedText<'_>]) -> Result<String> {
             .get("condensed")
             .filter(|t| t.is_object())
             .ok_or_else(|| invalid("it has no \"condensed\" tree"))?;
+        // A file without a sample name is named as other one-sample files
+        // are (`SRR2.json.gz` and `SRR2.JSON` are both `SRR2`).
         let sample = json
             .get("sample_name")
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| file_stem(file.name));
+            .map_or_else(|| sample_name_of(file.name), str::to_string);
+        let sample = sample.as_str();
         if lineages.has_sample(sample) {
             return Err(StampError::new(format!(
                 "Sample '{sample}' is in more than one file."
@@ -175,6 +171,29 @@ mod tests {
             )
         );
         assert_eq!(lines.len(), 6);
+    }
+
+    /// A file without `sample_name` is named after the file, without a
+    /// compressed or upper-case extension.
+    #[test]
+    fn sample_names_from_file_names() {
+        let other = RUN.replace("\"sample_name\": \"SRR1\"", "\"other\": 1");
+        for (file, expected) in [
+            ("/data/SRR2.json.gz", "SRR2"),
+            ("SRR2.JSON", "SRR2"),
+            (".json", ".json"),
+        ] {
+            let files = [NamedText {
+                name: file,
+                text: &other,
+            }];
+            let spf = to_spf(&files).unwrap();
+            let header = spf.lines().next().unwrap();
+            assert!(
+                header.ends_with(&format!("Species\t{expected}")),
+                "{file}: {header}"
+            );
+        }
     }
 
     #[test]

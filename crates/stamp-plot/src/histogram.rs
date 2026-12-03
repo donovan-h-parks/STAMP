@@ -47,6 +47,36 @@ fn count(values: &[f64], edges: &[f64]) -> Vec<usize> {
     counts
 }
 
+/// The highest bar of a histogram, or line of the expected count.
+fn most_in_a_bin(counts: &[usize], expected: Option<f64>) -> usize {
+    counts
+        .iter()
+        .copied()
+        .max()
+        .unwrap_or(0)
+        .max(expected.map_or(0, |count| count.ceil() as usize))
+}
+
+/// Room left of a frame for the count axis of a histogram whose highest
+/// bar is `most`: its tick labels and title, and at least half an inch.
+fn count_axis_room(most: usize, log: bool) -> f64 {
+    let unit = Frame {
+        left: 0.0,
+        top: 0.0,
+        right: 1.0,
+        bottom: 1.0,
+    };
+    let sizes = crate::axes::fonts();
+    let widest = count_axis(&unit, most, log)
+        .1
+        .iter()
+        .map(|(_, label)| crate::text::width(label, sizes.tick))
+        .fold(0.0, f64::max);
+    let needed =
+        crate::axes::TICK_PAD + widest + 4.0 + crate::axes::line_height(sizes.axis_label) + 2.0;
+    needed.max(0.5 * INCH)
+}
+
 /// The vertical scale of a histogram and its ticks.
 #[allow(clippy::type_complexity)]
 pub(crate) fn count_axis(
@@ -93,17 +123,21 @@ fn bars(
             if n == 0 {
                 continue;
             }
+            // This series' share of the bin, cut off at the frame (each
+            // bar on its own, so that a bin cut by a limit keeps its bars'
+            // widths).
             let (left, right) = (x.map(edges[i]), x.map(edges[i + 1]));
-            if right < frame.left - 1e-9 || left > frame.right + 1e-9 {
+            let slot = (right - left) / series.len() as f64;
+            let (left, right) = (left + slot * s as f64, left + slot * (s + 1) as f64);
+            let (left, right) = (left.max(frame.left), right.min(frame.right));
+            if right <= left {
                 continue;
             }
-            let (left, right) = (left.max(frame.left), right.min(frame.right));
-            let slot = (right - left) / series.len() as f64;
             let top = y(n as f64);
             figure.rect(
-                left + slot * s as f64,
+                left,
                 top,
-                slot,
+                right - left,
                 frame.bottom - top,
                 Some(one.color),
                 Some(outline),
@@ -185,12 +219,7 @@ fn one_histogram(
 ) {
     let edges = bin_edges(limit, bin_width);
     let counts = count(values, &edges);
-    let most = counts
-        .iter()
-        .copied()
-        .max()
-        .unwrap_or(0)
-        .max(expected.map_or(0, |(count, _)| count.ceil() as usize));
+    let most = most_in_a_bin(&counts, expected.map(|(count, _)| count));
     let x_ticks = Ticks::inside(0.0, limit);
     let x = frame.x_scale(0.0, limit);
     let (y, y_ticks) = count_axis(frame, most, log);
@@ -241,8 +270,13 @@ pub fn p_value_histogram(p_values: &[f64], options: &PValueOptions) -> Figure {
         return Figure::message(NOTHING);
     }
     let mut figure = Figure::with_size_inches(options.width, options.height);
+    let expected = values.len() as f64 * options.bin_width;
+    let most = most_in_a_bin(
+        &count(&values, &bin_edges(1.0, options.bin_width)),
+        options.show_uniform.then_some(expected),
+    );
     let frame = Frame {
-        left: 0.5 * INCH,
+        left: count_axis_room(most, options.log_scale),
         top: 0.2 * INCH,
         right: figure.width - 0.2 * INCH,
         bottom: figure.height - crate::axes::x_axis_room(),
@@ -259,9 +293,7 @@ pub fn p_value_histogram(p_values: &[f64], options: &PValueOptions) -> Figure {
         options.log_scale,
         Some(&options.label),
         Some("Number of features"),
-        options
-            .show_uniform
-            .then_some((values.len() as f64 * options.bin_width, true)),
+        options.show_uniform.then_some((expected, true)),
     );
 
     if let Some(inset) = &options.inset {
@@ -296,8 +328,11 @@ pub fn p_value_histogram(p_values: &[f64], options: &PValueOptions) -> Figure {
                     Some(Color::WHITE),
                     None,
                 );
+                // Drawn apart and then added, so that its grid lines go
+                // beneath its bars but above its white background.
+                let mut drawn = Figure::new(figure.width, figure.height);
                 one_histogram(
-                    &mut figure,
+                    &mut drawn,
                     &inner,
                     &small,
                     inset.x_limit,
@@ -309,6 +344,8 @@ pub fn p_value_histogram(p_values: &[f64], options: &PValueOptions) -> Figure {
                         .show_uniform
                         .then_some((values.len() as f64 * inset.bin_width, false)),
                 );
+                figure.shapes.extend(drawn.shapes);
+                figure.regions.extend(drawn.regions);
                 if small.is_empty() {
                     figure.text(
                         (inner.left + inner.right) / 2.0,
@@ -389,7 +426,7 @@ pub fn sequence_histogram(profile: &SampleProfile, options: &SequenceOptions) ->
 
     let mut figure = Figure::with_size_inches(options.width, options.height);
     let frame = Frame {
-        left: 0.5 * INCH,
+        left: count_axis_room(most, options.log_scale),
         top: 0.2 * INCH,
         right: figure.width - 0.2 * INCH,
         bottom: figure.height - crate::axes::x_axis_room(),
@@ -399,7 +436,7 @@ pub fn sequence_histogram(profile: &SampleProfile, options: &SequenceOptions) ->
     }
     let (x_min, x_max) = options
         .x_limits
-        .filter(|(a, b)| b > a)
+        .and_then(|limits| crate::axis::usable_limits(Some(limits)))
         .unwrap_or((0.0, edges[edges.len() - 1]));
     let x_ticks = Ticks::inside(x_min, x_max);
     let x = frame.x_scale(x_min, x_max);
@@ -614,6 +651,91 @@ mod tests {
             },
         );
         assert!(rects(&zoomed, group_color(0)) < rects(&figure, group_color(0)));
+    }
+
+    #[test]
+    fn room_for_large_counts_and_grid_lines_in_the_inset() {
+        // 3000 p-values in one bin: a count axis labelled to 3000.
+        let p = vec![0.001; 3000];
+        let figure =
+            crate::axes::with_grid(true, || p_value_histogram(&p, &PValueOptions::default()));
+        // The title of the count axis, upright, lies within the figure.
+        let title_left = figure
+            .shapes
+            .iter()
+            .find_map(|s| match s {
+                Shape::Text { x, text, .. } if text == "Number of features" => Some(*x),
+                _ => None,
+            })
+            .unwrap()
+            - crate::axes::line_height(crate::axes::fonts().axis_label);
+        assert!(title_left >= 0.0, "{title_left}");
+        // The inset's grid lines are drawn over its white background.
+        let background = figure
+            .shapes
+            .iter()
+            .position(|s| matches!(s, Shape::Rect { fill: Some(c), .. } if *c == Color::WHITE))
+            .unwrap();
+        let grid_after = figure.shapes[background..]
+            .iter()
+            .filter(|s| {
+                matches!(s, Shape::Line { stroke, .. } if stroke.color == crate::axes::GRID_COLOR)
+            })
+            .count();
+        assert!(grid_after > 0);
+        // At the usual counts the margin is half an inch, as before.
+        let usual = p_value_histogram(&[0.2, 0.5], &PValueOptions::default());
+        let axis_x = usual
+            .shapes
+            .iter()
+            .find_map(|s| match s {
+                Shape::Line { points, .. } if points[0].0 == points[1].0 => Some(points[0].0),
+                _ => None,
+            })
+            .unwrap();
+        assert!((axis_x - 0.5 * INCH).abs() < 1e-9, "{axis_x}");
+    }
+
+    #[test]
+    fn bars_cut_off_by_a_limit_keep_their_width() {
+        let edges = [0.0, 10.0, 20.0];
+        let frame = Frame {
+            left: 100.0,
+            top: 0.0,
+            right: 300.0,
+            bottom: 100.0,
+        };
+        // The axis starts half-way through the first bin.
+        let x = LinearScale::new(5.0, 20.0, frame.left, frame.right);
+        let series = [
+            Series {
+                counts: vec![1, 1],
+                color: group_color(0),
+            },
+            Series {
+                counts: vec![1, 1],
+                color: group_color(1),
+            },
+        ];
+        let mut figure = Figure::new(400.0, 100.0);
+        bars(&mut figure, &frame, &x, &|_| 50.0, &edges, &series);
+        let widths: Vec<(f64, f64)> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Rect { x, width, .. } => Some((*x, *width)),
+                _ => None,
+            })
+            .collect();
+        // The first bin's first bar lies wholly before the axis; its second
+        // is drawn whole. Every bar of the second bin is whole.
+        let whole = 5.0 / 15.0 * 200.0;
+        assert_eq!(widths.len(), 3, "{widths:?}");
+        assert!(
+            widths.iter().all(|w| (w.1 - whole).abs() < 1e-9),
+            "{widths:?}"
+        );
+        assert!(widths.iter().any(|w| (w.0 - frame.left).abs() < 1e-9));
     }
 
     /// The inset is drawn when asked for even if no p-value is as small as

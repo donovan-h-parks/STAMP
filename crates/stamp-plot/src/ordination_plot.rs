@@ -760,8 +760,10 @@ pub fn plot_ordination(
             crate::axes::point_labels(figure, &frame, &names, options.label_font_size);
         }
         draw_biplot(figure, biplot, &frame, (&x, &y), (cx, cy), options);
-        // Tooltips in the order of the samples.
-        for (index, sample) in data.samples.iter().enumerate() {
+        // Tooltips in the order the markers are drawn, so that where they
+        // overlap the one on top answers.
+        for &index in &order {
+            let sample = &data.samples[index];
             let (px, py) = (x.map(coordinate(index, cx)), y.map(coordinate(index, cy)));
             let r = options.marker_size.max(0.0).sqrt() / 2.0 + 1.0;
             figure.region(
@@ -1422,6 +1424,16 @@ mod tests {
             .collect()
     }
 
+    /// The tooltip of a sample's point (in the first panel).
+    fn tooltip_of<'a>(figure: &'a Figure, sample: &str) -> &'a str {
+        figure
+            .regions
+            .iter()
+            .find(|r| r.item == sample)
+            .map(|r| r.tooltip.as_str())
+            .unwrap_or_default()
+    }
+
     #[test]
     fn samples_are_coloured_by_a_number() {
         let values = [("a1", 1.0), ("a2", 5.0), ("a3", 3.0), ("b1", 0.0)]
@@ -1444,9 +1456,16 @@ mod tests {
         assert!(texts.contains(&"Depth".to_string()));
         // b2 has no value: a hollow point, listed in the legend.
         assert!(texts.contains(&"No value (1)".to_string()));
-        assert!(figure.regions[4].tooltip.contains("Depth: no value"));
-        assert!(figure.regions[1].tooltip.ends_with("Depth: 5"));
-        assert!(figure.regions[1].tooltip.starts_with("a2\nA\n"));
+        assert!(tooltip_of(&figure, "b2").contains("Depth: no value"));
+        assert!(tooltip_of(&figure, "a2").ends_with("Depth: 5"));
+        assert!(tooltip_of(&figure, "a2").starts_with("a2\nA\n"));
+        // The tooltips are in the order the points are drawn, so that the
+        // point on top answers where points overlap.
+        let items: Vec<&str> = figure.regions[..5]
+            .iter()
+            .map(|r| r.item.as_str())
+            .collect();
+        assert_eq!(items, ["b2", "b1", "a1", "a3", "a2"]);
         // The first five circles are the samples: without a value first,
         // then from low to high, the highest drawn last in the brightest
         // colour of viridis.
@@ -1534,7 +1553,7 @@ mod tests {
         ] {
             assert!(texts.contains(&wanted.to_string()), "missing {wanted}");
         }
-        assert!(figure.regions[0].tooltip.ends_with("Host: x\nSite: North"));
+        assert!(tooltip_of(&figure, "a1").ends_with("Host: x\nSite: North"));
         // Shapes by Site: circles for North, squares for South and
         // triangles for no value.
         let squares = figure

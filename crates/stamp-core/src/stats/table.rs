@@ -666,10 +666,13 @@ pub fn post_hoc_table(feature: &str, result: &PostHocResult, coverage: f64) -> T
         .comparisons
         .iter()
         .map(|c| {
+            // Written as the other tables write numbers ("nan", "1"), not
+            // with Rust's debug form ("NaN", "1.0").
+            let super::post_hoc::PostHocP::Value(p) = c.p_value;
             vec![
                 feature.to_string(),
                 c.label.clone(),
-                c.p_value.to_string(),
+                num(p),
                 num(c.effect_size),
                 num(c.lower_ci),
                 num(c.upper_ci),
@@ -829,6 +832,20 @@ pub fn community_table(results: &CommunityResults) -> Table {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Post-hoc p-values are written as every other number is ("1",
+    /// "nan"), not in Rust's debug form ("1.0", "NaN").
+    #[test]
+    fn post_hoc_p_values_are_written_as_numbers() {
+        use crate::stats::post_hoc::PostHocTest;
+        let groups: [&[f64]; 3] = [&[1.0], &[2.0, 3.0], &[2.0, 3.0]];
+        let result = PostHocTest::GamesHowell
+            .run(&groups, 0.95, &["a", "b", "c"])
+            .unwrap();
+        let table = post_hoc_table("f", &result, 0.95);
+        assert_eq!(table.rows[0][2], "nan");
+        assert_eq!(table.rows[2][2], "1");
+    }
 
     /// The tables with a column for every sample, written row by row, are
     /// exactly the text of the tables built whole.

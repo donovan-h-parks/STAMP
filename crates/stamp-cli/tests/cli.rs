@@ -986,6 +986,24 @@ fn singlem_and_sandpiper_profiles_are_read_without_converting() {
         &format!("{data}/singlem_condensed.tsv"),
     ]);
     assert_eq!(converted.lines().count(), whole.lines().count());
+    // With progress shown, the note about the file skipped is on a line of
+    // its own, not written over the progress, and only the conversion's
+    // progress is drawn (not also the reading of the directory within it).
+    let output = Command::new(env!("CARGO_BIN_EXE_stamp-cli"))
+        .args(["convert", "singlem", dir])
+        .current_dir(repo())
+        .env("STAMP_FORCE_PROGRESS", "1")
+        .output()
+        .expect("stamp-cli runs");
+    assert!(output.status.success());
+    let err = String::from_utf8(output.stderr).unwrap();
+    let note = err
+        .split(['\n', '\r'])
+        .find(|l| l.contains("note: skipped"))
+        .unwrap_or_else(|| panic!("{err:?}"));
+    assert!(note.starts_with("\x1b[2Knote: skipped"), "{note:?}");
+    assert!(err.contains("Converting..."), "{err:?}");
+    assert!(!err.contains("Reading "), "{err:?}");
     assert!(failure(&["convert", "sandpiper", dir]).contains("holds no Sandpiper profiles"));
 
     // Analyses read the directory, or a SingleM file, as a profile.
@@ -4252,4 +4270,29 @@ fn flags_that_would_be_ignored_are_refused() {
     );
     assert!(uncorrected.contains("Uncorrected p-value"), "uncorrected");
     fs::remove_dir_all(&directory).unwrap();
+}
+
+/// A group named twice with --group is refused, by every command that
+/// takes --group, rather than run as an analysis of one group compared
+/// with itself.
+#[test]
+fn a_group_named_twice_is_refused() {
+    let twice = ["--group", "Enterotype 1", "--group", "Enterotype 1"];
+    for (command, extra) in [
+        ("multi-groups", &[][..]),
+        (
+            "multi-groups",
+            &["--test", "friedman", "--pair-field", "Gender"][..],
+        ),
+        ("community", &[]),
+        ("ancom", &[]),
+        ("post-hoc", &["--feature", "Bacteroides"]),
+    ] {
+        let args = with(command, &ENTEROTYPES, &[&twice[..], extra].concat());
+        let error = failure(&args);
+        assert!(
+            error.contains("'Enterotype 1' is given twice in --group"),
+            "{command}: {error}"
+        );
+    }
 }

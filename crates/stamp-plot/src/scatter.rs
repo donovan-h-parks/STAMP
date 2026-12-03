@@ -325,7 +325,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     let axis = if options.log_scale {
         ValueAxis::with_limits(values(), true, options.limits)
     } else {
-        match options.limits.filter(|(low, high)| high > low) {
+        match crate::axis::usable_limits(options.limits) {
             Some(limits) => ValueAxis::with_limits(values(), false, Some(limits)),
             None => Some(ValueAxis::from_ticks(&Ticks::inside(0.0, largest * 1.05))),
         }
@@ -351,7 +351,8 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         left: padding + label_room,
         top: padding + histogram,
         right: figure.width - padding - histogram,
-        bottom: figure.height - padding - 0.35 * INCH,
+        // Room for the x axis, more for large fonts.
+        bottom: figure.height - padding - (crate::axes::x_axis_height(true) + 2.0).max(0.35 * INCH),
     };
     if frame.width() < INCH || frame.height() < INCH {
         return Figure::message("The figure is too small for a scatter plot");
@@ -379,6 +380,15 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         // Where the line starts and ends, in axis units, leaving out the
         // zeros of a logarithmic axis.
         let (from, to) = (if axis.log { axis.ticks_min() } else { axis.min }, axis.max);
+        // Nor do they cross the break into the zeros.
+        let beyond_break = match axis.break_at {
+            Some(at) => Frame {
+                left: x.map(at),
+                bottom: y.map(at),
+                ..frame
+            },
+            None => frame,
+        };
         for factor in [fold, 1.0 / fold] {
             let along = |u: f64| {
                 if axis.log {
@@ -390,7 +400,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             let ends = clip_segment(
                 (x.map(from), y.map(along(from))),
                 (x.map(to), y.map(along(to))),
-                &frame,
+                &beyond_break,
             );
             if let Some(ends) = ends {
                 figure.line(&ends, faint);
@@ -912,6 +922,81 @@ mod tests {
             .map(|c| c.a)
             .collect();
         assert_eq!(alphas, [64, 64, 255, 64]);
+    }
+
+    #[test]
+    fn fold_lines_stop_at_the_break_before_the_zeros() {
+        let mut with_zero = data();
+        with_zero.points.push(point("zero", 0.0, 0.05));
+        let figure = plot(
+            &with_zero,
+            &Options {
+                log_scale: true,
+                fold_lines: Some(10.0),
+                ..bare()
+            },
+        );
+        let lines = |dash: (f64, f64)| -> Vec<Vec<(f64, f64)>> {
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Line { points, stroke } if stroke.dash == Some(dash) => {
+                        Some(points.clone())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        // The breaks: a vertical line across the frame for the x axis, a
+        // horizontal one for the y axis.
+        let breaks = lines((2.0, 2.0));
+        let break_x = breaks.iter().find(|l| l[0].0 == l[1].0).unwrap()[0].0;
+        let break_y = breaks.iter().find(|l| l[0].1 == l[1].1).unwrap()[0].1;
+        let folds = lines((2.0, 3.0));
+        assert_eq!(folds.len(), 2);
+        for point in folds.iter().flatten() {
+            assert!(
+                point.0 >= break_x - 1e-9 && point.1 <= break_y + 1e-9,
+                "{point:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_x_axis_has_room_for_large_fonts() {
+        let large = crate::axes::Fonts {
+            tick: 16.0,
+            axis_label: 20.0,
+            ..crate::axes::Fonts::default()
+        };
+        let figure = crate::axes::with_fonts(large, || plot(&data(), &bare()));
+        let bottom = figure
+            .shapes
+            .iter()
+            .find_map(|s| match s {
+                Shape::Text { y, text, .. } if text == "Australia (%)" => Some(*y),
+                _ => None,
+            })
+            .unwrap()
+            + crate::axes::line_height(20.0);
+        assert!(bottom <= figure.height, "{bottom} {}", figure.height);
+        // At the usual sizes the margin is as before.
+        let usual = plot(&data(), &bare());
+        let axis_line = usual
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Line { points, .. } if points.len() == 2 && points[0].1 == points[1].1 => {
+                    Some(points[0].1)
+                }
+                _ => None,
+            })
+            .fold(0.0, f64::max);
+        assert!(
+            (usual.height - 0.6 * INCH - axis_line).abs() < 1e-9,
+            "{axis_line}"
+        );
     }
 
     #[test]
