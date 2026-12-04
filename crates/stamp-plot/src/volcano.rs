@@ -7,7 +7,7 @@ use stamp_core::stats::results::{
 use stamp_core::{GroupProfile, SampleProfile};
 
 use crate::axes::{
-    group_color, legend, point_labels, scaled_ticks, x_axis, y_axis, y_axis_width, Frame,
+    group_color, legend, point_labels_avoiding, scaled_ticks, x_axis, y_axis, y_axis_width, Frame,
     LabelRotation, LegendPosition, PointLabel, AXES_COLOR, HIGHLIGHT_LABEL_COLOR, INCH, NOTE_SIZE,
     POINT_LABEL_COLOR,
 };
@@ -439,6 +439,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     });
     top.truncate(options.label_top);
     let mut labels: Vec<PointLabel> = Vec::new();
+    let mut drawn: Vec<(f64, f64, f64)> = Vec::new();
     for point in ordered {
         let color = if !significant(point) {
             MUTED
@@ -467,6 +468,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             color.with_opacity(options.opacity)
         };
         figure.circle(cx, cy, radius, Some(fill), Some(edge));
+        drawn.push((cx, cy, radius));
         let named_as_highlighted = highlighted && options.label_highlighted;
         if named_as_highlighted || top.iter().any(|p| std::ptr::eq(*p, point)) {
             labels.push(PointLabel {
@@ -479,6 +481,8 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 } else {
                     POINT_LABEL_COLOR
                 },
+                // The most significant first.
+                priority: p_of(point),
             });
         }
         figure.region(
@@ -508,7 +512,13 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         );
     }
 
-    point_labels(&mut figure, &frame, &labels, options.label_font_size);
+    point_labels_avoiding(
+        &mut figure,
+        &frame,
+        &labels,
+        &drawn,
+        options.label_font_size,
+    );
 
     x_axis(
         &mut figure,

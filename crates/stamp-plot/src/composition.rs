@@ -1146,6 +1146,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
                     name,
                     format!("{name}\n{}\n{}", data.samples[bar], amount(value)),
                 );
+                figure.mark_last(crate::figure::Mark::Outline);
                 base += value;
             }
             // The group the bar belongs to.
@@ -1328,6 +1329,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
                 name,
                 format!("{name}\n{}\n{}", data.samples[bar], amount(value)),
             );
+            figure.mark_last(crate::figure::Mark::Outline);
             base += value;
         }
         // The group the bar belongs to.

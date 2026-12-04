@@ -1082,6 +1082,8 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             &features[row],
             features[row].clone(),
         );
+        // A row, even a short one.
+        figure.mark_last(crate::figure::Mark::Outline);
     }
 
     // Labels, when the cells are large enough to read them.
@@ -1149,9 +1151,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             tooltip,
         );
         // A strip, even a square one.
-        if let Some(region) = figure.regions.last_mut() {
-            region.mark = crate::figure::Mark::Outline;
-        }
+        figure.mark_last(crate::figure::Mark::Outline);
     }
 
     if let Some(clusters) = &row_clusters {

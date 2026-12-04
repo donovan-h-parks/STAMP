@@ -5,8 +5,9 @@ use stamp_core::stats::wilson::wilson_interval;
 use stamp_core::{GroupProfile, SampleProfile};
 
 use crate::axes::{
-    clip_segment, group_color, point_labels, tick_style, x_axis, y_axis, Frame, LabelRotation,
-    PointLabel, AXES_COLOR, HIGHLIGHT_LABEL_COLOR, INCH, NOTE_SIZE, POINT_LABEL_COLOR, TICK_PAD,
+    clip_segment, group_color, point_labels_avoiding, tick_style, x_axis, y_axis, Frame,
+    LabelRotation, PointLabel, AXES_COLOR, HIGHLIGHT_LABEL_COLOR, INCH, NOTE_SIZE,
+    POINT_LABEL_COLOR, TICK_PAD,
 };
 use crate::axis::{LinearScale, Ticks};
 use crate::figure::TextStyle;
@@ -437,6 +438,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     top.sort_by(|a, b| (b.x - b.y).abs().total_cmp(&(a.x - a.y).abs()));
     top.truncate(options.label_top);
     let mut labels: Vec<PointLabel> = Vec::new();
+    let mut marks: Vec<(f64, f64, f64)> = Vec::new();
     let radius = options.marker_size.max(0.0).sqrt() / 2.0;
     for p in &data.points {
         if !drawn(p) {
@@ -458,6 +460,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             )
         };
         figure.circle(cx, cy, radius, Some(fill), Some(edge));
+        marks.push((cx, cy, radius));
         let named_as_highlighted = highlighted && options.label_highlighted;
         if named_as_highlighted || top.iter().any(|t| std::ptr::eq(*t, p)) {
             labels.push(PointLabel {
@@ -470,6 +473,8 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 } else {
                     POINT_LABEL_COLOR
                 },
+                // The features that differ most first.
+                priority: -(p.x - p.y).abs(),
             });
         }
         figure.region(
@@ -493,7 +498,13 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             },
         );
     }
-    point_labels(&mut figure, &frame, &labels, options.label_font_size);
+    point_labels_avoiding(
+        &mut figure,
+        &frame,
+        &labels,
+        &marks,
+        options.label_font_size,
+    );
 
     x_axis(
         &mut figure,

@@ -478,6 +478,13 @@ impl Figure {
         }
     }
 
+    /// How a selected item is marked on screen in the area added last.
+    pub fn mark_last(&mut self, mark: Mark) {
+        if let Some(region) = self.regions.last_mut() {
+            region.mark = mark;
+        }
+    }
+
     /// Make every area a feature's (or another item's) rather than a
     /// sample's: for plots whose marks a caller knows stand for something
     /// else, such as pairs of samples.

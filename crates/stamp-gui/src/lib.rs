@@ -13,6 +13,7 @@ pub mod platform;
 pub mod plot_config;
 pub mod plots;
 pub mod profile_table;
+pub mod row_selection;
 pub mod select_features;
 pub mod session;
 pub mod session_file;

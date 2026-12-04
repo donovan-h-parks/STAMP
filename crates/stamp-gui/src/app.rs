@@ -44,6 +44,7 @@ use crate::platform::{self, Auxiliary, Event, OpenedFile, Platform, ProfileDirec
 use crate::plot_config;
 use crate::plots::{self, PlotKind, PlotSettings};
 use crate::profile_table::{self, CellValues, ProfileTable};
+use crate::row_selection;
 use crate::select_features::{FeatureSelection, Outcome};
 use crate::session::{Mode, Relation, Session};
 
@@ -464,6 +465,23 @@ const FRAME_MARGIN: (i8, i8) = (6, 4);
 /// Text in a table cell. Unlike an ordinary label its text cannot be
 /// selected, so the pointer keeps its arrow and a click anywhere in the cell
 /// reaches the row.
+/// The rows of a table in the order shown, from `rows`, when the row
+/// `clicked` was clicked with Shift held (for the range it selects); empty
+/// otherwise, so that the list is made only when needed.
+fn shift_order(
+    clicked: &Option<(String, egui::Modifiers)>,
+    rows: impl FnOnce() -> Vec<String>,
+) -> Vec<String> {
+    if clicked
+        .as_ref()
+        .is_some_and(|(_, modifiers)| modifiers.shift)
+    {
+        rows()
+    } else {
+        Vec::new()
+    }
+}
+
 fn plain_label(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) {
     ui.add(egui::Label::new(text).selectable(false));
 }
@@ -1527,6 +1545,17 @@ pub struct StampApp {
     shown_sample: Option<String>,
     /// Whether the Metadata table has still to scroll to that sample's row.
     scroll_to_sample: bool,
+    /// The samples last selected, with Ctrl (Command on macOS) or Shift
+    /// for several; they count while they hold `shown_sample`, the last
+    /// clicked ([`row_selection::effective`]).
+    sample_selection: Vec<String>,
+    /// The sample a Shift+click in the Metadata table counts from.
+    sample_anchor: Option<String>,
+    /// The features last selected in the tables, as the samples are; they
+    /// count while they hold the session's selected feature.
+    feature_selection: Vec<String>,
+    /// The feature a Shift+click in a table of features counts from.
+    feature_anchor: Option<String>,
     /// Where the plot was drawn in the last frame, and the area it was
     /// centred in.
     pub plot_placement: Option<(egui::Rect, egui::Rect)>,
@@ -1988,6 +2017,10 @@ impl StampApp {
             hovered: None,
             shown_sample: None,
             scroll_to_sample: false,
+            sample_selection: Vec::new(),
+            sample_anchor: None,
+            feature_selection: Vec::new(),
+            feature_anchor: None,
             plot_placement: None,
             plot_room: egui::Vec2::ZERO,
             assistant: assistant::State::default(),
@@ -4072,25 +4105,124 @@ impl StampApp {
         self.view_dirty = true;
     }
 
-    /// Select the feature shown by the single-feature plots, and bring its
-    /// row of the Feature table, the Results table and the ANCOM table
-    /// into view.
+    /// Select the feature shown by the single-feature plots, alone, and
+    /// bring its row of the Feature table, the Results table and the ANCOM
+    /// table into view.
     pub fn select_feature(&mut self, feature: &str) {
-        self.select_feature_from(feature, None);
+        self.select_feature_alone(feature, None);
+    }
+
+    /// Select a feature alone (a click without Ctrl or Shift, or Up and
+    /// Down in a table), from the table `table` if it was one.
+    fn select_feature_alone(&mut self, feature: &str, table: Option<usize>) {
+        self.feature_selection = vec![feature.to_string()];
+        self.feature_anchor = Some(feature.to_string());
+        self.select_feature_from(feature, table);
+    }
+
+    /// The features selected, in the order they were: the selected feature
+    /// (the last clicked, which the single-feature plots show) with those
+    /// added to it by Ctrl+click or Shift+click in the tables. The plots
+    /// mark them on screen.
+    pub fn selected_features(&self) -> Vec<String> {
+        row_selection::effective(
+            self.session.selected_feature.as_deref(),
+            &self.feature_selection,
+        )
+    }
+
+    /// A click on the row of `feature` in a table of features (`table`, or
+    /// None for the Profile table or a plot) with the keys `modifiers`
+    /// held: alone it selects the feature alone, with Ctrl (Command on
+    /// macOS) it adds or removes it, with Shift it selects the rows from
+    /// the one last clicked, as `order` (the table's features in the order
+    /// shown) has them; see [`row_selection::click_row`].
+    pub fn click_feature_row(
+        &mut self,
+        feature: &str,
+        table: Option<usize>,
+        modifiers: egui::Modifiers,
+        order: &[String],
+    ) {
+        let mut selection = self.selected_features();
+        let current = row_selection::click_row(
+            &mut selection,
+            &mut self.feature_anchor,
+            feature,
+            modifiers,
+            order,
+        );
+        self.feature_selection = selection;
+        match current {
+            Some(current) => self.select_feature_from(&current, table),
+            None => {
+                self.session.selected_feature = None;
+                self.view_dirty = true;
+            }
+        }
     }
 
     /// Show a sample in the Metadata table, as clicking it in a plot does:
-    /// bring the table to the front, go to the sample's row and highlight
-    /// it. False, and nothing changes, if there is no metadata or the
-    /// sample is not in it.
+    /// select it alone, bring the table to the front, go to the sample's
+    /// row and highlight it. False, and nothing changes, if there is no
+    /// metadata or the sample is not in it.
     pub fn show_sample_in_metadata(&mut self, sample: &str) -> bool {
+        self.click_sample_in_plot(sample, egui::Modifiers::NONE)
+    }
+
+    /// A click on a sample in a plot with the keys `modifiers` held: as
+    /// [`StampApp::show_sample_in_metadata`], but with Ctrl (Command on
+    /// macOS) the sample is added to those selected, or removed.
+    pub fn click_sample_in_plot(&mut self, sample: &str, modifiers: egui::Modifiers) -> bool {
         let known = self.in_metadata(sample);
         if known {
-            self.shown_sample = Some(sample.to_string());
-            self.scroll_to_sample = true;
+            // No range of samples in a plot.
+            let modifiers = egui::Modifiers {
+                shift: false,
+                ..modifiers
+            };
+            self.click_sample_row(sample, modifiers, &[]);
+            self.scroll_to_sample = self.shown_sample.is_some();
             self.open_frame(Frame::Metadata);
         }
         known
+    }
+
+    /// A click on the row of `sample` in the Metadata table, as
+    /// [`StampApp::click_feature_row`] for features; `order` is the samples
+    /// in the order shown.
+    pub fn click_sample_row(&mut self, sample: &str, modifiers: egui::Modifiers, order: &[String]) {
+        let mut selection = self.selected_samples();
+        self.shown_sample = row_selection::click_row(
+            &mut selection,
+            &mut self.sample_anchor,
+            sample,
+            modifiers,
+            order,
+        );
+        self.sample_selection = selection;
+    }
+
+    /// The samples selected, in the order they were: highlighted in the
+    /// Metadata table and marked in the plots.
+    pub fn selected_samples(&self) -> Vec<String> {
+        row_selection::effective(self.shown_sample.as_deref(), &self.sample_selection)
+    }
+
+    /// The samples and features the plots mark on screen: those selected.
+    /// The plots of the selected feature alone (the box plot, the bar plot
+    /// of a feature, ...) do not mark it, being all about it; a box plot of
+    /// listed features does.
+    fn marked_items(&self) -> (Vec<String>, Vec<String>) {
+        let kind = self.plot_kind();
+        let listed =
+            kind == PlotKind::Box && self.plot_settings.box_features == plots::BoxFeatures::Listed;
+        let features = if kind.uses_selected_feature(self.mode) && !listed {
+            Vec::new()
+        } else {
+            self.selected_features()
+        };
+        (self.selected_samples(), features)
     }
 
     /// Whether the metadata loaded has a sample.
@@ -4101,8 +4233,9 @@ impl StampApp {
             .is_some_and(|metadata| metadata.samples().iter().any(|s| s == sample))
     }
 
-    /// The sample selected, last clicked in the Metadata table or a plot:
-    /// highlighted in the table and marked in the plots.
+    /// The sample last selected, clicked in the Metadata table or a plot
+    /// (the one the table goes to); [`StampApp::selected_samples`] has all
+    /// those selected.
     pub fn shown_sample(&self) -> Option<&str> {
         self.shown_sample.as_deref()
     }
@@ -4221,6 +4354,8 @@ impl StampApp {
                 self.metadata_filter = MetadataFilterUi::default();
                 self.metadata_sort = SortState::default();
                 self.shown_sample = None;
+                self.sample_selection.clear();
+                self.feature_selection.clear();
                 self.profile_table_sort = SortState::default();
                 self.profile_table_search.clear();
                 // Feature names belong to the old dataset (a session
@@ -4257,6 +4392,7 @@ impl StampApp {
         // shown one of its samples.
         self.metadata_sort = SortState::default();
         self.shown_sample = None;
+        self.sample_selection.clear();
         // Changes made with other metadata cannot be undone with this.
         self.assistant_undo.clear();
         self.history = History::default();
@@ -6149,8 +6285,10 @@ impl StampApp {
             table.rows[row].get(column).map_or("", String::as_str)
         });
         let selected = self.session.selected_feature.clone();
+        let chosen: std::collections::HashSet<String> =
+            self.selected_features().into_iter().collect();
         let feature_column = table.headings.len().saturating_sub(4);
-        let mut select = None;
+        let mut select: Option<(String, egui::Modifiers)> = None;
         // A feature selected elsewhere is brought into view once.
         let current = selected.as_deref().and_then(|feature| {
             order.iter().position(|&row| {
@@ -6180,7 +6318,7 @@ impl StampApp {
                     body.rows(18.0, order.len(), |mut table_row| {
                         let row = &table.rows[order[table_row.index()]];
                         let feature = row.get(feature_column).cloned().unwrap_or_default();
-                        table_row.set_selected(selected.as_deref() == Some(feature.as_str()));
+                        table_row.set_selected(chosen.contains(&feature));
                         for cell in row {
                             table_row.col(|ui| {
                                 plain_label(ui, shorten_number(cell));
@@ -6190,14 +6328,21 @@ impl StampApp {
                             .response()
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
                         if response.clicked() {
-                            select = Some(feature);
+                            let modifiers = response.ctx.input(|i| i.modifiers);
+                            select = Some((feature, modifiers));
                         }
                     });
                 });
         });
         self.ancom_sort = sort;
-        if let Some(feature) = select {
-            self.select_feature_from(&feature, Some(ANCOM_TABLE));
+        let rows = shift_order(&select, || {
+            order
+                .iter()
+                .filter_map(|&row| table.rows[row].get(feature_column).cloned())
+                .collect()
+        });
+        if let Some((feature, modifiers)) = select {
+            self.click_feature_row(&feature, Some(ANCOM_TABLE), modifiers, &rows);
         }
     }
 
@@ -7345,12 +7490,16 @@ impl StampApp {
             };
             // Centred in what the scroll bars leave, which take room of their
             // own while they are shown.
-            let marked = self.shown_sample.as_deref();
+            let (samples, features) = self.marked_items();
+            let marked = figure_painter::Marked {
+                samples: &samples,
+                features: &features,
+            };
             let response = egui::ScrollArea::both()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     let viewport = ui.available_size();
-                    figure_painter::show(ui, figure, zoom, viewport, marked)
+                    figure_painter::show(ui, figure, zoom, viewport, &marked)
                 })
                 .inner;
             // A sample can be clicked to show it in the Metadata table.
@@ -7365,15 +7514,25 @@ impl StampApp {
             self.hovered = response.hovered;
             self.plot_placement = response.placement;
             if let Some(item) = response.clicked {
+                // Ctrl+click (Command+click on macOS) adds the item to
+                // those selected, or removes it.
+                let modifiers = ui.input(|i| egui::Modifiers {
+                    shift: false,
+                    ..i.modifiers
+                });
                 match response.kind {
                     ItemKind::Sample => {
-                        self.show_sample_in_metadata(&item);
+                        self.click_sample_in_plot(&item, modifiers);
                     }
                     // Clicking a feature selects it for the single-feature
                     // plots.
                     ItemKind::Feature => {
                         if self.feature_rows.iter().any(|row| row.feature == item) {
-                            self.select_feature(&item);
+                            if modifiers.command {
+                                self.click_feature_row(&item, None, modifiers, &[]);
+                            } else {
+                                self.select_feature(&item);
+                            }
                         }
                     }
                 }
@@ -7501,6 +7660,8 @@ impl StampApp {
     fn metadata_panel(&mut self, ui: &mut egui::Ui) {
         use egui_extras::{Column, TableBuilder};
 
+        let selected: std::collections::HashSet<String> =
+            self.selected_samples().into_iter().collect();
         let StampApp {
             session,
             metadata_filter: filter,
@@ -7543,7 +7704,7 @@ impl StampApp {
 
         // Changes are collected here and made once the table is drawn.
         let mut switch: Option<(Vec<String>, bool)> = None;
-        let mut select: Option<String> = None;
+        let mut select: Option<(String, egui::Modifiers)> = None;
         ui.horizontal_wrapped(|ui| {
             ui.strong("Metadata");
             ui.separator();
@@ -7618,8 +7779,9 @@ impl StampApp {
             }
             // No taller than the frame, which may be short, so that the last
             // rows can be scrolled to.
-            // A row is clicked to select its sample; the tick box beside
-            // the name switches the sample on or off.
+            // A row is clicked to select its sample (with Ctrl, Command on
+            // macOS, or Shift for several); the tick box beside the name
+            // switches the sample on or off.
             builder
                 .sense(egui::Sense::click())
                 .min_scrolled_height(0.0)
@@ -7637,7 +7799,7 @@ impl StampApp {
                 .body(|body| {
                     body.rows(20.0, samples.len(), |mut table_row| {
                         let sample = &samples[order[table_row.index()]];
-                        table_row.set_selected(shown_row == Some(table_row.index()));
+                        table_row.set_selected(selected.contains(sample));
                         table_row.col(|ui| {
                             ui.horizontal(|ui| {
                                 let mut active = metadata.is_active(sample);
@@ -7657,18 +7819,29 @@ impl StampApp {
                                 plain_label(ui, metadata.value(sample, field).unwrap_or_default());
                             });
                         }
-                        if table_row.response().clicked() {
-                            select = Some(sample.clone());
+                        let response = table_row.response();
+                        if response.clicked() {
+                            let modifiers = response.ctx.input(|i| i.modifiers);
+                            select = Some((sample.clone(), modifiers));
                         }
                     });
                 });
+        });
+        // The samples in the order shown, for Shift+click.
+        let clicked = select.map(|(sample, modifiers)| {
+            let order: Vec<String> = if modifiers.shift {
+                order.iter().map(|&row| samples[row].clone()).collect()
+            } else {
+                Vec::new()
+            };
+            (sample, modifiers, order)
         });
         if let Some((samples, active)) = switch {
             session.set_samples_active(&samples, active);
         }
         // The row clicked stays where it is.
-        if select.is_some() {
-            *shown_sample = select;
+        if let Some((sample, modifiers, order)) = clicked {
+            self.click_sample_row(&sample, modifiers, &order);
         }
     }
 
@@ -7753,8 +7926,9 @@ impl StampApp {
         let headings = table.headings(levels);
         let names = table.name_columns(levels);
         let mut sort = self.profile_table_sort;
-        let selected = self.session.selected_feature.clone();
-        let mut select = None;
+        let chosen: std::collections::HashSet<String> =
+            self.selected_features().into_iter().collect();
+        let mut select: Option<(String, egui::Modifiers)> = None;
         // Two tables side by side, scrolled down together: the names, which
         // stay in place, and the values of the samples, which scroll
         // sideways beneath their headings. (One table scrolled sideways
@@ -7800,14 +7974,16 @@ impl StampApp {
                 body.rows(18.0, order.len(), |mut table_row| {
                     let index = order[table_row.index()];
                     let row = &table.rows[index];
-                    table_row.set_selected(selected.as_deref() == Some(row.feature()));
+                    table_row.set_selected(chosen.contains(row.feature()));
                     for column in 0..names {
                         table_row.col(|ui| {
                             plain_label(ui, table.name(index, column, levels));
                         });
                     }
-                    if table_row.response().clicked() {
-                        select = Some(row.feature().to_string());
+                    let response = table_row.response();
+                    if response.clicked() {
+                        let modifiers = response.ctx.input(|i| i.modifiers);
+                        select = Some((row.feature().to_string(), modifiers));
                     }
                 });
             });
@@ -7840,14 +8016,16 @@ impl StampApp {
                         body.rows(18.0, order.len(), |mut table_row| {
                             let index = order[table_row.index()];
                             let row = &table.rows[index];
-                            table_row.set_selected(selected.as_deref() == Some(row.feature()));
+                            table_row.set_selected(chosen.contains(row.feature()));
                             for value in &row.values {
                                 table_row.col(|ui| {
                                     plain_label(ui, profile_table::cell_text(*value));
                                 });
                             }
-                            if table_row.response().clicked() {
-                                select = Some(row.feature().to_string());
+                            let response = table_row.response();
+                            if response.clicked() {
+                                let modifiers = response.ctx.input(|i| i.modifiers);
+                                select = Some((row.feature().to_string(), modifiers));
                             }
                         });
                     })
@@ -7875,8 +8053,14 @@ impl StampApp {
             ui.ctx().request_repaint();
         }
         self.profile_table_sort = sort;
-        if let Some(feature) = select {
-            self.select_feature(&feature);
+        let rows = shift_order(&select, || {
+            order
+                .iter()
+                .map(|&index| table.rows[index].feature().to_string())
+                .collect()
+        });
+        if let Some((feature, modifiers)) = select {
+            self.click_feature_row(&feature, None, modifiers, &rows);
         }
     }
 
@@ -7948,6 +8132,8 @@ impl StampApp {
             return;
         }
         let selected = self.session.selected_feature.clone();
+        let chosen: std::collections::HashSet<String> =
+            self.selected_features().into_iter().collect();
         // With the box plot showing listed features, those are marked too,
         // and Ctrl+click adds or removes one.
         let is_box = self.plot_kind() == PlotKind::Box;
@@ -7958,6 +8144,7 @@ impl StampApp {
             Vec::new()
         };
         let mut toggle = None;
+        let mut click: Option<(String, egui::Modifiers)> = None;
         let headings = [
             "Feature",
             self.effect_heading,
@@ -8003,8 +8190,7 @@ impl StampApp {
                     body.rows(18.0, rows.len(), |mut table_row| {
                         let feature = rows[table_row.index()];
                         table_row.set_selected(
-                            selected.as_deref() == Some(feature.feature.as_str())
-                                || listed.contains(&feature.feature),
+                            chosen.contains(&feature.feature) || listed.contains(&feature.feature),
                         );
                         for cell in feature.cells() {
                             table_row.col(|ui| {
@@ -8016,19 +8202,23 @@ impl StampApp {
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
                         if response.clicked() {
                             clicked = true;
-                            if is_box && response.ctx.input(|i| i.modifiers.command) {
+                            let modifiers = response.ctx.input(|i| i.modifiers);
+                            if is_box && modifiers.command {
                                 toggle = Some(feature.feature.clone());
-                            } else {
-                                select = Some(feature.feature.clone());
                             }
+                            click = Some((feature.feature.clone(), modifiers));
                         }
                     });
                 });
         });
         table_focus(ui, keys, table.inner_rect, clicked);
+        let order = shift_order(&click, || rows.iter().map(|r| r.feature.clone()).collect());
         self.feature_sort = sort;
         if let Some(feature) = select {
-            self.select_feature_from(&feature, Some(FEATURE_TABLE));
+            self.select_feature_alone(&feature, Some(FEATURE_TABLE));
+        }
+        if let Some((feature, modifiers)) = click {
+            self.click_feature_row(&feature, Some(FEATURE_TABLE), modifiers, &order);
         }
         if let Some(feature) = toggle {
             self.toggle_box_feature(&feature);
@@ -8152,6 +8342,9 @@ impl StampApp {
     /// Download and "Only active features".
     fn results_table_ui(&mut self, ui: &mut egui::Ui) {
         let mut select = None;
+        let mut click: Option<(String, egui::Modifiers)> = None;
+        let chosen: std::collections::HashSet<String> =
+            self.selected_features().into_iter().collect();
         let mut download = false;
         let mut sort = self.table_sort;
         let order = self.results_table_order();
@@ -8256,7 +8449,9 @@ impl StampApp {
                         body.rows(18.0, self.table.rows.len(), |mut row| {
                             let index = order[row.index()];
                             row.set_selected(
-                                selected == self.table_features.get(index).map(String::as_str),
+                                self.table_features
+                                    .get(index)
+                                    .is_some_and(|feature| chosen.contains(feature)),
                             );
                             for cell in self.table.rows[index].iter().take(columns) {
                                 row.col(|ui| {
@@ -8270,15 +8465,29 @@ impl StampApp {
                                 .on_hover_cursor(egui::CursorIcon::PointingHand);
                             if response.clicked() {
                                 clicked = true;
-                                select = self.table_features.get(index).cloned();
+                                let modifiers = response.ctx.input(|i| i.modifiers);
+                                click = self
+                                    .table_features
+                                    .get(index)
+                                    .cloned()
+                                    .map(|feature| (feature, modifiers));
                             }
                         });
                     });
             });
             table_focus(ui, keys, table.inner_rect, clicked);
         });
+        let rows = shift_order(&click, || {
+            order
+                .iter()
+                .filter_map(|&index| self.table_features.get(index).cloned())
+                .collect()
+        });
         if let Some(feature) = select {
-            self.select_feature_from(&feature, Some(RESULTS_TABLE));
+            self.select_feature_alone(&feature, Some(RESULTS_TABLE));
+        }
+        if let Some((feature, modifiers)) = click {
+            self.click_feature_row(&feature, Some(RESULTS_TABLE), modifiers, &rows);
         }
         self.table_sort = sort;
         self.view_dirty |= only_active_changed;
@@ -8508,6 +8717,7 @@ impl StampApp {
         let mut closed = Vec::new();
         let mut notice = None;
         let main_window = ctx.input(|i| i.viewport().outer_rect);
+        let (samples, features) = self.marked_items();
         for (index, window) in self.plot_windows.iter_mut().enumerate() {
             let [min_width, min_height] = crate::MIN_PLOT_WINDOW_SIZE;
             let size = [
@@ -8529,7 +8739,10 @@ impl StampApp {
             }
             let id = egui::ViewportId::from_hash_of(("plot-window", window.id));
             let platform = &self.platform;
-            let marked = self.shown_sample.as_deref();
+            let marked = figure_painter::Marked {
+                samples: &samples,
+                features: &features,
+            };
             let png_transparent = &mut self.png_transparent;
             ctx.show_viewport_immediate(id, builder, |ui, class| {
                 let embedded = class == egui::ViewportClass::EmbeddedWindow;
@@ -8560,7 +8773,7 @@ impl StampApp {
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             let space = ui.available_size();
-                            figure_painter::show(ui, &window.figure, 1.0, space, marked);
+                            figure_painter::show(ui, &window.figure, 1.0, space, &marked);
                         });
                 };
                 if embedded {

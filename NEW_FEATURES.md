@@ -426,6 +426,37 @@ Add an entry here whenever a feature is added that v2 did not have.
   `StampApp::show_sample_in_metadata`, `shown_sample`. The Metadata table
   no longer keeps a 200-point minimum height, which clipped its last rows
   in a short frame.
+- **Several rows selected at once, marked in the plots**
+  (`crates/stamp-gui/src/row_selection.rs`, `app.rs`, 2026-12-05). In the
+  Metadata, Feature, Profile, Results and ANCOM tables a click selects a
+  row alone, Ctrl+click (Command+click on macOS: egui's `command`) adds or
+  removes one, and Shift+click selects the rows from the one last clicked
+  (Ctrl+Shift adds them); Ctrl+click on a sample or feature in a plot adds
+  or removes it too. The tables of features share one selection, whose
+  last-clicked feature is the session's selected feature (the
+  single-feature plots show it). Every plot marks the samples and features
+  selected on screen: a red ring round points (volcano, scatter, ANCOM,
+  prevalence-abundance, ordination and the other sample plots), a red
+  outline round rows, bars, boxes and strips (extended error bar, heatmap
+  rows, the group heatmap's rows, composition segments, the bar plots);
+  the single-feature plots and the co-occurrence matrix do not mark
+  features. Saved images are unchanged. `StampApp::selected_features`,
+  `selected_samples`, `click_feature_row`, `click_sample_row`,
+  `click_sample_in_plot`; `figure_painter::Marked`, `mark_items`;
+  `Figure::mark_last`; `headless::Renderer::click_with`.
+- **Names beside points stay inside the plot** (`crates/stamp-plot/src/axes.rs`,
+  2026-12-05). The names of features in the volcano, scatter and ANCOM
+  plots, and of samples in the ordination plot, go to the right or left of
+  their points where they cover no other name or point, and otherwise to
+  the nearest free place anywhere in the plot (a line up or down, a step
+  further across), joined to the point by a thin line; where none is
+  free, to the place covered least. The most significant features are
+  placed first. Before, a name that met another moved down a line at a
+  time, up to eight lines, never up and with no line to its point: names
+  of features near the bottom of a volcano plot (many highlighted Archaea
+  of the glacier example) went below the x-axis, over the tick labels and
+  each other, and off the figure. `point_labels_avoiding`,
+  `PointLabel::priority`.
 - **Select a sample in the Metadata table and see it marked in the plots**
   (2026-12-05). Clicking a row of the Metadata table (anywhere but its
   tick box, which is now apart from the name) selects the sample, as a

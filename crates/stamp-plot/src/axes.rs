@@ -452,36 +452,232 @@ pub struct PointLabel {
     pub radius: f64,
     pub text: String,
     pub color: Color,
+    /// The order names are placed in, smallest first: the names placed
+    /// first get the places nearest their points (for example the
+    /// p-value, so that the most significant features are named best).
+    pub priority: f64,
 }
 
-/// Names beside points of a frame. A name goes to the right of its point,
-/// or to the left where there is no room, and moves down a line at a time
-/// to keep clear of the names already written.
+/// Names beside points of a frame, keeping clear of the named points; see
+/// [`point_labels_avoiding`].
 pub fn point_labels(figure: &mut Figure, frame: &Frame, labels: &[PointLabel], size: f64) {
+    let points: Vec<(f64, f64, f64)> = labels.iter().map(|l| (l.x, l.y, l.radius)).collect();
+    point_labels_avoiding(figure, frame, labels, &points, size);
+}
+
+/// A rectangle: left, top, width and height.
+type Place = (f64, f64, f64, f64);
+
+/// A line from a point to its name: its two ends and colour.
+type Leader = ((f64, f64), (f64, f64), Color);
+
+/// The rectangles already taken, in a grid of square cells over the
+/// frame, so that a place is compared only with those near it. Rectangles
+/// beyond the frame count in its edge cells.
+struct Taken {
+    cell: f64,
+    left: f64,
+    top: f64,
+    columns: usize,
+    rows: usize,
+    places: Vec<Place>,
+    cells: Vec<Vec<usize>>,
+    /// For each place, the last query that met it, so that a place in
+    /// several cells is counted once.
+    seen: Vec<usize>,
+    query: usize,
+}
+
+impl Taken {
+    fn new(frame: &Frame, cell: f64) -> Taken {
+        let count = |length: f64| ((length.max(0.0) / cell).ceil() as usize).max(1);
+        let (columns, rows) = (count(frame.width()), count(frame.height()));
+        Taken {
+            cell,
+            left: frame.left,
+            top: frame.top,
+            columns,
+            rows,
+            places: Vec::new(),
+            cells: vec![Vec::new(); columns * rows],
+            seen: Vec::new(),
+            query: 0,
+        }
+    }
+
+    /// The cells a rectangle lies in: first and last column and row.
+    fn span(&self, (x, y, w, h): Place) -> (usize, usize, usize, usize) {
+        let column = |v: f64| {
+            (((v - self.left) / self.cell).floor().max(0.0) as usize).min(self.columns - 1)
+        };
+        let row =
+            |v: f64| (((v - self.top) / self.cell).floor().max(0.0) as usize).min(self.rows - 1);
+        (column(x), column(x + w), row(y), row(y + h))
+    }
+
+    fn add(&mut self, place: Place) {
+        let index = self.places.len();
+        self.places.push(place);
+        self.seen.push(0);
+        let (x0, x1, y0, y1) = self.span(place);
+        for j in y0..=y1 {
+            for i in x0..=x1 {
+                self.cells[j * self.columns + i].push(index);
+            }
+        }
+    }
+
+    /// The area of `place` covered by the places taken.
+    fn covered(&mut self, place: Place) -> f64 {
+        self.query += 1;
+        let (x0, x1, y0, y1) = self.span(place);
+        let mut area = 0.0;
+        for j in y0..=y1 {
+            for i in x0..=x1 {
+                for &index in &self.cells[j * self.columns + i] {
+                    if self.seen[index] == self.query {
+                        continue;
+                    }
+                    self.seen[index] = self.query;
+                    let other = self.places[index];
+                    let w = (place.0 + place.2).min(other.0 + other.2) - place.0.max(other.0);
+                    let h = (place.1 + place.3).min(other.1 + other.3) - place.1.max(other.1);
+                    if w > 0.0 && h > 0.0 {
+                        area += w * h;
+                    }
+                }
+            }
+        }
+        area
+    }
+}
+
+/// How many places, nearest first, are tried for a name before it goes
+/// where it covers least: enough to reach about 15 lines from its point
+/// in every direction, few enough that a crowded plot of hundreds of names
+/// is quick to draw.
+const LABEL_TRIES: usize = 2000;
+
+/// Names beside points of a frame, inside the frame. A name goes to the
+/// right of its point, or to the left, at the point's height when that
+/// place is free; otherwise at the free place nearest the point, moved a
+/// line at a time up or down and a step at a time further right or left
+/// (the nearest [`LABEL_TRIES`] places in the frame); where none is free,
+/// at the place of those it overlaps least. A name moved from its point has a thin line to it. Names are
+/// placed in order of their priority and keep clear of one another and of
+/// `points` (centre and radius), the points drawn.
+pub fn point_labels_avoiding(
+    figure: &mut Figure,
+    frame: &Frame,
+    labels: &[PointLabel],
+    points: &[(f64, f64, f64)],
+    size: f64,
+) {
     let line = size * 1.2;
-    let mut placed: Vec<(f64, f64, f64, f64)> = Vec::new();
-    for label in labels {
+    let step = 2.0 * line;
+    let mut taken = Taken::new(frame, 4.0 * line);
+    for &(x, y, r) in points {
+        taken.add((x - r, y - r, 2.0 * r, 2.0 * r));
+    }
+    // The moves tried, nearest first: (steps sideways, lines up or down);
+    // to the right before the left, and up before down, when as near.
+    let across = (frame.width() / step).ceil().max(0.0) as i64;
+    let down = (frame.height() / line).ceil().max(0.0) as i64;
+    let mut moves: Vec<(i64, i64, bool)> = Vec::new();
+    for sideways in 0..=across {
+        for lines in -down..=down {
+            for right in [true, false] {
+                moves.push((sideways, lines, right));
+            }
+        }
+    }
+    let distance = |&(sideways, lines, _): &(i64, i64, bool)| {
+        (sideways as f64 * step).hypot(lines as f64 * line)
+    };
+    moves.sort_by(|a, b| {
+        distance(a)
+            .total_cmp(&distance(b))
+            .then(b.2.cmp(&a.2))
+            .then(a.1.cmp(&b.1))
+    });
+
+    let mut order: Vec<usize> = (0..labels.len()).collect();
+    order.sort_by(|&a, &b| labels[a].priority.total_cmp(&labels[b].priority));
+    let mut leaders: Vec<Leader> = Vec::new();
+    let mut texts: Vec<(f64, f64, &PointLabel)> = Vec::new();
+    let lowest = (frame.bottom - line).max(frame.top);
+    for index in order {
+        let label = &labels[index];
         let width = text::width(&label.text, size);
         let reach = label.radius + 2.0;
-        let x0 = if label.x + reach + width <= frame.right {
-            label.x + reach
-        } else {
-            label.x - reach - width
-        };
-        let mut y0 = label.y - line / 2.0;
-        for _ in 0..8 {
-            let clash = placed
-                .iter()
-                .any(|&(a, b, w, h)| x0 < a + w && a < x0 + width && y0 < b + h && b < y0 + line);
-            if !clash {
+        let level = label.y - line / 2.0;
+        // A name wider than the frame starts at its left edge.
+        let too_wide = width > frame.width();
+        let mut best: Option<(f64, Place, bool)> = None;
+        let mut tries = 0;
+        for &(sideways, lines, right) in &moves {
+            let x0 = if too_wide {
+                frame.left
+            } else if right {
+                label.x + reach + sideways as f64 * step
+            } else {
+                label.x - reach - width - sideways as f64 * step
+            };
+            let y0 = level + lines as f64 * line;
+            let inside = too_wide || (x0 >= frame.left && x0 + width <= frame.right);
+            if !inside || y0 < frame.top || y0 > lowest {
+                continue;
+            }
+            tries += 1;
+            if tries > LABEL_TRIES {
                 break;
             }
-            y0 += line;
+            let place = (x0, y0, width, line);
+            let covered = taken.covered(place);
+            let beside = sideways == 0 && lines == 0 && !too_wide;
+            if best.is_none_or(|(least, _, _)| covered < least) {
+                best = Some((covered, place, beside));
+            }
+            if covered == 0.0 {
+                break;
+            }
         }
-        placed.push((x0, y0, width, line));
+        // Not even the point's own height is in the frame (a frame lower
+        // than a line): the top of the frame.
+        let (place, beside) = match best {
+            Some((_, place, beside)) => (place, beside),
+            None => {
+                let x0 = (label.x + reach).min(frame.right - width).max(frame.left);
+                ((x0, level.clamp(frame.top, lowest), width, line), false)
+            }
+        };
+        taken.add(place);
+        let (x0, y0, _, _) = place;
+        if !beside {
+            // From the point's edge to the nearest point of the name.
+            let end = (
+                label.x.clamp(x0 - 1.0, x0 + width + 1.0),
+                label.y.clamp(y0, y0 + line),
+            );
+            let (dx, dy) = (end.0 - label.x, end.1 - label.y);
+            let length = dx.hypot(dy);
+            if length > label.radius + 1.0 {
+                let start = (
+                    label.x + dx / length * label.radius,
+                    label.y + dy / length * label.radius,
+                );
+                leaders.push((start, end, label.color));
+            }
+        }
+        texts.push((x0, y0 + line / 2.0, label));
+    }
+    for (start, end, color) in leaders {
+        figure.line(&[start, end], Stroke::solid(color.with_opacity(0.6), 0.5));
+    }
+    for (x0, middle, label) in texts {
         figure.text(
             x0,
-            y0 + line / 2.0,
+            middle,
             label.text.clone(),
             TextStyle::new(size)
                 .align(HAlign::Left, VAlign::Middle)
@@ -1110,6 +1306,136 @@ pub fn outside_legend(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A name written: its text, left, top, right and bottom.
+    type Written = (String, f64, f64, f64, f64);
+
+    /// The names written by `point_labels`, and the number of lines drawn
+    /// to them.
+    fn written_labels(figure: &Figure, size: f64) -> (Vec<Written>, usize) {
+        let line = size * 1.2;
+        let mut names = Vec::new();
+        let mut leaders = 0;
+        for shape in &figure.shapes {
+            match shape {
+                crate::figure::Shape::Text { x, y, text: t, .. } => {
+                    let width = text::width(t, size);
+                    names.push((t.clone(), *x, y - line / 2.0, x + width, y + line / 2.0));
+                }
+                crate::figure::Shape::Line { .. } => leaders += 1,
+                _ => {}
+            }
+        }
+        (names, leaders)
+    }
+
+    fn label(x: f64, y: f64, name: &str, priority: f64) -> PointLabel {
+        PointLabel {
+            x,
+            y,
+            radius: 3.0,
+            text: name.to_string(),
+            color: POINT_LABEL_COLOR,
+            priority,
+        }
+    }
+
+    /// Names of points crowded in a corner of the plot stay inside it,
+    /// clear of one another, with lines to the names that had to move; a
+    /// lone name sits beside its point with no line (volcano plot names
+    /// went below the x-axis, over each other, 2026-12-05).
+    #[test]
+    fn point_labels_stay_inside_the_frame_and_apart() {
+        let frame = Frame {
+            left: 50.0,
+            top: 20.0,
+            right: 350.0,
+            bottom: 320.0,
+        };
+        let size = 8.0;
+        // Twenty points at the bottom-left corner, one far from the others.
+        let mut labels: Vec<PointLabel> = (0..20)
+            .map(|i| {
+                label(
+                    55.0 + i as f64,
+                    318.0 - i as f64 * 0.5,
+                    &format!("Feature {i}"),
+                    i as f64,
+                )
+            })
+            .collect();
+        labels.push(label(250.0, 100.0, "Alone", 100.0));
+        let mut figure = Figure::new(400.0, 340.0);
+        point_labels(&mut figure, &frame, &labels, size);
+        let (names, leaders) = written_labels(&figure, size);
+        assert_eq!(names.len(), 21);
+        for (name, left, top, right, bottom) in &names {
+            assert!(
+                *left >= frame.left - 1e-9 && *right <= frame.right + 1e-9,
+                "{name}"
+            );
+            assert!(
+                *top >= frame.top - 1e-9 && *bottom <= frame.bottom + 1e-9,
+                "{name}: {top}..{bottom}"
+            );
+        }
+        for (i, a) in names.iter().enumerate() {
+            for b in &names[i + 1..] {
+                let apart = a.3 <= b.1 + 1e-9
+                    || b.3 <= a.1 + 1e-9
+                    || a.4 <= b.2 + 1e-9
+                    || b.4 <= a.2 + 1e-9;
+                assert!(apart, "{} overlaps {}", a.0, b.0);
+            }
+        }
+        // The first placed is beside its point; most of the others moved
+        // and are joined to theirs.
+        let first = names.iter().find(|n| n.0 == "Feature 0").unwrap();
+        assert!((first.1 - 60.0).abs() < 1e-9, "{first:?}");
+        assert!(leaders >= 15, "{leaders} lines");
+        let alone = names.iter().find(|n| n.0 == "Alone").unwrap();
+        assert!((alone.1 - 255.0).abs() < 1e-9 && ((alone.2 + alone.4) / 2.0 - 100.0).abs() < 1e-9);
+
+        // A name keeps off a point that is not named: one where "Alone"
+        // went moves it to the other side.
+        let mut figure = Figure::new(400.0, 340.0);
+        let alone = [label(250.0, 100.0, "Alone", 0.0)];
+        point_labels_avoiding(
+            &mut figure,
+            &frame,
+            &alone,
+            &[(250.0, 100.0, 3.0), (270.0, 100.0, 3.0)],
+            size,
+        );
+        let (names, leaders) = written_labels(&figure, size);
+        let (_, left, top, right, bottom) = &names[0];
+        assert!(
+            *right < 267.0 || *left > 273.0 || *bottom < 97.0 || *top > 103.0,
+            "{names:?}"
+        );
+        // To the left of its point, beside it, so with no line.
+        assert!((right - 245.0).abs() < 1e-9, "{names:?}");
+        assert_eq!(leaders, 0);
+
+        // With no room left the names still stay inside the plot.
+        let tiny = Frame {
+            left: 50.0,
+            top: 20.0,
+            right: 120.0,
+            bottom: 40.0,
+        };
+        let mut figure = Figure::new(400.0, 340.0);
+        point_labels(&mut figure, &tiny, &labels[..5], size);
+        let (names, _) = written_labels(&figure, size);
+        assert_eq!(names.len(), 5);
+        for (name, left, top, _, bottom) in &names {
+            assert!(*left >= tiny.left - 1e-9, "{name}");
+            assert!(
+                *top >= tiny.top - 1e-9 && *bottom <= tiny.bottom + 1e-9,
+                "{name}"
+            );
+        }
+    }
 
     #[test]
     fn a_segment_with_an_end_that_is_not_a_number_is_not_drawn() {

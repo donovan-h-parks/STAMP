@@ -6,6 +6,38 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-05): several rows selected at once, marked in the plots.**
+Asked: Metadata, Feature, Profile and Results tables select several rows
+(Ctrl+click on Windows, the platform's standard elsewhere), highlighted in
+the plots. Done: `row_selection.rs` (click, Ctrl/Command+click,
+Shift+click ranges; `effective`), app state `feature_selection`,
+`feature_anchor`, `sample_selection`, `sample_anchor`; the five tables
+(ANCOM too) and plot clicks (Ctrl adds); `figure_painter::Marked` marks
+samples and features (feature regions: composition Outline, heatmap rows
+Outline, group heatmap a row region under the cells, co-occurrence cells
+None; single-feature plots do not mark features). Test
+`several_rows_can_be_selected_and_are_marked_in_the_plots`; headless
+`click_with` (ModifiersChanged events). main_window.rst, NEW_FEATURES.
+Checks: fmt, clippy (Linux and Windows targets), 1112 tests and Sphinx -W all pass. Not committed (nor is the volcano label-placement fix below).
+
+**Idle (2026-12-05): names beside points stay inside the plot.** Asked:
+highlighted names of the volcano plot went below the plot (glacier,
+Family, Domain=Archaea). Cause: `point_labels` moved a clashing name only
+down, up to 8 lines, never checked the frame, wrote it anyway. Now
+`point_labels_avoiding` (axes.rs): candidates nearest first (lines up and
+down, steps of two lines across, right before left) inside the frame,
+avoiding names and all points (dense grid `Taken` over the frame), the
+nearest LABEL_TRIES = 2000 places then least-covered, leader line when
+moved; `PointLabel::priority` (volcano p, scatter -|x-y|, ANCOM -W,
+ordination 0). 600 names in one panel take about 90 ms. Test
+`point_labels_stay_inside_the_frame_and_apart`; plots.rst, NEW_FEATURES.
+fmt, clippy (Linux and Windows target), 1109 tests and Sphinx -W pass.
+`a_picrust2_output_directory_loads_the_chosen_table` timed out in some
+runs while the server's load average was 75-115 (other users' jobs);
+the GUI suite takes 13 s with or without the change when the load is
+lower. docs image tg_volcano_names.png predates this and no longer
+matches the current results (left as it was). Not committed.
+
 **Idle (2026-12-05): select a sample in the Metadata table, marked in the
 plots.** Asked: rows of the Metadata table selectable like the Profile and
 Feature tables, the selected sample highlighted in the ordination plot;

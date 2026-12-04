@@ -5,8 +5,9 @@
 use stamp_core::stats::ancom::AncomResult;
 
 use crate::axes::{
-    legend, point_labels, scaled_ticks, x_axis, y_axis, y_axis_width, Frame, LabelRotation,
-    LegendPosition, PointLabel, AXES_COLOR, HIGHLIGHT_LABEL_COLOR, INCH, POINT_LABEL_COLOR,
+    legend, point_labels_avoiding, scaled_ticks, x_axis, y_axis, y_axis_width, Frame,
+    LabelRotation, LegendPosition, PointLabel, AXES_COLOR, HIGHLIGHT_LABEL_COLOR, INCH,
+    POINT_LABEL_COLOR,
 };
 use crate::axis::Ticks;
 use crate::figure::{Color, Figure, HAlign, Stroke, VAlign};
@@ -136,6 +137,7 @@ pub fn plot(
     });
     top.truncate(options.label_top);
     let mut labels: Vec<PointLabel> = Vec::new();
+    let mut drawn: Vec<(f64, f64, f64)> = Vec::new();
     for i in order {
         let row = &result.rows[i];
         if !row.clr_effect.is_finite() {
@@ -153,6 +155,7 @@ pub fn plot(
             )
         };
         figure.circle(cx, cy, radius, Some(fill), Some(edge));
+        drawn.push((cx, cy, radius));
         let named_as_highlighted = highlighted && options.label_highlighted;
         if named_as_highlighted || top.contains(&i) {
             labels.push(PointLabel {
@@ -165,6 +168,8 @@ pub fn plot(
                 } else {
                     POINT_LABEL_COLOR
                 },
+                // The largest W first.
+                priority: -(row.w as f64),
             });
         }
         figure.region(
@@ -184,7 +189,13 @@ pub fn plot(
         );
     }
 
-    point_labels(&mut figure, &frame, &labels, options.label_font_size);
+    point_labels_avoiding(
+        &mut figure,
+        &frame,
+        &labels,
+        &drawn,
+        options.label_font_size,
+    );
 
     x_axis(
         &mut figure,

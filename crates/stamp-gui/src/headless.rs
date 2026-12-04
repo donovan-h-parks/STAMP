@@ -52,6 +52,8 @@ pub struct Renderer {
     /// How soon the last frame asked to be followed by another, as a
     /// window would wait before drawing again without input.
     repaint_delay: std::time::Duration,
+    /// The keys held (Ctrl, Shift, ...) in the frames run.
+    modifiers: egui::Modifiers,
 }
 
 impl Renderer {
@@ -71,6 +73,7 @@ impl Renderer {
             time: 0.0,
             texts: Vec::new(),
             repaint_delay: std::time::Duration::MAX,
+            modifiers: egui::Modifiers::NONE,
         }
     }
 
@@ -209,15 +212,35 @@ impl Renderer {
         self.frame(Vec::new(), &mut ui);
     }
 
+    /// Click the primary button at a position while holding keys: Ctrl
+    /// (with `command`, as on Windows and Linux), Shift, ...
+    pub fn click_with(
+        &mut self,
+        position: Pos2,
+        modifiers: egui::Modifiers,
+        mut ui: impl FnMut(&mut egui::Ui),
+    ) {
+        self.modifiers = modifiers;
+        self.move_pointer(position);
+        self.frame(vec![egui::Event::ModifiersChanged(modifiers)], &mut ui);
+        self.press_and_release(position, &mut ui);
+        self.modifiers = egui::Modifiers::NONE;
+        self.frame(
+            vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)],
+            &mut ui,
+        );
+    }
+
     /// Press and release the primary button at a position, a frame each,
     /// with no frame after (see [`Renderer::run_as_asked`]).
     pub fn press_and_release(&mut self, position: Pos2, mut ui: impl FnMut(&mut egui::Ui)) {
         self.move_pointer(position);
+        let modifiers = self.modifiers;
         let button = |pressed| egui::Event::PointerButton {
             pos: position,
             button: egui::PointerButton::Primary,
             pressed,
-            modifiers: egui::Modifiers::default(),
+            modifiers,
         };
         self.frame(vec![button(true)], &mut ui);
         self.frame(vec![button(false)], &mut ui);

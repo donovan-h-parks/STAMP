@@ -729,6 +729,19 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         None,
         Some(Stroke::solid(Color::BLACK, 0.5)),
     );
+    // A selected feature is marked by an outline of its row, an area
+    // beneath those of the cells, which answer the pointer.
+    for (r, &row) in row_order.iter().enumerate() {
+        figure.region(
+            left,
+            top + cell_h * r as f64,
+            right - left,
+            cell_h,
+            &data.features[row],
+            String::new(),
+        );
+        figure.mark_last(crate::figure::Mark::Outline);
+    }
     for (r, &row) in row_order.iter().enumerate() {
         for (c, &column) in column_order.iter().enumerate() {
             let value = data.values[row][column];
@@ -750,6 +763,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                     format_significant(value, 4)
                 ),
             );
+            figure.mark_last(crate::figure::Mark::None);
         }
     }
 
@@ -1047,7 +1061,8 @@ mod tests {
         let names = vec!["x".to_string()];
         let data = Data::from_profile(&profile, &[0, 0, 1, 1, 1], &groups, Some(&names), &summary);
         assert_eq!(data.features, ["x"]);
-        assert_eq!(plot(&data, &Options::default()).regions.len(), 2);
+        // Two cells, and the row beneath them that marks a selected feature.
+        assert_eq!(plot(&data, &Options::default()).regions.len(), 3);
     }
 
     #[test]

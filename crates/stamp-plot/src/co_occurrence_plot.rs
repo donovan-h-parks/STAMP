@@ -583,6 +583,8 @@ pub fn matrix_plot(data: &Data, settings: &Settings, options: &Options) -> Figur
                     ),
                 ),
             );
+            // A feature is in a whole row and column of cells: not marked.
+            figure.mark_last(crate::figure::Mark::None);
         }
     }
     figure.rect(

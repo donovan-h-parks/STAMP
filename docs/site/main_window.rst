@@ -95,13 +95,28 @@ highlights it. The pointer becomes a hand over a sample that can be
 clicked; without metadata there is no table to show it in, and only its
 tooltip is shown.
 
-The sample selected, by clicking it in a plot or its row in the metadata
-table, is marked in every plot that shows samples: a red ring round its
-point (each panel of an ordination plot, the start of a rank-abundance
-curve, the end of a rarefaction curve), or a red outline round its bar or
-colour strip. It stays selected until another sample is clicked or other
-data are loaded. The mark is drawn on screen only: saved images do not
-have it.
+Several samples or features can be selected at once, in the tables and in
+the plots, as in most programs:
+
+* a **click** selects one row (or one point) alone;
+* **Ctrl+click** (**Cmd+click** on a Mac) adds a row or point to those
+  selected, or removes it if it is selected;
+* **Shift+click** in a table selects every row from the one last clicked
+  to the one clicked (with Ctrl, or Cmd, too, it adds them).
+
+The metadata table selects samples; the feature, profile, results and
+ANCOM tables select features, and share their selection. Every plot marks
+what is selected: a red ring round a point (a sample in each panel of an
+ordination plot, the start of a rank-abundance curve, the end of a
+rarefaction curve; a feature in the volcano, scatter, ANCOM and
+prevalence-abundance plots), or a red outline round a bar, box, row or
+strip (a feature's row of the extended error bar plot and heatmaps, its
+segments of the composition plot, its box in a box plot of several
+features). The plots of a single feature show the feature clicked last.
+What is selected stays so until something else is clicked or other data
+are loaded. The marks are drawn on screen only: saved images do not have
+them (use **Highlight**, below the plot, for features drawn in red in the
+saved images).
 
 .. figure:: images/gui_plot_selector.png
    :width: 70%
@@ -116,10 +131,12 @@ Tick *Only active features* to hide those removed by the filters.
 Type in *Find features* to show only the features with that text in their
 name, whatever its case; the × beside the box shows every feature again.
 Click a feature to show it in the plots of a single feature (bar, box and
-post-hoc plots) and to highlight it in the prevalence-abundance plot. While
-the box plot is shown, Ctrl+click (Cmd+click on a Mac) adds a feature to the
-box plot's list of features, or removes it, and the plot then shows the list
-(see :ref:`box plots of several features <plot-box-features>`).
+post-hoc plots) and to highlight it in the prevalence-abundance plot;
+Ctrl+click (Cmd+click on a Mac) and Shift+click select several, which the
+other plots mark (see above). While the box plot is shown, Ctrl+click also
+adds the feature to the box plot's list of features, or removes it, and the
+plot then shows the list (see :ref:`box plots of several features
+<plot-box-features>`).
 Click a heading to sort by that column; click again to reverse the order.
 Once a row has been clicked, the **Up** and **Down** arrow keys move to the
 row above or below, until you click elsewhere; the results table works the
@@ -255,9 +272,10 @@ Tables
   with it. Other fields are compared as text. Samples left out by
   the *Sample filter* are greyed out here. Click a row (anywhere but its
   tick box) to select the sample, as a row of the Feature table selects a
-  feature: its row is highlighted and the plots mark the sample in red (see
-  above). A sample clicked in a plot is selected in the same way, and the
-  table scrolls to it.
+  feature, and Ctrl+click (Cmd+click on a Mac) or Shift+click to select
+  several: their rows are highlighted and the plots mark the samples in red
+  (see above). A sample clicked in a plot is selected in the same way, and
+  the table scrolls to it.
 * **View > Profile table** (also the **Profile table** button of *Profile
   and groups*) shows the profile itself along the bottom of
   the window: a row for every feature at the *Profile level* and a column

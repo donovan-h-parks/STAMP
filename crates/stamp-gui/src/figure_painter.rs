@@ -74,15 +74,15 @@ pub struct FigureResponse {
 
 /// Show a figure at `scale` screen points per figure point, with tooltips for
 /// its regions. The figure is centred in `space`, the room it has been given;
-/// where it is larger than that room it takes the size it needs. `marked`,
-/// the sample selected in the Metadata table, is marked wherever the figure
-/// shows it ([`mark_sample`]).
+/// where it is larger than that room it takes the size it needs. The
+/// samples and features selected (`marked`) are marked wherever the figure
+/// shows them ([`mark_items`]).
 pub fn show(
     ui: &mut egui::Ui,
     figure: &Figure,
     scale: f32,
     space: Vec2,
-    marked: Option<&str>,
+    marked: &Marked,
 ) -> FigureResponse {
     let size = Vec2::new(figure.width as f32 * scale, figure.height as f32 * scale);
     let (area, response) = ui.allocate_exact_size(space.max(size), Sense::click());
@@ -97,9 +97,7 @@ pub fn show(
     }
     let painter = ui.painter_at(rect);
     paint(&painter, rect.min, scale, figure);
-    if let Some(sample) = marked {
-        mark_sample(&painter, rect.min, scale, figure, sample);
-    }
+    mark_items(&painter, rect.min, scale, figure, marked);
 
     if let Some(pointer) = response.hover_pos() {
         let local = (pointer - rect.min) / scale;
@@ -129,25 +127,47 @@ pub fn paint(painter: &egui::Painter, origin: Pos2, scale: f32, figure: &Figure)
     }
 }
 
-/// Mark `sample`, selected in the Metadata table, on a figure painted with
-/// its top-left corner at `origin`, in each area that stands for it. A
-/// point gets a red ring, with a thin white edge inside so that it shows
+/// The samples and features selected in the tables, which a figure marks.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Marked<'a> {
+    pub samples: &'a [String],
+    pub features: &'a [String],
+}
+
+impl Marked<'_> {
+    /// Nothing marked.
+    pub const NONE: Marked<'static> = Marked {
+        samples: &[],
+        features: &[],
+    };
+}
+
+/// Mark the samples and features selected on a figure painted with its
+/// top-left corner at `origin`, in each area that stands for one of them.
+/// A point gets a red ring, with a thin white edge inside so that it shows
 /// against a red group, and the shapes within the point are painted again
-/// so that its marker is on top of any others; a bar or strip gets a red
-/// outline. Only on screen: the figure, and the images saved of it, are
-/// unchanged.
-pub fn mark_sample(
+/// so that its marker is on top of any others; a bar, strip or row gets a
+/// red outline. Only on screen: the figure, and the images saved of it,
+/// are unchanged.
+pub fn mark_items(
     painter: &egui::Painter,
     origin: Pos2,
     scale: f32,
     figure: &Figure,
-    sample: &str,
+    marked: &Marked,
 ) {
     const RED: Color32 = Color32::from_rgb(220, 0, 0);
-    let regions = figure
-        .regions
-        .iter()
-        .filter(|r| r.kind == ItemKind::Sample && r.item == sample);
+    if marked.samples.is_empty() && marked.features.is_empty() {
+        return;
+    }
+    let samples: std::collections::HashSet<&str> =
+        marked.samples.iter().map(String::as_str).collect();
+    let features: std::collections::HashSet<&str> =
+        marked.features.iter().map(String::as_str).collect();
+    let regions = figure.regions.iter().filter(|r| match r.kind {
+        ItemKind::Sample => samples.contains(r.item.as_str()),
+        ItemKind::Feature => features.contains(r.item.as_str()),
+    });
     for region in regions {
         let rect = Rect::from_min_size(
             Pos2::new(

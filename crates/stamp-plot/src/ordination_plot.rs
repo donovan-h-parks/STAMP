@@ -774,6 +774,7 @@ pub fn plot_ordination(
                     radius: looks[index].area.max(0.0).sqrt() / 2.0,
                     text: crate::feature_plots::shorten(&sample.name, options.truncate_labels),
                     color: crate::axes::POINT_LABEL_COLOR,
+                    priority: 0.0,
                 })
                 .collect();
             crate::axes::point_labels(figure, &frame, &names, options.label_font_size);

@@ -3975,7 +3975,7 @@ fn plot_text_is_placed_by_its_own_font() {
                         &figure,
                         1.0,
                         egui::vec2(300.0, 120.0),
-                        None,
+                        &stamp_gui::figure_painter::Marked::NONE,
                     );
                 });
         };
@@ -4090,7 +4090,7 @@ fn characters_the_fonts_lack_are_drawn_with_the_fallback_font() {
                             &figure,
                             1.0,
                             egui::vec2(300.0, 120.0),
-                            None,
+                            &stamp_gui::figure_painter::Marked::NONE,
                         );
                     });
             };
@@ -9453,6 +9453,246 @@ fn selecting_a_sample_in_the_metadata_table_marks_it_in_the_plot() {
     let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
     let image = harness.screenshot("heatmap_sample_marked");
     assert!(marked_pixels(&image, plot) > 30);
+}
+
+/// Click at a point while holding keys (Ctrl, Shift, ...).
+fn click_with(harness: &mut Harness, at: egui::Pos2, modifiers: egui::Modifiers) {
+    let app = &mut harness.app;
+    harness
+        .renderer
+        .click_with(at, modifiers, |ui| app.draw(ui));
+    let app = &mut harness.app;
+    harness.renderer.run(3, |ui| app.draw(ui));
+}
+
+const CTRL: egui::Modifiers = egui::Modifiers {
+    alt: false,
+    ctrl: true,
+    shift: false,
+    mac_cmd: false,
+    command: true,
+};
+const SHIFT: egui::Modifiers = egui::Modifiers {
+    alt: false,
+    ctrl: false,
+    shift: true,
+    mac_cmd: false,
+    command: false,
+};
+
+/// The red marks round the point of `item` in the plot shown.
+fn marks_round(harness: &Harness, image: &Image, item: &str) -> usize {
+    let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
+    let zoom = harness.app.shown_zoom();
+    let region = harness
+        .app
+        .figure()
+        .regions
+        .iter()
+        .find(|r| r.item == item)
+        .expect("the item is in the plot");
+    let centre = plot.min
+        + egui::vec2(
+            (region.x + region.width / 2.0) as f32,
+            (region.y + region.height / 2.0) as f32,
+        ) * zoom;
+    let around = egui::Rect::from_center_size(
+        centre,
+        egui::vec2(1.0, 1.0) * (region.width as f32 * zoom + 12.0),
+    );
+    marked_pixels(image, around)
+}
+
+/// Rows of the Metadata, Feature, Profile and Results tables can be
+/// selected several at a time: Ctrl+click (Command+click on macOS) adds or
+/// removes a row, Shift+click selects the rows from the one last clicked.
+/// The plots mark every sample and feature selected; the single-feature
+/// plots show the one clicked last.
+#[test]
+fn several_rows_can_be_selected_and_are_marked_in_the_plots() {
+    use stamp_gui::layout::Frame;
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    harness.app.open_frame(Frame::Metadata);
+    harness.settle();
+
+    // Samples: the names of the first rows of the Metadata table, top
+    // down.
+    let table = frame_rect(&harness, Frame::Metadata);
+    let samples = harness
+        .app
+        .session
+        .metadata
+        .as_ref()
+        .unwrap()
+        .samples()
+        .to_vec();
+    let mut rows: Vec<(String, egui::Rect)> = samples
+        .iter()
+        .filter_map(|sample| {
+            let rect = harness
+                .renderer
+                .text_rects(sample)
+                .into_iter()
+                .find(|r| table.contains_rect(*r))?;
+            Some((sample.clone(), rect))
+        })
+        .collect();
+    rows.sort_by(|a, b| a.1.min.y.total_cmp(&b.1.min.y));
+    assert!(rows.len() >= 2, "{} rows in view", rows.len());
+    let name = |i: usize| rows[i].0.clone();
+    click_at(&mut harness, rows[0].1.center());
+    click_with(&mut harness, rows[1].1.center(), CTRL);
+    assert_eq!(harness.app.selected_samples(), [name(0), name(1)]);
+    assert_eq!(harness.app.shown_sample(), Some(name(1).as_str()));
+    // Ctrl+click removes one.
+    click_with(&mut harness, rows[1].1.center(), CTRL);
+    assert_eq!(harness.app.selected_samples(), [name(0)]);
+    // Shift+click: from the last clicked (row 1) to row 0.
+    click_with(&mut harness, rows[0].1.center(), SHIFT);
+    let mut selected = harness.app.selected_samples();
+    selected.sort();
+    let mut expected = vec![name(0), name(1)];
+    expected.sort();
+    assert_eq!(selected, expected);
+    // Ctrl+click in the plot adds a sample too: one with a point on top
+    // where it is drawn.
+    let (plot, _) = harness.app.plot_placement.unwrap();
+    let plot_frame = frame_rect(&harness, Frame::Plot);
+    let zoom = harness.app.shown_zoom();
+    let figure = harness.app.figure().clone();
+    let chosen = harness.app.selected_samples();
+    let (third, at) = figure
+        .regions
+        .iter()
+        .filter(|r| r.kind == stamp_plot::figure::ItemKind::Sample && !chosen.contains(&r.item))
+        .map(|r| (r.item.clone(), (r.x + r.width / 2.0, r.y + r.height / 2.0)))
+        .find(|(item, (x, y))| {
+            figure.region_at(*x, *y).is_some_and(|r| &r.item == item)
+                && plot_frame.contains(plot.min + egui::vec2(*x as f32, *y as f32) * zoom)
+        })
+        .expect("a point of a sample on top");
+    click_with(
+        &mut harness,
+        plot.min + egui::vec2(at.0 as f32, at.1 as f32) * zoom,
+        CTRL,
+    );
+    harness.renderer.move_pointer(egui::pos2(2.0, 2.0));
+    harness.settle();
+    let selected = harness.app.selected_samples();
+    assert_eq!(selected.len(), 3, "{selected:?}");
+    assert!(selected.contains(&third));
+    // Every one is marked in the ordination plot.
+    let image = harness.screenshot("gui_samples_marked");
+    for sample in &selected {
+        assert!(marks_round(&harness, &image, sample) > 20, "{sample}");
+    }
+    // A click alone selects one again (the row of the sample clicked in
+    // the plot, which the table went to).
+    let table = frame_rect(&harness, Frame::Metadata);
+    let row = harness
+        .renderer
+        .text_rects(&third)
+        .into_iter()
+        .find(|r| table.contains_rect(*r))
+        .expect("the table went to the sample");
+    click_at(&mut harness, row.center());
+    assert_eq!(harness.app.selected_samples(), std::slice::from_ref(&third));
+
+    // Features, in the Feature table beside a volcano plot.
+    harness.app.set_plot_kind(PlotKind::Volcano);
+    harness.app.open_frame(Frame::Features);
+    harness.app.open_frame(Frame::Results);
+    harness.settle();
+    let table = frame_rect(&harness, Frame::Features);
+    let features: Vec<String> = harness
+        .app
+        .session
+        .multi_rows()
+        .iter()
+        .map(|r| r.feature.clone())
+        .collect();
+    let mut rows: Vec<(String, egui::Rect)> = features
+        .iter()
+        .filter_map(|feature| {
+            let rect = harness
+                .renderer
+                .text_rects(feature)
+                .into_iter()
+                .find(|r| table.contains_rect(*r))?;
+            Some((feature.clone(), rect))
+        })
+        .collect();
+    rows.sort_by(|a, b| a.1.min.y.total_cmp(&b.1.min.y));
+    assert!(rows.len() >= 4, "{} rows in view", rows.len());
+    let name = |i: usize| rows[i].0.clone();
+    click_at(&mut harness, rows[0].1.center());
+    click_with(&mut harness, rows[2].1.center(), CTRL);
+    assert_eq!(harness.app.selected_features(), [name(0), name(2)]);
+    // The single-feature plots show the one clicked last.
+    assert_eq!(
+        harness.app.session.selected_feature.as_deref(),
+        Some(name(2).as_str())
+    );
+    // Shift+click: rows 2 to 3.
+    click_with(&mut harness, rows[3].1.center(), SHIFT);
+    let mut selected = harness.app.selected_features();
+    selected.sort();
+    let mut expected = vec![name(2), name(3)];
+    expected.sort();
+    assert_eq!(selected, expected);
+    harness.renderer.move_pointer(egui::pos2(2.0, 2.0));
+    harness.settle();
+    let image = harness.screenshot("gui_features_marked");
+    for feature in &selected {
+        assert!(marks_round(&harness, &image, feature) > 20, "{feature}");
+    }
+    // Ctrl+click in the Results table adds one; its rows show the
+    // selection.
+    let results = frame_rect(&harness, Frame::Results);
+    let in_results = features
+        .iter()
+        .filter(|f| !selected.contains(f))
+        .find_map(|feature| {
+            harness
+                .renderer
+                .text_rects(feature)
+                .into_iter()
+                .find(|r| results.contains_rect(*r))
+                .map(|rect| (feature.clone(), rect))
+        });
+    let (feature, rect) = in_results.expect("another feature in the Results table");
+    click_with(&mut harness, rect.center(), CTRL);
+    assert!(harness.app.selected_features().contains(&feature));
+    assert_eq!(harness.app.selected_features().len(), 3);
+    // And in the Profile table, where Ctrl+click removes a feature
+    // selected (its first rows, those fully in view, are selected).
+    harness.app.open_frame(Frame::ProfileTable);
+    harness.settle();
+    let profile = frame_rect(&harness, Frame::ProfileTable);
+    let before = harness.app.selected_features();
+    let (feature, rect) = before
+        .iter()
+        .find_map(|feature| {
+            harness
+                .renderer
+                .text_rects(feature)
+                .into_iter()
+                // Clear of the scroll bar at the bottom.
+                .find(|r| profile.contains_rect(*r) && r.max.y + 12.0 <= profile.max.y)
+                .map(|rect| (feature.clone(), rect))
+        })
+        .expect("a selected feature in the Profile table");
+    click_with(&mut harness, rect.center(), CTRL);
+    let after = harness.app.selected_features();
+    assert_eq!(after.len(), before.len() - 1, "{after:?}");
+    assert!(!after.contains(&feature));
+
+    // A feature chosen some other way (the assistant, a click in a plot)
+    // is selected alone.
+    harness.app.select_feature(&name(1));
+    assert_eq!(harness.app.selected_features(), [name(1)]);
 }
 
 /// Clicking a sample in a plot (a point of the ordination plot) brings the

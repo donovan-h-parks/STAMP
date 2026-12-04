@@ -118,8 +118,13 @@ has it:
   filters.
 * **Name highlighted features** and a number of features to name (volcano,
   scatter and ANCOM plots): write the names of features beside their
-  points, at the size of *Feature names* under Font sizes. A name goes to the right of its point, or to the left where
-  there is no room, and moves down to keep clear of other names.
+  points, at the size of *Feature names* under Font sizes. A name goes to
+  the right of its point, or to the left, where it covers no other name or
+  point; otherwise it moves to the nearest free place, up or down and
+  further right or left, joined to its point by a thin line. Names stay
+  inside the plot, and the most significant features (the most different,
+  in the scatter plot) are placed first, nearest their points. Where
+  there is no free place left, a name goes where it covers least.
 * **Legend position**, wherever a plot has a legend: a corner of the plot,
   *Best* (the first corner or side whose legend would cover nothing
   drawn, names and other text included; above the plot when every one
