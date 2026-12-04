@@ -1178,6 +1178,11 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
                     &data.samples[bar],
                     sample_tooltip(data, bar),
                 );
+                // Highlighted, a dot beyond the end of the bar.
+                figure.dot_last(
+                    x.map(base) + crate::figure::HIGHLIGHT_DOT_GAP,
+                    y0 + height / 2.0,
+                );
             }
         }
         if group_labels {
@@ -1359,6 +1364,11 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
                 depth,
                 &data.samples[bar],
                 sample_tooltip(data, bar),
+            );
+            // Highlighted, a dot above the bar.
+            figure.dot_last(
+                x0 + width / 2.0,
+                y.map(base) - crate::figure::HIGHLIGHT_DOT_GAP,
             );
         }
     }

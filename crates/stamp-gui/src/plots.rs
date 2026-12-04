@@ -473,9 +473,15 @@ impl PlotKind {
 
     /// True if the Highlight controls choose samples for the plot (by
     /// group or by metadata) rather than features: it draws samples and
-    /// cannot highlight features.
+    /// cannot highlight features. The map, the rank-abundance curves and
+    /// the rarefaction curves highlight nothing.
     pub fn highlights_samples(self, mode: Mode) -> bool {
-        self.shows_samples(mode) && !self.supports_highlight(mode)
+        self.shows_samples(mode)
+            && !self.supports_highlight(mode)
+            && !matches!(
+                self,
+                PlotKind::Map | PlotKind::RankAbundance | PlotKind::Rarefaction
+            )
     }
 
     /// True if the plot shows the selected feature only.

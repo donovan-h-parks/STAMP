@@ -573,11 +573,27 @@ pub fn point_labels_avoiding(
     points: &[(f64, f64, f64)],
     size: f64,
 ) {
+    point_labels_clear_of(figure, frame, labels, points, &[], size);
+}
+
+/// As [`point_labels_avoiding`], the names keeping clear of `areas` too
+/// (left, top, width and height), such as a legend within the frame.
+pub fn point_labels_clear_of(
+    figure: &mut Figure,
+    frame: &Frame,
+    labels: &[PointLabel],
+    points: &[(f64, f64, f64)],
+    areas: &[(f64, f64, f64, f64)],
+    size: f64,
+) {
     let line = size * 1.2;
     let step = 2.0 * line;
     let mut taken = Taken::new(frame, 4.0 * line);
     for &(x, y, r) in points {
         taken.add((x - r, y - r, 2.0 * r, 2.0 * r));
+    }
+    for &area in areas {
+        taken.add(area);
     }
     // The moves tried, nearest first: (steps sideways, lines up or down);
     // to the right before the left, and up before down, when as near.

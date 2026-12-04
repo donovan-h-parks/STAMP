@@ -262,6 +262,13 @@ pub enum Mark {
     None,
 }
 
+/// The radius, in points, of the dot above a highlighted sample's bar.
+pub const HIGHLIGHT_DOT: f64 = 3.0;
+
+/// How far, in points, the centre of that dot is beyond the end of the
+/// bar.
+pub const HIGHLIGHT_DOT_GAP: f64 = 5.0;
+
 /// The largest area, in points across, taken for a point (a marker)
 /// rather than a bar or strip: a sample's area this size or smaller, and
 /// square, is marked with a ring.
@@ -283,6 +290,10 @@ pub struct Region {
     pub tooltip: String,
     /// How a sample selected elsewhere is marked here on screen.
     pub mark: Mark,
+    /// For a sample's bar: the centre of the red dot that highlights the
+    /// sample, just beyond the end of its bar ([`Figure::dot_last`]);
+    /// highlighted samples without one are ringed or outlined.
+    pub dot: Option<(f64, f64)>,
 }
 
 impl Region {
@@ -495,6 +506,7 @@ impl Figure {
             } else {
                 Mark::Outline
             },
+            dot: None,
         });
     }
 
@@ -526,7 +538,16 @@ impl Figure {
             kind: ItemKind::Legend,
             tooltip: String::new(),
             mark: Mark::None,
+            dot: None,
         });
+    }
+
+    /// Highlight the sample of the area added last, its bar, with a red
+    /// dot centred at (`x`, `y`), just beyond the end of the bar.
+    pub fn dot_last(&mut self, x: f64, y: f64) {
+        if let Some(region) = self.regions.last_mut() {
+            region.dot = Some((x, y));
+        }
     }
 
     /// How a selected item is marked on screen in the area added last.
@@ -565,6 +586,16 @@ impl Figure {
             .filter(|r| r.kind == ItemKind::Sample && samples.contains(r.item.as_str()))
         {
             let (x, y, width, height) = (region.x, region.y, region.width, region.height);
+            if let Some((cx, cy)) = region.dot {
+                added.push(Shape::Circle {
+                    cx,
+                    cy,
+                    radius: HIGHLIGHT_DOT,
+                    fill: Some(Color::RED),
+                    stroke: None,
+                });
+                continue;
+            }
             match region.mark {
                 Mark::Ring => {
                     let within = |(left, top, right, bottom): (f64, f64, f64, f64)| {

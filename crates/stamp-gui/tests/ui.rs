@@ -10039,6 +10039,58 @@ fn samples_of_a_group_or_with_a_metadata_value_are_highlighted() {
         .count();
     assert_eq!(outlines, 4);
 
+    // The bar plot and the composition plot put a red dot above each
+    // highlighted sample's bar.
+    let dots = |harness: &Harness| {
+        harness
+            .app
+            .figure()
+            .shapes
+            .iter()
+            .filter(|s| {
+                matches!(s, stamp_plot::Shape::Circle { radius, fill: Some(fill), .. }
+                    if *fill == stamp_plot::Color::RED
+                        && *radius == stamp_plot::figure::HIGHLIGHT_DOT)
+            })
+            .count()
+    };
+    for kind in [PlotKind::Bar, PlotKind::Composition] {
+        harness.app.set_plot_kind(kind);
+        harness.settle();
+        assert!(kind.highlights_samples(Mode::MultipleGroups));
+        assert_eq!(dots(&harness), 4, "{kind:?}");
+        assert_eq!(highlight_rings(harness.app.figure()), 0, "{kind:?}");
+        harness.screenshot(&format!("{kind:?}_highlighted").to_lowercase());
+    }
+    // Each dot is over its bar.
+    harness.app.set_plot_kind(PlotKind::Bar);
+    harness.settle();
+    for region in harness
+        .app
+        .figure()
+        .regions
+        .iter()
+        .filter(|r| danish.contains(&r.item))
+    {
+        let (dx, dy) = region.dot.expect("a bar has a place for its dot");
+        assert!(dx > region.x && dx < region.x + region.width);
+        assert!(dy < region.y + region.height);
+    }
+
+    // The map, the rank-abundance and the rarefaction curves highlight
+    // nothing, and do not hold the samples selected.
+    for kind in [
+        PlotKind::Map,
+        PlotKind::RankAbundance,
+        PlotKind::Rarefaction,
+    ] {
+        assert!(!kind.highlights_samples(Mode::MultipleGroups), "{kind:?}");
+        harness.app.set_plot_kind(kind);
+        harness.settle();
+        assert_eq!(highlight_rings(harness.app.figure()), 0, "{kind:?}");
+        assert!(harness.app.locked_samples().is_empty(), "{kind:?}");
+    }
+
     // A plot of features highlights features: no rings, and the first box
     // says Feature.
     harness.app.set_plot_kind(PlotKind::Volcano);

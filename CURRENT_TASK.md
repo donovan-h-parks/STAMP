@@ -6,6 +6,21 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-05): bar/composition highlight dots; prevalence names.**
+Asked: bar and composition plots put a red dot above each highlighted
+sample's bar; map, rank-abundance and rarefaction plots switch the
+Highlight controls off and highlight nothing; prevalence-abundance names
+stay inside the plot. Done: `Region::dot`, `Figure::dot_last`,
+`HIGHLIGHT_DOT`/`HIGHLIGHT_DOT_GAP` (figure.rs), set in feature_plots.rs
+(bar) and composition.rs (both orientations); `highlights_samples` leaves
+out the three plots; `point_labels_clear_of` (axes.rs) used by
+prevalence_plot.rs. Tests: prevalence `names_stay_inside_the_plot` (fails
+on the old code), GUI highlight test extended. Docs: main_window.rst,
+plots.rst; NEW_FEATURES. Checks: fmt, clippy (Linux and Windows
+targets), Sphinx -W pass; 1120 tests pass (the PICRUSt2 loading test timed
+out once with the load average near 70, and passes on its own). Not
+committed.
+
 **Idle (2026-12-05): Highlight choices held selected in the tables.**
 Asked: what the Highlight controls choose (Group -> Caucasus -> All
 samples) is selected in the Metadata table (features likewise in the

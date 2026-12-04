@@ -20,9 +20,9 @@ use stamp_core::stats::prevalence::{profile_occupancy, FeatureOccupancy, MeanOve
 use stamp_core::{GroupProfile, MultiGroupProfile, Profile};
 
 use crate::axes::{
-    fonts, group_color, legend_place, line_height, outside_legend, swatch_legend_at,
-    swatch_legend_origin, swatch_legend_size, x_axis, y_axis, Frame, LabelRotation, LegendPosition,
-    AXES_COLOR, INCH, NOTE_SIZE, TITLE_SIZE,
+    fonts, group_color, legend_place, line_height, outside_legend, point_labels_clear_of,
+    swatch_legend_at, swatch_legend_origin, swatch_legend_size, x_axis, y_axis, Frame,
+    LabelRotation, LegendPosition, PointLabel, AXES_COLOR, INCH, NOTE_SIZE, TITLE_SIZE,
 };
 use crate::axis::{LinearScale, Ticks};
 use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
@@ -513,8 +513,11 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         let alpha = (options.opacity.clamp(0.02, 1.0) * 255.0).round() as u8;
         let mut placed: Vec<(f64, f64, f64, f64)> = Vec::new();
         let mut labels = Vec::new();
+        // Every point drawn, which the names keep clear of.
+        let mut drawn: Vec<(f64, f64, f64)> = Vec::new();
         for point in points.iter().filter(|p| !p.highlighted) {
             let (px, py) = (x.map(point.x.log10()), y.map(point.y));
+            drawn.push((px, py, radius));
             // In the specificity view the specialists stand out, nearly
             // opaque, over the shared features.
             let specialist = options.view == View::Specificity && point.color != SHARED;
@@ -533,6 +536,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         for point in points.iter().filter(|p| p.highlighted) {
             let (px, py) = (x.map(point.x.log10()), y.map(point.y));
             let r = radius * 1.5;
+            drawn.push((px, py, r));
             figure.circle(
                 px,
                 py,
@@ -569,44 +573,29 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             }
             legend_at = Some((position, origin));
         }
-        // Names of highlighted features beside their points, on the right
-        // where they fit, moved down a line at a time to avoid each other
-        // and the legend, and to the other side if that does not.
-        let size = options.label_font_size;
-        let line = size * 1.2;
-        for (px, py, r, name) in labels {
-            let width = text::width(&name, size);
-            let right = px + r + 2.0;
-            let left = px - r - 2.0 - width;
-            let sides = if right + width <= frame.right {
-                [right, left]
-            } else {
-                [left, right]
-            };
-            let clash = |x0: f64, y0: f64| {
-                placed.iter().any(|&(a, b, w, h)| {
-                    x0 < a + w && a < x0 + width && y0 < b + h && b < y0 + line
-                })
-            };
-            let start = py - line / 2.0;
-            let (x0, y0) = sides
-                .iter()
-                .enumerate()
-                // The other side only where the name stays in the panel.
-                .filter(|&(k, &x0)| k == 0 || (x0 >= frame.left && x0 + width <= frame.right))
-                .flat_map(|(_, &x0)| (0..=6).map(move |shift| (x0, start + line * shift as f64)))
-                .find(|&(x0, y0)| !clash(x0, y0))
-                .unwrap_or((sides[0], start + line * 6.0));
-            placed.push((x0, y0, width, line));
-            figure.text(
-                x0,
-                y0 + line / 2.0,
-                name,
-                TextStyle::new(size)
-                    .align(HAlign::Left, VAlign::Middle)
-                    .color(Color::rgb(170, 0, 0)),
-            );
-        }
+        // Names of highlighted features beside their points, inside the
+        // panel, clear of one another, of the points and of the legend;
+        // see `point_labels_clear_of`.
+        let named: Vec<PointLabel> = labels
+            .into_iter()
+            .enumerate()
+            .map(|(order, (px, py, r, name))| PointLabel {
+                x: px,
+                y: py,
+                radius: r,
+                text: name,
+                color: Color::rgb(170, 0, 0),
+                priority: order as f64,
+            })
+            .collect();
+        point_labels_clear_of(
+            &mut figure,
+            &frame,
+            &named,
+            &drawn,
+            &placed,
+            options.label_font_size,
+        );
         // Frame on all four sides, then the axes.
         figure.rect(
             frame.left,
@@ -786,6 +775,84 @@ mod tests {
             .find(|r| r.item == "Tapirivita" && r.tooltip.contains("Tapir:"))
             .unwrap();
         assert!(tapir.tooltip.contains("present in 2 of 2 samples (100.0%)"));
+    }
+
+    /// Names of many highlighted features, crowded at the bottom and top
+    /// of the plot, stay inside its frame.
+    #[test]
+    fn names_stay_inside_the_plot() {
+        // One group of twenty samples.
+        let g = [0; 20];
+        let mut features = Vec::new();
+        for i in 0..40 {
+            // Half present in one sample of the twenty, near the bottom of
+            // the plot, half in every sample, at its top; of much the same
+            // abundance, so that their names crowd.
+            let values: Vec<f64> = if i % 2 == 0 {
+                (0..20)
+                    .map(|s| if s == 0 { 1.0 + 0.01 * i as f64 } else { 0.0 })
+                    .collect()
+            } else {
+                (0..20).map(|_| 1.0 + 0.01 * i as f64).collect()
+            };
+            features.push(feature(
+                &format!("Long feature name number {i}"),
+                &values,
+                &g,
+            ));
+        }
+        let data = Data {
+            highlighted: features.iter().map(|f| f.feature.clone()).collect(),
+            features,
+            ..data()
+        };
+        let options = Options {
+            view: View::Combined,
+            ..Options::default()
+        };
+        let figure = plot(&data, &options);
+        let frames: Vec<(f64, f64, f64, f64)> = figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Rect {
+                    x,
+                    y,
+                    width,
+                    height,
+                    fill: None,
+                    stroke: Some(stroke),
+                } if stroke.color == AXES_COLOR => Some((*x, *y, x + width, y + height)),
+                _ => None,
+            })
+            .collect();
+        assert!(!frames.is_empty());
+        let size = options.label_font_size;
+        let mut names = 0;
+        for shape in &figure.shapes {
+            if let Shape::Text {
+                x,
+                y,
+                text: t,
+                style,
+            } = shape
+            {
+                if style.color != Color::rgb(170, 0, 0) {
+                    continue;
+                }
+                names += 1;
+                let right = x + text::width(t, size);
+                let (top, bottom) = (y - size * 0.6, y + size * 0.6);
+                assert!(
+                    frames.iter().any(|&(l, tp, r, b)| *x >= l - 0.01
+                        && right <= r + 0.01
+                        && top >= tp - 0.01
+                        && bottom <= b + 0.01),
+                    "{t} at ({x}, {y}) is outside the plot"
+                );
+            }
+        }
+        assert_eq!(names, 40);
     }
 
     #[test]

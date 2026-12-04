@@ -454,8 +454,12 @@ Add an entry here whenever a feature is added that v2 did not have.
   then offers the groups of the group field and, for the group chosen,
   *All samples* or one of its samples; *Metadata* the metadata fields and
   (categorical fields only) then their values. The samples are ringed in
-  red (bars and strips outlined) in the figure itself, so saved images have
-  it. Kept in saved sessions and stepped through by Undo.
+  red in the figure itself, so saved images have it; the bar and
+  composition plots put a red dot above each one's bar (`Region::dot`,
+  `Figure::dot_last`), and a heatmap outlines its strip. The map, the
+  rank-abundance curves and the rarefaction curves highlight no samples
+  (`PlotKind::highlights_samples`). Kept in saved sessions and stepped
+  through by Undo.
 - **Highlighting selects in the tables** (`StampApp::locked_samples`,
   `locked_features`, `with_locked`, `set_highlight_enabled`, 2026-12-05).
   The samples or features the Highlight controls choose are selected in
@@ -497,7 +501,9 @@ Add an entry here whenever a feature is added that v2 did not have.
   of features near the bottom of a volcano plot (many highlighted Archaea
   of the glacier example) went below the x-axis, over the tick labels and
   each other, and off the figure. `point_labels_avoiding`,
-  `PointLabel::priority`.
+  `PointLabel::priority`. The prevalence-abundance plot's names are placed
+  the same way, clear of its legend too (`point_labels_clear_of`); they
+  had moved down past the bottom of the panel.
 - **Select a sample in the Metadata table and see it marked in the plots**
   (2026-12-05). Clicking a row of the Metadata table (anywhere but its
   tick box, which is now apart from the name) selects the sample, as a

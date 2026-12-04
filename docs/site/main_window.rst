@@ -79,14 +79,16 @@ Beneath the plot are:
   ANCOM and prevalence-abundance plots) it says *Feature* and cannot be
   changed: choose a level and a name, and every feature under that name is
   drawn in red. In the plots that draw samples (the bar and box plots of a
-  feature in a group analysis, the correlation scatter, rarefaction,
-  composition, alpha diversity, ordination, rank-abundance and heatmap
-  plots, and the map) it is *Group* or *Metadata*. With *Group*, choose a
+  feature in a group analysis, the correlation scatter, composition, alpha
+  diversity, ordination and heatmap plots) it is *Group* or *Metadata*.
+  The map, the rank-abundance curves and the rarefaction curves highlight
+  nothing, and the boxes are switched off for them. With *Group*, choose a
   group of the group field and then one of its samples, or *All samples*;
   with *Metadata*, choose a categorical metadata field (fields of numbers
   are not offered) and then one of its values, and every sample with that
   value is highlighted. Highlighted samples are
-  ringed in red (their bars or strips outlined). *None* in the second box
+  ringed in red; in the bar and composition plots a red dot is drawn above
+  each one's bar, and in a heatmap its strip is outlined. *None* in the second box
   highlights nothing. Unlike the marks of a selection (below), highlighting
   is drawn in the saved images too. (A box or alpha diversity plot shows
   highlighted samples only while it draws the samples as points.)

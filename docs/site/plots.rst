@@ -1433,8 +1433,9 @@ Three views:
 
 The selected feature, features typed in *Configure plot* and those of the
 highlight control are drawn in red and named; pointing at any point gives
-its numbers. A name keeps clear of the other names and of the legend,
-moving down a line at a time, or to the other side of its point.
+its numbers. A name stays inside its panel, beside its point where there
+is room, and otherwise at the nearest place clear of the other names, the
+points and the legend, joined to its point by a thin line.
 
 .. figure:: images/mg_prevalence_abundance.png
    :width: 80%

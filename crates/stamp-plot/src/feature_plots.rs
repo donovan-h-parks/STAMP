@@ -441,12 +441,15 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
         }
         for (sample, &value) in group.samples.iter().zip(&group.values) {
             let x = frame.left + column * column_index as f64 + (column - bar_width) / 2.0;
+            // Where the bar ends (the bottom of the frame without one).
+            let mut bar_top = frame.bottom;
             // On a logarithmic axis a sample without the feature is a stub
             // up to the zero line (and has no bar if the axis has none),
             // and other bars rise from the break.
             if !(axis.log && value <= 0.0 && axis.zero.is_none()) {
                 let (base, top) = axis.bar_ends(value.max(0.0));
                 let (base, top) = (y.map(base), y.map(top));
+                bar_top = top.min(base);
                 figure.rect(
                     x,
                     top,
@@ -471,6 +474,10 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
                     group.name,
                     data.axis_label()
                 ),
+            );
+            figure.dot_last(
+                x + bar_width / 2.0,
+                bar_top - crate::figure::HIGHLIGHT_DOT_GAP,
             );
             column_index += 1;
         }
