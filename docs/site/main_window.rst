@@ -89,11 +89,19 @@ Point at any part of a plot to see what it stands for: a sample, a feature,
 a group. Clicking a feature selects it. Clicking a sample (a point of an
 ordination, correlation or map plot, a sample's bar in the bar plot, a point
 of a box plot, a sample's curve, or the name or colour strip of a sample in
-the composition plot and heatmap) shows it in the metadata table: the table
-comes to the front, scrolls to the sample's row and highlights it until
-another sample is clicked or other data are loaded. The pointer becomes a
-hand over a sample that can be clicked; without metadata there is no table
-to show it in, and only its tooltip is shown.
+the composition plot and heatmap) selects it and shows it in the metadata
+table: the table comes to the front, scrolls to the sample's row and
+highlights it. The pointer becomes a hand over a sample that can be
+clicked; without metadata there is no table to show it in, and only its
+tooltip is shown.
+
+The sample selected, by clicking it in a plot or its row in the metadata
+table, is marked in every plot that shows samples: a red ring round its
+point (each panel of an ordination plot, the start of a rank-abundance
+curve, the end of a rarefaction curve), or a red outline round its bar or
+colour strip. It stays selected until another sample is clicked or other
+data are loaded. The mark is drawn on screen only: saved images do not
+have it.
 
 .. figure:: images/gui_plot_selector.png
    :width: 70%
@@ -245,8 +253,11 @@ Tables
   sample with a missing value matches no comparison, and choosing the
   missing value itself with *=* (*Age = NA*) picks out the samples marked
   with it. Other fields are compared as text. Samples left out by
-  the *Sample filter* are greyed out here. A sample clicked in a plot is
-  highlighted, and the table scrolls to it.
+  the *Sample filter* are greyed out here. Click a row (anywhere but its
+  tick box) to select the sample, as a row of the Feature table selects a
+  feature: its row is highlighted and the plots mark the sample in red (see
+  above). A sample clicked in a plot is selected in the same way, and the
+  table scrolls to it.
 * **View > Profile table** (also the **Profile table** button of *Profile
   and groups*) shows the profile itself along the bottom of
   the window: a row for every feature at the *Profile level* and a column

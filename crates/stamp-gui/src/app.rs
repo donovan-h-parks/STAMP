@@ -1521,8 +1521,9 @@ pub struct StampApp {
     platform: Platform,
     /// The plot item under the pointer in the last frame.
     pub hovered: Option<String>,
-    /// The sample clicked in a plot, highlighted in the Metadata table
-    /// until another is clicked or other data are loaded.
+    /// The sample selected: clicked in the Metadata table or in a plot. Its
+    /// row is highlighted in the table and the plots mark it with a red
+    /// ring, until another is chosen or other data are loaded.
     shown_sample: Option<String>,
     /// Whether the Metadata table has still to scroll to that sample's row.
     scroll_to_sample: bool,
@@ -4100,7 +4101,8 @@ impl StampApp {
             .is_some_and(|metadata| metadata.samples().iter().any(|s| s == sample))
     }
 
-    /// The sample highlighted in the Metadata table, last clicked in a plot.
+    /// The sample selected, last clicked in the Metadata table or a plot:
+    /// highlighted in the table and marked in the plots.
     pub fn shown_sample(&self) -> Option<&str> {
         self.shown_sample.as_deref()
     }
@@ -7343,11 +7345,12 @@ impl StampApp {
             };
             // Centred in what the scroll bars leave, which take room of their
             // own while they are shown.
+            let marked = self.shown_sample.as_deref();
             let response = egui::ScrollArea::both()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     let viewport = ui.available_size();
-                    figure_painter::show(ui, figure, zoom, viewport)
+                    figure_painter::show(ui, figure, zoom, viewport, marked)
                 })
                 .inner;
             // A sample can be clicked to show it in the Metadata table.
@@ -7540,6 +7543,7 @@ impl StampApp {
 
         // Changes are collected here and made once the table is drawn.
         let mut switch: Option<(Vec<String>, bool)> = None;
+        let mut select: Option<String> = None;
         ui.horizontal_wrapped(|ui| {
             ui.strong("Metadata");
             ui.separator();
@@ -7614,7 +7618,10 @@ impl StampApp {
             }
             // No taller than the frame, which may be short, so that the last
             // rows can be scrolled to.
+            // A row is clicked to select its sample; the tick box beside
+            // the name switches the sample on or off.
             builder
+                .sense(egui::Sense::click())
                 .min_scrolled_height(0.0)
                 .column(Column::auto().at_least(150.0).resizable(true))
                 .columns(
@@ -7632,25 +7639,36 @@ impl StampApp {
                         let sample = &samples[order[table_row.index()]];
                         table_row.set_selected(shown_row == Some(table_row.index()));
                         table_row.col(|ui| {
-                            let mut active = metadata.is_active(sample);
-                            let checkbox = egui::Checkbox::new(&mut active, sample.as_str());
-                            let response = ui
-                                .add_enabled(metadata.is_selected(sample), checkbox)
-                                .on_disabled_hover_text("Left out by the Sample filter");
-                            if response.changed() {
-                                switch = Some((vec![sample.clone()], active));
-                            }
+                            ui.horizontal(|ui| {
+                                let mut active = metadata.is_active(sample);
+                                let checkbox = egui::Checkbox::without_text(&mut active);
+                                let response = ui
+                                    .add_enabled(metadata.is_selected(sample), checkbox)
+                                    .on_hover_text("Include the sample in the analyses")
+                                    .on_disabled_hover_text("Left out by the Sample filter");
+                                if response.changed() {
+                                    switch = Some((vec![sample.clone()], active));
+                                }
+                                plain_label(ui, sample);
+                            });
                         });
                         for field in fields {
                             table_row.col(|ui| {
                                 plain_label(ui, metadata.value(sample, field).unwrap_or_default());
                             });
                         }
+                        if table_row.response().clicked() {
+                            select = Some(sample.clone());
+                        }
                     });
                 });
         });
         if let Some((samples, active)) = switch {
             session.set_samples_active(&samples, active);
+        }
+        // The row clicked stays where it is.
+        if select.is_some() {
+            *shown_sample = select;
         }
     }
 
@@ -8511,6 +8529,7 @@ impl StampApp {
             }
             let id = egui::ViewportId::from_hash_of(("plot-window", window.id));
             let platform = &self.platform;
+            let marked = self.shown_sample.as_deref();
             let png_transparent = &mut self.png_transparent;
             ctx.show_viewport_immediate(id, builder, |ui, class| {
                 let embedded = class == egui::ViewportClass::EmbeddedWindow;
@@ -8541,7 +8560,7 @@ impl StampApp {
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             let space = ui.available_size();
-                            figure_painter::show(ui, &window.figure, 1.0, space);
+                            figure_painter::show(ui, &window.figure, 1.0, space, marked);
                         });
                 };
                 if embedded {

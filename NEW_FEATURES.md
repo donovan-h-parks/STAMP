@@ -426,6 +426,18 @@ Add an entry here whenever a feature is added that v2 did not have.
   `StampApp::show_sample_in_metadata`, `shown_sample`. The Metadata table
   no longer keeps a 200-point minimum height, which clipped its last rows
   in a short frame.
+- **Select a sample in the Metadata table and see it marked in the plots**
+  (2026-12-05). Clicking a row of the Metadata table (anywhere but its
+  tick box, which is now apart from the name) selects the sample, as a
+  row of the Feature table selects a feature; so does clicking a sample in
+  a plot. Every plot that shows samples marks the selected one on screen:
+  a red ring, with a thin white edge inside, round its point (each panel
+  of an ordination plot; the start of a rank-abundance curve and the end
+  of a rarefaction curve), the marker repainted on top of any others; a
+  red outline round a sample's bar or colour strip. Saved images are
+  unchanged. Regions carry a `figure::Mark` (ring, outline, none; the
+  ring for small square areas); `figure_painter::mark_sample`; the plot
+  windows mark it too.
 - **Font-size labels that switch their text off** (2026-12-05): in
   Configure plot of the ordination plot, *Notes above the plot*,
   *Explanatory variables* and *Sample names* under Font sizes are tick

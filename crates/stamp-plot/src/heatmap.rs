@@ -1148,6 +1148,10 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             sample,
             tooltip,
         );
+        // A strip, even a square one.
+        if let Some(region) = figure.regions.last_mut() {
+            region.mark = crate::figure::Mark::Outline;
+        }
     }
 
     if let Some(clusters) = &row_clusters {

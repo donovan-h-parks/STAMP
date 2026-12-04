@@ -6,6 +6,23 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-05): select a sample in the Metadata table, marked in the
+plots.** Asked: rows of the Metadata table selectable like the Profile and
+Feature tables, the selected sample highlighted in the ordination plot;
+user chose a red ring, every sample plot, screen only. Done: Metadata rows
+sense clicks (tick box apart from the name), `shown_sample` is the
+selection; `figure::Mark` on regions (Ring for small square areas,
+Outline otherwise, heatmap strips Outline, rarefaction marked only at a
+curve's end); `figure_painter::show(.., marked)` and `mark_sample`
+(white+red ring, marker repainted on top; red outline); plot windows too.
+Tests `selecting_a_sample_in_the_metadata_table_marks_it_in_the_plot`,
+rarefaction `one_rising_curve_per_sample`; main_window.rst, NEW_FEATURES.
+Also answered: Highlight works in Two groups (extended error bar, scatter,
+volcano, prevalence-abundance, ANCOM), Multiple groups (volcano,
+prevalence-abundance, ANCOM) and Correlation (volcano). fmt, clippy
+(Linux and Windows target), 1108 tests and Sphinx -W pass. Committed
+("Select a sample in the Metadata table; plots mark it in red") and pushed.
+
 **Idle (2026-12-05): the zoom's Fit also enlarges.** Asked: Fit
 seemed to do nothing on the ordination plot (it only shrank plots larger
 than the plot area, never above 100%); the user chose to have it enlarge

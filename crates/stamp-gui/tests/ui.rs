@@ -3970,7 +3970,13 @@ fn plot_text_is_placed_by_its_own_font() {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(ui, |ui| {
-                    stamp_gui::figure_painter::show(ui, &figure, 1.0, egui::vec2(300.0, 120.0));
+                    stamp_gui::figure_painter::show(
+                        ui,
+                        &figure,
+                        1.0,
+                        egui::vec2(300.0, 120.0),
+                        None,
+                    );
                 });
         };
         renderer.run(3, paint);
@@ -4079,7 +4085,13 @@ fn characters_the_fonts_lack_are_drawn_with_the_fallback_font() {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
                     .show(ui, |ui| {
-                        stamp_gui::figure_painter::show(ui, &figure, 1.0, egui::vec2(300.0, 120.0));
+                        stamp_gui::figure_painter::show(
+                            ui,
+                            &figure,
+                            1.0,
+                            egui::vec2(300.0, 120.0),
+                            None,
+                        );
                     });
             };
             renderer.run(3, paint);
@@ -9309,6 +9321,138 @@ fn ordination_font_labels_switch_their_text() {
     renderer.click(at, &mut ui);
     assert!(settings.ordination.label_samples);
     assert!(!settings.ordination.show_notes);
+}
+
+/// The number of pixels of the red that marks the selected sample in a
+/// plot, within `rect`.
+fn marked_pixels(image: &Image, rect: egui::Rect) -> usize {
+    let red = egui::Color32::from_rgb(220, 0, 0);
+    let (x0, y0) = (rect.min.x.max(0.0) as usize, rect.min.y.max(0.0) as usize);
+    let (x1, y1) = (rect.max.x as usize, rect.max.y as usize);
+    (y0..y1)
+        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+        .filter(|&(x, y)| image.pixel(x, y) == red)
+        .count()
+}
+
+/// Clicking a row of the Metadata table selects its sample, as a row of the
+/// Profile table selects a feature; the tick box beside the name still
+/// switches the sample on or off without selecting it. The plots mark the
+/// selected sample on screen with a red ring (an outline round a strip),
+/// once along a curve, and leave the figure, and so the images
+/// saved of it, as they were.
+#[test]
+fn selecting_a_sample_in_the_metadata_table_marks_it_in_the_plot() {
+    use stamp_gui::layout::Frame;
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    harness.app.open_frame(Frame::Metadata);
+    harness.settle();
+    let figure = harness.app.figure().clone();
+    let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
+    let before = harness.screenshot("ordination_nothing_marked");
+    assert_eq!(marked_pixels(&before, plot), 0);
+
+    let table = frame_rect(&harness, Frame::Metadata);
+    let samples = harness
+        .app
+        .session
+        .metadata
+        .as_ref()
+        .unwrap()
+        .samples()
+        .to_vec();
+    let name_of = |harness: &Harness, sample: &str| {
+        harness
+            .renderer
+            .text_rects(sample)
+            .into_iter()
+            .find(|r| table.contains_rect(*r))
+            .expect("the sample's row is in view")
+    };
+    // Clicking the name selects the sample and leaves it active.
+    let target = samples[0].clone();
+    let name = name_of(&harness, &target);
+    click_at(&mut harness, name.center());
+    harness.renderer.move_pointer(egui::pos2(2.0, 2.0));
+    harness.settle();
+    assert_eq!(harness.app.shown_sample(), Some(target.as_str()));
+    let metadata = harness.app.session.metadata.as_ref().unwrap();
+    assert!(metadata.is_active(&target));
+
+    // The tick box of another sample switches it off and selects nothing.
+    let other = samples[1].clone();
+    let name = name_of(&harness, &other);
+    click_at(&mut harness, egui::pos2(name.min.x - 12.0, name.center().y));
+    harness.settle();
+    let metadata = harness.app.session.metadata.as_ref().unwrap();
+    assert!(!metadata.is_active(&other), "the box switched it off");
+    assert_eq!(harness.app.shown_sample(), Some(target.as_str()));
+    harness
+        .app
+        .session
+        .set_samples_active(std::slice::from_ref(&other), true);
+    harness.settle();
+
+    // The ordination plot marks it, on screen only.
+    assert_eq!(harness.app.figure(), &figure, "the figure is unchanged");
+    let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
+    let image = harness.screenshot("gui_sample_marked");
+    assert!(marked_pixels(&image, plot) > 30, "a ring round the sample");
+    // Round the sample's point.
+    let zoom = harness.app.shown_zoom();
+    let region = figure
+        .regions
+        .iter()
+        .find(|r| r.item == target)
+        .expect("the sample is in the plot");
+    let centre = plot.min
+        + egui::vec2(
+            (region.x + region.width / 2.0) as f32,
+            (region.y + region.height / 2.0) as f32,
+        ) * zoom;
+    let around = egui::Rect::from_center_size(
+        centre,
+        egui::vec2(1.0, 1.0) * (region.width as f32 * zoom + 12.0),
+    );
+    assert!(
+        marked_pixels(&image, around) > 30,
+        "round the sample's point"
+    );
+
+    // A rank-abundance curve is marked once, at its start; the strips of
+    // a heatmap get an outline. (A rarefaction curve is marked once, at its
+    // end, which stamp-plot's tests check: these profiles are not counts.)
+    harness.app.set_plot_kind(PlotKind::RankAbundance);
+    harness.settle();
+    let marked = |harness: &Harness| {
+        harness
+            .app
+            .figure()
+            .regions
+            .iter()
+            .filter(|r| r.item == target && r.mark != stamp_plot::figure::Mark::None)
+            .count()
+    };
+    assert_eq!(marked(&harness), 1);
+    let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
+    let image = harness.screenshot("rank_abundance_sample_marked");
+    assert!(marked_pixels(&image, plot) > 30);
+    harness.app.set_plot_kind(PlotKind::Heatmap);
+    harness.settle();
+    assert_eq!(marked(&harness), 1, "the sample's strip");
+    let strip = harness
+        .app
+        .figure()
+        .regions
+        .iter()
+        .find(|r| r.item == target)
+        .unwrap();
+    assert_eq!(strip.mark, stamp_plot::figure::Mark::Outline);
+    let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
+    let image = harness.screenshot("heatmap_sample_marked");
+    assert!(marked_pixels(&image, plot) > 30);
 }
 
 /// Clicking a sample in a plot (a point of the ordination plot) brings the

@@ -699,6 +699,7 @@ fn plot_by_sequences(data: &Data, options: &Options) -> Figure {
             curve.observed,
             curve.chao1
         );
+        let first = figure.regions.len();
         for ((&depth, &richness), &(px, py)) in
             curve.depths.iter().zip(&curve.richness).zip(&points)
         {
@@ -713,6 +714,11 @@ fn plot_by_sequences(data: &Data, options: &Options) -> Figure {
                     grouped(depth)
                 ),
             );
+        }
+        // A sample selected elsewhere is marked at the end of its curve.
+        let last = figure.regions.len().saturating_sub(1).max(first);
+        for region in &mut figure.regions[first..last] {
+            region.mark = crate::figure::Mark::None;
         }
     }
 
@@ -863,6 +869,15 @@ mod tests {
         assert!(last
             .tooltip
             .contains("At 140 sequences: 5.0 features expected"));
+        // A sample selected elsewhere is marked once, at the curve's end.
+        let regions: Vec<_> = figure.regions.iter().filter(|r| r.item == "A1").collect();
+        assert!(regions.len() > 1);
+        let marked: Vec<_> = regions
+            .iter()
+            .filter(|r| r.mark != crate::figure::Mark::None)
+            .collect();
+        assert_eq!(marked.len(), 1);
+        assert_eq!(*marked[0], last);
     }
 
     #[test]

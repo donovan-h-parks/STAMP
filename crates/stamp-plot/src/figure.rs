@@ -217,6 +217,24 @@ pub enum ItemKind {
     Sample,
 }
 
+/// How a sample selected elsewhere (in the Metadata table) is marked on
+/// screen in an area that stands for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    /// A ring round a point.
+    Ring,
+    /// An outline round a bar or strip.
+    Outline,
+    /// Not marked here: all but one of the areas along a curve, so that a
+    /// curve is marked once.
+    None,
+}
+
+/// The largest area, in points across, taken for a point (a marker)
+/// rather than a bar or strip: a sample's area this size or smaller, and
+/// square, is marked with a ring.
+const POINT_AREA: f64 = 40.0;
+
 /// An area of the figure that belongs to one data item, for tooltips and
 /// selection.
 #[derive(Debug, Clone, PartialEq)]
@@ -231,6 +249,8 @@ pub struct Region {
     pub kind: ItemKind,
     /// Text to show when the area is pointed at.
     pub tooltip: String,
+    /// How a sample selected elsewhere is marked here on screen.
+    pub mark: Mark,
 }
 
 impl Region {
@@ -434,6 +454,11 @@ impl Figure {
             item: item.to_string(),
             kind: ItemKind::Feature,
             tooltip,
+            mark: if width <= POINT_AREA && (width - height).abs() < 0.5 {
+                Mark::Ring
+            } else {
+                Mark::Outline
+            },
         });
     }
 
