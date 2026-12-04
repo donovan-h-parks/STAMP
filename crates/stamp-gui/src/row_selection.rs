@@ -1,7 +1,8 @@
 //! Selecting several rows of a table, as in file managers and most
-//! applications: a click selects a row alone, Ctrl+click (Command+click on
-//! macOS) adds or removes a row, and Shift+click selects the rows from the
-//! one last clicked to the one clicked.
+//! applications: a click selects a row alone (or, on a selected row,
+//! deselects it), Ctrl+click (Command+click on macOS) adds or removes a
+//! row, and Shift+click selects the rows from the one last clicked to the
+//! one clicked.
 
 use eframe::egui::Modifiers;
 
@@ -11,14 +12,15 @@ use eframe::egui::Modifiers;
 /// shown, needed only for Shift+click (without it, a Shift+click selects
 /// the row alone).
 ///
-/// - A click selects the row alone.
+/// - A click selects the row alone; on a row that is selected, it
+///   deselects the row, leaving any others selected.
 /// - Ctrl+click (Command+click on macOS) adds the row, or removes it if it
 ///   is selected.
 /// - Shift+click selects the rows from the anchor to the row clicked; with
 ///   Ctrl (Command) too, it adds them to those selected.
 ///
-/// Returns the current row: the one clicked, or after Ctrl+click removed
-/// it, the last one still selected (None when none is).
+/// Returns the current row: the one clicked, or after a click removed it,
+/// the last one still selected (None when none is).
 pub fn click_row(
     selection: &mut Vec<String>,
     anchor: &mut Option<String>,
@@ -45,11 +47,11 @@ pub fn click_row(
         }
     }
     *anchor = Some(clicked.to_string());
+    if let Some(at) = selection.iter().position(|r| r == clicked) {
+        selection.remove(at);
+        return selection.last().cloned();
+    }
     if modifiers.command {
-        if let Some(at) = selection.iter().position(|r| r == clicked) {
-            selection.remove(at);
-            return selection.last().cloned();
-        }
         selection.push(clicked.to_string());
     } else {
         selection.clear();
@@ -138,6 +140,19 @@ mod tests {
         );
         let current = click_row(&mut selection, &mut anchor, "b", CTRL, &order);
         assert_eq!((selection.clone(), current), (Vec::new(), None));
+        // A plain click on a selected row deselects it too, leaving the
+        // others; on another row it selects that row alone.
+        let mut selection = rows(&["b", "d"]);
+        let current = click_row(&mut selection, &mut anchor, "b", Modifiers::NONE, &order);
+        assert_eq!(
+            (selection.clone(), current),
+            (rows(&["d"]), Some("d".into()))
+        );
+        let current = click_row(&mut selection, &mut anchor, "d", Modifiers::NONE, &order);
+        assert_eq!((selection.clone(), current), (Vec::new(), None));
+        click_row(&mut selection, &mut anchor, "a", Modifiers::NONE, &order);
+        click_row(&mut selection, &mut anchor, "c", Modifiers::NONE, &order);
+        assert_eq!(selection, rows(&["c"]));
         // Without the order (or an anchor in it) Shift+click selects one.
         let mut selection = rows(&["a", "b"]);
         let mut anchor = Some("a".to_string());

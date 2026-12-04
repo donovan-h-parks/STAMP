@@ -73,10 +73,22 @@ Beneath the plot are:
   shows it greyed. Fit, like the zoom, changes neither the plot's size nor
   the saved images, and STAMP remembers it. STAMP starts at 100%, and
   **Reset** returns to it and unticks Fit;
-* **Highlight**, which draws chosen features in red, in the plots that can
+* **Highlight**, three boxes that draw chosen features or samples in red.
+  The first says what is highlighted. In the plots of features that can
   (the extended error bar, two-sample bar, profile bar, scatter, volcano,
-  ANCOM and prevalence-abundance plots): choose a level and a name, and
-  every feature under that name is highlighted.
+  ANCOM and prevalence-abundance plots) it says *Feature* and cannot be
+  changed: choose a level and a name, and every feature under that name is
+  drawn in red. In the plots that draw samples (the bar and box plots of a
+  feature in a group analysis, the correlation scatter, rarefaction,
+  composition, alpha diversity, ordination, rank-abundance and heatmap
+  plots, and the map) it is *Group* or *Metadata*. With *Group*, choose a
+  group of the group field and then one of its samples, or *All samples*;
+  with *Metadata*, choose a metadata field and then one of its values, and
+  every sample with that value is highlighted. Highlighted samples are
+  ringed in red (their bars or strips outlined). *None* in the second box
+  highlights nothing. Unlike the marks of a selection (below), highlighting
+  is drawn in the saved images too. (A box or alpha diversity plot shows
+  highlighted samples only while it draws the samples as points.)
 
 The options of the current plot are in the **Configure plot** panel, a
 third tab on the left beside *Profile and groups* and *Statistics* (**View >
@@ -98,7 +110,8 @@ tooltip is shown.
 Several samples or features can be selected at once, in the tables and in
 the plots, as in most programs:
 
-* a **click** selects one row (or one point) alone;
+* a **click** selects one row (or one point) alone; a click on a row that
+  is selected deselects it;
 * **Ctrl+click** (**Cmd+click** on a Mac) adds a row or point to those
   selected, or removes it if it is selected;
 * **Shift+click** in a table selects every row from the one last clicked
@@ -115,8 +128,17 @@ segments of the composition plot, its box in a box plot of several
 features). The plots of a single feature show the feature clicked last.
 What is selected stays so until something else is clicked or other data
 are loaded. The marks are drawn on screen only: saved images do not have
-them (use **Highlight**, below the plot, for features drawn in red in the
-saved images).
+them (use **Highlight**, below the plot, for samples and features drawn in
+red in the saved images). Features selected in the tables or clicked in a
+plot are also drawn as highlighted features are, in the plots that
+highlight features: in red, and named in the volcano, scatter, ANCOM and
+prevalence-abundance plots where they name highlighted features (the
+prevalence-abundance plot only while its *Highlight selected feature* is
+ticked).
+
+Clicking a group in a plot's legend selects all of its samples in the
+metadata table, which comes to the front and goes to them; Ctrl+click
+(Cmd+click) adds another group's samples.
 
 .. figure:: images/gui_plot_selector.png
    :width: 70%
@@ -142,10 +164,10 @@ Once a row has been clicked, the **Up** and **Down** arrow keys move to the
 row above or below, until you click elsewhere; the results table works the
 same way.
 
-The Feature table, the Results table and the ANCOM table go together: a
-feature clicked in any of them is selected in all three, and the other two
-scroll to its row. A table hidden behind another tab goes to the feature
-when it is next shown.
+The Feature table, the Results table, the ANCOM table and the Profile table
+go together: a feature clicked in any of them is selected in all of them,
+and the others scroll to its row. A table hidden behind another tab goes to
+the feature when it is next shown.
 
 Statistics (left, a tab)
 ------------------------
@@ -262,8 +284,11 @@ Tables
 * **View > Metadata table** (also the **Metadata table** button of
   *Profile and groups*) shows the metadata along the bottom of the
   window. Untick a sample to leave it out of every analysis, or use the
-  filter to tick or untick all samples matching a condition (for example,
-  *Remove all samples where Nationality = american*). A field of numbers
+  rule beside *Select all* and *Remove all* to tick or untick all samples
+  matching a condition (for example, *Remove all samples where Nationality
+  = american*), or, with *Highlight* in its first box, to select them:
+  **Apply** then selects their rows, as clicking them would, and the plots
+  mark them. A field of numbers
   (some of them perhaps missing: empty, *NA*, *N/A*, *NaN*, *null* or
   *None*) is compared as numbers, so that *Age > 30* takes 100 and not 4,
   and its values are listed in numeric order, the missing ones last; a

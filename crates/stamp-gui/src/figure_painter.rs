@@ -167,6 +167,7 @@ pub fn mark_items(
     let regions = figure.regions.iter().filter(|r| match r.kind {
         ItemKind::Sample => samples.contains(r.item.as_str()),
         ItemKind::Feature => features.contains(r.item.as_str()),
+        ItemKind::Legend => false,
     });
     for region in regions {
         let rect = Rect::from_min_size(
@@ -184,7 +185,7 @@ pub fn mark_items(
                     && bottom <= region.y + region.height + 0.5
             };
             for shape in &figure.shapes {
-                if bounds(shape).is_some_and(within) {
+                if shape.bounds().is_some_and(within) {
                     paint_shape(painter, origin, scale, figure, shape);
                 }
             }
@@ -209,33 +210,6 @@ pub fn mark_items(
                 egui::StrokeKind::Outside,
             );
         }
-    }
-}
-
-/// The left, top, right and bottom of a marker-like shape (a circle,
-/// polygon or rectangle); None for lines, areas and text.
-fn bounds(shape: &Shape) -> Option<(f64, f64, f64, f64)> {
-    match shape {
-        Shape::Circle { cx, cy, radius, .. } => {
-            Some((cx - radius, cy - radius, cx + radius, cy + radius))
-        }
-        Shape::Rect {
-            x,
-            y,
-            width,
-            height,
-            ..
-        } => Some((*x, *y, x + width, y + height)),
-        Shape::Polygon { points, .. } if !points.is_empty() => Some(points.iter().fold(
-            (
-                f64::INFINITY,
-                f64::INFINITY,
-                f64::NEG_INFINITY,
-                f64::NEG_INFINITY,
-            ),
-            |(l, t, r, b), &(x, y)| (l.min(x), t.min(y), r.max(x), b.max(y)),
-        )),
-        _ => None,
     }
 }
 

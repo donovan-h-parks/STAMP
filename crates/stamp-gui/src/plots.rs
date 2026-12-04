@@ -459,6 +459,25 @@ impl PlotKind {
         }
     }
 
+    /// True if the plot draws each sample, so that samples can be
+    /// highlighted in it.
+    pub fn shows_samples(self, mode: Mode) -> bool {
+        use PlotKind::*;
+        match self {
+            Bar => mode != Mode::TwoSamples,
+            Box | CorrelationScatter | Rarefaction | Composition | AlphaDiversity | Ordination
+            | RankAbundance | Map | AlphaScatter | Heatmap => true,
+            _ => false,
+        }
+    }
+
+    /// True if the Highlight controls choose samples for the plot (by
+    /// group or by metadata) rather than features: it draws samples and
+    /// cannot highlight features.
+    pub fn highlights_samples(self, mode: Mode) -> bool {
+        self.shows_samples(mode) && !self.supports_highlight(mode)
+    }
+
     /// True if the plot shows the selected feature only.
     pub fn uses_selected_feature(self, mode: Mode) -> bool {
         match self {
@@ -654,6 +673,9 @@ pub struct PlotSettings {
     /// Features drawn in red by the plots that support highlighting.
     #[serde(skip)]
     pub highlighted: Vec<String>,
+    /// Samples ringed in red by the plots that highlight samples.
+    #[serde(skip)]
+    pub highlighted_samples: Vec<String>,
     /// Preferences that apply to every plot: p-values below ten to this
     /// power are shown as a bound; the colour of axes; and the colours of
     /// the two samples of a two-sample analysis.
@@ -860,6 +882,7 @@ impl Default for PlotSettings {
             map_lat_field: None,
             map_lon_field: None,
             highlighted: Vec::new(),
+            highlighted_samples: Vec::new(),
             min_p_exponent: -15,
             axes_color: AXES_COLOR,
             sample_colors: [SAMPLE1_COLOR, SAMPLE2_COLOR],
@@ -1546,6 +1569,9 @@ pub fn build(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSetti
                 color
             }
         });
+    }
+    if kind.highlights_samples(mode) {
+        figure.highlight_samples(&settings.highlighted_samples);
     }
     figure
 }

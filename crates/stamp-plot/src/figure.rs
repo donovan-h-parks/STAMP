@@ -204,6 +204,35 @@ pub enum Shape {
     },
 }
 
+impl Shape {
+    /// The left, top, right and bottom of a marker-like shape (a circle,
+    /// polygon or rectangle); None for lines, areas and text.
+    pub fn bounds(&self) -> Option<(f64, f64, f64, f64)> {
+        match self {
+            Shape::Circle { cx, cy, radius, .. } => {
+                Some((cx - radius, cy - radius, cx + radius, cy + radius))
+            }
+            Shape::Rect {
+                x,
+                y,
+                width,
+                height,
+                ..
+            } => Some((*x, *y, x + width, y + height)),
+            Shape::Polygon { points, .. } if !points.is_empty() => Some(points.iter().fold(
+                (
+                    f64::INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                ),
+                |(l, t, r, b), &(x, y)| (l.min(x), t.min(y), r.max(x), b.max(y)),
+            )),
+            _ => None,
+        }
+    }
+}
+
 /// What the item of a [`Region`] is, so that a sample and a feature of the
 /// same name can be told apart when one is clicked.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -215,6 +244,9 @@ pub enum ItemKind {
     /// One sample: the item is its name, as in the profile and the
     /// metadata.
     Sample,
+    /// An entry of a legend: the item is its name (a group, for legends of
+    /// groups), and clicking it selects the samples of that group.
+    Legend,
 }
 
 /// How a sample selected elsewhere (in the Metadata table) is marked on
@@ -268,6 +300,9 @@ pub struct Figure {
     pub background: Color,
     pub shapes: Vec<Shape>,
     pub regions: Vec<Region>,
+    /// The areas of the entries of its legends ([`ItemKind::Legend`]), kept
+    /// apart from `regions`, which hold the data the figure shows.
+    pub legend: Vec<Region>,
     /// The font of all its text: the one in force when it was made.
     pub font: crate::text::PlotFont,
 }
@@ -295,7 +330,7 @@ impl Figure {
                 Shape::Area { rings, .. } => rings.iter_mut().for_each(shift),
             }
         }
-        for region in &mut self.regions {
+        for region in self.regions.iter_mut().chain(&mut self.legend) {
             region.x += dx;
             region.y += dy;
         }
@@ -354,6 +389,7 @@ impl Figure {
             background: Color::WHITE,
             shapes: Vec::new(),
             regions: Vec::new(),
+            legend: Vec::new(),
             font: crate::axes::fonts().family,
         }
     }
@@ -478,6 +514,21 @@ impl Figure {
         }
     }
 
+    /// The area of an entry of a legend, named `name`: clicking a group's
+    /// entry selects its samples. Not marked, and without a tooltip.
+    pub fn legend_region(&mut self, x: f64, y: f64, width: f64, height: f64, name: &str) {
+        self.legend.push(Region {
+            x,
+            y,
+            width,
+            height,
+            item: name.to_string(),
+            kind: ItemKind::Legend,
+            tooltip: String::new(),
+            mark: Mark::None,
+        });
+    }
+
     /// How a selected item is marked on screen in the area added last.
     pub fn mark_last(&mut self, mark: Mark) {
         if let Some(region) = self.regions.last_mut() {
@@ -494,9 +545,85 @@ impl Figure {
         }
     }
 
-    /// The topmost region containing a point.
+    /// Highlight the samples named in red, in the areas that stand for
+    /// them: a red ring round a point, with the point and anything else
+    /// drawn within its area drawn again above whatever covers it, or a red
+    /// outline round a bar or strip. Unlike the marks of a selection,
+    /// which only the screen shows, these are part of the figure and of
+    /// the images saved of it.
+    pub fn highlight_samples(&mut self, samples: &[String]) {
+        if samples.is_empty() {
+            return;
+        }
+        let samples: std::collections::HashSet<&str> = samples.iter().map(String::as_str).collect();
+        let white = |width| Some(Stroke::solid(Color::WHITE, width));
+        let red = |width| Some(Stroke::solid(Color::RED, width));
+        let mut added = Vec::new();
+        for region in self
+            .regions
+            .iter()
+            .filter(|r| r.kind == ItemKind::Sample && samples.contains(r.item.as_str()))
+        {
+            let (x, y, width, height) = (region.x, region.y, region.width, region.height);
+            match region.mark {
+                Mark::Ring => {
+                    let within = |(left, top, right, bottom): (f64, f64, f64, f64)| {
+                        left >= x - 0.5
+                            && top >= y - 0.5
+                            && right <= x + width + 0.5
+                            && bottom <= y + height + 0.5
+                    };
+                    added.extend(
+                        self.shapes
+                            .iter()
+                            .filter(|shape| shape.bounds().is_some_and(within))
+                            .cloned(),
+                    );
+                    let (cx, cy, radius) = (x + width / 2.0, y + height / 2.0, width / 2.0);
+                    added.push(Shape::Circle {
+                        cx,
+                        cy,
+                        radius: radius + 0.75,
+                        fill: None,
+                        stroke: white(1.5),
+                    });
+                    added.push(Shape::Circle {
+                        cx,
+                        cy,
+                        radius: radius + 2.5,
+                        fill: None,
+                        stroke: red(2.0),
+                    });
+                }
+                Mark::Outline => {
+                    added.push(Shape::Rect {
+                        x: x - 0.5,
+                        y: y - 0.5,
+                        width: width + 1.0,
+                        height: height + 1.0,
+                        fill: None,
+                        stroke: white(1.0),
+                    });
+                    added.push(Shape::Rect {
+                        x: x - 2.0,
+                        y: y - 2.0,
+                        width: width + 4.0,
+                        height: height + 4.0,
+                        fill: None,
+                        stroke: red(2.0),
+                    });
+                }
+                Mark::None => {}
+            }
+        }
+        self.shapes.extend(added);
+    }
+
+    /// The topmost region containing a point: an entry of a legend, which
+    /// is drawn over the data, or else the last region of the data.
     pub fn region_at(&self, x: f64, y: f64) -> Option<&Region> {
-        self.regions.iter().rev().find(|r| r.contains(x, y))
+        let inside = |r: &&Region| r.contains(x, y);
+        (self.legend.iter().rev().find(inside)).or_else(|| self.regions.iter().rev().find(inside))
     }
 
     /// A small figure carrying only a message, for when there is nothing to

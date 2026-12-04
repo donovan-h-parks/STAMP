@@ -380,6 +380,8 @@ impl LegendItem {
                     label.clone(),
                     legend_style().align(HAlign::Left, VAlign::Middle),
                 );
+                let (width, _) = self.size();
+                figure.legend_region(x, y, width, height, label);
             }
             LegendItem::Size { area, label } => {
                 let diameter = area.max(0.0).sqrt();

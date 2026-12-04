@@ -443,7 +443,39 @@ Add an entry here whenever a feature is added that v2 did not have.
   features. Saved images are unchanged. `StampApp::selected_features`,
   `selected_samples`, `click_feature_row`, `click_sample_row`,
   `click_sample_in_plot`; `figure_painter::Marked`, `mark_items`;
-  `Figure::mark_last`; `headless::Renderer::click_with`.
+  `Figure::mark_last`; `headless::Renderer::click_with`. A click on a
+  selected row deselects it (the others stay selected); a plain click in a
+  plot still selects the sample alone.
+- **Highlighting samples by group or metadata** (`app.rs`
+  `sample_highlight_controls`, `SampleHighlight`; `Figure::highlight_samples`;
+  `PlotKind::shows_samples`, 2026-12-05). The Highlight controls below the
+  plot gained a first box: *Feature* (fixed) in the plots that highlight
+  features, *Group* or *Metadata* in the plots that draw samples. *Group*
+  then offers the groups of the group field and, for the group chosen,
+  *All samples* or one of its samples; *Metadata* the metadata fields and
+  then their values (numbers in numeric order). The samples are ringed in
+  red (bars and strips outlined) in the figure itself, so saved images have
+  it. Kept in saved sessions and stepped through by Undo.
+- **Metadata rule that highlights** (`app.rs` `metadata_panel`,
+  `StampApp::select_samples`, `highlight_matching_samples`, 2026-12-05).
+  The Add/Remove box of the Metadata table's rule (its *Filter:* label
+  gone) also offers *Highlight*: Apply then selects the matching samples'
+  rows, as clicking them would, and the plots mark them.
+- **Group legends select their samples** (`ItemKind::Legend`,
+  `Figure::legend_region`, `StampApp::click_group_in_legend`, 2026-12-05).
+  Each entry of a legend has an area; clicking a group's entry selects the
+  group's samples in the Metadata table, which comes to the front
+  (Ctrl/Command+click adds them).
+- **Selected features drawn as highlighted** (`StampApp::chosen_features`,
+  2026-12-05). Features selected in the tables or clicked in a plot are
+  added to the features highlighted, so the plots that highlight features
+  draw them in red and name them (volcano: *Name highlighted features*).
+  The feature STAMP picks for the single-feature plots when none was chosen
+  is not.
+- **The Profile table follows the selected feature** (`PROFILE_TABLE`,
+  2026-12-05). Like the Feature, Results and ANCOM tables, the Profile
+  table scrolls to a feature selected elsewhere, and a feature clicked in
+  it scrolls the others.
 - **Names beside points stay inside the plot** (`crates/stamp-plot/src/axes.rs`,
   2026-12-05). The names of features in the volcano, scatter and ANCOM
   plots, and of samples in the ordination plot, go to the right or left of

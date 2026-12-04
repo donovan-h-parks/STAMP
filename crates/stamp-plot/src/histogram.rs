@@ -346,6 +346,7 @@ pub fn p_value_histogram(p_values: &[f64], options: &PValueOptions) -> Figure {
                 );
                 figure.shapes.extend(drawn.shapes);
                 figure.regions.extend(drawn.regions);
+                figure.legend.extend(drawn.legend);
                 if small.is_empty() {
                     figure.text(
                         (inner.left + inner.right) / 2.0,

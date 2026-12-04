@@ -6,6 +6,28 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-05): Highlight by group/metadata, and selection follow-ups.**
+Asked: (1) Highlight controls get a first box: Feature (disabled) for
+feature plots, Group/Metadata for sample plots; Group -> group -> All
+samples or a sample; Metadata -> field -> value. (2) Metadata table: drop
+"Filter:", add Highlight to Add/Remove; Apply with Highlight selects the
+matching rows. (3) A click on a selected row deselects it. (4) Clicking a
+group in a legend selects its samples in the Metadata table. (5) Feature
+table and Profile table scroll to each other's selection. (6) Features
+selected in the tables are drawn as highlighted (red, named in volcano).
+Done, all on disk: `SampleHighlight`/`HighlightBy` and
+`sample_highlight_controls` (app.rs), `Figure::highlight_samples`,
+`Shape::bounds`, `PlotKind::shows_samples`/`highlights_samples`,
+`PlotSettings.highlighted_samples`; Metadata rule `highlight` flag,
+`select_samples`, `highlight_matching_samples`; `row_selection` deselect;
+`ItemKind::Legend`, `Figure::legend_region` (axes legends, ordination
+style entries), `click_group_in_legend`; `PROFILE_TABLE` scroll;
+`chosen_features`. Tests added in ui.rs; main_window.rst, NEW_FEATURES.
+Legend areas are kept in `Figure.legend`, apart from `regions`. The
+prevalence plot adds selected features only while its "Highlight selected
+feature" is ticked. Checks: fmt, clippy (Linux and Windows targets), 1117
+tests and Sphinx -W all pass. Not committed.
+
 **Idle (2026-12-05): several rows selected at once, marked in the plots.**
 Asked: Metadata, Feature, Profile and Results tables select several rows
 (Ctrl+click on Windows, the platform's standard elsewhere), highlighted in

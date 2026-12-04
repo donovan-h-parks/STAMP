@@ -462,9 +462,6 @@ fn strings(items: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<(String, Str
 /// The margins inside a frame around its contents, across and down.
 const FRAME_MARGIN: (i8, i8) = (6, 4);
 
-/// Text in a table cell. Unlike an ordinary label its text cannot be
-/// selected, so the pointer keeps its arrow and a click anywhere in the cell
-/// reaches the row.
 /// The rows of a table in the order shown, from `rows`, when the row
 /// `clicked` was clicked with Shift held (for the range it selects); empty
 /// otherwise, so that the list is made only when needed.
@@ -482,6 +479,9 @@ fn shift_order(
     }
 }
 
+/// Text in a table cell. Unlike an ordinary label its text cannot be
+/// selected, so the pointer keeps its arrow and a click anywhere in the cell
+/// reaches the row.
 fn plain_label(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) {
     ui.add(egui::Label::new(text).selectable(false));
 }
@@ -1338,10 +1338,16 @@ struct SelectionUi {
 }
 
 /// The rule in the metadata table for switching samples on or off: add or
-/// remove all samples whose `field` stands in `relation` to `value`.
+/// remove all samples whose `field` stands in `relation` to `value`, or,
+/// with `highlight`, select those samples (their rows are highlighted and
+/// the plots mark them).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct MetadataFilterUi {
     add: bool,
+    /// Select the samples rather than add or remove them (absent from
+    /// sessions saved before there was the choice).
+    #[serde(default)]
+    highlight: bool,
     field: String,
     relation: Relation,
     value: String,
@@ -1351,6 +1357,7 @@ impl Default for MetadataFilterUi {
     fn default() -> Self {
         MetadataFilterUi {
             add: true,
+            highlight: false,
             field: String::new(),
             relation: Relation::Equal,
             value: String::new(),
@@ -1516,6 +1523,8 @@ pub struct StampApp {
     /// drawn in red.
     highlight_level: Option<String>,
     highlight_value: String,
+    /// The samples highlighted in the plots that show samples.
+    sample_highlight: SampleHighlight,
     show_table: bool,
     /// Whether the frames have been laid out since STAMP started (or since
     /// remembered settings were restored).
@@ -1585,10 +1594,11 @@ pub struct StampApp {
     /// A frame to bring to the front of its tabs when the frames are next
     /// drawn (the layout is out of reach while they are being drawn).
     front_wanted: Option<Frame>,
-    /// Whether the Feature table, the Results table and the ANCOM table
-    /// have still to scroll to the selected feature, chosen elsewhere (in
-    /// another of them, the analysis wizard, the assistant).
-    scroll_to_selected: std::cell::Cell<[bool; 3]>,
+    /// Whether the Feature table, the Results table, the ANCOM table and
+    /// the Profile table have still to scroll to the selected feature,
+    /// chosen elsewhere (in another of them, the analysis wizard, the
+    /// assistant).
+    scroll_to_selected: std::cell::Cell<[bool; 4]>,
     /// Where the frames of the window are.
     layout: egui_tiles::Tree<Frame>,
     /// The layout is the default, not yet drawn: its left frame is then
@@ -1626,6 +1636,7 @@ struct AssistantSnapshot {
     /// left out of `plot_settings`, which are worked out from them.
     highlight_level: Option<String>,
     highlight_value: String,
+    sample_highlight: SampleHighlight,
 }
 
 impl AssistantSnapshot {
@@ -1649,6 +1660,7 @@ impl AssistantSnapshot {
             && self.shown_custom == other.shown_custom
             && self.highlight_level == other.highlight_level
             && self.highlight_value == other.highlight_value
+            && self.sample_highlight == other.sample_highlight
             && self.custom_plots.len() == other.custom_plots.len()
             && self
                 .custom_plots
@@ -1755,6 +1767,7 @@ pub const TWO_GROUP_DIVERSITY_HELP: &str = "Only two groups take part, so the te
 pub const FEATURE_TABLE: usize = 0;
 pub const RESULTS_TABLE: usize = 1;
 pub const ANCOM_TABLE: usize = 2;
+pub const PROFILE_TABLE: usize = 3;
 
 /// The authors named in the About window.
 pub const ABOUT_AUTHORS: &str = "Donovan Parks and Pierre-Alain Chaumeil";
@@ -1862,6 +1875,28 @@ impl AnalysisSettings {
     }
 }
 
+/// Whether the Highlight controls pick samples by group or by metadata,
+/// in the plots that show samples.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum HighlightBy {
+    #[default]
+    Group,
+    Metadata,
+}
+
+/// The samples highlighted in the plots that show samples: those of a
+/// group of the group field (all of them, or one), or those with a value
+/// of a metadata field.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SampleHighlight {
+    pub by: HighlightBy,
+    /// The group, or the metadata field; `None` highlights nothing.
+    pub key: Option<String>,
+    /// The sample of the group (`None`: all of its samples), or the value
+    /// of the field.
+    pub value: Option<String>,
+}
+
 /// The state of the window kept in a session file
 /// ([`crate::session_file`]), beside the data: everything needed to show
 /// the window as it was.
@@ -1900,6 +1935,10 @@ struct SessionState {
     metadata_filter: MetadataFilterUi,
     highlight_level: Option<String>,
     highlight_value: String,
+    /// The samples highlighted (absent from sessions saved before there
+    /// was a choice of samples).
+    #[serde(default)]
+    sample_highlight: SampleHighlight,
 }
 
 /// Most changes by the assistant that can be undone.
@@ -2003,6 +2042,7 @@ impl StampApp {
             metadata_filter: MetadataFilterUi::default(),
             highlight_level: None,
             highlight_value: String::new(),
+            sample_highlight: SampleHighlight::default(),
             show_table: true,
             layout_started: false,
             metadata_to_front: true,
@@ -2031,7 +2071,7 @@ impl StampApp {
             table_epoch: 0,
             front_wanted: None,
             wizard_before: None,
-            scroll_to_selected: std::cell::Cell::new([false; 3]),
+            scroll_to_selected: std::cell::Cell::new([false; 4]),
             layout: layout::default_tree(),
             fit_layout: true,
         }
@@ -3067,6 +3107,7 @@ impl StampApp {
             metadata_filter: self.metadata_filter.clone(),
             highlight_level: self.highlight_level.clone(),
             highlight_value: self.highlight_value.clone(),
+            sample_highlight: self.sample_highlight.clone(),
         };
         let file = crate::session_file::SessionFile::new(
             (self.session.profile_name.as_str(), tree),
@@ -3156,6 +3197,7 @@ impl StampApp {
             added_fields: Default::default(),
             highlight_level: state.highlight_level,
             highlight_value: state.highlight_value,
+            sample_highlight: state.sample_highlight,
         });
         self.show_community_table = state.show_community_table;
         self.show_ancom_table = state.show_ancom_table;
@@ -3542,6 +3584,7 @@ impl StampApp {
         // are worked out again when the view is refreshed.
         let plot_settings = PlotSettings {
             highlighted: Vec::new(),
+            highlighted_samples: Vec::new(),
             ..self.plot_settings.clone()
         };
         AssistantSnapshot {
@@ -3564,6 +3607,7 @@ impl StampApp {
             added_fields: self.session.added_fields.clone(),
             highlight_level: self.highlight_level.clone(),
             highlight_value: self.highlight_value.clone(),
+            sample_highlight: self.sample_highlight.clone(),
         }
     }
 
@@ -3712,6 +3756,7 @@ impl StampApp {
         self.session.shown_custom = snapshot.shown_custom;
         self.highlight_level = snapshot.highlight_level;
         self.highlight_value = snapshot.highlight_value;
+        self.sample_highlight = snapshot.sample_highlight;
         self.apply_filters();
         self.view_dirty = true;
     }
@@ -3845,6 +3890,96 @@ impl StampApp {
             .filter(|f| f.hierarchy.get(index) == Some(&self.highlight_value))
             .map(|f| f.name.clone())
             .collect()
+    }
+
+    /// What is highlighted in the plots that show samples.
+    pub fn sample_highlight(&self) -> &SampleHighlight {
+        &self.sample_highlight
+    }
+
+    /// Highlight samples in the plots that show them: the samples of a
+    /// group, one of them, or those with a value of a metadata field.
+    pub fn set_sample_highlight(&mut self, highlight: SampleHighlight) {
+        if highlight != self.sample_highlight {
+            self.sample_highlight = highlight;
+            self.view_dirty = true;
+        }
+    }
+
+    /// The choices for the second Highlight box of a plot that shows
+    /// samples: the groups of the group field in the order listed, or the
+    /// metadata fields.
+    pub fn sample_highlight_keys(&self, by: HighlightBy) -> Vec<String> {
+        match by {
+            HighlightBy::Group => self.session.group_order(),
+            HighlightBy::Metadata => self
+                .session
+                .metadata
+                .as_ref()
+                .map(|m| m.fields().to_vec())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// The choices for the third Highlight box: the samples of a group, or
+    /// the values of a metadata field (in numeric order when all are
+    /// numbers, otherwise alphabetical).
+    pub fn sample_highlight_values(&self, by: HighlightBy, key: &str) -> Vec<String> {
+        match by {
+            HighlightBy::Group => self.session.group_members(key),
+            HighlightBy::Metadata => {
+                let Some(metadata) = &self.session.metadata else {
+                    return Vec::new();
+                };
+                let mut values: Vec<String> = metadata
+                    .samples()
+                    .iter()
+                    .filter_map(|s| metadata.value(s, key))
+                    .filter(|v| !v.trim().is_empty())
+                    .map(str::to_string)
+                    .collect();
+                let numbers: Option<Vec<f64>> =
+                    values.iter().map(|v| v.trim().parse().ok()).collect();
+                if numbers.is_some() {
+                    values.sort_by(|a, b| {
+                        let number = |v: &String| v.trim().parse::<f64>().unwrap_or(0.0);
+                        number(a).total_cmp(&number(b)).then_with(|| a.cmp(b))
+                    });
+                } else {
+                    values.sort_by(|a, b| (a.to_lowercase(), a).cmp(&(b.to_lowercase(), b)));
+                }
+                values.dedup();
+                values
+            }
+        }
+    }
+
+    /// The samples highlighted in the plots that show samples.
+    pub fn highlighted_samples(&self) -> Vec<String> {
+        let highlight = &self.sample_highlight;
+        let (Some(metadata), Some(key)) = (&self.session.metadata, &highlight.key) else {
+            return Vec::new();
+        };
+        match highlight.by {
+            HighlightBy::Group => {
+                let members = self.session.group_members(key);
+                match &highlight.value {
+                    None => members,
+                    Some(sample) => members.into_iter().filter(|s| s == sample).collect(),
+                }
+            }
+            HighlightBy::Metadata => {
+                let Some(value) = &highlight.value else {
+                    return Vec::new();
+                };
+                metadata
+                    .samples()
+                    .iter()
+                    .filter(|s| metadata.value(s, key) == Some(value.as_str()))
+                    .cloned()
+                    .collect()
+            }
+        }
     }
 
     /// The figure currently shown.
@@ -4131,6 +4266,20 @@ impl StampApp {
         )
     }
 
+    /// The features the user selected (in a table, a plot, or by the
+    /// assistant), drawn as highlighted features: those of
+    /// [`StampApp::selected_features`], but none when the selected feature
+    /// is the one STAMP chose itself for the single-feature plots (the
+    /// first, when nothing was chosen or the one chosen went).
+    pub fn chosen_features(&self) -> Vec<String> {
+        match self.session.selected_feature.as_deref() {
+            Some(current) if self.feature_selection.iter().any(|f| f == current) => {
+                self.feature_selection.clone()
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// A click on the row of `feature` in a table of features (`table`, or
     /// None for the Profile table or a plot) with the keys `modifiers`
     /// held: alone it selects the feature alone, with Ctrl (Command on
@@ -4176,12 +4325,18 @@ impl StampApp {
     pub fn click_sample_in_plot(&mut self, sample: &str, modifiers: egui::Modifiers) -> bool {
         let known = self.in_metadata(sample);
         if known {
-            // No range of samples in a plot.
-            let modifiers = egui::Modifiers {
-                shift: false,
-                ..modifiers
-            };
-            self.click_sample_row(sample, modifiers, &[]);
+            if modifiers.command {
+                // No range of samples in a plot.
+                let modifiers = egui::Modifiers {
+                    shift: false,
+                    ..modifiers
+                };
+                self.click_sample_row(sample, modifiers, &[]);
+            } else {
+                // Unlike a click on a selected row, a plain click in a plot
+                // keeps the sample selected: it shows it.
+                self.select_samples(vec![sample.to_string()]);
+            }
             self.scroll_to_sample = self.shown_sample.is_some();
             self.open_frame(Frame::Metadata);
         }
@@ -4201,6 +4356,57 @@ impl StampApp {
             order,
         );
         self.sample_selection = selection;
+    }
+
+    /// Whether `name` is a group of the group field.
+    fn is_group(&self, name: &str) -> bool {
+        self.session.group_order().iter().any(|group| group == name)
+    }
+
+    /// A click on a group in a plot's legend, with the keys `modifiers`
+    /// held: the group's samples are selected in the Metadata table, which
+    /// comes to the front and goes to them, and the plots mark them. With
+    /// Ctrl (Command on macOS) they are added to the samples selected.
+    /// False, and nothing changes, if `group` is not a group of the group
+    /// field (the legend is of something else).
+    pub fn click_group_in_legend(&mut self, group: &str, modifiers: egui::Modifiers) -> bool {
+        if !self.is_group(group) {
+            return false;
+        }
+        let members = self.session.group_members(group);
+        let samples = if modifiers.command {
+            let mut samples = self.selected_samples();
+            for member in members {
+                if !samples.contains(&member) {
+                    samples.push(member);
+                }
+            }
+            samples
+        } else {
+            members
+        };
+        self.select_samples(samples);
+        self.scroll_to_sample = self.shown_sample.is_some();
+        self.open_frame(Frame::Metadata);
+        true
+    }
+
+    /// Select these samples, as clicking their rows in the Metadata table
+    /// would (the first clicked first, so that Shift+click counts from it):
+    /// their rows are highlighted and the plots mark them. None selects
+    /// nothing.
+    pub fn select_samples(&mut self, samples: Vec<String>) {
+        self.sample_anchor = samples.first().cloned();
+        self.shown_sample = samples.last().cloned();
+        self.sample_selection = samples;
+    }
+
+    /// Highlight the samples matching a rule in the Metadata table, as
+    /// choosing Highlight there and clicking Apply does: those whose
+    /// `field` stands in `relation` to `value` are selected.
+    pub fn highlight_matching_samples(&mut self, field: &str, relation: Relation, value: &str) {
+        let matching = self.session.samples_matching(field, relation, value);
+        self.select_samples(matching);
     }
 
     /// The samples selected, in the order they were: highlighted in the
@@ -4241,11 +4447,12 @@ impl StampApp {
     }
 
     /// Select a feature that was clicked in one of the tables of features
-    /// (`table`: [`FEATURE_TABLE`], [`RESULTS_TABLE`] or [`ANCOM_TABLE`]).
-    /// The other tables go to its row; the one clicked stays where it is.
+    /// (`table`: [`FEATURE_TABLE`], [`RESULTS_TABLE`], [`ANCOM_TABLE`] or
+    /// [`PROFILE_TABLE`]). The other tables go to its row; the one clicked
+    /// stays where it is.
     fn select_feature_from(&mut self, feature: &str, table: Option<usize>) {
         self.session.selected_feature = Some(feature.to_string());
-        let mut scroll = [true; 3];
+        let mut scroll = [true; 4];
         if let Some(table) = table {
             scroll[table] = false;
         }
@@ -4265,10 +4472,10 @@ impl StampApp {
         wanted
     }
 
-    /// Whether each of the Feature, Results and ANCOM tables has still to
-    /// go to the row of the selected feature (it does when next drawn with
-    /// that feature in it).
-    pub fn tables_to_scroll(&self) -> [bool; 3] {
+    /// Whether each of the Feature, Results, ANCOM and Profile tables has
+    /// still to go to the row of the selected feature (it does when next
+    /// drawn with that feature in it).
+    pub fn tables_to_scroll(&self) -> [bool; 4] {
         self.scroll_to_selected.get()
     }
 
@@ -4351,6 +4558,7 @@ impl StampApp {
                 self.select_dialog = None;
                 self.highlight_level = None;
                 self.highlight_value.clear();
+                self.sample_highlight = SampleHighlight::default();
                 self.metadata_filter = MetadataFilterUi::default();
                 self.metadata_sort = SortState::default();
                 self.shown_sample = None;
@@ -4393,6 +4601,7 @@ impl StampApp {
         self.metadata_sort = SortState::default();
         self.shown_sample = None;
         self.sample_selection.clear();
+        self.sample_highlight = SampleHighlight::default();
         // Changes made with other metadata cannot be undone with this.
         self.assistant_undo.clear();
         self.history = History::default();
@@ -4780,11 +4989,32 @@ impl StampApp {
 
     /// Rebuild the plot and the tables from the session.
     fn refresh_view(&mut self) {
-        self.plot_settings.highlighted = self.highlighted_features();
         // A plot already drawn from the same data and settings is reused:
         // some plots (ANCOM, ordinations, rarefaction) take a
         // while to compute, and the view is refreshed for many reasons.
         let kind = self.plot_kind();
+        // The features of the category chosen under Highlight, and those
+        // chosen in the tables (or clicked in a plot), which are drawn as
+        // highlighted ones are: in red, and named where the plot names
+        // highlighted features.
+        let mut highlighted = self.highlighted_features();
+        // The prevalence plot has its own choice of whether to highlight
+        // the selected feature.
+        let own_choice = kind == PlotKind::PrevalenceAbundance
+            && !self.plot_settings.prevalence_highlight_selected;
+        if kind.supports_highlight(self.mode) && !own_choice {
+            for feature in self.chosen_features() {
+                if !highlighted.contains(&feature) {
+                    highlighted.push(feature);
+                }
+            }
+        }
+        self.plot_settings.highlighted = highlighted;
+        self.plot_settings.highlighted_samples = if kind.highlights_samples(self.mode) {
+            self.highlighted_samples()
+        } else {
+            Vec::new()
+        };
         let feature = if kind.uses_selected_feature(self.mode)
             || kind == PlotKind::CorrelationScatter
             || kind == PlotKind::CoOccurrence
@@ -7502,13 +7732,17 @@ impl StampApp {
                     figure_painter::show(ui, figure, zoom, viewport, &marked)
                 })
                 .inner;
-            // A sample can be clicked to show it in the Metadata table.
-            if response.kind == ItemKind::Sample
-                && response
-                    .hovered
-                    .as_deref()
-                    .is_some_and(|item| self.in_metadata(item))
-            {
+            // A sample can be clicked to show it in the Metadata table, and
+            // a group in a legend to select its samples there.
+            let clickable = response
+                .hovered
+                .as_deref()
+                .is_some_and(|item| match response.kind {
+                    ItemKind::Sample => self.in_metadata(item),
+                    ItemKind::Legend => self.is_group(item),
+                    ItemKind::Feature => false,
+                });
+            if clickable {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
             self.hovered = response.hovered;
@@ -7523,6 +7757,9 @@ impl StampApp {
                 match response.kind {
                     ItemKind::Sample => {
                         self.click_sample_in_plot(&item, modifiers);
+                    }
+                    ItemKind::Legend => {
+                        self.click_group_in_legend(&item, modifiers);
                     }
                     // Clicking a feature selects it for the single-feature
                     // plots.
@@ -7614,14 +7851,30 @@ impl StampApp {
                 self.reset_zoom();
             }
 
-            divide(ui, 400.0);
+            divide(ui, 560.0);
+            ui.label("Highlight:").on_hover_text(
+                "Draw in red the features of one category, or ring in red samples of a \
+                 group or with a value of a metadata field",
+            );
+            if self.plot_kind().highlights_samples(self.mode) && self.session.metadata.is_some() {
+                self.sample_highlight_controls(ui);
+                return;
+            }
             // Everything from here on is switched off for plots that cannot
             // highlight features.
             if !supported {
                 ui.disable();
             }
-            ui.label("Highlight:")
-                .on_hover_text("Draw the features of one category in red");
+            // The plot highlights features: the first box says so, and
+            // cannot be changed.
+            ui.add_enabled_ui(false, |ui| {
+                choose(
+                    ui,
+                    "highlight-target",
+                    &mut 0,
+                    &[(0, "Feature".to_string())],
+                )
+            });
             let mut levels: Vec<(Option<String>, String)> = vec![(None, "None".to_string())];
             levels.extend(headings.iter().map(|h| (Some(h.clone()), h.clone())));
             // A level above the profile level may have gone.
@@ -7634,7 +7887,7 @@ impl StampApp {
                 if self.highlight_level.is_some() {
                     self.set_highlight(None, "");
                 }
-                // The second box is shown, empty, until a level is chosen.
+                // The last box is shown, empty, until a level is chosen.
                 ui.add_enabled_ui(false, |ui| {
                     choose(ui, "highlight-feature", &mut String::new(), &[])
                 });
@@ -7653,6 +7906,71 @@ impl StampApp {
             }
         });
         ui.add_space(2.0);
+    }
+
+    /// The Highlight boxes of a plot that shows samples: whether samples
+    /// are picked by group or by metadata; the group or the field (or
+    /// None); and the sample of the group (or all of its samples) or the
+    /// value of the field.
+    fn sample_highlight_controls(&mut self, ui: &mut egui::Ui) {
+        let mut highlight = self.sample_highlight.clone();
+        let by_options = [
+            (HighlightBy::Group, "Group".to_string()),
+            (HighlightBy::Metadata, "Metadata".to_string()),
+        ];
+        if choose(ui, "highlight-target", &mut highlight.by, &by_options) {
+            highlight.key = None;
+            highlight.value = None;
+        }
+        let keys = self.sample_highlight_keys(highlight.by);
+        // A group or field that has gone highlights nothing.
+        if highlight
+            .key
+            .as_ref()
+            .is_some_and(|key| !keys.contains(key))
+        {
+            highlight.key = None;
+            highlight.value = None;
+        }
+        let mut key_options: Vec<(Option<String>, String)> = vec![(None, "None".to_string())];
+        key_options.extend(keys.iter().map(|k| (Some(k.clone()), k.clone())));
+        if choose(ui, "highlight-level", &mut highlight.key, &key_options) {
+            highlight.value = None;
+        }
+        match highlight.key.clone() {
+            None => {
+                ui.add_enabled_ui(false, |ui| {
+                    choose(ui, "highlight-feature", &mut String::new(), &[])
+                });
+            }
+            Some(key) => {
+                let values = self.sample_highlight_values(highlight.by, &key);
+                match highlight.by {
+                    HighlightBy::Group => {
+                        if highlight
+                            .value
+                            .as_ref()
+                            .is_some_and(|v| !values.contains(v))
+                        {
+                            highlight.value = None;
+                        }
+                        let mut options: Vec<(Option<String>, String)> =
+                            vec![(None, "All samples".to_string())];
+                        options.extend(values.iter().map(|v| (Some(v.clone()), v.clone())));
+                        choose(ui, "highlight-feature", &mut highlight.value, &options);
+                    }
+                    HighlightBy::Metadata => {
+                        if !highlight.value.as_ref().is_some_and(|v| values.contains(v)) {
+                            highlight.value = values.first().cloned();
+                        }
+                        let mut value = highlight.value.clone().unwrap_or_default();
+                        choose(ui, "highlight-feature", &mut value, &strings(&values));
+                        highlight.value = (!values.is_empty()).then_some(value);
+                    }
+                }
+            }
+        }
+        self.set_sample_highlight(highlight);
     }
 
     /// The table of sample metadata. Unticking a sample leaves it out of the
@@ -7704,6 +8022,7 @@ impl StampApp {
 
         // Changes are collected here and made once the table is drawn.
         let mut switch: Option<(Vec<String>, bool)> = None;
+        let mut highlight: Option<Vec<String>> = None;
         let mut select: Option<(String, egui::Modifiers)> = None;
         ui.horizontal_wrapped(|ui| {
             ui.strong("Metadata");
@@ -7721,13 +8040,24 @@ impl StampApp {
                 switch = Some((samples.to_vec(), false));
             }
             ui.separator();
-            ui.label("Filter:");
-            choose(
-                ui,
-                "metadata-add",
-                &mut filter.add,
-                &[(true, "Add".to_string()), (false, "Remove".to_string())],
-            );
+            // Add, Remove or Highlight: the first two kept as `add`, as
+            // sessions save it.
+            let mut action = match (filter.highlight, filter.add) {
+                (true, _) => 2,
+                (false, true) => 0,
+                (false, false) => 1,
+            };
+            let actions = [
+                (0, "Add".to_string()),
+                (1, "Remove".to_string()),
+                (2, "Highlight".to_string()),
+            ];
+            if choose(ui, "metadata-add", &mut action, &actions) {
+                filter.highlight = action == 2;
+                if action != 2 {
+                    filter.add = action == 0;
+                }
+            }
             ui.label("all samples where");
             choose(ui, "metadata-field", &mut filter.field, &strings(fields));
             let relations = named(&Relation::ALL, Relation::name);
@@ -7739,7 +8069,11 @@ impl StampApp {
             if apply.clicked() {
                 let matching =
                     session.samples_matching(&filter.field, filter.relation, &filter.value);
-                switch = Some((matching, filter.add));
+                if filter.highlight {
+                    highlight = Some(matching);
+                } else {
+                    switch = Some((matching, filter.add));
+                }
             }
             ui.separator();
             ui.label(format!(
@@ -7839,6 +8173,9 @@ impl StampApp {
         if let Some((samples, active)) = switch {
             session.set_samples_active(&samples, active);
         }
+        if let Some(samples) = highlight {
+            self.select_samples(samples);
+        }
         // The row clicked stays where it is.
         if let Some((sample, modifiers, order)) = clicked {
             self.click_sample_row(&sample, modifiers, &order);
@@ -7934,10 +8271,28 @@ impl StampApp {
         // sideways beneath their headings. (One table scrolled sideways
         // took the names out of view with the first samples.)
         let full = ui.available_rect_before_wrap();
-        let offset = self.profile_table_offset;
         let height = self
             .profile_table_height
             .map_or(full.height(), |height| height.min(full.height()));
+        // A feature selected elsewhere (the Feature table, a plot) is
+        // brought to the middle of the rows shown, once.
+        let position = self
+            .session
+            .selected_feature
+            .as_deref()
+            .and_then(|selected| {
+                order
+                    .iter()
+                    .position(|&index| table.rows[index].feature() == selected)
+            });
+        if self.scroll_wanted(PROFILE_TABLE, position.is_some()) {
+            if let Some(position) = position {
+                let row = 18.0 + ui.spacing().item_spacing.y;
+                let body = height - (20.0 + ui.spacing().item_spacing.y);
+                self.profile_table_offset = (position as f32 * row - (body - row) / 2.0).max(0.0);
+            }
+        }
+        let offset = self.profile_table_offset;
         let half = |ui: &mut egui::Ui, rect: egui::Rect, salt: &str| {
             ui.new_child(
                 egui::UiBuilder::new()
@@ -8060,7 +8415,7 @@ impl StampApp {
                 .collect()
         });
         if let Some((feature, modifiers)) = select {
-            self.click_feature_row(&feature, None, modifiers, &rows);
+            self.click_feature_row(&feature, Some(PROFILE_TABLE), modifiers, &rows);
         }
     }
 

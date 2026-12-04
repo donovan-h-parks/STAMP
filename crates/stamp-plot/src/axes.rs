@@ -1197,6 +1197,13 @@ fn keyed_legend_at(
             name.clone(),
             legend_style().align(HAlign::Left, VAlign::Middle),
         );
+        figure.legend_region(
+            x,
+            centre - line / 2.0,
+            swatch_w + pad + text::width(name, fonts().legend),
+            line,
+            name,
+        );
     }
 }
 
