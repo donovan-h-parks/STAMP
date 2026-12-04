@@ -66,8 +66,9 @@ Beneath the plot are:
   heading the plots are in alphabetical order (see :doc:`plots`);
 * **Zoom**, which enlarges the plot on screen without changing its size when
   saved. The percentage beside the slider is the zoom; click it to type
-  one (50% to 400%). Tick **Fit** to shrink the plot on screen until the
-  whole of it shows in the plot area (never beyond 100%); the zoom then
+  one (50% to 400%). Tick **Fit** to shrink or enlarge the plot on screen
+  until it fills the plot area with the whole of it showing (up to 400%):
+  a large heatmap is shrunk, a small ordination plot enlarged; the zoom then
   follows as the window, the panels or the plot change size, and the slider
   shows it greyed. Fit, like the zoom, changes neither the plot's size nor
   the saved images, and STAMP remembers it. STAMP starts at 100%, and

@@ -88,8 +88,8 @@ has it:
   adjusted again over the next few redraws until the plot fits. Resize the
   window or change the zoom, and press it again to fit the new area. While
   the zoom's **Fit** is ticked, the length is fitted at 100%. (The zoom's
-  Fit is different: it shrinks the plot on screen without changing its
-  size; see :doc:`main_window`.) A
+  Fit is different: it shrinks or enlarges the plot on screen without
+  changing its size; see :doc:`main_window`.) A
   length can be too small or too large to fit: two columns of a heatmap of
   groups, for example, may not reach across even at the widest cells.
 * **Show horizontal grid lines** and **Show vertical grid lines**, under

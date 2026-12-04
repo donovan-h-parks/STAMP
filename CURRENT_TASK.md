@@ -6,6 +6,15 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-05): the zoom's Fit also enlarges.** Asked: Fit
+seemed to do nothing on the ordination plot (it only shrank plots larger
+than the plot area, never above 100%); the user chose to have it enlarge
+small plots too. Done: `fit_zoom` clamps to `MAX_ZOOM` (4.0, the slider's
+top; new constants MIN_ZOOM/MAX_ZOOM), tooltip, comments, test
+`fit_zoom_shows_the_whole_plot`, main_window.rst, plots.rst,
+NEW_FEATURES. fmt, clippy (Linux and Windows target), 1107 tests and
+Sphinx -W pass. Committed ("The zoom's Fit also enlarges small plots") and pushed.
+
 **Idle (2026-12-05, assistant session). Metadata fields added by the
 assistant.** Tools `add_metadata_field` (values per sample or samples per
 value, default; makes metadata if none is loaded, grouped by the field) and

@@ -58,6 +58,11 @@ const FIGURE_CACHE_SHAPES: usize = 200_000;
 /// The zoom of the plot when STAMP first starts, and that Reset returns to.
 const DEFAULT_ZOOM: f32 = 1.0;
 
+/// The smallest and largest zoom that can be chosen (50% to 400%); Fit
+/// enlarges a plot up to the largest.
+const MIN_ZOOM: f32 = 0.5;
+const MAX_ZOOM: f32 = 4.0;
+
 /// The zoom that was the default before [`ZOOM_VERSION`] 1.
 const OLD_DEFAULT_ZOOM: f32 = 1.15;
 
@@ -4139,7 +4144,7 @@ impl StampApp {
 
     pub fn set_zoom(&mut self, zoom: f32) {
         self.zoom_fit = false;
-        self.zoom = zoom.clamp(0.5, 4.0);
+        self.zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
     }
 
     /// The room for the plot in the last frame, in points: the whole plot
@@ -4148,19 +4153,19 @@ impl StampApp {
         self.plot_room
     }
 
-    /// Whether the plot is shrunk to fit the plot area ("Fit" beside the
-    /// zoom).
+    /// Whether the plot is shrunk or enlarged to fill the plot area ("Fit"
+    /// beside the zoom).
     pub fn zoom_fit(&self) -> bool {
         self.zoom_fit
     }
 
-    /// Shrink the plot to fit the plot area, or show it at the zoom chosen,
-    /// as "Fit" beside the zoom does.
+    /// Shrink or enlarge the plot to fill the plot area, or show it at the
+    /// zoom chosen, as "Fit" beside the zoom does.
     pub fn set_zoom_fit(&mut self, fit: bool) {
         self.zoom_fit = fit;
     }
 
-    /// The zoom the plot is drawn at: with "Fit", the largest up to 100% at
+    /// The zoom the plot is drawn at: with "Fit", the largest up to 400% at
     /// which all of it is seen in the plot area (found again in every frame,
     /// as the area or the plot changes); otherwise the zoom chosen. Neither
     /// changes the plot's size or the images saved of it.
@@ -4609,8 +4614,8 @@ impl StampApp {
     /// The room for the plot and the size of the plot shown, for "Fit to
     /// window"; None until a plot (not a message) has been drawn.
     fn plot_fit(&self) -> Option<plot_config::Fit> {
-        // Under "Fit" the plot is never enlarged: Fit to window sizes it to
-        // fill the area at 100%.
+        // Under "Fit" the zoom follows the plot's size, so Fit to window
+        // sizes the plot to fill the area at 100%.
         let zoom = f64::from(if self.zoom_fit { 1.0 } else { self.zoom });
         let room = self.plot_room;
         let figure = &self.figure;
@@ -7420,7 +7425,7 @@ impl StampApp {
                 let mut shown = self.shown_zoom();
                 ui.add_enabled(
                     false,
-                    egui::Slider::new(&mut shown, 0.5..=4.0)
+                    egui::Slider::new(&mut shown, MIN_ZOOM..=MAX_ZOOM)
                         .clamping(egui::SliderClamping::Never)
                         .custom_formatter(percent),
                 )
@@ -7429,15 +7434,15 @@ impl StampApp {
                 );
             } else {
                 ui.add(
-                    egui::Slider::new(&mut self.zoom, 0.5..=4.0)
+                    egui::Slider::new(&mut self.zoom, MIN_ZOOM..=MAX_ZOOM)
                         .custom_formatter(percent)
                         .custom_parser(parse_zoom),
                 )
                 .on_hover_text("Zoom of the plot; click the percentage to type one");
             }
             ui.checkbox(&mut self.zoom_fit, "Fit").on_hover_text(
-                "Shrink the plot to fit the plot area (never above 100%), whatever its size; \
-                 its size and the images saved of it do not change",
+                "Shrink or enlarge the plot to fill the plot area (up to 400%), whatever its \
+                 size; its size and the images saved of it do not change",
             );
             let reset = ui.add_enabled(
                 self.zoom != DEFAULT_ZOOM || self.zoom_fit,
@@ -9099,9 +9104,10 @@ fn is_large(rows: usize, samples: usize) -> bool {
     rows * (3 * samples + 20) > 400_000
 }
 
-/// The zoom of "Fit": the largest, up to 1 (100%), at which `figure` fits
-/// in `room` (points); 1 until the room is known. Never below 0.05, so
-/// that a plot in a tiny area is still drawn.
+/// The zoom of "Fit": the largest, up to the largest zoom that can be
+/// chosen (400%), at which `figure` fits in `room` (points); 1 until the
+/// room is known. Never below 0.05, so that a plot in a tiny area is still
+/// drawn.
 fn fit_zoom(room: egui::Vec2, figure: &Figure) -> f32 {
     let (width, height) = (figure.width as f32, figure.height as f32);
     if room.x <= 0.0 || room.y <= 0.0 || width <= 0.0 || height <= 0.0 {
@@ -9110,7 +9116,7 @@ fn fit_zoom(room: egui::Vec2, figure: &Figure) -> f32 {
     // A little under the exact share, so that rounding to whole pixels does
     // not make the plot a pixel too large and bring up the scroll bars.
     let zoom = (room.x / width).min(room.y / height) * 0.999;
-    zoom.clamp(0.05, 1.0)
+    zoom.clamp(0.05, MAX_ZOOM)
 }
 
 /// A zoom typed as a percentage, with or without the % sign.

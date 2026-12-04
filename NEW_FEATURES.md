@@ -721,10 +721,12 @@ Add an entry here whenever a feature is added that v2 did not have.
 - **A "Correlation" tab** beside the three kinds of analysis of v2, with
   its own statistics, filters, feature table, results table and plots.
 - **Fit zoom** (`crates/stamp-gui/src/app.rs`; Windows testing W-19,
-  2026-12-03). A Fit checkbox beside the zoom shrinks the plot on screen
-  until the whole of it shows in the plot area (never beyond 100%),
-  following the window, the panels and the plot as they change size; the
-  saved size and exported images are unchanged. It is remembered between
+  2026-12-03). A Fit checkbox beside the zoom shrinks or enlarges the plot
+  on screen until it fills the plot area with the whole of it showing (up
+  to 400%; until 2026-12-05 it only shrank, so it did nothing to a plot
+  that already fitted, such as an ordination plot), following the window,
+  the panels and the plot as they change size; the saved size and
+  exported images are unchanged. It is remembered between
   runs and in sessions; Reset returns to 100% and unticks it. Configure
   plot's Fit to window fits at 100% while it is ticked.
 - **Profile table names stay in place** (`crates/stamp-gui/src/app.rs`,

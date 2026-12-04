@@ -8658,9 +8658,9 @@ fn file_dialogs_wait_for_the_menu_to_close() {
 }
 
 /// "Fit" beside the zoom shrinks a plot larger than the plot area until
-/// all of it is seen, and keeps doing so as the plot changes, without
-/// changing the plot's size; it is remembered, and Reset leaves it
-/// (W-19).
+/// all of it is seen, enlarges one smaller than the area to fill it, and
+/// keeps doing so as the plot changes, without changing the plot's size;
+/// it is remembered, and Reset leaves it (W-19).
 #[test]
 fn fit_zoom_shows_the_whole_plot() {
     let mut harness = Harness::enterotypes();
@@ -8691,12 +8691,25 @@ fn fit_zoom_shows_the_whole_plot() {
     let image = harness.screenshot("zoom_fit");
     assert!(ink(&image, 0, 0, 1280, 800) > 0.05);
 
-    // A narrower plot is fitted again; one that fits is shown at 100%.
+    // A narrower plot is fitted again: one smaller than the area is
+    // enlarged until it fills it across or down.
     let mut narrower = settings.clone();
     narrower.composition.width = 4.0;
     harness.app.set_plot_settings(narrower);
     harness.settle();
-    assert_eq!(harness.app.shown_zoom(), 1.0);
+    assert!(
+        harness.app.shown_zoom() > 1.0,
+        "{}",
+        harness.app.shown_zoom()
+    );
+    let (plot, _) = harness.app.plot_placement.unwrap();
+    let room = harness.app.plot_room();
+    assert!(frame.contains_rect(plot), "{plot:?} in {frame:?}");
+    assert!(
+        plot.width() > 0.95 * room.x || plot.height() > 0.95 * room.y,
+        "{plot:?} in {room:?}"
+    );
+    assert_eq!(harness.app.zoom(), 1.0, "the zoom chosen is kept");
 
     // Remembered with the other settings of the window.
     let saved = harness.app.saved();
