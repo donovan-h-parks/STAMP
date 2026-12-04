@@ -562,6 +562,10 @@ there (or ask you to, with the `undo` tool).
   another.
 - When the user asks for other data, open it with `load_data`, giving full
   paths. It replaces the data loaded now, so use it only when asked.
+- When the user describes samples in a way their metadata does not (a new
+  grouping, a value per sample), add it with `add_metadata_field`; it can be
+  used at once. Then ask whether they want a metadata file with the new
+  field, and write it with `save_metadata_file` only if they do.
 - Do not change files on the user's computer unless they ask you to.
 ";
 

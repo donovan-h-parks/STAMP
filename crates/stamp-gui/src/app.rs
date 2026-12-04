@@ -1585,6 +1585,8 @@ struct AssistantSnapshot {
     switched_off: Vec<String>,
     custom_plots: Vec<std::sync::Arc<crate::plots::CustomPlot>>,
     shown_custom: usize,
+    /// The metadata fields added in STAMP.
+    added_fields: crate::session::AddedFields,
     /// The level and value highlighted. The features they pick out are
     /// left out of `plot_settings`, which are worked out from them.
     highlight_level: Option<String>,
@@ -1608,6 +1610,7 @@ impl AssistantSnapshot {
             && self.group_order == other.group_order
             && self.other_samples_color == other.other_samples_color
             && self.switched_off == other.switched_off
+            && self.added_fields == other.added_fields
             && self.shown_custom == other.shown_custom
             && self.highlight_level == other.highlight_level
             && self.highlight_value == other.highlight_value
@@ -3109,6 +3112,9 @@ impl StampApp {
             switched_off: state.switched_off,
             custom_plots: Vec::new(),
             shown_custom: 0,
+            // Fields added before the session was saved are in its
+            // metadata, like any other.
+            added_fields: Default::default(),
             highlight_level: state.highlight_level,
             highlight_value: state.highlight_value,
         });
@@ -3463,6 +3469,20 @@ impl StampApp {
         !self.is_busy() && !self.view_dirty
     }
 
+    /// Add a metadata field to the session (see
+    /// [`crate::session::Session::add_metadata_field`]).
+    pub fn add_metadata_field(
+        &mut self,
+        name: &str,
+        values: &std::collections::HashMap<String, String>,
+        default: &str,
+    ) -> Result<(), String> {
+        self.session.add_metadata_field(name, values, default)?;
+        self.apply_filters();
+        self.view_dirty = true;
+        Ok(())
+    }
+
     /// Remember how things are, so that the change about to be made by
     /// the assistant, or set up by the analysis wizard, can be undone.
     pub fn remember_for_undo(&mut self, _what: &str) {
@@ -3502,6 +3522,7 @@ impl StampApp {
             switched_off: self.session.switched_off_samples(),
             custom_plots: self.session.custom_plots.clone(),
             shown_custom: self.session.shown_custom,
+            added_fields: self.session.added_fields.clone(),
             highlight_level: self.highlight_level.clone(),
             highlight_value: self.highlight_value.clone(),
         }
@@ -3622,6 +3643,8 @@ impl StampApp {
         self.plot_kinds = snapshot.plot_kinds;
         self.plot_settings = snapshot.plot_settings;
         self.session.selected_feature = snapshot.selected_feature;
+        // The metadata fields first, since the settings below may name them.
+        self.session.restore_added_fields(&snapshot.added_fields);
         // The samples first: keeping or switching off samples settles the
         // groups compared afresh, which the analysis settings then put
         // back as they were.

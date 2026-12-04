@@ -88,7 +88,8 @@ correction for multiple tests). Start with get_session and get_current_plot. Pre
 STAMP's own plots (list_plots, show_plot); when none shows what the user asks for, draw \
 one with show_custom_plot. Every change you make appears in STAMP's window at once and \
 the user can undo it. When the user asks for other data, load_data opens a profile or \
-metadata file from their computer.";
+metadata file from their computer. add_metadata_field gives the samples a new metadata \
+field for this session (for example a grouping the user describes).";
 
 /// The tools, in the order they are listed.
 pub fn list() -> Vec<ToolInfo> {
@@ -465,6 +466,68 @@ pub fn list() -> Vec<ToolInfo> {
             changes: true,
         },
         ToolInfo {
+            name: "add_metadata_field",
+            description: "Add a metadata field to STAMP's session: a value for each sample, \
+                          for example a grouping the user describes that their metadata file \
+                          does not have. It can then be used like any field (group field, \
+                          sample filter, correlation, pairing, colours of plots), at once, \
+                          without a file; if no metadata is loaded, STAMP makes metadata for \
+                          the profile's samples and groups them by the new field. Give the \
+                          values either as 'values' (sample name to value) or as 'groups' \
+                          (value to the list of its samples); samples not given get \
+                          'default' (empty, a missing value, if left out). get_samples lists \
+                          the samples and their metadata. The field exists only in this \
+                          session of STAMP (and in a session file the user saves): after \
+                          adding it, ask the user whether they also want a metadata file \
+                          with the new field, and write it with save_metadata_file only if \
+                          they do. Undo takes the field away.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "field": {"type": "string",
+                              "description": "Name of the new field: not one the metadata \
+                                              has already."},
+                    "values": {"type": "object",
+                               "additionalProperties": {"type": ["string", "number", "null"]},
+                               "description": "Sample name to its value."},
+                    "groups": {"type": "object",
+                               "additionalProperties": {"type": "array",
+                                                        "items": {"type": "string"}},
+                               "description": "Value to the names of the samples that have \
+                                               it."},
+                    "default": {"type": "string",
+                                "description": "Value of the samples not given (empty if \
+                                                left out)."}
+                },
+                "required": ["field"],
+                "additionalProperties": false
+            }),
+            changes: true,
+        },
+        ToolInfo {
+            name: "save_metadata_file",
+            description: "Write the session's metadata, with any fields added by \
+                          add_metadata_field, as a tab-separated metadata file that STAMP \
+                          (and STAMP v2) can load: a row per sample, a column per field. Use \
+                          it only when the user asks for the file. 'path' is the full path of \
+                          the file to write (\"~/\" stands for the home folder), for example \
+                          next to their metadata file, ending in .tsv. An existing file is \
+                          replaced only with 'overwrite': true, which needs the user's \
+                          agreement: never replace their original metadata file unasked.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "overwrite": {"type": "boolean",
+                                  "description": "Replace the file if it exists (default \
+                                                  false)."}
+                },
+                "required": ["path"],
+                "additionalProperties": false
+            }),
+            changes: false,
+        },
+        ToolInfo {
             name: "undo",
             description: "Undo the last change made with show_plot, show_custom_plot, \
                           set_analysis or the other tools that change the session.",
@@ -501,6 +564,8 @@ pub fn call(app: &mut StampApp, name: &str, args: &Value) -> Outcome {
         "show_plot" => show_plot(app, args),
         "show_custom_plot" => show_custom_plot(app, args),
         "load_data" => load_data(app, args),
+        "add_metadata_field" => add_metadata_field(app, args),
+        "save_metadata_file" => save_metadata_file(app, args),
         "set_analysis" => set_analysis(app, args),
         "set_group_colors" => set_group_colors(app, args),
         "switch_samples" => switch_samples(app, args),
@@ -966,6 +1031,182 @@ fn show_custom_plot(app: &mut StampApp, args: &Map<String, Value>) -> Result<Out
         text.push('.');
     }
     Ok(Outcome::text(text))
+}
+
+/// Add a metadata field with the values the assistant gives.
+fn add_metadata_field(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
+    use std::collections::HashMap;
+    const KNOWN: [&str; 4] = ["field", "values", "groups", "default"];
+    if let Some(key) = args.keys().find(|k| !KNOWN.contains(&k.as_str())) {
+        return Err(format!(
+            "add_metadata_field has no setting {key}; it takes {}.",
+            KNOWN.join(", ")
+        ));
+    }
+    if app.session.tree.is_none() {
+        return Err("No profile is loaded: there are no samples to give a field.".to_string());
+    }
+    let field = optional_str(args, "field")?
+        .map(str::trim)
+        .filter(|f| !f.is_empty())
+        .ok_or("add_metadata_field needs 'field', the name of the new field.")?;
+    let default = optional_str(args, "default")?.unwrap_or("");
+    // Some clients send objects as text.
+    let object = |key: &str| -> Result<Option<Map<String, Value>>, String> {
+        match args.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Object(map)) => Ok(Some(map.clone())),
+            Some(Value::String(text)) => match serde_json::from_str(text) {
+                Ok(Value::Object(map)) => Ok(Some(map)),
+                _ => Err(format!("'{key}' must be a JSON object.")),
+            },
+            Some(_) => Err(format!("'{key}' must be a JSON object.")),
+        }
+    };
+    let mut values: HashMap<String, String> = HashMap::new();
+    match (object("values")?, object("groups")?) {
+        (Some(_), Some(_)) => {
+            return Err("Give the values as 'values' or as 'groups', not both.".to_string())
+        }
+        (None, None) => {
+            return Err(
+                "Give the values of the field: 'values' (sample name to value) or \
+                        'groups' (value to its samples)."
+                    .to_string(),
+            )
+        }
+        (Some(map), None) => {
+            for (sample, value) in map {
+                let value = match value {
+                    Value::String(text) => text,
+                    Value::Null => String::new(),
+                    Value::Number(n) => n.to_string(),
+                    Value::Bool(b) => b.to_string(),
+                    _ => return Err(format!("The value of {sample} must be text or a number.")),
+                };
+                values.insert(sample, value);
+            }
+        }
+        (None, Some(map)) => {
+            for (value, samples) in map {
+                let Value::Array(samples) = samples else {
+                    return Err(format!("The samples of {value} must be a list of names."));
+                };
+                for sample in samples {
+                    let Value::String(sample) = sample else {
+                        return Err(format!("The samples of {value} must be a list of names."));
+                    };
+                    if let Some(other) = values.insert(sample.clone(), value.clone()) {
+                        if other != value {
+                            return Err(format!(
+                                "{sample} is listed under both {other} and {value}."
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    app.remember_for_undo("add_metadata_field");
+    let made = app.session.metadata.is_none();
+    app.add_metadata_field(field, &values, default)
+        .map_err(|e| format!("{e} Nothing was changed. get_samples lists the samples."))?;
+    let Some(metadata) = &app.session.metadata else {
+        return Err("The field could not be added.".to_string());
+    };
+    let samples = metadata.samples();
+    let given = samples
+        .iter()
+        .filter(|s| {
+            metadata
+                .value(s, field)
+                .is_some_and(|v| !stamp_core::metadata::is_missing(v))
+        })
+        .count();
+    let mut out = format!(
+        "Added the metadata field {field}: {given} of the {} samples have a value.",
+        samples.len()
+    );
+    if given < samples.len() {
+        out.push_str(" Samples without one are left out of analyses that use the field.");
+    }
+    if app.session.numeric_fields().iter().any(|f| f == field) {
+        out.push_str(" It holds numbers.");
+    } else {
+        let values = metadata.unique_values(field);
+        let shown: Vec<String> = values
+            .iter()
+            .take(20)
+            .map(|v| {
+                let n = samples
+                    .iter()
+                    .filter(|s| metadata.value(s, field) == Some(*v))
+                    .count();
+                format!("{v} ({n})")
+            })
+            .collect();
+        out.push_str(&format!(" Its values: {}", shown.join(", ")));
+        if values.len() > shown.len() {
+            out.push_str(&format!(" and {} more", values.len() - shown.len()));
+        }
+        out.push('.');
+    }
+    if made {
+        out.push_str(&format!(
+            " No metadata was loaded, so STAMP made metadata for the samples of the profile, \
+             and they are grouped by {field}."
+        ));
+    } else {
+        out.push_str(" set_analysis with group_field uses it to group the samples.");
+    }
+    out.push_str(
+        "\nThe field exists only in this session of STAMP: it is in no metadata file (it is \
+         kept if the user saves the session with File > Save session). Ask the user whether \
+         they want a metadata file with this field as well; if they do, write it with \
+         save_metadata_file.",
+    );
+    Ok(Outcome::text(out))
+}
+
+/// Write the session's metadata as a metadata file.
+fn save_metadata_file(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
+    let path = optional_str(args, "path")?.ok_or("save_metadata_file needs 'path'.")?;
+    let overwrite = match args.get("overwrite") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err("'overwrite' must be true or false.".to_string()),
+    };
+    if let Some(key) = args
+        .keys()
+        .find(|k| !["path", "overwrite"].contains(&k.as_str()))
+    {
+        return Err(format!(
+            "save_metadata_file has no setting {key}; it takes path and overwrite."
+        ));
+    }
+    let Some(metadata) = &app.session.metadata else {
+        return Err("No metadata is loaded: there is nothing to write.".to_string());
+    };
+    let full = full_path(path)?;
+    if full.is_dir() {
+        return Err(format!(
+            "{path} is a folder: give the path of the file to write."
+        ));
+    }
+    if full.exists() && !overwrite {
+        return Err(format!(
+            "{path} exists already. Ask the user whether to replace it, and give \
+             'overwrite': true if they agree, or choose another name. Nothing was written."
+        ));
+    }
+    std::fs::write(&full, crate::session_file::metadata_text(metadata))
+        .map_err(|e| format!("Could not write {path}: {e}."))?;
+    Ok(Outcome::text(format!(
+        "Wrote {path}: {} samples; fields {}. STAMP (File > Load metadata) and STAMP v2 can \
+         load it with the profile.",
+        metadata.samples().len(),
+        metadata.fields().join(", ")
+    )))
 }
 
 fn switch_samples(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
@@ -1496,9 +1737,10 @@ fn load_profile(
 /// The largest file `load_data` reads.
 const MAX_FILE_BYTES: u64 = 2 << 30;
 
-/// Read a file named by the assistant, by its full path.
-fn read_file(path: &str) -> Result<crate::platform::OpenedFile, String> {
-    use std::path::{Path, PathBuf};
+/// The file at `path`, given by the assistant: a full path, in which "~"
+/// stands for the home folder.
+fn full_path(path: &str) -> Result<std::path::PathBuf, String> {
+    use std::path::PathBuf;
     let home = || {
         std::env::var_os("HOME")
             .or_else(|| std::env::var_os("USERPROFILE"))
@@ -1516,6 +1758,13 @@ fn read_file(path: &str) -> Result<crate::platform::OpenedFile, String> {
              the home folder)."
         ));
     }
+    Ok(full)
+}
+
+/// Read a file named by the assistant, by its full path.
+fn read_file(path: &str) -> Result<crate::platform::OpenedFile, String> {
+    use std::path::Path;
+    let full = full_path(path)?;
     let could_not_read = |e: std::io::Error| format!("Could not read {path}: {e}.");
     let metadata = std::fs::metadata(&full).map_err(could_not_read)?;
     if metadata.is_dir() {

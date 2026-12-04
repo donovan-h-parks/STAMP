@@ -76,6 +76,20 @@ pub fn session(app: &StampApp) -> String {
                 })
                 .collect();
             let _ = writeln!(out, "- Metadata fields: {}", fields.join(", "));
+            let added: Vec<&str> = s
+                .added_fields
+                .fields
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect();
+            if !added.is_empty() {
+                let _ = writeln!(
+                    out,
+                    "- Fields added in this session, in no metadata file (save_metadata_file \
+                     writes one with them): {}",
+                    added.join(", ")
+                );
+            }
             let _ = writeln!(
                 out,
                 "- Samples switched on: {} of {}",

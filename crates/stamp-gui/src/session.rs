@@ -156,12 +156,29 @@ enum Finished {
 
 type Outcome = Result<Finished, String>;
 
+/// The metadata fields added in STAMP (by the assistant) since the
+/// metadata was loaded, so that adding them can be undone and they can be
+/// told apart from the fields of the file.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AddedFields {
+    /// No metadata was loaded: the metadata was made in STAMP for them.
+    pub made: bool,
+    /// Each field, with its value for each sample of the metadata in
+    /// order, in the order they were added.
+    pub fields: Vec<(String, Vec<String>)>,
+}
+
+/// What the metadata is called when it was made in STAMP, without a file.
+pub const MADE_METADATA: &str = "Metadata made in STAMP";
+
 /// Everything the application knows about the current analysis.
 pub struct Session {
     pub profile_name: String,
     pub metadata_name: String,
     pub tree: Option<Arc<ProfileTree>>,
     pub metadata: Option<Metadata>,
+    /// The fields added to the metadata in STAMP.
+    pub added_fields: AddedFields,
     /// Problems found while loading, for the user to read.
     pub warnings: Vec<String>,
     /// The most recent error of each analysis, shown until it runs again.
@@ -338,6 +355,7 @@ impl Default for Session {
             metadata_name: String::new(),
             tree: None,
             metadata: None,
+            added_fields: AddedFields::default(),
             warnings: Vec::new(),
             errors: Default::default(),
             numeric_fields: Vec::new(),
@@ -483,6 +501,7 @@ impl Session {
         self.warnings = warnings;
         let field = metadata.fields().first().cloned();
         self.metadata = Some(metadata);
+        self.added_fields = AddedFields::default();
         self.numeric_fields = self.find_numeric_fields();
         // Without a field there are no groups: those of earlier metadata,
         // their colours and the results comparing them go.
@@ -806,6 +825,116 @@ impl Session {
         self.invalidate(Mode::MultipleGroups);
         self.invalidate(Mode::Correlation);
         self.generation += 1;
+    }
+
+    /// Add a metadata field, with the value of each sample named in
+    /// `values` and `default` for the others. Without metadata, metadata
+    /// is made for the samples of the profile, grouped by the new field.
+    /// Nothing changes if the field cannot be added.
+    pub fn add_metadata_field(
+        &mut self,
+        name: &str,
+        values: &std::collections::HashMap<String, String>,
+        default: &str,
+    ) -> Result<(), String> {
+        let tree = self.tree.as_ref().ok_or("No profile is loaded.")?;
+        let made = self.metadata.is_none();
+        let mut metadata = match &self.metadata {
+            Some(metadata) => metadata.clone(),
+            None => Metadata::for_samples(tree),
+        };
+        let mut unknown: Vec<&str> = values
+            .keys()
+            .map(String::as_str)
+            .filter(|sample| !metadata.contains(sample))
+            .collect();
+        if !unknown.is_empty() {
+            unknown.sort_unstable();
+            return Err(format!(
+                "No sample of the metadata is named {}.",
+                unknown.join(", ")
+            ));
+        }
+        let row: Vec<String> = metadata
+            .samples()
+            .iter()
+            .map(|sample| {
+                values
+                    .get(sample)
+                    .map_or(default, String::as_str)
+                    .to_string()
+            })
+            .collect();
+        metadata
+            .add_field(name, row.clone())
+            .map_err(|e| e.to_string())?;
+        self.metadata = Some(metadata);
+        if made {
+            self.metadata_name = MADE_METADATA.to_string();
+            self.added_fields.made = true;
+        }
+        self.added_fields.fields.push((name.to_string(), row));
+        self.fields_changed(made.then_some(name));
+        Ok(())
+    }
+
+    /// Make the fields added in STAMP those of `wanted`, taking away the
+    /// others (as when adding them is undone).
+    pub fn restore_added_fields(&mut self, wanted: &AddedFields) {
+        if self.added_fields == *wanted {
+            return;
+        }
+        if let Some(metadata) = &mut self.metadata {
+            for (name, _) in &self.added_fields.fields {
+                metadata.remove_field(name);
+            }
+        }
+        let first = wanted.fields.first().map(|(name, _)| name.clone());
+        match (self.added_fields.made, wanted.made) {
+            (true, false) => {
+                self.metadata = None;
+                self.metadata_name.clear();
+            }
+            (false, true) => {
+                if let Some(tree) = &self.tree {
+                    self.metadata = Some(Metadata::for_samples(tree));
+                    self.metadata_name = MADE_METADATA.to_string();
+                }
+            }
+            _ => {}
+        }
+        if let Some(metadata) = &mut self.metadata {
+            for (name, row) in &wanted.fields {
+                // Added before, so they fit.
+                let _ = metadata.add_field(name, row.clone());
+            }
+        }
+        let made_now = wanted.made && !self.added_fields.made;
+        self.added_fields = wanted.clone();
+        self.fields_changed(if made_now { first.as_deref() } else { None });
+        if self.metadata.is_none() {
+            self.group_field = None;
+            self.reset_groups();
+        }
+    }
+
+    /// Bring what depends on the list of fields up to date; `group_by` is
+    /// the field to group the samples by, for metadata just made.
+    fn fields_changed(&mut self, group_by: Option<&str>) {
+        self.numeric_fields = self.find_numeric_fields();
+        if let Some(field) = group_by {
+            self.set_group_field(field);
+        }
+        let fields: &[String] = self.metadata.as_ref().map_or(&[], |m| m.fields());
+        if self
+            .correlation
+            .field
+            .as_ref()
+            .is_none_or(|f| !fields.contains(f))
+        {
+            self.correlation.field = self.numeric_fields.first().cloned();
+            self.invalidate(Mode::Correlation);
+        }
     }
 
     /// The metadata fields a correlation can be made with: those that hold

@@ -148,6 +148,74 @@ impl Metadata {
         Ok((metadata, warnings))
     }
 
+    /// Metadata with no fields for every sample of a profile, to which
+    /// fields can be added ([`Metadata::add_field`]).
+    pub fn for_samples(tree: &ProfileTree) -> Metadata {
+        let samples = tree.sample_names().to_vec();
+        let n = samples.len();
+        Metadata {
+            fields: Vec::new(),
+            sample_index: samples
+                .iter()
+                .enumerate()
+                .map(|(i, s)| (s.clone(), i))
+                .collect(),
+            samples,
+            values: vec![Vec::new(); n],
+            active: vec![true; n],
+            selection: SampleSelection::default(),
+            selected: vec![true; n],
+        }
+    }
+
+    /// Add a field after the others, with a value for each sample in the
+    /// order of [`Metadata::samples`]. The name must be new, and neither it
+    /// nor a value may hold a tab or a line break, so that the metadata can
+    /// still be written as a metadata file.
+    pub fn add_field(&mut self, name: &str, values: Vec<String>) -> Result<()> {
+        let breaks = |text: &str| text.contains(['\t', '\n', '\r']);
+        if text::strip(name).is_empty() || breaks(name) {
+            return Err(StampError::new(
+                "A metadata field needs a name without tabs or line breaks.",
+            ));
+        }
+        if self.fields.iter().any(|f| f == name) {
+            return Err(StampError::new(format!(
+                "There is already a metadata field named {name}."
+            )));
+        }
+        if values.len() != self.samples.len() {
+            return Err(StampError::new(format!(
+                "A metadata field needs a value for each of the {} samples; {} were given.",
+                self.samples.len(),
+                values.len()
+            )));
+        }
+        if let Some(i) = values.iter().position(|v| breaks(v)) {
+            return Err(StampError::new(format!(
+                "The value of {} holds a tab or a line break.",
+                self.samples[i]
+            )));
+        }
+        self.fields.push(name.to_string());
+        for (row, value) in self.values.iter_mut().zip(values) {
+            row.push(value);
+        }
+        Ok(())
+    }
+
+    /// Remove a field and its values. False if there is no such field.
+    pub fn remove_field(&mut self, name: &str) -> bool {
+        let Some(f) = self.field_index(name) else {
+            return false;
+        };
+        self.fields.remove(f);
+        for row in &mut self.values {
+            row.remove(f);
+        }
+        true
+    }
+
     /// Metadata fields, in file order.
     pub fn fields(&self) -> &[String] {
         &self.fields
@@ -656,6 +724,43 @@ mod tests {
 
     fn tree() -> ProfileTree {
         ProfileTree::read("F\tS1\tS2\tS3\tS4\nx\t1\t2\t3\t4\n").unwrap()
+    }
+
+    #[test]
+    fn fields_are_added_and_removed() {
+        let tree = tree();
+        let mut metadata = Metadata::for_samples(&tree);
+        assert_eq!(metadata.samples(), ["S1", "S2", "S3", "S4"]);
+        assert!(metadata.fields().is_empty());
+        let values = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        metadata
+            .add_field("Site", values(&["gut", "gut", "skin", ""]))
+            .unwrap();
+        metadata
+            .add_field("pH", values(&["7", "6.5", "5", "8"]))
+            .unwrap();
+        assert_eq!(metadata.fields(), ["Site", "pH"]);
+        assert_eq!(metadata.value("S3", "Site"), Some("skin"));
+        assert!(metadata.is_numeric("pH"));
+        let groups = metadata.groups("Site").unwrap();
+        assert_eq!(groups.samples("gut").unwrap(), ["S1", "S2"]);
+
+        // Refused: a name in use, no name, a tab, the wrong number of values.
+        for (name, v) in [
+            ("Site", values(&["a", "b", "c", "d"])),
+            (" ", values(&["a", "b", "c", "d"])),
+            ("A\tB", values(&["a", "b", "c", "d"])),
+            ("Depth", values(&["1", "2"])),
+            ("Depth", values(&["1", "2\n", "3", "4"])),
+        ] {
+            assert!(metadata.add_field(name, v).is_err(), "{name}");
+        }
+        assert_eq!(metadata.fields(), ["Site", "pH"]);
+
+        assert!(metadata.remove_field("Site"));
+        assert!(!metadata.remove_field("Site"));
+        assert_eq!(metadata.fields(), ["pH"]);
+        assert_eq!(metadata.value("S2", "pH"), Some("6.5"));
     }
 
     const META: &str = "Sample Id\tGroup\tAge\n\

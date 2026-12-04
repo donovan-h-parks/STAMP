@@ -2086,3 +2086,241 @@ fn set_analysis_reports_a_test_replaced_by_the_design() {
     );
     assert_eq!(h.app.session.groups.analysis.test, GroupTest::TTest);
 }
+
+#[test]
+fn metadata_fields_are_added_for_the_session_and_undone() {
+    let mut h = Harness::enterotypes();
+    let original: Vec<String> = h.app.session.metadata.as_ref().unwrap().fields().to_vec();
+    let samples: Vec<String> = h.app.session.metadata.as_ref().unwrap().samples().to_vec();
+    let fields = |h: &Harness| h.app.session.metadata.as_ref().unwrap().fields().to_vec();
+
+    // Mistakes change nothing.
+    for (args, expected) in [
+        (json!({"values": {}}), "needs 'field'"),
+        (json!({"field": "Diet"}), "Give the values"),
+        (
+            json!({"field": "Diet", "values": {}, "groups": {}}),
+            "not both",
+        ),
+        (
+            json!({"field": original[0], "values": {samples[0].clone(): "x"}}),
+            "already a metadata field",
+        ),
+        (
+            json!({"field": "Diet", "values": {"Martian": "meat"}}),
+            "No sample of the metadata is named Martian",
+        ),
+        (
+            json!({"field": "Diet", "groups": {"Meat": [samples[0]], "Plant": [samples[0]]}}),
+            "listed under both",
+        ),
+        (
+            json!({"field": "Diet", "values": {samples[0].clone(): "a\tb"}}),
+            "tab",
+        ),
+    ] {
+        let outcome = h.call("add_metadata_field", args.clone());
+        assert!(outcome.is_error, "{args}: {}", text(&outcome));
+        assert!(
+            text(&outcome).contains(expected),
+            "{args}: {}",
+            text(&outcome)
+        );
+    }
+    assert_eq!(fields(&h), original);
+    assert!(!h.app.can_undo_assistant_change());
+
+    // A grouping given as groups, the other samples taking the default.
+    let outcome = h.call(
+        "add_metadata_field",
+        json!({"field": "Diet", "default": "Unknown", "groups": {
+            "Meat": [samples[0], samples[1], samples[2]],
+            "Plant": [samples[3], samples[4]]
+        }}),
+    );
+    let answer = text(&outcome);
+    assert!(!outcome.is_error, "{answer}");
+    assert!(answer.contains("Added the metadata field Diet"), "{answer}");
+    assert!(answer.contains("Meat (3)"), "{answer}");
+    assert!(answer.contains("Ask the user whether"), "{answer}");
+    assert!(answer.contains("save_metadata_file"), "{answer}");
+    assert_eq!(fields(&h).last().map(String::as_str), Some("Diet"));
+    let metadata = h.app.session.metadata.as_ref().unwrap();
+    assert_eq!(metadata.value(&samples[3], "Diet"), Some("Plant"));
+    assert_eq!(metadata.value(&samples[9], "Diet"), Some("Unknown"));
+    let session = text(&h.call("get_session", json!({})));
+    assert!(
+        session.contains("Fields added in this session, in no metadata file (save_metadata_file writes one with them): Diet"),
+        "{session}"
+    );
+
+    // It is used like any field.
+    let outcome = h.call("set_analysis", json!({"group_field": "Diet"}));
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert_eq!(h.app.session.group_field.as_deref(), Some("Diet"));
+    let groups: Vec<String> = h
+        .app
+        .session
+        .grouping()
+        .unwrap()
+        .names()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(groups, ["Meat", "Plant", "Unknown"]);
+
+    // Numbers, given sample by sample; samples left out have no value.
+    let outcome = h.call(
+        "add_metadata_field",
+        json!({"field": "Score", "values": {
+            samples[0].clone(): 1.5, samples[1].clone(): 2, samples[2].clone(): "3", samples[3].clone(): null
+        }}),
+    );
+    let answer = text(&outcome);
+    assert!(
+        answer.contains("3 of the 39 samples have a value"),
+        "{answer}"
+    );
+    assert!(answer.contains("It holds numbers"), "{answer}");
+    assert!(h
+        .app
+        .session
+        .numeric_fields()
+        .contains(&"Score".to_string()));
+
+    // Undone one change at a time: the fields go, and the group field
+    // comes back.
+    h.app.undo_assistant_change();
+    h.settle();
+    assert!(!fields(&h).contains(&"Score".to_string()));
+    assert!(!h
+        .app
+        .session
+        .numeric_fields()
+        .contains(&"Score".to_string()));
+    h.app.undo_assistant_change();
+    h.settle();
+    assert_eq!(
+        h.app.session.group_field.as_deref(),
+        Some(original[0].as_str())
+    );
+    h.app.undo_assistant_change();
+    h.settle();
+    assert_eq!(fields(&h), original);
+    assert_eq!(h.app.session.added_fields, Default::default());
+}
+
+#[test]
+fn metadata_is_made_for_a_field_when_none_is_loaded() {
+    let renderer = Renderer::new(1280.0, 800.0, 1.0);
+    let mut app = StampApp::new(&renderer.ctx);
+    app.load_profile(
+        "Enterotypes.profile.spf",
+        &example("EnterotypesArumugam/Enterotypes.profile.spf"),
+    );
+    let mut h = Harness { renderer, app };
+    h.settle();
+    let samples: Vec<String> = h.app.session.tree.as_ref().unwrap().sample_names().to_vec();
+    let outcome = h.call(
+        "add_metadata_field",
+        json!({"field": "Batch", "default": "B", "groups": {"A": samples[..20]}}),
+    );
+    let answer = text(&outcome);
+    assert!(!outcome.is_error, "{answer}");
+    assert!(answer.contains("STAMP made metadata"), "{answer}");
+    assert_eq!(
+        h.app.session.metadata_name,
+        stamp_gui::session::MADE_METADATA
+    );
+    assert_eq!(h.app.session.group_field.as_deref(), Some("Batch"));
+    assert_eq!(
+        h.app.session.metadata.as_ref().unwrap().samples().len(),
+        samples.len()
+    );
+    h.settle();
+    h.screenshot_to("metadata_made_for_a_field");
+
+    // It can be written as a metadata file, which loads like any other.
+    let directory =
+        std::env::temp_dir().join(format!("stamp-metadata-field-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("batches.tsv");
+    let path = file.to_string_lossy().into_owned();
+    let outcome = h.call("save_metadata_file", json!({"path": path}));
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert!(
+        text(&outcome).contains("fields Batch"),
+        "{}",
+        text(&outcome)
+    );
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(written.starts_with("Sample Id\tBatch\n"), "{written}");
+    assert_eq!(written.lines().count(), samples.len() + 1);
+    for (args, expected) in [
+        (json!({"path": path}), "exists already"),
+        (json!({"path": "batches.tsv"}), "not a full path"),
+        (json!({"path": directory.to_string_lossy()}), "is a folder"),
+    ] {
+        let outcome = h.call("save_metadata_file", args.clone());
+        assert!(outcome.is_error, "{args}");
+        assert!(
+            text(&outcome).contains(expected),
+            "{args}: {}",
+            text(&outcome)
+        );
+    }
+    let outcome = h.call(
+        "save_metadata_file",
+        json!({"path": path, "overwrite": true}),
+    );
+    assert!(!outcome.is_error, "{}", text(&outcome));
+
+    // Undone: no metadata again.
+    h.app.undo_assistant_change();
+    h.settle();
+    assert!(h.app.session.metadata.is_none());
+    assert!(h.app.session.group_field.is_none());
+    assert_eq!(h.app.session.metadata_name, "");
+
+    let outcome = h.call("load_data", json!({"metadata": path}));
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert_eq!(h.app.session.metadata_name, "batches.tsv");
+    assert_eq!(h.app.session.added_fields, Default::default());
+    std::fs::remove_dir_all(&directory).ok();
+}
+
+#[test]
+fn edit_undo_and_redo_take_away_and_bring_back_an_added_field() {
+    let renderer = Renderer::new(1280.0, 800.0, 1.0);
+    let mut app = StampApp::new(&renderer.ctx);
+    app.load_profile(
+        "Enterotypes.profile.spf",
+        &example("EnterotypesArumugam/Enterotypes.profile.spf"),
+    );
+    let mut h = Harness { renderer, app };
+    // More than the time within which changes count as one step.
+    let wait = |h: &mut Harness| {
+        h.frames(60);
+        h.settle();
+    };
+    wait(&mut h);
+    let samples: Vec<String> = h.app.session.tree.as_ref().unwrap().sample_names().to_vec();
+    let outcome = h.call(
+        "add_metadata_field",
+        json!({"field": "Batch", "default": "B", "groups": {"A": samples[..20]}}),
+    );
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    wait(&mut h);
+    assert!(h.app.undo());
+    wait(&mut h);
+    assert!(h.app.session.metadata.is_none());
+    assert!(h.app.redo());
+    wait(&mut h);
+    let metadata = h.app.session.metadata.as_ref().expect("made again");
+    assert_eq!(metadata.fields(), ["Batch"]);
+    assert_eq!(metadata.value(&samples[25], "Batch"), Some("B"));
+    assert_eq!(h.app.session.group_field.as_deref(), Some("Batch"));
+    assert_eq!(
+        h.app.session.metadata_name,
+        stamp_gui::session::MADE_METADATA
+    );
+}

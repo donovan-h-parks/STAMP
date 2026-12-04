@@ -303,6 +303,20 @@ of STAMP's (OpenCode names them ``stamp_get_session`` and so on):
        metadata that gives the hierarchy, and for a mothur taxonomy file its
        groups and names files. If a file cannot be read, nothing changes.
        After a new profile is loaded, earlier changes can no longer be undone.
+   * - ``add_metadata_field``
+     - Give the samples a new metadata field for this session: *Add a
+       field Season: the samples whose names end in S were taken in summer,
+       the others in winter*. The field can be used at
+       once like any other (as the group field, the sample filter, for a
+       correlation or for colours in plots), without a file; with no
+       metadata loaded, STAMP makes metadata for the profile's samples and
+       groups them by the field. The field is kept when you save the
+       session (**File > Save session**), and undo takes it away.
+   * - ``save_metadata_file``
+     - Write the metadata, with the fields added, as a metadata file. After
+       adding a field the assistant asks whether you want one; it writes
+       the file only if you do, and replaces an existing file only with
+       your agreement.
    * - ``undo``
      - Undo its last change.
 

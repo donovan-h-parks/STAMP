@@ -69,6 +69,18 @@ Add an entry here whenever a feature is added that v2 did not have.
   its hierarchy, and a mothur taxonomy file with its groups and names
   files. Every file is read before anything changes, and what cannot be
   loaded is explained without changing the session.
+- **Metadata fields added by the assistant** (tools `add_metadata_field`
+  and `save_metadata_file`; `Metadata::add_field`, `Session::
+  add_metadata_field`). Asked for a grouping or value the metadata file
+  does not have, the assistant gives the samples a new field, as values
+  per sample or as the samples of each value, which can be used at once
+  like any field, for the session only. Without metadata, STAMP makes
+  metadata for the profile's samples, grouped by the new field. The
+  session description marks the fields added; Undo (the assistant's and
+  Edit > Undo) takes them away and Redo brings them back; a saved session
+  keeps them. The assistant then asks whether the user wants a metadata
+  file with the field, and writes one only if so, never replacing a file
+  without the user's agreement.
 - **Custom plots drawn by the assistant** (tool `show_custom_plot`,
   `crates/stamp-plot/src/custom/`, `docs/site/assistant.rst`). When none of
   STAMP's plots shows what the user asks for, the assistant describes one

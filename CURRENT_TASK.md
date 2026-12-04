@@ -6,6 +6,18 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-05, assistant session). Metadata fields added by the
+assistant.** Tools `add_metadata_field` (values per sample or samples per
+value, default; makes metadata if none is loaded, grouped by the field) and
+`save_metadata_file` (full path, overwrite only when asked);
+`Metadata::for_samples/add_field/remove_field`,
+`Session::add_metadata_field/restore_added_fields`, `AddedFields` in the
+undo snapshot (assistant undo and Edit > Undo/Redo); `get_session` marks
+added fields; the answer tells the assistant to ask the user about a
+metadata file. GUIDE, INSTRUCTIONS, assistant.rst, NEW_FEATURES. fmt,
+clippy (Linux and Windows target), 1107 tests and Sphinx -W pass.
+Committed ("Let the assistant add metadata fields"); not pushed.
+
 **Idle (2026-12-05). "Restore defaults" button in the Statistics
 frame for the analysis shown (user's request): `Session::restore_defaults`,
 `StampApp::restore_statistics_defaults`, button fixed below the scrolled
