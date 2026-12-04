@@ -2,7 +2,7 @@
 //! can respond to the pointer.
 
 use eframe::egui::{self, epaint, Color32, FontFamily, FontId, Pos2, Rect, Sense, Stroke, Vec2};
-use stamp_plot::figure::{Color, Figure, HAlign, Shape};
+use stamp_plot::figure::{Color, Figure, HAlign, ItemKind, Shape};
 use stamp_plot::text::PlotFont;
 
 /// Name of the egui font family holding a plot font.
@@ -66,6 +66,8 @@ pub struct FigureResponse {
     pub hovered: Option<String>,
     /// The item that was clicked.
     pub clicked: Option<String>,
+    /// Whether the item hovered (and clicked) is a feature or a sample.
+    pub kind: ItemKind,
     /// Where the figure was drawn, and the whole area it was centred in.
     pub placement: Option<(Rect, Rect)>,
 }
@@ -91,6 +93,7 @@ pub fn show(ui: &mut egui::Ui, figure: &Figure, scale: f32, space: Vec2) -> Figu
         let local = (pointer - rect.min) / scale;
         if let Some(region) = figure.region_at(f64::from(local.x), f64::from(local.y)) {
             outcome.hovered = Some(region.item.clone());
+            outcome.kind = region.kind;
             if response.clicked() {
                 outcome.clicked = Some(region.item.clone());
             }

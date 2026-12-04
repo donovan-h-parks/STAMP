@@ -147,6 +147,25 @@ impl Rows<'_> {
         self.ui.end_row();
     }
 
+    /// A font size whose label is a tick box that shows or hides the text
+    /// it sizes ("Sample names"); the size is greyed out while it is off.
+    fn font_check(&mut self, label: &str, shown: &mut bool, value: &mut f64) {
+        self.changed |= self.label_check(shown, label);
+        let on = *shown;
+        self.when(on, |rows| {
+            let drag = egui::DragValue::new(value)
+                .speed(0.25)
+                .range(4.0..=36.0)
+                .suffix(" pt");
+            rows.changed |= rows.put(drag);
+        });
+        self.ui.end_row();
+    }
+
+    fn font_check_if(&mut self, enabled: bool, label: &str, shown: &mut bool, value: &mut f64) {
+        self.when(enabled, |rows| rows.font_check(label, shown, value));
+    }
+
     /// The width and height of a figure, each with "Fit to window".
     fn size(&mut self, width: &mut f64, height: &mut f64) {
         self.fitted("Width:", width, 2.0..=40.0, FitAxis::Across);
@@ -962,7 +981,8 @@ impl Dialog<'_> {
             );
         });
         self.group(FIGURE_ELEMENTS, |rows| {
-            rows.check(tests.0, tests.1);
+            // The tests are among the notes above the plot.
+            rows.check_if(o.show_notes, tests.0, tests.1);
             let outlines: Vec<(ordination_plot::GroupOutline, &str)> =
                 ordination_plot::GroupOutline::ALL
                     .iter()
@@ -985,16 +1005,20 @@ impl Dialog<'_> {
         self.colours_and_shapes(o, context);
         self.legend(&mut o.legend);
         self.group(FONT_SIZES, |rows| {
-            rows.font("Notes above the plot:", &mut o.note_font_size);
-            rows.font_if(
+            rows.font_check(
+                "Notes above the plot",
+                &mut o.show_notes,
+                &mut o.note_font_size,
+            );
+            rows.font_check_if(
                 constrained && o.show_variables,
-                "Explanatory variables:",
+                "Explanatory variables",
+                &mut o.label_variables,
                 &mut o.variable_font_size,
             );
-            rows.font_if(o.label_samples, "Sample names:", &mut o.label_font_size);
+            rows.font_check("Sample names", &mut o.label_samples, &mut o.label_font_size);
         });
         self.group(STYLING, |rows| {
-            rows.check("Name the samples", &mut o.label_samples);
             rows.when(o.label_samples, |rows| {
                 rows.truncate_as("Truncate sample names to:", &mut o.truncate_labels)
             });
@@ -2499,6 +2523,7 @@ fn show_groups(
                 .collect();
             let variables = &mut settings.ordination_variables;
             let chosen = &mut settings.ordination_method;
+            let starts = &mut settings.ordination_nmds_starts;
             let show_tests = &mut settings.ordination_show_tests;
             let tests = match method {
                 OrdinationMethod::Pcoa | OrdinationMethod::Nmds => "Show community tests",
@@ -2511,6 +2536,14 @@ fn show_groups(
                 |dialog| {
                     dialog.group("Method", |rows| {
                         rows.choice("Method:", chosen, &methods);
+                        // Random starts besides the one from the PCoA
+                        // layout; the layout of lowest stress is kept.
+                        rows.count_if(
+                            method == OrdinationMethod::Nmds,
+                            "Number of starts:",
+                            starts,
+                            0..=crate::plots::NMDS_STARTS_MAX,
+                        );
                     });
                     if method.constrained().is_some() {
                         dialog.explanatory_variables(variables, context, mode);
@@ -2610,7 +2643,11 @@ fn show_groups(
                     "Counts in the Venn diagram:",
                     &mut o.count_font_size,
                 );
-                rows.font("Notes above the plot:", &mut o.note_font_size);
+                rows.font_check(
+                    "Notes above the plot",
+                    &mut o.show_notes,
+                    &mut o.note_font_size,
+                );
             });
         }
         PlotKind::RankAbundance => {

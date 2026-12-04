@@ -1193,6 +1193,40 @@ impl Session {
             .collect()
     }
 
+    /// Put the settings of the analysis of `mode` back as a new session
+    /// has them: the test and its options, the filters, the post-hoc test
+    /// of multiple groups, and the settings of the community statistics.
+    /// What is compared (the samples or groups, the pairing, the fields
+    /// adjusted for, the correlation's field) stays as it is, as do the
+    /// other analyses, except that they share the community settings.
+    pub fn restore_defaults(&mut self, mode: Mode) {
+        let fresh = Session::default();
+        match mode {
+            Mode::TwoSamples => {
+                self.samples.analysis = fresh.samples.analysis;
+                self.samples.filter = fresh.samples.filter;
+            }
+            Mode::TwoGroups => {
+                self.groups.analysis = fresh.groups.analysis;
+                self.groups.filter = fresh.groups.filter;
+            }
+            Mode::MultipleGroups => {
+                self.multi.analysis = fresh.multi.analysis;
+                self.multi.filter = fresh.multi.filter;
+                self.multi.post_hoc_test = fresh.multi.post_hoc_test;
+                self.multi.post_hoc_coverage = fresh.multi.post_hoc_coverage;
+            }
+            Mode::Correlation => {
+                self.correlation.analysis = fresh.correlation.analysis;
+                self.correlation.filter = fresh.correlation.filter;
+            }
+        }
+        if mode != Mode::TwoSamples {
+            self.community = fresh.community;
+        }
+        self.invalidate(mode);
+    }
+
     /// Mark one analysis as needing to be run again.
     pub fn invalidate(&mut self, mode: Mode) {
         self.dirty[mode_index(mode)] = true;

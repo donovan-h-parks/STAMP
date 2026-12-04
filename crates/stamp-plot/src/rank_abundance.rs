@@ -152,18 +152,16 @@ pub fn plot(data: &composition::Data, options: &Options) -> Figure {
                 .unwrap_or_default(),
             Curves::Groups => String::new(),
         };
-        figure.region(
-            cx - 4.0,
-            cy - 4.0,
-            8.0,
-            8.0,
-            name,
-            format!(
-                "{name}{group_name}\n\nFeatures present: {}\nMost abundant: {:.3}%",
-                values.len(),
-                values[0]
-            ),
+        let tooltip = format!(
+            "{name}{group_name}\n\nFeatures present: {}\nMost abundant: {:.3}%",
+            values.len(),
+            values[0]
         );
+        // A curve of a sample, or of a group's mean.
+        match options.curves {
+            Curves::Samples => figure.sample_region(cx - 4.0, cy - 4.0, 8.0, 8.0, name, tooltip),
+            Curves::Groups => figure.region(cx - 4.0, cy - 4.0, 8.0, 8.0, name, tooltip),
+        }
     }
 
     x_axis(
@@ -241,6 +239,11 @@ mod tests {
         // S2 has two of the three features.
         assert!(figure.regions[1].tooltip.contains("Features present: 2"));
         assert!(figure.regions[0].tooltip.contains("Group: A"));
+        // A sample's curve is the sample's; a group's is not a sample's.
+        assert_eq!(
+            (figure.regions[1].item.as_str(), figure.regions[1].kind),
+            ("S2", crate::figure::ItemKind::Sample)
+        );
         let shown = texts(&figure);
         for label in [
             "Rank",
@@ -262,6 +265,10 @@ mod tests {
             },
         );
         assert_eq!(groups.regions.len(), 2);
+        assert!(groups
+            .regions
+            .iter()
+            .all(|r| r.kind == crate::figure::ItemKind::Feature));
         assert!(groups.regions[0].tooltip.starts_with('A'));
         assert!(!texts(&groups).contains(&"100".to_string()) || !groups.regions.is_empty());
     }

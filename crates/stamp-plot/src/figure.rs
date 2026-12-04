@@ -204,6 +204,19 @@ pub enum Shape {
     },
 }
 
+/// What the item of a [`Region`] is, so that a sample and a feature of the
+/// same name can be told apart when one is clicked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ItemKind {
+    /// A feature, or anything else that is not one sample (a group, a pair
+    /// of samples, a test).
+    #[default]
+    Feature,
+    /// One sample: the item is its name, as in the profile and the
+    /// metadata.
+    Sample,
+}
+
 /// An area of the figure that belongs to one data item, for tooltips and
 /// selection.
 #[derive(Debug, Clone, PartialEq)]
@@ -214,6 +227,8 @@ pub struct Region {
     pub height: f64,
     /// The feature (or other item) this area shows.
     pub item: String,
+    /// Whether `item` is a feature (or other item) or a sample.
+    pub kind: ItemKind,
     /// Text to show when the area is pointed at.
     pub tooltip: String,
 }
@@ -408,6 +423,8 @@ impl Figure {
         });
     }
 
+    /// An area that shows a feature (or another item that is not a
+    /// sample).
     pub fn region(&mut self, x: f64, y: f64, width: f64, height: f64, item: &str, tooltip: String) {
         self.regions.push(Region {
             x,
@@ -415,8 +432,34 @@ impl Figure {
             width,
             height,
             item: item.to_string(),
+            kind: ItemKind::Feature,
             tooltip,
         });
+    }
+
+    /// An area that shows one sample, named `sample` as in the profile.
+    pub fn sample_region(
+        &mut self,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        sample: &str,
+        tooltip: String,
+    ) {
+        self.region(x, y, width, height, sample, tooltip);
+        if let Some(region) = self.regions.last_mut() {
+            region.kind = ItemKind::Sample;
+        }
+    }
+
+    /// Make every area a feature's (or another item's) rather than a
+    /// sample's: for plots whose marks a caller knows stand for something
+    /// else, such as pairs of samples.
+    pub fn regions_not_samples(&mut self) {
+        for region in &mut self.regions {
+            region.kind = ItemKind::Feature;
+        }
     }
 
     /// The topmost region containing a point.
@@ -516,6 +559,15 @@ mod tests {
         assert_eq!(figure.region_at(15.0, 15.0).unwrap().item, "inner");
         assert_eq!(figure.region_at(50.0, 40.0).unwrap().item, "all");
         assert!(figure.region_at(150.0, 40.0).is_none());
+        assert_eq!(figure.regions[0].kind, ItemKind::Feature);
+        figure.sample_region(60.0, 0.0, 10.0, 10.0, "S1", "S1".to_string());
+        let sample = figure.region_at(65.0, 5.0).unwrap();
+        assert_eq!(
+            (sample.item.as_str(), sample.kind),
+            ("S1", ItemKind::Sample)
+        );
+        figure.regions_not_samples();
+        assert_eq!(figure.regions[2].kind, ItemKind::Feature);
     }
 
     #[test]

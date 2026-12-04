@@ -356,7 +356,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             .and_then(|g| data.groups.get(g))
             .map(|name| format!("\nGroup: {name}"))
             .unwrap_or_default();
-        figure.region(
+        figure.sample_region(
             cx - radius - 1.0,
             cy - radius - 1.0,
             2.0 * radius + 2.0,
@@ -530,6 +530,7 @@ mod tests {
         assert!(figure.regions[2].tooltip.contains("Group: Deep"));
         assert!(figure.regions[2].tooltip.contains("Depth (m): 3"));
         assert_eq!(figure.regions[2].item, "S3");
+        assert_eq!(figure.regions[2].kind, crate::figure::ItemKind::Sample);
         let texts = texts(&figure);
         for expected in [
             "Bacteroides",

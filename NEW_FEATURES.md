@@ -402,6 +402,35 @@ Add an entry here whenever a feature is added that v2 did not have.
   tests), *Feature statistics* (with the filters as its *Filters* part)
   and *Community statistics*. The sample, group and numeric-field choosers moved into
   Design (`compared_rows`); see CHANGES #89.
+- **Click a sample in a plot to find it in the Metadata table**
+  (2026-12-05). The Metadata table comes to the front, scrolls to the
+  sample's row and highlights it: a point of an ordination (PCoA, NMDS,
+  db-RDA, CCA), correlation or map plot, a sample's bar in the bar plot, a
+  sample's point in a box plot, a sample's rarefaction or rank-abundance
+  curve, and the name or colour strip of a sample in the composition plot
+  and heatmap. The pointer turns into a hand over samples that can be
+  clicked; clicking a feature still selects the feature. Regions carry a
+  kind (`figure::ItemKind`, `Figure::sample_region`);
+  `StampApp::show_sample_in_metadata`, `shown_sample`. The Metadata table
+  no longer keeps a 200-point minimum height, which clipped its last rows
+  in a short frame.
+- **Font-size labels that switch their text off** (2026-12-05): in
+  Configure plot of the ordination plot, *Notes above the plot*,
+  *Explanatory variables* and *Sample names* under Font sizes are tick
+  boxes that show or hide that text (the notes, the names of db-RDA and
+  CCA variables, the sample names; "Name the samples" left Styling), and
+  the shared features plot's *Notes above the plot* likewise
+  (`ordination_plot::Options::show_notes`, `label_variables`,
+  `shared_features::Options::show_notes`; `Rows::font_check`).
+- **Restore defaults in the Statistics frame** (2026-12-05), below its
+  scrolled sections, for the analysis shown: its test and options, the
+  post-hoc test (multiple groups), the filters and the community
+  statistics' settings (shared by the analyses of groups and the
+  correlation) go back to those of a new session; what is compared, the
+  pairing and the fields adjusted for are kept, as are the other analyses.
+  One step for Undo (`Session::restore_defaults`,
+  `StampApp::restore_statistics_defaults`; test
+  `restore_defaults_resets_only_the_analysis_shown`).
 - **ANCOM's settings are beside its results** (2026-12-02): its test of
   the log ratios and significance level are at the top of the ANCOM table
   and in Configure plot for the ANCOM plot (one pair of settings, shown in
@@ -953,7 +982,9 @@ Add an entry here whenever a feature is added that v2 did not have.
 - **NMDS**, for two groups and multiple groups, as a method of the
   ordination plot, with the stress written above it. On the command line:
   `--plot-type ordination --ordination nmds`; `--nmds-starts N` sets the
-  number of random starts (default 20).
+  number of random starts (default 20), as does *Number of starts* in the
+  Method group of Configure plot (active for NMDS; 0 to 1,000;
+  `PlotSettings::ordination_nmds_starts`, 2026-12-05).
 - **Two-sample bar plot: which features to show.** *Only active
   features* (ticked by default, as in v2, which always showed only the
   features that pass the filters) can be unticked to show every feature,

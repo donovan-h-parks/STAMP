@@ -1270,4 +1270,6 @@ counts as a perfect layout. The random layouts are drawn from a fixed seed,
 so the same data always give the same plot; the axes are turned to the
 principal axes of the layout, the first spreading the samples most. On the
 command line, ``--nmds-starts N`` sets the number of random starts (``0``
-for the PCoA start alone, which is much faster for hundreds of samples).
+for the PCoA start alone, which is much faster for hundreds of samples); in
+the window it is *Number of starts* in the *Method* group of the ordination
+plot's *Configure plot*.

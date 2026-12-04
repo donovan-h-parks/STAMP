@@ -1130,6 +1130,24 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 None,
             );
         }
+        // The strips above a column stand for its sample.
+        let sample = &data.samples[column];
+        let mut tooltip = format!(
+            "{sample}\n{}",
+            data.groups.get(group).map_or("", String::as_str)
+        );
+        if let Some(field) = &data.annotation {
+            let value = field.values.get(column).map_or("", String::as_str);
+            tooltip.push_str(&format!("\n{}: {value}", field.field));
+        }
+        figure.sample_region(
+            left + cell_w * c as f64,
+            top - strips,
+            cell_w,
+            strips,
+            sample,
+            tooltip,
+        );
     }
 
     if let Some(clusters) = &row_clusters {
@@ -1270,7 +1288,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::figure::Shape;
+    use crate::figure::{ItemKind, Shape};
 
     fn data() -> Data {
         Data {
@@ -1301,7 +1319,45 @@ mod tests {
     }
 
     fn row_order(figure: &Figure) -> Vec<String> {
-        figure.regions.iter().map(|r| r.item.clone()).collect()
+        figure
+            .regions
+            .iter()
+            .filter(|r| r.kind == ItemKind::Feature)
+            .map(|r| r.item.clone())
+            .collect()
+    }
+
+    /// The strips above each column stand for its sample, by name, so
+    /// that clicking them can show the sample; they lie above the cells.
+    #[test]
+    fn the_strips_of_a_column_are_its_sample() {
+        let figure = plot(&data(), &Options::default());
+        let samples: Vec<&crate::figure::Region> = figure
+            .regions
+            .iter()
+            .filter(|r| r.kind == ItemKind::Sample)
+            .collect();
+        let mut names: Vec<&str> = samples.iter().map(|r| r.item.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["s1", "s2", "s3", "s4"]);
+        let top = figure
+            .regions
+            .iter()
+            .filter(|r| r.kind == ItemKind::Feature)
+            .map(|r| r.y)
+            .fold(f64::INFINITY, f64::min);
+        for region in &samples {
+            assert!(region.y + region.height <= top + 1e-9);
+            assert!(region.tooltip.starts_with(&format!("{}\n", region.item)));
+            let centre = (
+                region.x + region.width / 2.0,
+                region.y + region.height / 2.0,
+            );
+            assert_eq!(
+                figure.region_at(centre.0, centre.1).unwrap().item,
+                region.item
+            );
+        }
     }
 
     #[test]
@@ -1569,7 +1625,7 @@ mod tests {
                 ..Options::default()
             },
         );
-        assert_eq!(all.regions.len(), 3);
+        assert_eq!(row_order(&all).len(), 3);
         assert!(!texts(&all).iter().any(|t| t.starts_with("The 3 features")));
 
         let fitted = |cell_width: f64, cell_height: f64| {
@@ -1716,7 +1772,7 @@ mod tests {
         // Constant values still draw.
         let mut flat = data();
         flat.values = vec![vec![2.0; 4]; 3];
-        assert_eq!(plot(&flat, &Options::default()).regions.len(), 3);
+        assert_eq!(row_order(&plot(&flat, &Options::default())).len(), 3);
     }
 
     #[test]

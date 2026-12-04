@@ -721,6 +721,15 @@ fn reordered(data: &Data, bars: &[usize]) -> Data {
     }
 }
 
+/// The tooltip of a bar's sample: its name and group.
+fn sample_tooltip(data: &Data, bar: usize) -> String {
+    let group = data.sample_groups.get(bar).copied().unwrap_or(0);
+    match data.groups.get(group) {
+        Some(name) => format!("{}\n{name}", data.samples[bar]),
+        None => data.samples[bar].clone(),
+    }
+}
+
 /// A raw value as text: whole, or to one decimal place when it is a mean.
 fn count_text(value: f64) -> String {
     if (value - value.round()).abs() < 1e-6 {
@@ -1152,6 +1161,23 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
             if named_bars {
                 figure.text(names_end, y0 + height / 2.0, names[bar].clone(), name_style);
             }
+            // The strip and the name beside a bar of one sample stand for
+            // the sample.
+            if options.bars == Bars::Samples {
+                let start = if named_bars {
+                    names_end - text::width(&names[bar], sizes.tick)
+                } else {
+                    frame.left - 3.0 - strip
+                };
+                figure.sample_region(
+                    start,
+                    y0,
+                    frame.left - start,
+                    height,
+                    &data.samples[bar],
+                    sample_tooltip(data, bar),
+                );
+            }
         }
         if group_labels {
             for (run, &(group, start, end)) in runs.iter().enumerate() {
@@ -1320,6 +1346,19 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
             let angle = angle.unwrap_or(if across { 0.0 } else { 90.0 });
             figure.text(centre, below, names[bar].clone(), slanted(angle));
         }
+        // The strip and the name beneath a bar of one sample stand for the
+        // sample.
+        if options.bars == Bars::Samples {
+            let depth = 3.0 + strip + if labelled { 3.0 + label_height } else { 0.0 };
+            figure.sample_region(
+                x0,
+                frame.bottom,
+                width,
+                depth,
+                &data.samples[bar],
+                sample_tooltip(data, bar),
+            );
+        }
     }
 
     if group_labels {
@@ -1350,7 +1389,16 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::figure::Shape;
+    use crate::figure::{ItemKind, Region, Shape};
+
+    /// The regions of the segments of the bars: features, not samples.
+    fn segments(figure: &Figure) -> Vec<&Region> {
+        figure
+            .regions
+            .iter()
+            .filter(|r| r.kind == ItemKind::Feature)
+            .collect()
+    }
 
     fn data() -> Data {
         Data {
@@ -1373,6 +1421,70 @@ mod tests {
             sort_keys: Vec::new(),
             unclassified: Vec::new(),
             totals: Vec::new(),
+        }
+    }
+
+    /// The strip and name beside a bar of one sample stand for the sample,
+    /// by name, so that clicking them can show it; a bar of a group's mean
+    /// has none.
+    #[test]
+    fn the_strip_and_name_of_a_bar_are_its_sample() {
+        for horizontal in [false, true] {
+            let figure = plot(
+                &data(),
+                &Options {
+                    horizontal,
+                    labels: Labels::Samples,
+                    ..Options::default()
+                },
+            );
+            let samples: Vec<&Region> = figure
+                .regions
+                .iter()
+                .filter(|r| r.kind == ItemKind::Sample)
+                .collect();
+            let mut names: Vec<&str> = samples.iter().map(|r| r.item.as_str()).collect();
+            names.sort_unstable();
+            assert_eq!(names, ["a1", "a2", "b1"], "horizontal: {horizontal}");
+            // Clear of the bars, and over the sample's name.
+            for region in &samples {
+                let centre = (
+                    region.x + region.width / 2.0,
+                    region.y + region.height / 2.0,
+                );
+                assert_eq!(
+                    figure.region_at(centre.0, centre.1).unwrap().item,
+                    region.item
+                );
+                let name = figure
+                    .shapes
+                    .iter()
+                    .find_map(|s| match s {
+                        Shape::Text { x, y, text, .. } if *text == region.item => Some((*x, *y)),
+                        _ => None,
+                    })
+                    .unwrap();
+                let inside = |(x, y): (f64, f64)| {
+                    (region.x - 0.5..=region.x + region.width + 0.5).contains(&x)
+                        && (region.y - 0.5..=region.y + region.height + 0.5).contains(&y)
+                };
+                // The name's anchor, or a point just inside it.
+                assert!(
+                    inside(name)
+                        || inside((name.0 - 1.0, name.1))
+                        || inside((name.0, name.1 + 1.0)),
+                    "{name:?} outside {region:?}"
+                );
+            }
+            let groups = plot(
+                &data(),
+                &Options {
+                    horizontal,
+                    bars: Bars::Groups,
+                    ..Options::default()
+                },
+            );
+            assert!(groups.regions.iter().all(|r| r.kind == ItemKind::Feature));
         }
     }
 
@@ -1575,7 +1687,7 @@ mod tests {
 
         // g1 alone: 30% of s1 at most.
         let features_only = with(false, false);
-        assert_eq!(features_only.regions.len(), 2);
+        assert_eq!(segments(&features_only).len(), 2);
         let top = axis_top(&features_only);
         assert!((30.0..40.0).contains(&top), "{top}");
     }
@@ -1609,7 +1721,7 @@ mod tests {
         };
         let figure = plot(&data(), &options);
         // Two features and "Other" in each of three bars.
-        assert_eq!(figure.regions.len(), 9);
+        assert_eq!(segments(&figure).len(), 9);
         let texts = texts(&figure);
         for expected in ["common", "middling", OTHER, "a1", "b1", "Proportions (%)"] {
             assert!(texts.iter().any(|t| t == expected), "missing {expected}");
@@ -2047,9 +2159,8 @@ mod tests {
 
     /// The bars of each sample, in order, by the tooltips of the regions.
     fn bar_order(figure: &Figure) -> Vec<String> {
-        let mut bars: Vec<(f64, String)> = figure
-            .regions
-            .iter()
+        let mut bars: Vec<(f64, String)> = segments(figure)
+            .into_iter()
             .map(|r| (r.x, r.tooltip.lines().nth(1).unwrap_or("").to_string()))
             .collect();
         bars.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -2345,7 +2456,7 @@ mod tests {
                     ..Options::default()
                 },
             );
-            assert_eq!(fitting.regions.len(), n);
+            assert_eq!(segments(&fitting).len(), n);
             assert!(rects(&fitting).iter().all(|r| r.2 > 0.0 && r.3 > 0.0));
         }
     }

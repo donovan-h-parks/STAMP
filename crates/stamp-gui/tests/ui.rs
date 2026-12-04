@@ -147,6 +147,8 @@ fn composition_samples_are_sorted_by_a_metadata_field() {
         .figure()
         .regions
         .iter()
+        // The segments, which are features (the names beneath are samples).
+        .filter(|r| r.kind == stamp_plot::figure::ItemKind::Feature)
         .map(|r| (r.x, r.tooltip.lines().nth(1).unwrap_or("").to_string()))
         .collect();
     bars.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -1607,7 +1609,15 @@ fn new_plot_options_change_the_plots() {
     harness.app.set_p_value_filter(Some(0.4));
     harness.app.set_plot_kind(PlotKind::Heatmap);
     harness.settle();
-    assert_eq!(harness.app.figure().regions.len(), 17);
+    // A row per feature (the columns' strips are samples).
+    let rows = |app: &StampApp| {
+        app.figure()
+            .regions
+            .iter()
+            .filter(|r| r.kind == stamp_plot::figure::ItemKind::Feature)
+            .count()
+    };
+    assert_eq!(rows(&harness.app), 17);
     harness.screenshot("heatmap_options");
     let mut settings = harness.app.plot_settings().clone();
     settings.heatmap_only_active = true;
@@ -1616,7 +1626,7 @@ fn new_plot_options_change_the_plots() {
     harness.settle();
     let active = harness.app.session.feature_counts(Mode::TwoGroups).1;
     assert!(active > 1 && active < 17);
-    assert_eq!(harness.app.figure().regions.len(), active);
+    assert_eq!(rows(&harness.app), active);
     assert!(texts(harness.app.figure()).contains(&"Raw values".to_string()));
 
     // PCoA: the panels are chosen separately.
@@ -3054,6 +3064,8 @@ fn volcano_and_composition_plots() {
             .figure()
             .regions
             .iter()
+            // The segments, which are features.
+            .filter(|r| r.kind == stamp_plot::figure::ItemKind::Feature)
             .filter_map(|r| r.tooltip.lines().nth(1).map(str::to_string))
             .collect();
         names.sort();
@@ -4595,7 +4607,15 @@ fn box_plot_of_several_features_and_the_prevalence_plot() {
     harness.app.set_plot_settings(settings);
     harness.settle();
     let figure = harness.app.figure().clone();
-    assert_eq!(figure.regions.len(), 2 * groups);
+    // A box per group in each panel, and over them a point per sample.
+    let boxes = |figure: &stamp_plot::Figure| {
+        figure
+            .regions
+            .iter()
+            .filter(|r| r.kind == stamp_plot::figure::ItemKind::Feature)
+            .count()
+    };
+    assert_eq!(boxes(&figure), 2 * groups);
     let shown = texts(&figure);
     assert!(shown.iter().any(|t| t == "0.1"), "{shown:?}");
     assert!(shown.iter().any(|t| t.starts_with("Enterotype 1 (n=")));
@@ -4611,7 +4631,7 @@ fn box_plot_of_several_features_and_the_prevalence_plot() {
     settings.box_feature_count = 4;
     harness.app.set_plot_settings(settings);
     harness.settle();
-    assert_eq!(harness.app.figure().regions.len(), 4 * groups);
+    assert_eq!(boxes(harness.app.figure()), 4 * groups);
 
     // Prevalence against mean abundance: a panel per group, the selected
     // feature highlighted and named.
@@ -9147,4 +9167,244 @@ fn ordination_variables_of_a_correlation_start_from_its_field() {
     let at = renderer.text_rects("Temperature (number)")[0].center();
     renderer.click(at, &mut ui);
     assert_eq!(settings.ordination_variables, ["Depth", "Temperature"]);
+}
+
+/// The Statistics panel's "Restore defaults" puts back the settings of the
+/// analysis shown, and of the community statistics they share, and leaves
+/// the other analyses and what is compared as they are.
+#[test]
+fn restore_defaults_resets_only_the_analysis_shown() {
+    use stamp_core::stats::multi_group::MultiGroupTest;
+    use stamp_core::stats::two_group::GroupTest;
+    let mut harness = Harness::enterotypes();
+    let fresh = stamp_gui::session::Session::default();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.open_frame(stamp_gui::layout::Frame::Statistics);
+    harness.settle();
+    let session = &mut harness.app.session;
+    session.multi.analysis.test = MultiGroupTest::KruskalWallis;
+    session.multi.filter.significance = Some(0.01);
+    session.multi.post_hoc_coverage = 0.9;
+    session.multi.adjust_for = vec!["Gender".into()];
+    session.community.permutations = 99_999;
+    session.groups.analysis.test = GroupTest::White;
+    session.invalidate_all();
+    // Frames enough apart that Undo keeps the changes and the restoring
+    // as steps of their own.
+    fn wait(harness: &mut Harness) {
+        let app = &mut harness.app;
+        harness.renderer.run(60, |ui| app.draw(ui));
+        harness.settle();
+    }
+    wait(&mut harness);
+
+    harness.screenshot("restore_defaults_statistics");
+    let at = harness.renderer.text_rects("Restore defaults")[0].center();
+    let app = &mut harness.app;
+    harness.renderer.click(at, |ui| app.draw(ui));
+    wait(&mut harness);
+    let session = &harness.app.session;
+    assert_eq!(session.multi.analysis.test, fresh.multi.analysis.test);
+    assert_eq!(
+        session.multi.filter.significance,
+        fresh.multi.filter.significance
+    );
+    assert_eq!(
+        session.multi.post_hoc_coverage,
+        fresh.multi.post_hoc_coverage
+    );
+    assert_eq!(session.community.permutations, 999);
+    // What is compared, and the other analyses, stay as they were.
+    assert_eq!(session.multi.adjust_for, ["Gender"]);
+    assert_eq!(session.groups.analysis.test, GroupTest::White);
+    // It is a step of its own for Undo.
+    assert!(harness.app.undo());
+    wait(&mut harness);
+    assert_eq!(
+        harness.app.session.multi.analysis.test,
+        MultiGroupTest::KruskalWallis
+    );
+    assert_eq!(harness.app.session.community.permutations, 99_999);
+}
+
+/// Configure plot of the ordination plot has the number of NMDS starts in
+/// its Method group, used by the NMDS and kept within its range.
+#[test]
+fn ordination_method_group_has_the_number_of_nmds_starts() {
+    use stamp_gui::plot_config::{show, Context};
+    use stamp_gui::plots::{PlotSettings, NMDS_STARTS_MAX};
+    let context = Context::default();
+    let mut settings = PlotSettings {
+        ordination_method: OrdinationMethod::Nmds,
+        ..PlotSettings::default()
+    };
+    assert_eq!(
+        settings.ordination_nmds_starts,
+        stamp_core::stats::diversity::NMDS_RANDOM_STARTS
+    );
+    let mut renderer = Renderer::new(420.0, 1400.0, 1.0);
+    renderer.run(2, |ui| {
+        show(
+            ui,
+            Mode::MultipleGroups,
+            PlotKind::Ordination,
+            &mut settings,
+            &context,
+        );
+    });
+    assert!(!renderer.text_rects("Number of starts:").is_empty());
+    // A remembered value out of range is brought back within it.
+    settings.ordination_nmds_starts = usize::MAX;
+    assert_eq!(
+        settings.with_finite_limits().ordination_nmds_starts,
+        NMDS_STARTS_MAX
+    );
+}
+
+/// In Configure plot of the ordination plot, the labels of the font sizes
+/// of the notes, the explanatory variables and the sample names are tick
+/// boxes that show or hide that text; "Name the samples" is gone from
+/// Styling.
+#[test]
+fn ordination_font_labels_switch_their_text() {
+    use stamp_gui::plot_config::{show, Context};
+    use stamp_gui::plots::PlotSettings;
+    let context = Context::default();
+    let mut settings = PlotSettings::default();
+    let mut renderer = Renderer::new(420.0, 1600.0, 1.0);
+    let mut ui = |ui: &mut egui::Ui| {
+        show(
+            ui,
+            Mode::MultipleGroups,
+            PlotKind::Ordination,
+            &mut settings,
+            &context,
+        );
+    };
+    renderer.run(2, &mut ui);
+    for label in [
+        "Notes above the plot",
+        "Explanatory variables",
+        "Sample names",
+    ] {
+        assert!(!renderer.text_rects(label).is_empty(), "{label}");
+    }
+    assert!(renderer.text_rects("Name the samples").is_empty());
+    let at = renderer.text_rects("Sample names")[0].center();
+    renderer.click(at, &mut ui);
+    let at = renderer.text_rects("Notes above the plot")[0].center();
+    renderer.click(at, &mut ui);
+    assert!(settings.ordination.label_samples);
+    assert!(!settings.ordination.show_notes);
+}
+
+/// Clicking a sample in a plot (a point of the ordination plot) brings the
+/// Metadata table to the front, scrolled to the sample's row, which is
+/// highlighted; clicking a feature still selects the feature.
+#[test]
+fn clicking_a_sample_shows_it_in_the_metadata_table() {
+    use stamp_gui::layout::{is_in_front, Frame};
+    use stamp_plot::figure::ItemKind;
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    harness.app.show_feature_table(false);
+    // Another table in front of the Metadata table to start with.
+    harness.app.open_frame(Frame::Results);
+    harness.settle();
+    assert!(!is_in_front(harness.app.layout(), Frame::Metadata));
+    assert_eq!(harness.app.shown_sample(), None);
+
+    // The last sample of the metadata, whose row is out of view.
+    let metadata = harness.app.session.metadata.as_ref().unwrap();
+    let target = metadata.samples().last().unwrap().clone();
+    assert!(harness.renderer.text_rects(&target).is_empty());
+    // One of its points (a point in each panel) that is on top where it is
+    // drawn, and in the part of the plot in view.
+    let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
+    let plot_frame = frame_rect(&harness, Frame::Plot);
+    let zoom = harness.app.shown_zoom();
+    let figure = harness.app.figure();
+    let at = figure
+        .regions
+        .iter()
+        .filter(|r| r.item == target)
+        .map(|r| {
+            assert_eq!(r.kind, ItemKind::Sample);
+            (r.x + r.width / 2.0, r.y + r.height / 2.0)
+        })
+        .find(|&(x, y)| {
+            let on_top = figure.region_at(x, y).is_some_and(|r| r.item == target);
+            on_top && plot_frame.contains(plot.min + egui::vec2(x as f32, y as f32) * zoom)
+        })
+        .expect("a point of the sample to click");
+    let pointer = plot.min + egui::vec2(at.0 as f32, at.1 as f32) * zoom;
+    click_at(&mut harness, pointer);
+    // The pointer moves off, so that the sample's tooltip goes.
+    harness.renderer.move_pointer(egui::pos2(2.0, 2.0));
+    harness.settle();
+
+    assert_eq!(harness.app.shown_sample(), Some(target.as_str()));
+    assert!(harness.app.frame_shown(Frame::Metadata));
+    assert!(is_in_front(harness.app.layout(), Frame::Metadata));
+    // The row is in view in the table...
+    let table = frame_rect(&harness, Frame::Metadata);
+    let image = harness.screenshot("gui_sample_shown_in_metadata");
+    let row = harness
+        .renderer
+        .text_rects(&target)
+        .into_iter()
+        .find(|r| table.contains_rect(*r))
+        .expect("the sample's row is in view");
+    // ...and highlighted: unlike the rows above it, whichever stripe.
+    let (x, y) = (row.max.x as usize + 4, row.center().y as usize);
+    let highlight = image.pixel(x, y);
+    assert_ne!(highlight, image.pixel(x, y - 20));
+    assert_ne!(highlight, image.pixel(x, y - 40));
+    // A sample not in the metadata is not shown.
+    assert!(!harness.app.show_sample_in_metadata("no such sample"));
+    assert_eq!(harness.app.shown_sample(), Some(target.as_str()));
+
+    // A feature clicked in a plot is still selected, and the sample stays
+    // shown.
+    harness.app.set_mode(Mode::TwoGroups);
+    harness.app.set_plot_kind(PlotKind::ExtendedErrorBar);
+    harness.settle();
+    let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
+    let zoom = harness.app.shown_zoom();
+    let row = harness.app.figure().regions[0].clone();
+    assert_eq!(row.kind, ItemKind::Feature);
+    let pointer = plot.min
+        + egui::vec2(
+            (row.x + row.width * 0.75) as f32,
+            (row.y + row.height / 2.0) as f32,
+        ) * zoom;
+    click_at(&mut harness, pointer);
+    assert_eq!(
+        harness.app.session.selected_feature.as_deref(),
+        Some(row.item.as_str())
+    );
+    assert_eq!(harness.app.shown_sample(), Some(target.as_str()));
+
+    // Other metadata forget it.
+    harness.app.load_metadata(
+        "Enterotypes.metadata.tsv",
+        &example("EnterotypesArumugam/Enterotypes.metadata.tsv"),
+    );
+    assert_eq!(harness.app.shown_sample(), None);
+}
+
+/// Without metadata there is no table to show a sample in: clicking one
+/// does nothing beyond its tooltip.
+#[test]
+fn a_sample_is_not_shown_without_metadata() {
+    let mut harness = Harness::new();
+    harness.app.load_profile(
+        "Enterotypes.profile.spf",
+        &example("EnterotypesArumugam/Enterotypes.profile.spf"),
+    );
+    let tree = harness.app.session.tree.as_ref().unwrap();
+    let sample = tree.sample_names()[0].clone();
+    assert!(!harness.app.show_sample_in_metadata(&sample));
+    assert_eq!(harness.app.shown_sample(), None);
 }

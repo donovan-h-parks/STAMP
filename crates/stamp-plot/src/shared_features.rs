@@ -243,6 +243,8 @@ pub struct Options {
     pub label_font_size: f64,
     /// Size of the counts inside a Venn diagram.
     pub count_font_size: f64,
+    /// Write the note on prevalence above the plot.
+    pub show_notes: bool,
     /// Size of the note on prevalence above the plot.
     pub note_font_size: f64,
 }
@@ -260,6 +262,7 @@ impl Default for Options {
             max_intersections: 20,
             label_font_size: NOTE_SIZE,
             count_font_size: 11.0,
+            show_notes: true,
             note_font_size: NOTE_SIZE,
         }
     }
@@ -321,7 +324,7 @@ fn upset(data: &Data, options: &Options) -> Figure {
     let matrix_height = row * data.groups.len() as f64;
     let frame = Frame {
         left,
-        top: padding + options.note_font_size + options.label_font_size + 8.0,
+        top: padding + note_room(options) + options.label_font_size + 8.0,
         right: figure.width - padding,
         bottom: figure.height - padding - matrix_height - 8.0,
     };
@@ -398,13 +401,25 @@ fn upset(data: &Data, options: &Options) -> Figure {
             all.len()
         ));
     }
-    figure.text(
-        frame.left,
-        padding,
-        note,
-        TextStyle::new(options.note_font_size).align(HAlign::Left, VAlign::Top),
-    );
+    if options.show_notes {
+        figure.text(
+            frame.left,
+            padding,
+            note,
+            TextStyle::new(options.note_font_size).align(HAlign::Left, VAlign::Top),
+        );
+    }
     figure
+}
+
+/// The height the note above the plot takes, with its gap: none when it
+/// is not shown.
+fn note_room(options: &Options) -> f64 {
+    if options.show_notes {
+        options.note_font_size
+    } else {
+        0.0
+    }
 }
 
 fn venn(data: &Data, options: &Options) -> Figure {
@@ -424,7 +439,12 @@ fn venn(data: &Data, options: &Options) -> Figure {
     let highest = offsets.iter().map(|o| o.1).fold(f64::MAX, f64::min);
     // The space left under the note, and the radius that fills it.
     let (area_top, area_bottom) = (
-        padding + crate::axes::line_height(options.note_font_size) + 6.0,
+        padding
+            + if options.show_notes {
+                crate::axes::line_height(options.note_font_size) + 6.0
+            } else {
+                0.0
+            },
         height - padding,
     );
     let names = if three { 2.0 * line } else { line };
@@ -512,12 +532,14 @@ fn venn(data: &Data, options: &Options) -> Figure {
             data.tooltip(set, names),
         );
     }
-    figure.text(
-        padding,
-        padding,
-        data.note(),
-        TextStyle::new(options.note_font_size).align(HAlign::Left, VAlign::Top),
-    );
+    if options.show_notes {
+        figure.text(
+            padding,
+            padding,
+            data.note(),
+            TextStyle::new(options.note_font_size).align(HAlign::Left, VAlign::Top),
+        );
+    }
     figure
 }
 
@@ -767,6 +789,26 @@ mod tests {
             },
         );
         assert!(!venn.regions.is_empty());
+    }
+
+    #[test]
+    fn the_note_above_the_plot_can_be_left_out() {
+        let data = Data::from_composition(&composition(), at(50.0));
+        let note = "Present: in >=50% of a group's samples".to_string();
+        for style in [Style::UpSet, Style::Venn] {
+            let shown = |show_notes: bool| {
+                texts(&plot(
+                    &data,
+                    &Options {
+                        style,
+                        show_notes,
+                        ..Options::default()
+                    },
+                ))
+            };
+            assert!(shown(true).contains(&note), "{style:?}");
+            assert!(!shown(false).contains(&note), "{style:?}");
+        }
     }
 
     #[test]

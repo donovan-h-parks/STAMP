@@ -6,6 +6,22 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-05). "Restore defaults" button in the Statistics
+frame for the analysis shown (user's request): `Session::restore_defaults`,
+`StampApp::restore_statistics_defaults`, button fixed below the scrolled
+settings; GUI test `restore_defaults_resets_only_the_analysis_shown`;
+main_window.rst, NEW_FEATURES. Also "Number of starts" for NMDS in the
+ordination plot's Configure plot (`PlotSettings::ordination_nmds_starts`,
+0..=1000, default 20; plots.rst, statistics.rst, NEW_FEATURES, CHANGES 130;
+test `ordination_method_group_has_the_number_of_nmds_starts`). Merged from
+a worktree agent: clicking a sample in a plot shows and highlights it in
+the Metadata table (NEW_FEATURES). Also:
+Font-size labels Notes above the plot / Explanatory variables / Sample
+names as tick boxes (ordination; shared features notes); "Name the
+samples" removed from Styling. fmt, clippy (Linux and Windows target), 1103
+tests, Sphinx -W pass. Committed in the commit that adds this text, and
+pushed.**
+
 **Idle (2026-12-04). Pre-release work chosen from `RELEASE_PENDING.md`
 done; committed in the commit that adds this text, and pushed.**
 Runner macos-15-intel; README for v3; THIRD-PARTY-LICENSES.txt

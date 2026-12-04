@@ -904,7 +904,8 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     for (mark, &(x, y, r)) in marks.iter().zip(&placed) {
         if r > 0.0 {
             let item = &data.samples[mark.members[0]].name;
-            figure.region(x - r, y - r, 2.0 * r, 2.0 * r, item, mark.tooltip.clone());
+            // A marker of several samples at one place shows the first.
+            figure.sample_region(x - r, y - r, 2.0 * r, 2.0 * r, item, mark.tooltip.clone());
         }
     }
     if !items.is_empty() {
@@ -1752,6 +1753,20 @@ mod tests {
             },
         );
         assert_eq!(single.regions.len(), 5);
+        // Each marker is its sample's, by name; a marker of several shows
+        // the first of them.
+        for figure in [&figure, &single] {
+            for region in &figure.regions {
+                assert_eq!(region.kind, crate::figure::ItemKind::Sample);
+                assert!(data.samples.iter().any(|s| s.name == region.item));
+            }
+        }
+        let shared = figure
+            .regions
+            .iter()
+            .find(|r| r.tooltip.starts_with("2 samples at 1.5°S"))
+            .unwrap();
+        assert_eq!(shared.item, "s1");
         let positions = |figure: &Figure| -> usize {
             let mut seen: Vec<(i64, i64)> = figure
                 .regions

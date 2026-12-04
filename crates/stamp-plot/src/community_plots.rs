@@ -1131,7 +1131,10 @@ pub fn draw_mantel(
         statistics: Some(statistics),
         value_label: Some(label),
     };
-    correlation_plot::plot(&data, options)
+    // Each point is a pair of samples, not one.
+    let mut figure = correlation_plot::plot(&data, options);
+    figure.regions_not_samples();
+    figure
 }
 
 /// Colour of the distances between samples of different groups.
@@ -1258,7 +1261,10 @@ pub fn draw_distance_box(
         paired: false,
         comparisons: Vec::new(),
     };
-    feature_plots::box_plot(&data, options)
+    // A point is a pair of samples, not one.
+    let mut figure = feature_plots::box_plot(&data, options);
+    figure.regions_not_samples();
+    figure
 }
 
 /// What a slow community calculation reports before each piece of work:
@@ -1504,7 +1510,7 @@ fn pcoa_result(community: &Community, distance: Distance, ordination: Ordination
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::figure::Shape;
+    use crate::figure::{ItemKind, Shape};
 
     #[test]
     fn p_values_of_the_community_tests_are_written_as_values_or_bounds() {
@@ -1843,6 +1849,26 @@ mod tests {
         // is drawn empty.
         assert_eq!(texts.iter().filter(|t| t.contains("Shannon")).count(), 1);
         assert!(texts.iter().all(|t| !t.is_empty()));
+        // With the points drawn, each is its sample's.
+        let points = alpha_plot(
+            &community,
+            AlphaMetric::Shannon,
+            &Covariates::none(),
+            &settings(DiversityTest::Rank),
+            None,
+            &BoxOptions {
+                show_points: true,
+                ..BoxOptions::default()
+            },
+        );
+        let mut samples: Vec<&str> = points
+            .regions
+            .iter()
+            .filter(|r| r.kind == ItemKind::Sample)
+            .map(|r| r.item.as_str())
+            .collect();
+        samples.sort_unstable();
+        assert_eq!(samples, community.samples);
         // Without a level, the measure alone.
         let mut unnamed = community.clone();
         unnamed.profile_level.clear();
@@ -2114,6 +2140,17 @@ mod tests {
     fn distances_within_and_between_groups() {
         let community = community(Normalisation::Proportions);
         let figure = distance_box_plot(&community, Distance::BrayCurtis, &BoxOptions::default());
+        // The points are pairs of samples, not samples.
+        let points = distance_box_plot(
+            &community,
+            Distance::BrayCurtis,
+            &BoxOptions {
+                show_points: true,
+                ..BoxOptions::default()
+            },
+        );
+        assert!(points.regions.iter().any(|r| r.item == "A1 : A2"));
+        assert!(points.regions.iter().all(|r| r.kind == ItemKind::Feature));
         let texts = texts(&figure);
         for expected in ["A", "B", "Between groups", "Bray-Curtis distance"] {
             assert!(
@@ -2143,6 +2180,10 @@ mod tests {
             &ordination_plot::Options::default(),
         );
         assert_eq!(figure.regions.len(), 6);
+        // Each point is a sample, by name.
+        for (region, sample) in figure.regions.iter().zip(&community.samples) {
+            assert_eq!((&region.item, region.kind), (sample, ItemKind::Sample));
+        }
         let shown = texts(&figure);
         assert!(
             shown.iter().any(|t| t.starts_with("Stress = ")),
@@ -2171,6 +2212,8 @@ mod tests {
         assert!(shown.contains(&"Difference in Depth".to_string()));
         assert!(shown.contains(&"Bray-Curtis distance".to_string()));
         assert!(figure.regions[0].tooltip.contains("A1 : A2"));
+        // Pairs of samples are not samples.
+        assert!(figure.regions.iter().all(|r| r.kind == ItemKind::Feature));
         let short = mantel_plot(
             &community,
             &values[..2],

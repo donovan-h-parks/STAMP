@@ -337,7 +337,12 @@ fn label_curve_ends(
 pub fn plot(data: &Data, options: &Options) -> Figure {
     match options.curves {
         Curves::Samples => plot_by_sequences(data, options),
-        Curves::GroupsPooled => plot_by_sequences(&data.pooled(), options),
+        Curves::GroupsPooled => {
+            // A curve of a group's samples pooled is not a sample's.
+            let mut figure = plot_by_sequences(&data.pooled(), options);
+            figure.regions_not_samples();
+            figure
+        }
         Curves::GroupsAccumulated => plot_by_samples(data, options),
     }
 }
@@ -697,7 +702,7 @@ fn plot_by_sequences(data: &Data, options: &Options) -> Figure {
         for ((&depth, &richness), &(px, py)) in
             curve.depths.iter().zip(&curve.richness).zip(&points)
         {
-            figure.region(
+            figure.sample_region(
                 px - 3.0,
                 py - 3.0,
                 6.0,
@@ -758,7 +763,7 @@ fn plot_by_sequences(data: &Data, options: &Options) -> Figure {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::figure::Shape;
+    use crate::figure::{ItemKind, Shape};
 
     fn data() -> Data {
         let spf = "Phylum\tGenus\tA1\tA2\tB1\n\
@@ -1152,6 +1157,15 @@ mod tests {
             last.tooltip
         );
         assert!(last.tooltip.contains("Features observed: 5"));
+        // A group's samples pooled are not a sample.
+        assert!(figure.regions.iter().all(|r| r.kind == ItemKind::Feature));
+        // A sample's curve is the sample's, by name.
+        let samples = plot(&data(), &Options::default());
+        assert!(!samples.regions.is_empty());
+        for region in &samples.regions {
+            assert_eq!(region.kind, ItemKind::Sample);
+            assert!(data().samples.iter().any(|s| s.name == region.item));
+        }
     }
 
     #[test]
@@ -1183,6 +1197,8 @@ mod tests {
         assert!(tooltip(2).contains("Features observed in all 2: 5"));
         // Chao2: 5 + (1 / 2) * 2 * 1 / (2 * 4).
         assert!(tooltip(2).contains("Chao2 estimate: 5.1"), "{}", tooltip(2));
+        // A group's curve is not a sample's.
+        assert!(figure.regions.iter().all(|r| r.kind == ItemKind::Feature));
         // A mark for every number of samples of every group: 2 for A, 1 for B.
         let marks = figure
             .shapes

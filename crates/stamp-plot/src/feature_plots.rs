@@ -460,7 +460,7 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
                 let centre = x + bar_width / 2.0;
                 x_ticks.push((centre, sample_labels[column_index].clone()));
             }
-            figure.region(
+            figure.sample_region(
                 x,
                 frame.top,
                 bar_width,
@@ -837,6 +837,11 @@ mod tests {
         assert_eq!(rect_count(&figure, group_color(1)), 2);
         assert_eq!(figure.regions.len(), 5);
         assert!(figure.regions[3].tooltip.contains("Obese"));
+        // Each bar is its sample's.
+        assert_eq!(
+            (figure.regions[3].item.as_str(), figure.regions[3].kind),
+            ("O1", crate::figure::ItemKind::Sample)
+        );
         let texts = texts(&figure);
         for expected in [
             "Bacteroides",

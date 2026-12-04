@@ -544,6 +544,7 @@ pub fn option_fields(mode: Mode, kind: PlotKind) -> &'static [&'static str] {
         PlotKind::AlphaDiversity => &["alpha_metric", "alpha_box"],
         PlotKind::Ordination => &[
             "ordination_method",
+            "ordination_nmds_starts",
             "ordination",
             "ordination_show_tests",
             "ordination_variables",

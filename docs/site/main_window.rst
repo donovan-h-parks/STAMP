@@ -85,7 +85,14 @@ Changes apply at once; **Restore defaults** returns this plot's options to
 STAMP's, and the × of its tab closes the panel.
 
 Point at any part of a plot to see what it stands for: a sample, a feature,
-a group. Clicking a feature selects it.
+a group. Clicking a feature selects it. Clicking a sample (a point of an
+ordination, correlation or map plot, a sample's bar in the bar plot, a point
+of a box plot, a sample's curve, or the name or colour strip of a sample in
+the composition plot and heatmap) shows it in the metadata table: the table
+comes to the front, scrolls to the sample's row and highlights it until
+another sample is clicked or other data are loaded. The pointer becomes a
+hand over a sample that can be clicked; without metadata there is no table
+to show it in, and only its tooltip is shown.
 
 .. figure:: images/gui_plot_selector.png
    :width: 70%
@@ -150,6 +157,15 @@ them, from top to bottom:
   distance, treatment of the samples, permutations and diversity test, and
   their main results;
   **Community table** lists them all (see :ref:`community-analysis`).
+
+**Restore defaults**, below the sections, puts the settings of the analysis
+shown back as STAMP first has them: the test and its options, the post-hoc
+test of multiple groups, the filters (including features chosen by hand)
+and the community statistics. What is compared (the samples, groups or
+numeric field, *Samples paired by* and *Adjust for*) stays as it is, and so
+do the other kinds of analysis, except that the analyses of groups and the
+correlation share the settings of the community statistics, which go back
+for all of them. Edit > Undo takes it back.
 
 ANCOM has no section here: its test and significance level are in the
 ANCOM table and in *Configure plot* for the ANCOM plot (see
@@ -228,7 +244,8 @@ Tables
   sample with a missing value matches no comparison, and choosing the
   missing value itself with *=* (*Age = NA*) picks out the samples marked
   with it. Other fields are compared as text. Samples left out by
-  the *Sample filter* are greyed out here.
+  the *Sample filter* are greyed out here. A sample clicked in a plot is
+  highlighted, and the table scrolls to it.
 * **View > Profile table** (also the **Profile table** button of *Profile
   and groups*) shows the profile itself along the bottom of
   the window: a row for every feature at the *Profile level* and a column

@@ -585,6 +585,9 @@ pub struct PlotSettings {
     /// of db-RDA and CCA (metadata fields; none: the field that defines the
     /// groups).
     pub ordination_method: community_plots::OrdinationMethod,
+    /// NMDS: random starts besides the start from the PCoA layout; the
+    /// layout of lowest stress is kept (0: the PCoA start alone).
+    pub ordination_nmds_starts: usize,
     pub ordination: ordination_plot::Options,
     pub ordination_show_tests: bool,
     pub ordination_variables: Vec<String>,
@@ -740,6 +743,9 @@ impl PlotSettings {
     }
 }
 
+/// The most random starts of NMDS that Configure plot offers.
+pub const NMDS_STARTS_MAX: usize = 1000;
+
 impl Default for PlotSettings {
     fn default() -> Self {
         // Every plot that has a legend starts with one, placed where it
@@ -807,6 +813,7 @@ impl Default for PlotSettings {
                 ..Default::default()
             },
             ordination_method: community_plots::OrdinationMethod::Pcoa,
+            ordination_nmds_starts: stamp_core::stats::diversity::NMDS_RANDOM_STARTS,
             ordination: ordination_plot::Options {
                 legend,
                 ..Default::default()
@@ -926,6 +933,7 @@ impl PlotSettings {
         fix(&mut self.sequence_histogram.x_limits);
         fix(&mut self.volcano.x_limits);
         fix(&mut self.volcano.y_limits);
+        self.ordination_nmds_starts = self.ordination_nmds_starts.min(NMDS_STARTS_MAX);
         self
     }
 
@@ -999,6 +1007,7 @@ impl PlotSettings {
                 }
                 PlotKind::Ordination => {
                     self.ordination_method = defaults.ordination_method;
+                    self.ordination_nmds_starts = defaults.ordination_nmds_starts;
                     self.ordination = defaults.ordination;
                     self.ordination_show_tests = defaults.ordination_show_tests;
                     self.ordination_variables = defaults.ordination_variables;
@@ -1740,7 +1749,7 @@ fn community_plot(
             }
             (PlotKind::Ordination, None) => match method {
                 community_plots::OrdinationMethod::Nmds => community_plots::CommunityJob::Nmds {
-                    random_starts: stamp_core::stats::diversity::NMDS_RANDOM_STARTS,
+                    random_starts: settings.ordination_nmds_starts.min(NMDS_STARTS_MAX),
                 },
                 _ => community_plots::CommunityJob::Pcoa,
             },

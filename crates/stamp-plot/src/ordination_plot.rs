@@ -108,6 +108,9 @@ pub struct Options {
     /// Give each group its own marker shape as well as its own colour.
     pub unique_shapes: bool,
     pub legend: LegendPosition,
+    /// Write the notes above the plot (the distance, the stress and the
+    /// tests).
+    pub show_notes: bool,
     /// Size of the notes above the plot (the distance and the community
     /// tests, for PCoA and NMDS), in points.
     pub note_font_size: f64,
@@ -128,6 +131,9 @@ pub struct Options {
     pub opacity: f64,
     /// Draw the explanatory variables of a constrained ordination.
     pub show_variables: bool,
+    /// Write the names of the explanatory variables beside their arrows
+    /// and centroids.
+    pub label_variables: bool,
     /// Size of the names of the explanatory variables, in points.
     pub variable_font_size: f64,
     /// What is drawn around the samples of each group.
@@ -280,6 +286,7 @@ impl Default for Options {
             fixed_scale: true,
             unique_shapes: true,
             legend: LegendPosition::None,
+            show_notes: true,
             note_font_size: crate::axes::NOTE_SIZE,
             color_by: ColorSource::Group,
             shape_by: None,
@@ -288,6 +295,7 @@ impl Default for Options {
             draw_order: DrawOrder::HighOnTop,
             opacity: 1.0,
             show_variables: true,
+            label_variables: true,
             variable_font_size: 9.0,
             group_outline: GroupOutline::None,
             ellipse_coverage: 0.95,
@@ -613,10 +621,16 @@ pub fn plot_ordination(
     let left = padding + y_axis_width(&ticks[1], true);
     // Room above the plot for the notes, each wrapped to the width from
     // the left of the plot to the right of the figure.
-    let notes: Vec<String> = notes
-        .iter()
-        .flat_map(|note| crate::text::wrap(note, options.note_font_size, width - left - padding))
-        .collect();
+    let notes: Vec<String> = if options.show_notes {
+        notes
+            .iter()
+            .flat_map(|note| {
+                crate::text::wrap(note, options.note_font_size, width - left - padding)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let note_line = options.note_font_size + 3.0;
     let top = padding + note_line * notes.len() as f64;
     let bottom_labels = crate::axes::x_axis_room();
@@ -771,7 +785,7 @@ pub fn plot_ordination(
             let sample = &data.samples[index];
             let (px, py) = (x.map(coordinate(index, cx)), y.map(coordinate(index, cy)));
             let r = options.marker_size.max(0.0).sqrt() / 2.0 + 1.0;
-            figure.region(
+            figure.sample_region(
                 px - r,
                 py - r,
                 2.0 * r,
@@ -1042,12 +1056,14 @@ fn draw_biplot(
                     at
                 }
             };
-            figure.text(
-                inside(tx, left, right, frame.left, frame.right) + ux * LABEL_GAP,
-                inside(ty, top, bottom, frame.top, frame.bottom) + uy * LABEL_GAP,
-                arrow.name.clone(),
-                style(ux, -uy),
-            );
+            if options.label_variables {
+                figure.text(
+                    inside(tx, left, right, frame.left, frame.right) + ux * LABEL_GAP,
+                    inside(ty, top, bottom, frame.top, frame.bottom) + uy * LABEL_GAP,
+                    arrow.name.clone(),
+                    style(ux, -uy),
+                );
+            }
             figure.region(
                 tx - 5.0,
                 ty - 5.0,
@@ -1063,7 +1079,9 @@ fn draw_biplot(
         let r = 4.0;
         figure.line(&[(px - r, py - r), (px + r, py + r)], stroke);
         figure.line(&[(px - r, py + r), (px + r, py - r)], stroke);
-        figure.text(px + r + 2.0, py, centroid.name.clone(), style(1.0, 0.0));
+        if options.label_variables {
+            figure.text(px + r + 2.0, py, centroid.name.clone(), style(1.0, 0.0));
+        }
         figure.region(
             px - r,
             py - r,
@@ -1159,6 +1177,16 @@ mod tests {
         };
         assert!(percent("PC1 (") >= percent("PC2 (") && percent("PC2 (") >= percent("PC3 ("));
         assert!(figure.regions[3].tooltip.ends_with("\nB"));
+        // Every point, in every panel, is its sample's, by the sample's
+        // name, so that clicking it can show the sample.
+        let names = ["a1", "a2", "a3", "b1", "b2"];
+        for region in &figure.regions {
+            assert_eq!(region.kind, crate::figure::ItemKind::Sample);
+            assert!(names.contains(&region.item.as_str()), "{}", region.item);
+        }
+        for name in names {
+            assert_eq!(figure.regions.iter().filter(|r| r.item == name).count(), 3);
+        }
 
         let two = plot(
             &data(),
@@ -1810,6 +1838,46 @@ mod tests {
     }
 
     #[test]
+    fn notes_and_variable_names_can_be_left_out() {
+        let biplot = Biplot {
+            arrows: vec![BiplotItem {
+                name: "pH".to_string(),
+                position: vec![0.9, -0.2, 0.0],
+                tooltip: "pH".to_string(),
+            }],
+            centroids: vec![BiplotItem {
+                name: "Site A".to_string(),
+                position: vec![0.1, 0.05, 0.0],
+                tooltip: "Site = A".to_string(),
+            }],
+        };
+        let draw = |show_notes: bool, label_variables: bool| {
+            plot_ordination(
+                &data(),
+                &positions(&data()),
+                &FRACTIONS,
+                &numbered_axes("dbRDA", 3),
+                &["Bray-Curtis distance".to_string()],
+                &biplot,
+                &Options {
+                    show_notes,
+                    label_variables,
+                    ..Options::default()
+                },
+            )
+        };
+        let all = texts(&draw(true, true));
+        assert!(all.contains(&"Bray-Curtis distance".to_string()));
+        assert!(all.contains(&"pH".to_string()) && all.contains(&"Site A".to_string()));
+        let without = draw(false, false);
+        let shown = texts(&without);
+        assert!(!shown.contains(&"Bray-Curtis distance".to_string()));
+        assert!(!shown.contains(&"pH".to_string()) && !shown.contains(&"Site A".to_string()));
+        // The arrows and their tooltips stay.
+        assert!(without.regions.iter().any(|r| r.tooltip == "Site = A"));
+    }
+
+    #[test]
     fn explanatory_variables_are_drawn_as_arrows_and_centroids() {
         let biplot = Biplot {
             arrows: vec![BiplotItem {
@@ -1846,6 +1914,22 @@ mod tests {
         assert_eq!(names.iter().filter(|t| *t == "Site A").count(), 3);
         assert!(names.iter().any(|t| t.starts_with("dbRDA1 (")));
         assert!(figure.regions.iter().any(|r| r.tooltip == "Site = A"));
+        // The variables and categories are not samples.
+        for region in figure
+            .regions
+            .iter()
+            .filter(|r| r.item == "pH" || r.item == "Site A")
+        {
+            assert_eq!(region.kind, crate::figure::ItemKind::Feature);
+        }
+        assert_eq!(
+            figure
+                .regions
+                .iter()
+                .filter(|r| r.kind == crate::figure::ItemKind::Sample)
+                .count(),
+            15
+        );
         // The longest arrow reaches most of the way to the right of the
         // main panel: its name is right of every sample drawn there but the
         // rightmost.

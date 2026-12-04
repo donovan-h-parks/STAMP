@@ -834,6 +834,11 @@ community tests, chosen in the Community statistics section of the Statistics pa
 legend and the figure size are set in Configure plot the same way for every
 method (see :ref:`ordination-colours`).
 
+Point at a sample, in any of the panels, to see its name, group and the
+values that colour, shape and size it; click it to show it in the metadata
+table, which comes to the front with the sample's row highlighted (see
+:doc:`main_window`).
+
 For a **correlation** the samples are coloured by the numeric field, on a
 colour scale, unless another colouring is chosen, and shaped by the groups
 of the group field if there is one. PCoA and NMDS then write the Mantel
@@ -923,6 +928,12 @@ no units, and only the relative positions of samples mean anything.
    NMDS of the coal seam gas samples (Bray-Curtis distance).
 
 Above the plot are the **stress** and, as for PCoA, the community tests.
+
+**Number of starts**, in the *Method* group of *Configure plot* (active for
+NMDS), is how many random layouts are tried besides the one from the PCoA;
+the layout of lowest stress is drawn. The default is 20, as vegan's
+``metaMDS``; 0 uses the PCoA layout alone, which is quicker on large data
+(see :ref:`nmds-stress`).
 
 **What to look for.** First the stress (here 0.16, fair): see
 :ref:`nmds-stress`. Then the groups: here the shallow
@@ -1017,8 +1028,13 @@ say whether groups differ.
 
    The coal seam gas samples with the 95% ellipse of each sample type.
 
-*Name the samples* writes each sample's name beside its marker
-(*Truncate sample names to* shortens long ones).
+Under *Font sizes*, the labels of three sizes are tick boxes that show or
+hide the text they size: *Notes above the plot* (the distance, stress and
+tests above the plot), *Explanatory variables* (the names beside the arrows
+and centroids of db-RDA and CCA) and *Sample names*, which writes each
+sample's name beside its marker (*Truncate sample names to*, under
+*Styling*, shortens long ones). The shared features plot has the same tick
+box for its note above the plot.
 
 .. _ordination-colours:
 

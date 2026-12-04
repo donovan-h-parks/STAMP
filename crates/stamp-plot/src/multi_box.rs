@@ -662,6 +662,7 @@ fn panels(
                 },
                 group.color,
                 &group.values,
+                &group.samples,
                 &tooltip_title(multi.then_some(&feature.feature), &group.name),
                 (i * 7919 + g) as u64,
                 options,
@@ -886,6 +887,7 @@ fn grouped(
                 },
                 group.color,
                 &group.values,
+                &group.samples,
                 &tooltip_title(Some(&feature.feature), &group.name),
                 (f * 7919 + g) as u64,
                 options,
@@ -1271,7 +1273,8 @@ fn draw_pairs(
 }
 
 /// The samples of a box as small, semi-transparent points spread across a
-/// width of `spread` either side of its centre.
+/// width of `spread` either side of its centre. Returns where each point
+/// was drawn, with the index of its value.
 fn draw_points(
     figure: &mut Figure,
     place: &BoxPlace,
@@ -1279,7 +1282,7 @@ fn draw_points(
     spread: f64,
     seed: u64,
     options: &BoxOptions,
-) {
+) -> Vec<(usize, f64, f64)> {
     let n = values.iter().filter(|v| v.is_finite()).count();
     let opacity = if n <= 30 {
         0.75
@@ -1291,7 +1294,9 @@ fn draw_points(
         ..Color::rgb(40, 40, 40)
     };
     let radius = point_radius(options);
-    for (k, &value) in values.iter().filter(|v| v.is_finite()).enumerate() {
+    let mut drawn = Vec::new();
+    let finite = values.iter().enumerate().filter(|(_, v)| v.is_finite());
+    for (k, (index, &value)) in finite.enumerate() {
         if !place.axis.contains(value) {
             continue;
         }
@@ -1301,7 +1306,9 @@ fn draw_points(
             options.horizontal,
         );
         figure.circle(x, y, radius, Some(fill), None);
+        drawn.push((index, x, y));
     }
+    drawn
 }
 
 /// The relative width (0 to 1, 1 at the widest) of a violin at evenly
@@ -1403,12 +1410,16 @@ pub(crate) fn swarm_offsets(positions: &[f64], radius: f64, limit: f64) -> Vec<f
 const NOTCH_WAIST: f64 = 0.5;
 
 /// One box (or violin, or swarm of points: `options.style`), with its
-/// median, mean and tooltip.
+/// median, mean and tooltip. The points of its samples, where drawn, are
+/// regions of their own, named by `samples` (in the order of `values`)
+/// when it names them all.
+#[allow(clippy::too_many_arguments)]
 fn draw_box(
     figure: &mut Figure,
     place: &BoxPlace,
     color: Color,
     values: &[f64],
+    samples: &[String],
     title: &str,
     seed: u64,
     options: &BoxOptions,
@@ -1437,11 +1448,15 @@ fn draw_box(
     };
     let along = |value: f64| place.scale.map(place.axis.coord(value));
     // The samples drawn one by one: those within the axis.
-    let shown: Vec<f64> = values
-        .iter()
-        .copied()
-        .filter(|&v| place.axis.contains(v))
+    // The samples drawn one by one: those within the axis, with the index
+    // of each in `values`.
+    let shown_at: Vec<usize> = (0..values.len())
+        .filter(|&i| place.axis.contains(values[i]))
         .collect();
+    let shown: Vec<f64> = shown_at.iter().map(|&i| values[i]).collect();
+    // Where each sample's point was drawn, if they were, and its radius.
+    let mut points: Vec<(usize, f64, f64)> = Vec::new();
+    let mut point_size = point_radius(options);
     let notch = options
         .notches
         .then(|| crate::feature_plots::notch(values))
@@ -1513,7 +1528,7 @@ fn draw_box(
             if options.show_points {
                 // The fill under the points, the outline over them.
                 outline(figure, Some(color), None);
-                draw_points(figure, place, values, half * 0.8, seed, options);
+                points = draw_points(figure, place, values, half * 0.8, seed, options);
                 outline(figure, None, Some(black));
             } else {
                 outline(figure, Some(color), Some(black));
@@ -1547,7 +1562,7 @@ fn draw_box(
                 figure.line(&ring, black);
             }
             if options.show_points {
-                draw_points(figure, place, values, half * 0.4, seed, options);
+                points = draw_points(figure, place, values, half * 0.4, seed, options);
             }
             // A narrow box inside: whiskers without caps, the quartiles.
             let inner = (half * 0.16).clamp(1.5, 5.0);
@@ -1561,10 +1576,12 @@ fn draw_box(
             let positions: Vec<f64> = shown.iter().map(|&v| along(v)).collect();
             let offsets = swarm_offsets(&positions, radius, (half - radius).max(radius));
             let outline = Stroke::solid(Color::rgb(60, 60, 60), 0.4);
-            for (&at, offset) in positions.iter().zip(offsets) {
+            for ((&at, offset), &index) in positions.iter().zip(offsets).zip(&shown_at) {
                 let (x, y) = placed(c + offset, at);
                 figure.circle(x, y, radius, Some(color), Some(outline));
+                points.push((index, x, y));
             }
+            point_size = radius;
         }
     }
     figure.line(
@@ -1622,6 +1639,21 @@ fn draw_box(
             tooltip,
         );
     }
+    // Each sample's point, over the box's region so that it answers where
+    // it is drawn.
+    if samples.len() == values.len() {
+        let r = point_size + 1.0;
+        for (index, x, y) in points {
+            figure.sample_region(
+                x - r,
+                y - r,
+                2.0 * r,
+                2.0 * r,
+                &samples[index],
+                format!("{}\n{title}\n{}", samples[index], number(values[index])),
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1629,8 +1661,13 @@ mod tests {
     use super::*;
     use crate::axes::group_color;
     use crate::feature_plots::{Field, Group, PairComparison};
-    use crate::figure::Shape;
+    use crate::figure::{ItemKind, Region, Shape};
     use crate::p_values::PValueKind;
+
+    /// The regions of features (boxes) or of samples (points).
+    fn of_kind(figure: &Figure, kind: ItemKind) -> Vec<&Region> {
+        figure.regions.iter().filter(|r| r.kind == kind).collect()
+    }
 
     /// Number of the shapes that are points of samples.
     fn point_count(figure: &Figure) -> usize {
@@ -2240,9 +2277,22 @@ mod tests {
             ..BoxOptions::default()
         };
         let figure = plot(&data, None, &options);
-        assert_eq!(figure.regions.len(), 9);
-        // Every sample is a point: 11 per feature.
+        let (boxes, points) = (
+            of_kind(&figure, ItemKind::Feature),
+            of_kind(&figure, ItemKind::Sample),
+        );
+        assert_eq!(boxes.len(), 9);
+        // Every sample is a point: 11 per feature, each a region of its
+        // sample, which answers over the box.
         assert_eq!(point_count(&figure), 33);
+        assert_eq!(points.len(), 33);
+        assert_eq!(points[0].item, "H0");
+        assert!(points[0].tooltip.starts_with("H0\nEquivita\nHorse\n"));
+        let (x, y) = (
+            points[0].x + points[0].width / 2.0,
+            points[0].y + points[0].height / 2.0,
+        );
+        assert_eq!(figure.region_at(x, y).unwrap().item, "H0");
         // No crosses for outliers when the points are drawn.
         let texts = texts(&figure);
         assert_eq!(texts.iter().filter(|t| *t == "Horse").count(), 3);
@@ -2333,11 +2383,13 @@ mod tests {
         // A swarm: a point for every sample, and no box or violin.
         let swarm = styled(BoxStyle::Swarm, false);
         assert_eq!(outlined_points(&swarm), samples);
+        assert_eq!(of_kind(&swarm, ItemKind::Sample).len(), samples);
         assert_eq!(areas(&swarm), 0);
         // The same groups, tooltips and axis whatever the style.
         for figure in [&violins, &swarm] {
-            assert_eq!(figure.regions.len(), boxes.regions.len());
-            assert_eq!(figure.regions[0].tooltip, boxes.regions[0].tooltip);
+            let groups = of_kind(figure, ItemKind::Feature);
+            assert_eq!(groups.len(), boxes.regions.len());
+            assert_eq!(groups[0].tooltip, boxes.regions[0].tooltip);
             assert_eq!(texts(figure), texts(&boxes));
         }
     }

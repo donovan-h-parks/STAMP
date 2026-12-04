@@ -31,6 +31,7 @@ use stamp_core::stats::two_group::GroupTest;
 use stamp_core::stats::two_sample::SampleTest;
 use stamp_core::stats::TestType;
 use stamp_core::Unclassified;
+use stamp_plot::figure::ItemKind;
 use stamp_plot::Figure;
 use std::sync::Arc;
 
@@ -1515,6 +1516,11 @@ pub struct StampApp {
     platform: Platform,
     /// The plot item under the pointer in the last frame.
     pub hovered: Option<String>,
+    /// The sample clicked in a plot, highlighted in the Metadata table
+    /// until another is clicked or other data are loaded.
+    shown_sample: Option<String>,
+    /// Whether the Metadata table has still to scroll to that sample's row.
+    scroll_to_sample: bool,
     /// Where the plot was drawn in the last frame, and the area it was
     /// centred in.
     pub plot_placement: Option<(egui::Rect, egui::Rect)>,
@@ -1971,6 +1977,8 @@ impl StampApp {
             notice: None,
             platform: Platform::default(),
             hovered: None,
+            shown_sample: None,
+            scroll_to_sample: false,
             plot_placement: None,
             plot_room: egui::Vec2::ZERO,
             assistant: assistant::State::default(),
@@ -2264,6 +2272,14 @@ impl StampApp {
 
     pub fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
+        self.view_dirty = true;
+    }
+
+    /// The Statistics panel's "Restore defaults": the settings of the
+    /// analysis shown go back to those of a new session
+    /// ([`Session::restore_defaults`]).
+    pub fn restore_statistics_defaults(&mut self) {
+        self.session.restore_defaults(self.mode);
         self.view_dirty = true;
     }
 
@@ -4034,6 +4050,33 @@ impl StampApp {
         self.select_feature_from(feature, None);
     }
 
+    /// Show a sample in the Metadata table, as clicking it in a plot does:
+    /// bring the table to the front, go to the sample's row and highlight
+    /// it. False, and nothing changes, if there is no metadata or the
+    /// sample is not in it.
+    pub fn show_sample_in_metadata(&mut self, sample: &str) -> bool {
+        let known = self.in_metadata(sample);
+        if known {
+            self.shown_sample = Some(sample.to_string());
+            self.scroll_to_sample = true;
+            self.open_frame(Frame::Metadata);
+        }
+        known
+    }
+
+    /// Whether the metadata loaded has a sample.
+    fn in_metadata(&self, sample: &str) -> bool {
+        self.session
+            .metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.samples().iter().any(|s| s == sample))
+    }
+
+    /// The sample highlighted in the Metadata table, last clicked in a plot.
+    pub fn shown_sample(&self) -> Option<&str> {
+        self.shown_sample.as_deref()
+    }
+
     /// Select a feature that was clicked in one of the tables of features
     /// (`table`: [`FEATURE_TABLE`], [`RESULTS_TABLE`] or [`ANCOM_TABLE`]).
     /// The other tables go to its row; the one clicked stays where it is.
@@ -4147,6 +4190,7 @@ impl StampApp {
                 self.highlight_value.clear();
                 self.metadata_filter = MetadataFilterUi::default();
                 self.metadata_sort = SortState::default();
+                self.shown_sample = None;
                 self.profile_table_sort = SortState::default();
                 self.profile_table_search.clear();
                 // Feature names belong to the old dataset (a session
@@ -4179,8 +4223,10 @@ impl StampApp {
     pub fn use_metadata(&mut self, name: &str, text: &str) -> Result<(), String> {
         self.view_dirty = true;
         self.session.load_metadata(name, text)?;
-        // The sort was by a column of the old metadata.
+        // The sort was by a column of the old metadata, and the sample
+        // shown one of its samples.
         self.metadata_sort = SortState::default();
+        self.shown_sample = None;
         // Changes made with other metadata cannot be undone with this.
         self.assistant_undo.clear();
         self.history = History::default();
@@ -5089,9 +5135,14 @@ impl StampApp {
             }
             Frame::Statistics => {
                 padded.show(ui, |ui| {
+                    // "Restore defaults" stays in view below the settings,
+                    // as in Configure plot.
+                    let room = (ui.available_height() - 40.0).max(80.0);
                     egui::ScrollArea::both()
+                        .max_height(room)
                         .auto_shrink([false, false])
                         .show(ui, |ui| self.statistics_panel(ui));
+                    self.statistics_restore_button(ui);
                 });
             }
             Frame::Features => {
@@ -5816,6 +5867,35 @@ impl StampApp {
         // Two samples are not groups of communities: nothing to test.
         if self.mode != Mode::TwoSamples {
             section(ui, "Community statistics", |ui| self.community_section(ui));
+        }
+    }
+
+    /// The Statistics frame's "Restore defaults", below its scrolled
+    /// settings: the settings of the analysis shown go back to those STAMP
+    /// starts with.
+    fn statistics_restore_button(&mut self, ui: &mut egui::Ui) {
+        ui.separator();
+        let shared = if self.mode == Mode::TwoSamples {
+            ""
+        } else {
+            ". The settings of the community statistics are shared by the analyses of \
+             groups and the correlation, so they go back for those too"
+        };
+        if ui
+            .button("Restore defaults")
+            .on_hover_text(format!(
+                "Put the test, its options and the filters of the {} analysis back as \
+                 STAMP first has them; what is compared (the {}) stays as it is{shared}",
+                self.mode.name().to_lowercase(),
+                if self.mode == Mode::TwoSamples {
+                    "two samples"
+                } else {
+                    "groups or field, pairing and fields adjusted for"
+                },
+            ))
+            .clicked()
+        {
+            self.restore_statistics_defaults();
         }
     }
 
@@ -7242,12 +7322,29 @@ impl StampApp {
                     figure_painter::show(ui, figure, zoom, viewport)
                 })
                 .inner;
+            // A sample can be clicked to show it in the Metadata table.
+            if response.kind == ItemKind::Sample
+                && response
+                    .hovered
+                    .as_deref()
+                    .is_some_and(|item| self.in_metadata(item))
+            {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
             self.hovered = response.hovered;
             self.plot_placement = response.placement;
             if let Some(item) = response.clicked {
-                // Clicking a feature selects it for the single-feature plots.
-                if self.feature_rows.iter().any(|row| row.feature == item) {
-                    self.select_feature(&item);
+                match response.kind {
+                    ItemKind::Sample => {
+                        self.show_sample_in_metadata(&item);
+                    }
+                    // Clicking a feature selects it for the single-feature
+                    // plots.
+                    ItemKind::Feature => {
+                        if self.feature_rows.iter().any(|row| row.feature == item) {
+                            self.select_feature(&item);
+                        }
+                    }
                 }
             }
             self.plot_overlay(ui, rect);
@@ -7377,6 +7474,8 @@ impl StampApp {
             session,
             metadata_filter: filter,
             metadata_sort: sort,
+            shown_sample,
+            scroll_to_sample,
             ..
         } = self;
         ui.add_space(2.0);
@@ -7473,10 +7572,22 @@ impl StampApp {
                 .and_then(|field| metadata.value(&samples[row], field))
                 .unwrap_or_default(),
         });
+        // The sample clicked in a plot is brought into view once.
+        let shown_row = shown_sample
+            .as_deref()
+            .and_then(|shown| order.iter().position(|&row| samples[row] == shown));
+        let scroll = shown_row.filter(|_| std::mem::take(scroll_to_sample));
         egui::ScrollArea::horizontal().show(ui, |ui| {
-            TableBuilder::new(ui)
+            let mut builder = TableBuilder::new(ui)
                 .id_salt(("metadata-table", self.table_epoch))
-                .striped(true)
+                .striped(true);
+            if let Some(row) = scroll {
+                builder = builder.scroll_to_row(row, Some(egui::Align::Center));
+            }
+            // No taller than the frame, which may be short, so that the last
+            // rows can be scrolled to.
+            builder
+                .min_scrolled_height(0.0)
                 .column(Column::auto().at_least(150.0).resizable(true))
                 .columns(
                     Column::auto().at_least(80.0).clip(true).resizable(true),
@@ -7491,6 +7602,7 @@ impl StampApp {
                 .body(|body| {
                     body.rows(20.0, samples.len(), |mut table_row| {
                         let sample = &samples[order[table_row.index()]];
+                        table_row.set_selected(shown_row == Some(table_row.index()));
                         table_row.col(|ui| {
                             let mut active = metadata.is_active(sample);
                             let checkbox = egui::Checkbox::new(&mut active, sample.as_str());
