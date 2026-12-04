@@ -9998,12 +9998,30 @@ fn samples_of_a_group_or_with_a_metadata_value_are_highlighted() {
         highlight_rings(harness.app.figure()),
         rings_for(&harness, &danish)
     );
-    // Numbers in numeric order.
-    let latitudes = harness
-        .app
-        .sample_highlight_values(HighlightBy::Metadata, "Latitude");
-    let numbers: Vec<f64> = latitudes.iter().map(|v| v.parse().unwrap()).collect();
-    assert!(numbers.windows(2).all(|w| w[0] < w[1]), "{latitudes:?}");
+    // Only categorical fields: not those of numbers (these metadata have
+    // latitudes and longitudes).
+    harness.app.load_metadata(
+        "Enterotypes.metadata.locations.tsv",
+        include_str!("../../../examples/EnterotypesArumugam/Enterotypes.metadata.locations.tsv"),
+    );
+    harness.settle();
+    let metadata = harness.app.session.metadata.as_ref().unwrap();
+    assert!(metadata.is_numeric("Latitude"));
+    let categorical = harness.app.sample_highlight_keys(HighlightBy::Metadata);
+    assert!(categorical.contains(&"Nationality".to_string()));
+    assert!(
+        !categorical.contains(&"Latitude".to_string()),
+        "{categorical:?}"
+    );
+    assert!(!categorical.contains(&"Longitude".to_string()));
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    harness.app.set_sample_highlight(SampleHighlight {
+        by: HighlightBy::Metadata,
+        key: Some("Nationality".into()),
+        value: Some("danish".into()),
+    });
+    harness.settle();
 
     // Other sample plots ring them too: the strips of a heatmap get an
     // outline.
@@ -10178,6 +10196,19 @@ fn clicking_a_group_in_a_legend_selects_its_samples() {
     };
     let first = harness.app.session.group_members("Enterotype 1");
     let second = harness.app.session.group_members("Enterotype 2");
+    // Its tooltip says how many samples the group has.
+    let entry = harness
+        .app
+        .figure()
+        .legend
+        .iter()
+        .find(|r| r.item == "Enterotype 1")
+        .expect("the group is in the legend");
+    assert!(
+        entry.tooltip.starts_with("Enterotype 1: 8 samples"),
+        "{}",
+        entry.tooltip
+    );
     let at = legend(&harness, "Enterotype 1");
     click_at(&mut harness, at);
     harness.settle();
@@ -10245,4 +10276,186 @@ fn features_selected_in_the_tables_are_highlighted() {
         .click_feature_row(&a, None, egui::Modifiers::NONE, &[]);
     harness.settle();
     assert!(!named(&harness, &a) && named(&harness, &b));
+}
+
+/// What the Highlight controls choose is selected in the tables too, and
+/// held there: clicks add rows but cannot deselect those rows, which only
+/// the Highlight controls can. The tick box beside "Highlight:" switches
+/// the highlighting off, keeping the choices.
+#[test]
+fn highlighted_rows_stay_selected_in_the_tables() {
+    use stamp_gui::app::{HighlightBy, SampleHighlight};
+    use stamp_gui::layout::Frame;
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    harness.app.open_frame(Frame::Metadata);
+    harness.settle();
+    // The American samples are the first rows of the Metadata table.
+    harness.app.set_sample_highlight(SampleHighlight {
+        by: HighlightBy::Metadata,
+        key: Some("Nationality".into()),
+        value: Some("american".into()),
+    });
+    harness.settle();
+    let american = harness.app.highlighted_samples();
+    assert_eq!(american.len(), 4);
+    assert_eq!(harness.app.locked_samples(), american);
+    assert_eq!(harness.app.selected_samples(), american);
+
+    // A click on one of their rows leaves them all selected.
+    let table = frame_rect(&harness, Frame::Metadata);
+    let row = harness
+        .renderer
+        .text_rects(&american[0])
+        .into_iter()
+        .find(|r| table.contains_rect(*r))
+        .expect("the row is in view");
+    click_at(&mut harness, row.center());
+    harness.settle();
+    assert_eq!(harness.app.selected_samples(), american);
+    click_with(&mut harness, row.center(), CTRL);
+    harness.settle();
+    assert_eq!(harness.app.selected_samples(), american);
+    // Other rows are added, and can be deselected.
+    let other = harness
+        .app
+        .session
+        .metadata
+        .as_ref()
+        .unwrap()
+        .samples()
+        .iter()
+        .find(|s| !american.contains(s))
+        .unwrap()
+        .clone();
+    harness
+        .app
+        .click_sample_row(&other, egui::Modifiers::NONE, &[]);
+    let mut with_other = american.clone();
+    with_other.push(other.clone());
+    assert_eq!(harness.app.selected_samples(), with_other);
+    harness
+        .app
+        .click_sample_row(&other, egui::Modifiers::NONE, &[]);
+    assert_eq!(harness.app.selected_samples(), american);
+
+    // A plot of features does not highlight samples: they are not held.
+    harness.app.set_plot_kind(PlotKind::Volcano);
+    harness.settle();
+    assert!(harness.app.locked_samples().is_empty());
+    assert!(harness.app.selected_samples().is_empty());
+    // Its features are: the Highlight category is selected in the tables
+    // of features, and a click cannot deselect it.
+    harness.app.set_highlight(Some("Phyla"), "Firmicutes");
+    harness.settle();
+    assert_eq!(harness.app.locked_features(), ["Firmicutes"]);
+    assert!(harness
+        .app
+        .selected_features()
+        .contains(&"Firmicutes".to_string()));
+    harness.app.click_feature_row("Firmicutes", None, CTRL, &[]);
+    harness.app.click_feature_row("Firmicutes", None, CTRL, &[]);
+    assert!(harness
+        .app
+        .selected_features()
+        .contains(&"Firmicutes".to_string()));
+
+    // The tick box switches highlighting off, and on again.
+    assert!(harness.app.highlight_enabled());
+    let tick = harness
+        .renderer
+        .text_rects("Highlight:")
+        .into_iter()
+        .next()
+        .expect("the Highlight tick box");
+    click_at(&mut harness, tick.center());
+    harness.settle();
+    assert!(!harness.app.highlight_enabled());
+    assert!(harness.app.highlighted_features().is_empty());
+    assert!(harness.app.locked_features().is_empty());
+    assert!(!harness
+        .app
+        .figure()
+        .shapes
+        .iter()
+        .any(|s| matches!(s, stamp_plot::Shape::Text { text, style, .. }
+            if text == "Firmicutes" && style.color == stamp_plot::Color::RED)));
+    harness.screenshot("highlight_switched_off");
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    harness.settle();
+    assert!(harness.app.selected_samples().is_empty());
+    assert_eq!(highlight_rings(harness.app.figure()), 0);
+    harness.app.set_highlight_enabled(true);
+    harness.settle();
+    assert_eq!(harness.app.selected_samples(), american);
+    assert!(highlight_rings(harness.app.figure()) > 0);
+}
+
+/// The centre on screen of an item's area in the plot shown, for an item
+/// whose area is the topmost there (not covered by another point).
+fn item_on_screen(harness: &Harness, kind: stamp_plot::figure::ItemKind) -> (String, egui::Pos2) {
+    let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
+    let zoom = harness.app.shown_zoom();
+    let figure = harness.app.figure();
+    let region = figure
+        .regions
+        .iter()
+        .find(|r| {
+            let (x, y) = (r.x + r.width / 2.0, r.y + r.height / 2.0);
+            r.kind == kind
+                && figure
+                    .region_at(x, y)
+                    .is_some_and(|top| top.item == r.item && top.kind == kind)
+        })
+        .expect("an item on top");
+    let at = plot.min
+        + egui::vec2(
+            (region.x + region.width / 2.0) as f32,
+            (region.y + region.height / 2.0) as f32,
+        ) * zoom;
+    (region.item.clone(), at)
+}
+
+/// A click on a selected point in a plot deselects it, as a click on a
+/// selected row does; a click on another selects it alone.
+#[test]
+fn a_click_on_a_selected_point_deselects_it() {
+    use stamp_plot::figure::ItemKind;
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    harness.settle();
+    let (sample, at) = item_on_screen(&harness, ItemKind::Sample);
+    click_at(&mut harness, at);
+    harness.settle();
+    assert_eq!(
+        harness.app.selected_samples(),
+        std::slice::from_ref(&sample)
+    );
+    let (_, at) = item_on_screen(&harness, ItemKind::Sample);
+    click_at(&mut harness, at);
+    harness.settle();
+    assert!(harness.app.selected_samples().is_empty());
+    // The assistant's "show this sample" always selects it.
+    assert!(harness.app.show_sample_in_metadata(&sample));
+    assert!(harness.app.show_sample_in_metadata(&sample));
+    assert_eq!(
+        harness.app.selected_samples(),
+        std::slice::from_ref(&sample)
+    );
+
+    // Features in the volcano plot.
+    harness.app.set_plot_kind(PlotKind::Volcano);
+    harness.settle();
+    let (feature, at) = item_on_screen(&harness, ItemKind::Feature);
+    click_at(&mut harness, at);
+    harness.settle();
+    assert_eq!(
+        harness.app.chosen_features(),
+        std::slice::from_ref(&feature)
+    );
+    click_at(&mut harness, at);
+    harness.settle();
+    assert!(!harness.app.selected_features().contains(&feature));
 }

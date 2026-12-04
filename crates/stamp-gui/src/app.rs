@@ -462,6 +462,18 @@ fn strings(items: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<(String, Str
 /// The margins inside a frame around its contents, across and down.
 const FRAME_MARGIN: (i8, i8) = (6, 4);
 
+/// The rows `locked` followed by those of `clicked` not among them: the
+/// rows selected in a table, given those the Highlight controls hold
+/// selected and those clicked.
+fn with_locked(mut locked: Vec<String>, clicked: Vec<String>) -> Vec<String> {
+    if locked.is_empty() {
+        return clicked;
+    }
+    let held: std::collections::HashSet<String> = locked.iter().cloned().collect();
+    locked.extend(clicked.into_iter().filter(|row| !held.contains(row)));
+    locked
+}
+
 /// The rows of a table in the order shown, from `rows`, when the row
 /// `clicked` was clicked with Shift held (for the range it selects); empty
 /// otherwise, so that the list is made only when needed.
@@ -1525,6 +1537,10 @@ pub struct StampApp {
     highlight_value: String,
     /// The samples highlighted in the plots that show samples.
     sample_highlight: SampleHighlight,
+    /// Whether the Highlight controls' choices are in force (the tick
+    /// box beside "Highlight:"); off, nothing is highlighted, and the
+    /// choices are kept.
+    highlight_enabled: bool,
     show_table: bool,
     /// Whether the frames have been laid out since STAMP started (or since
     /// remembered settings were restored).
@@ -1637,6 +1653,7 @@ struct AssistantSnapshot {
     highlight_level: Option<String>,
     highlight_value: String,
     sample_highlight: SampleHighlight,
+    highlight_enabled: bool,
 }
 
 impl AssistantSnapshot {
@@ -1661,6 +1678,7 @@ impl AssistantSnapshot {
             && self.highlight_level == other.highlight_level
             && self.highlight_value == other.highlight_value
             && self.sample_highlight == other.sample_highlight
+            && self.highlight_enabled == other.highlight_enabled
             && self.custom_plots.len() == other.custom_plots.len()
             && self
                 .custom_plots
@@ -1897,6 +1915,11 @@ pub struct SampleHighlight {
     pub value: Option<String>,
 }
 
+/// True, the default of a setting that is on unless switched off.
+fn switched_on() -> bool {
+    true
+}
+
 /// The state of the window kept in a session file
 /// ([`crate::session_file`]), beside the data: everything needed to show
 /// the window as it was.
@@ -1939,6 +1962,10 @@ struct SessionState {
     /// was a choice of samples).
     #[serde(default)]
     sample_highlight: SampleHighlight,
+    /// Whether highlighting is on (absent from sessions saved before it
+    /// could be switched off).
+    #[serde(default = "switched_on")]
+    highlight_enabled: bool,
 }
 
 /// Most changes by the assistant that can be undone.
@@ -2043,6 +2070,7 @@ impl StampApp {
             highlight_level: None,
             highlight_value: String::new(),
             sample_highlight: SampleHighlight::default(),
+            highlight_enabled: true,
             show_table: true,
             layout_started: false,
             metadata_to_front: true,
@@ -3108,6 +3136,7 @@ impl StampApp {
             highlight_level: self.highlight_level.clone(),
             highlight_value: self.highlight_value.clone(),
             sample_highlight: self.sample_highlight.clone(),
+            highlight_enabled: self.highlight_enabled,
         };
         let file = crate::session_file::SessionFile::new(
             (self.session.profile_name.as_str(), tree),
@@ -3198,6 +3227,7 @@ impl StampApp {
             highlight_level: state.highlight_level,
             highlight_value: state.highlight_value,
             sample_highlight: state.sample_highlight,
+            highlight_enabled: state.highlight_enabled,
         });
         self.show_community_table = state.show_community_table;
         self.show_ancom_table = state.show_ancom_table;
@@ -3608,6 +3638,7 @@ impl StampApp {
             highlight_level: self.highlight_level.clone(),
             highlight_value: self.highlight_value.clone(),
             sample_highlight: self.sample_highlight.clone(),
+            highlight_enabled: self.highlight_enabled,
         }
     }
 
@@ -3757,6 +3788,7 @@ impl StampApp {
         self.highlight_level = snapshot.highlight_level;
         self.highlight_value = snapshot.highlight_value;
         self.sample_highlight = snapshot.sample_highlight;
+        self.highlight_enabled = snapshot.highlight_enabled;
         self.apply_filters();
         self.view_dirty = true;
     }
@@ -3878,6 +3910,9 @@ impl StampApp {
 
     /// The features currently highlighted.
     pub fn highlighted_features(&self) -> Vec<String> {
+        if !self.highlight_enabled {
+            return Vec::new();
+        }
         let (Some(level), Some(profile)) = (&self.highlight_level, self.current_profile()) else {
             return Vec::new();
         };
@@ -3890,6 +3925,21 @@ impl StampApp {
             .filter(|f| f.hierarchy.get(index) == Some(&self.highlight_value))
             .map(|f| f.name.clone())
             .collect()
+    }
+
+    /// Whether the choices of the Highlight controls are in force (the tick
+    /// box beside "Highlight:").
+    pub fn highlight_enabled(&self) -> bool {
+        self.highlight_enabled
+    }
+
+    /// Switch the highlighting of the Highlight controls on or off; the
+    /// choices are kept.
+    pub fn set_highlight_enabled(&mut self, enabled: bool) {
+        if enabled != self.highlight_enabled {
+            self.highlight_enabled = enabled;
+            self.view_dirty = true;
+        }
     }
 
     /// What is highlighted in the plots that show samples.
@@ -3908,7 +3958,7 @@ impl StampApp {
 
     /// The choices for the second Highlight box of a plot that shows
     /// samples: the groups of the group field in the order listed, or the
-    /// metadata fields.
+    /// categorical metadata fields (those not of numbers).
     pub fn sample_highlight_keys(&self, by: HighlightBy) -> Vec<String> {
         match by {
             HighlightBy::Group => self.session.group_order(),
@@ -3916,14 +3966,19 @@ impl StampApp {
                 .session
                 .metadata
                 .as_ref()
-                .map(|m| m.fields().to_vec())
+                .map(|m| {
+                    m.fields()
+                        .iter()
+                        .filter(|field| !m.is_numeric(field))
+                        .cloned()
+                        .collect()
+                })
                 .unwrap_or_default(),
         }
     }
 
     /// The choices for the third Highlight box: the samples of a group, or
-    /// the values of a metadata field (in numeric order when all are
-    /// numbers, otherwise alphabetical).
+    /// the values of a metadata field, in alphabetical order.
     pub fn sample_highlight_values(&self, by: HighlightBy, key: &str) -> Vec<String> {
         match by {
             HighlightBy::Group => self.session.group_members(key),
@@ -3938,16 +3993,7 @@ impl StampApp {
                     .filter(|v| !v.trim().is_empty())
                     .map(str::to_string)
                     .collect();
-                let numbers: Option<Vec<f64>> =
-                    values.iter().map(|v| v.trim().parse().ok()).collect();
-                if numbers.is_some() {
-                    values.sort_by(|a, b| {
-                        let number = |v: &String| v.trim().parse::<f64>().unwrap_or(0.0);
-                        number(a).total_cmp(&number(b)).then_with(|| a.cmp(b))
-                    });
-                } else {
-                    values.sort_by(|a, b| (a.to_lowercase(), a).cmp(&(b.to_lowercase(), b)));
-                }
+                values.sort_by(|a, b| (a.to_lowercase(), a).cmp(&(b.to_lowercase(), b)));
                 values.dedup();
                 values
             }
@@ -3956,6 +4002,9 @@ impl StampApp {
 
     /// The samples highlighted in the plots that show samples.
     pub fn highlighted_samples(&self) -> Vec<String> {
+        if !self.highlight_enabled {
+            return Vec::new();
+        }
         let highlight = &self.sample_highlight;
         let (Some(metadata), Some(key)) = (&self.session.metadata, &highlight.key) else {
             return Vec::new();
@@ -4260,10 +4309,39 @@ impl StampApp {
     /// added to it by Ctrl+click or Shift+click in the tables. The plots
     /// mark them on screen.
     pub fn selected_features(&self) -> Vec<String> {
+        with_locked(self.locked_features(), self.clicked_features())
+    }
+
+    /// The features selected by clicking (in the tables, a plot, or by the
+    /// assistant), without those the Highlight controls hold selected.
+    fn clicked_features(&self) -> Vec<String> {
         row_selection::effective(
             self.session.selected_feature.as_deref(),
             &self.feature_selection,
         )
+    }
+
+    /// The features the Highlight controls hold selected in the tables of
+    /// features, while the plot shown highlights features: those of the
+    /// category chosen (none when highlighting is switched off). A click
+    /// cannot deselect them; only the Highlight controls can.
+    pub fn locked_features(&self) -> Vec<String> {
+        if self.plot_kind().supports_highlight(self.mode) {
+            self.highlighted_features()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The samples the Highlight controls hold selected in the Metadata
+    /// table, while the plot shown highlights samples (none when
+    /// highlighting is switched off). A click cannot deselect them.
+    pub fn locked_samples(&self) -> Vec<String> {
+        if self.plot_kind().highlights_samples(self.mode) {
+            self.highlighted_samples()
+        } else {
+            Vec::new()
+        }
     }
 
     /// The features the user selected (in a table, a plot, or by the
@@ -4293,7 +4371,7 @@ impl StampApp {
         modifiers: egui::Modifiers,
         order: &[String],
     ) {
-        let mut selection = self.selected_features();
+        let mut selection = self.clicked_features();
         let current = row_selection::click_row(
             &mut selection,
             &mut self.feature_anchor,
@@ -4311,34 +4389,40 @@ impl StampApp {
         }
     }
 
-    /// Show a sample in the Metadata table, as clicking it in a plot does:
-    /// select it alone, bring the table to the front, go to the sample's
-    /// row and highlight it. False, and nothing changes, if there is no
+    /// Show a sample in the Metadata table, as clicking it in a plot does
+    /// when it is not selected: select it alone, bring the table to the
+    /// front, go to the sample's row and highlight it. False, and nothing changes, if there is no
     /// metadata or the sample is not in it.
     pub fn show_sample_in_metadata(&mut self, sample: &str) -> bool {
-        self.click_sample_in_plot(sample, egui::Modifiers::NONE)
+        let known = self.in_metadata(sample);
+        if known {
+            self.select_samples(vec![sample.to_string()]);
+            self.scroll_to_sample = true;
+            self.open_frame(Frame::Metadata);
+        }
+        known
     }
 
-    /// A click on a sample in a plot with the keys `modifiers` held: as
-    /// [`StampApp::show_sample_in_metadata`], but with Ctrl (Command on
-    /// macOS) the sample is added to those selected, or removed.
+    /// A click on a sample in a plot with the keys `modifiers` held, as a
+    /// click on its row in the Metadata table: alone it selects the sample
+    /// alone, or deselects it if it is selected; with Ctrl (Command on
+    /// macOS) it adds or removes it. A sample selected by the click is
+    /// shown in the Metadata table, which comes to the front and goes to
+    /// it. False, and nothing changes, if there is no metadata or the
+    /// sample is not in it.
     pub fn click_sample_in_plot(&mut self, sample: &str, modifiers: egui::Modifiers) -> bool {
         let known = self.in_metadata(sample);
         if known {
-            if modifiers.command {
-                // No range of samples in a plot.
-                let modifiers = egui::Modifiers {
-                    shift: false,
-                    ..modifiers
-                };
-                self.click_sample_row(sample, modifiers, &[]);
-            } else {
-                // Unlike a click on a selected row, a plain click in a plot
-                // keeps the sample selected: it shows it.
-                self.select_samples(vec![sample.to_string()]);
+            // No range of samples in a plot.
+            let modifiers = egui::Modifiers {
+                shift: false,
+                ..modifiers
+            };
+            self.click_sample_row(sample, modifiers, &[]);
+            if self.clicked_samples().iter().any(|s| s == sample) {
+                self.scroll_to_sample = true;
+                self.open_frame(Frame::Metadata);
             }
-            self.scroll_to_sample = self.shown_sample.is_some();
-            self.open_frame(Frame::Metadata);
         }
         known
     }
@@ -4347,7 +4431,7 @@ impl StampApp {
     /// [`StampApp::click_feature_row`] for features; `order` is the samples
     /// in the order shown.
     pub fn click_sample_row(&mut self, sample: &str, modifiers: egui::Modifiers, order: &[String]) {
-        let mut selection = self.selected_samples();
+        let mut selection = self.clicked_samples();
         self.shown_sample = row_selection::click_row(
             &mut selection,
             &mut self.sample_anchor,
@@ -4375,7 +4459,7 @@ impl StampApp {
         }
         let members = self.session.group_members(group);
         let samples = if modifiers.command {
-            let mut samples = self.selected_samples();
+            let mut samples = self.clicked_samples();
             for member in members {
                 if !samples.contains(&member) {
                     samples.push(member);
@@ -4409,16 +4493,25 @@ impl StampApp {
         self.select_samples(matching);
     }
 
-    /// The samples selected, in the order they were: highlighted in the
-    /// Metadata table and marked in the plots.
+    /// The samples selected, highlighted in the Metadata table: those the
+    /// Highlight controls hold selected ([`StampApp::locked_samples`]),
+    /// then those clicked, in the order they were.
     pub fn selected_samples(&self) -> Vec<String> {
+        with_locked(self.locked_samples(), self.clicked_samples())
+    }
+
+    /// The samples selected by clicking (in the Metadata table, a plot, a
+    /// legend, or by the Metadata table's rule), without those the
+    /// Highlight controls hold selected.
+    fn clicked_samples(&self) -> Vec<String> {
         row_selection::effective(self.shown_sample.as_deref(), &self.sample_selection)
     }
 
-    /// The samples and features the plots mark on screen: those selected.
-    /// The plots of the selected feature alone (the box plot, the bar plot
-    /// of a feature, ...) do not mark it, being all about it; a box plot of
-    /// listed features does.
+    /// The samples and features the plots mark on screen: those selected
+    /// by clicking (those the Highlight controls chose are drawn in red in
+    /// the figure itself). The plots of the selected feature alone (the box
+    /// plot, the bar plot of a feature, ...) do not mark it, being all
+    /// about it; a box plot of listed features does.
     fn marked_items(&self) -> (Vec<String>, Vec<String>) {
         let kind = self.plot_kind();
         let listed =
@@ -4426,9 +4519,9 @@ impl StampApp {
         let features = if kind.uses_selected_feature(self.mode) && !listed {
             Vec::new()
         } else {
-            self.selected_features()
+            self.clicked_features()
         };
-        (self.selected_samples(), features)
+        (self.clicked_samples(), features)
     }
 
     /// Whether the metadata loaded has a sample.
@@ -7763,13 +7856,11 @@ impl StampApp {
                     }
                     // Clicking a feature selects it for the single-feature
                     // plots.
+                    // A click on a selected one deselects it, as in the
+                    // tables.
                     ItemKind::Feature => {
                         if self.feature_rows.iter().any(|row| row.feature == item) {
-                            if modifiers.command {
-                                self.click_feature_row(&item, None, modifiers, &[]);
-                            } else {
-                                self.select_feature(&item);
-                            }
+                            self.click_feature_row(&item, None, modifiers, &[]);
                         }
                     }
                 }
@@ -7852,10 +7943,17 @@ impl StampApp {
             }
 
             divide(ui, 560.0);
-            ui.label("Highlight:").on_hover_text(
+            let mut enabled = self.highlight_enabled;
+            ui.checkbox(&mut enabled, "Highlight:").on_hover_text(
                 "Draw in red the features of one category, or ring in red samples of a \
-                 group or with a value of a metadata field",
+                 group or with a value of a metadata field, and select them in the tables; \
+                 untick to highlight nothing (the choices are kept)",
             );
+            self.set_highlight_enabled(enabled);
+            // The boxes are switched off while highlighting is.
+            if !enabled {
+                ui.disable();
+            }
             if self.plot_kind().highlights_samples(self.mode) && self.session.metadata.is_some() {
                 self.sample_highlight_controls(ui);
                 return;

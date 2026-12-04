@@ -83,12 +83,22 @@ Beneath the plot are:
   composition, alpha diversity, ordination, rank-abundance and heatmap
   plots, and the map) it is *Group* or *Metadata*. With *Group*, choose a
   group of the group field and then one of its samples, or *All samples*;
-  with *Metadata*, choose a metadata field and then one of its values, and
-  every sample with that value is highlighted. Highlighted samples are
+  with *Metadata*, choose a categorical metadata field (fields of numbers
+  are not offered) and then one of its values, and every sample with that
+  value is highlighted. Highlighted samples are
   ringed in red (their bars or strips outlined). *None* in the second box
   highlights nothing. Unlike the marks of a selection (below), highlighting
   is drawn in the saved images too. (A box or alpha diversity plot shows
   highlighted samples only while it draws the samples as points.)
+
+  What is highlighted is also selected in the tables: the samples in the
+  metadata table while the plot highlights samples, the features in the
+  feature, profile, results and ANCOM tables while it highlights features.
+  These rows stay selected however the table is clicked: more rows can be
+  selected beside them, but they are deselected only by changing the
+  Highlight boxes. Untick the box beside **Highlight:** to highlight
+  nothing, in the plots or the tables; the boxes keep their choices for
+  when it is ticked again.
 
 The options of the current plot are in the **Configure plot** panel, a
 third tab on the left beside *Profile and groups* and *Statistics* (**View >
@@ -110,8 +120,8 @@ tooltip is shown.
 Several samples or features can be selected at once, in the tables and in
 the plots, as in most programs:
 
-* a **click** selects one row (or one point) alone; a click on a row that
-  is selected deselects it;
+* a **click** selects one row (or one point) alone; a click on a row or
+  point that is selected deselects it;
 * **Ctrl+click** (**Cmd+click** on a Mac) adds a row or point to those
   selected, or removes it if it is selected;
 * **Shift+click** in a table selects every row from the one last clicked
@@ -136,8 +146,8 @@ prevalence-abundance plots where they name highlighted features (the
 prevalence-abundance plot only while its *Highlight selected feature* is
 ticked).
 
-Clicking a group in a plot's legend selects all of its samples in the
-metadata table, which comes to the front and goes to them; Ctrl+click
+Pointing at a group in a plot's legend says how many samples it has;
+clicking it selects all of them in the metadata table, which comes to the front and goes to them; Ctrl+click
 (Cmd+click) adds another group's samples.
 
 .. figure:: images/gui_plot_selector.png

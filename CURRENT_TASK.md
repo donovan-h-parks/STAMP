@@ -6,6 +6,25 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-05): Highlight choices held selected in the tables.**
+Asked: what the Highlight controls choose (Group -> Caucasus -> All
+samples) is selected in the Metadata table (features likewise in the
+feature tables), cannot be deselected by clicks (only via the controls),
+more rows can be added; a tick box beside "Highlight:" switches it off.
+Done on disk: `locked_samples`/`locked_features` (only while the shown plot
+highlights that kind), `clicked_samples`/`clicked_features`, `with_locked`;
+`selected_*` = locked + clicked; plot screen marks use clicked only;
+`highlight_enabled` (state, session `#[serde(default = "switched_on")]`,
+Undo snapshot), tick box in `plot_bar`. Test
+`highlighted_rows_stay_selected_in_the_tables`; main_window.rst,
+NEW_FEATURES. Also asked meanwhile: group legend tooltips with the number
+of samples (`plots::describe_group_legends`); Metadata highlight offers
+categorical fields only; a plain click on a selected point in a plot
+deselects it (`click_sample_in_plot`, plot feature clicks via
+`click_feature_row`; `show_sample_in_metadata` always selects). Checks:
+fmt, clippy (Linux and Windows targets), 1119 tests and Sphinx -W pass.
+Not committed.
+
 **Idle (2026-12-05): Highlight by group/metadata, and selection follow-ups.**
 Asked: (1) Highlight controls get a first box: Feature (disabled) for
 feature plots, Group/Metadata for sample plots; Group -> group -> All

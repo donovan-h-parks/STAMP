@@ -1573,7 +1573,40 @@ pub fn build(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSetti
     if kind.highlights_samples(mode) {
         figure.highlight_samples(&settings.highlighted_samples);
     }
+    describe_group_legends(session, &mut figure);
     figure
+}
+
+/// Give each entry of a legend that names a group of the group field a
+/// tooltip saying how many samples the group holds (and how many are
+/// switched on, when not all), and that a click selects them.
+fn describe_group_legends(session: &Session, figure: &mut Figure) {
+    if figure.legend.is_empty() {
+        return;
+    }
+    let (Some(metadata), groups) = (&session.metadata, session.group_order()) else {
+        return;
+    };
+    for entry in &mut figure.legend {
+        if !groups.contains(&entry.item) {
+            continue;
+        }
+        let members = session.group_members(&entry.item);
+        let active = members.iter().filter(|s| metadata.is_active(s)).count();
+        let count = match members.len() {
+            1 => "1 sample".to_string(),
+            n => format!("{n} samples"),
+        };
+        let on = if active < members.len() {
+            format!(" ({active} switched on)")
+        } else {
+            String::new()
+        };
+        entry.tooltip = format!(
+            "{}: {count}{on}\nClick to select them in the Metadata table",
+            entry.item
+        );
+    }
 }
 
 /// The map of where the samples of `profile` were taken, sample `i` being

@@ -444,8 +444,8 @@ Add an entry here whenever a feature is added that v2 did not have.
   `selected_samples`, `click_feature_row`, `click_sample_row`,
   `click_sample_in_plot`; `figure_painter::Marked`, `mark_items`;
   `Figure::mark_last`; `headless::Renderer::click_with`. A click on a
-  selected row deselects it (the others stay selected); a plain click in a
-  plot still selects the sample alone.
+  selected row, or a selected point in a plot, deselects it (the others
+  stay selected).
 - **Highlighting samples by group or metadata** (`app.rs`
   `sample_highlight_controls`, `SampleHighlight`; `Figure::highlight_samples`;
   `PlotKind::shows_samples`, 2026-12-05). The Highlight controls below the
@@ -453,9 +453,17 @@ Add an entry here whenever a feature is added that v2 did not have.
   features, *Group* or *Metadata* in the plots that draw samples. *Group*
   then offers the groups of the group field and, for the group chosen,
   *All samples* or one of its samples; *Metadata* the metadata fields and
-  then their values (numbers in numeric order). The samples are ringed in
+  (categorical fields only) then their values. The samples are ringed in
   red (bars and strips outlined) in the figure itself, so saved images have
   it. Kept in saved sessions and stepped through by Undo.
+- **Highlighting selects in the tables** (`StampApp::locked_samples`,
+  `locked_features`, `with_locked`, `set_highlight_enabled`, 2026-12-05).
+  The samples or features the Highlight controls choose are selected in
+  the Metadata table or the tables of features (while the plot shown
+  highlights that kind of item) and held there: clicks select more rows
+  beside them but cannot deselect them. A tick box beside "Highlight:"
+  switches highlighting off, in the plots and the tables, keeping the
+  choices; kept in sessions and stepped through by Undo.
 - **Metadata rule that highlights** (`app.rs` `metadata_panel`,
   `StampApp::select_samples`, `highlight_matching_samples`, 2026-12-05).
   The Add/Remove box of the Metadata table's rule (its *Filter:* label
@@ -465,7 +473,8 @@ Add an entry here whenever a feature is added that v2 did not have.
   `Figure::legend_region`, `StampApp::click_group_in_legend`, 2026-12-05).
   Each entry of a legend has an area; clicking a group's entry selects the
   group's samples in the Metadata table, which comes to the front
-  (Ctrl/Command+click adds them).
+  (Ctrl/Command+click adds them); its tooltip gives the number of samples
+  in the group (and how many are switched on, when not all).
 - **Selected features drawn as highlighted** (`StampApp::chosen_features`,
   2026-12-05). Features selected in the tables or clicked in a plot are
   added to the features highlighted, so the plots that highlight features
