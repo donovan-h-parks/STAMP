@@ -5165,6 +5165,122 @@ fn a_slow_plot_shows_its_progress_and_can_be_cancelled() {
         .any(|t| t.starts_with("Model: pseudo-F")));
 }
 
+/// Moving a group changes no statistic: the results of the analysis are
+/// put in the new order, the community tests are kept, and the PCoA is not
+/// computed again, its samples staying where they were.
+#[test]
+fn moving_a_group_computes_nothing_again() {
+    let mut harness = coal_with_pairs_and_depths();
+    harness.app.session.set_group_field("Environment");
+    harness.app.session.invalidate_all();
+    harness.app.set_mode(Mode::MultipleGroups);
+    let mut settings = harness.app.plot_settings().clone();
+    settings.ordination_method = OrdinationMethod::Pcoa;
+    harness.app.set_plot_settings(settings);
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    harness.settle();
+    let community = std::sync::Arc::clone(
+        harness
+            .app
+            .session
+            .community_results(Mode::MultipleGroups)
+            .expect("community tests"),
+    );
+    let started = harness.app.session.ordinations.started();
+    let places = |harness: &Harness| {
+        let mut places: Vec<String> = harness
+            .app
+            .figure()
+            .regions
+            .iter()
+            .map(|r| format!("{} {:.3} {:.3}", r.item, r.x, r.y))
+            .collect();
+        places.sort();
+        places
+    };
+    let before = places(&harness);
+    assert!(!before.is_empty());
+    let groups = harness.app.session.group_order();
+    let (profile, _) = harness.app.session.multi.output.clone().unwrap();
+
+    harness.app.move_group(&groups[0], groups.len() - 1);
+    harness.settle();
+    let (moved, _) = harness.app.session.multi.output.clone().unwrap();
+    let last = moved.group_names.len() - 1;
+    assert_eq!(moved.group_names[..last], profile.group_names[1..]);
+    assert_eq!(moved.group_names.last(), profile.group_names.first());
+    let kept = harness
+        .app
+        .session
+        .community_results(Mode::MultipleGroups)
+        .expect("community tests");
+    assert!(std::sync::Arc::ptr_eq(kept, &community));
+    assert_eq!(harness.app.session.ordinations.started(), started);
+    assert_eq!(places(&harness), before);
+
+    // What is kept is what would be computed afresh in the new order: the
+    // samples are taken in the same order whatever the order of the groups.
+    harness.app.session.rerun_community(Mode::MultipleGroups);
+    harness.settle();
+    let again = harness
+        .app
+        .session
+        .community_results(Mode::MultipleGroups)
+        .expect("community tests");
+    assert!(!std::sync::Arc::ptr_eq(again, &community));
+    assert_eq!(**again, *community);
+    assert!(community.groups.is_sorted(), "{:?}", community.groups);
+}
+
+/// A plot built again while its slow part is computed (here because only
+/// its look changed) waits for that calculation instead of starting it
+/// again.
+#[test]
+fn a_plot_built_again_waits_for_its_slow_part() {
+    let mut harness = coal_with_pairs_and_depths();
+    harness.app.session.set_group_field("Environment");
+    harness.app.session.invalidate_all();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Composition);
+    harness.settle();
+    let mut settings = harness.app.plot_settings().clone();
+    settings.ordination_method = OrdinationMethod::DbRda;
+    harness.app.session.community.permutations = 50_000_000;
+    harness.app.set_plot_settings(settings.clone());
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    const PERMUTING: &str = "Permutation test of the model";
+    let permuting = |harness: &mut Harness| -> f32 {
+        let deadline = std::time::Instant::now() + SETTLE_LIMIT;
+        while std::time::Instant::now() < deadline {
+            let app = &mut harness.app;
+            harness.renderer.run(1, |ui| app.draw(ui));
+            if let Some((stage, Some(fraction))) = harness.app.plot_progress() {
+                if stage == PERMUTING && fraction > 0.0 {
+                    return fraction;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the permutations did not begin");
+    };
+    let before = permuting(&mut harness);
+    let started = harness.app.session.ordinations.started();
+
+    settings.ordination.marker_size *= 2.0;
+    harness.app.set_plot_settings(settings);
+    let after = permuting(&mut harness);
+    assert_eq!(harness.app.session.ordinations.started(), started);
+    assert!(after >= before, "{after} < {before}");
+
+    harness.app.cancel_plot();
+    harness.app.session.cancel_community(Mode::MultipleGroups);
+    harness.settle();
+    assert_eq!(
+        figure_texts(&harness.app),
+        ["The calculation of this plot was cancelled"]
+    );
+}
+
 /// The map of sample locations: markers at the sites of the metadata's
 /// latitudes and longitudes, with tooltips; it follows the sample filter,
 /// and its settings dialog.
@@ -11345,4 +11461,36 @@ fn scroll_bars_settle_when_the_plot_almost_fills_its_area() {
     );
     let app = &mut harness.app;
     assert!(harness.renderer.run_until_still(120, |ui| app.draw(ui)) < 120);
+}
+
+/// The Feature table and the results table are made only once shown:
+/// for a large profile, making their rows takes a while, and either may
+/// be closed or behind another tab.
+#[test]
+fn hidden_tables_are_not_made() {
+    let mut harness = Harness::enterotypes();
+    harness
+        .app
+        .show_frame(stamp_gui::layout::Frame::Features, false);
+    harness
+        .app
+        .show_frame(stamp_gui::layout::Frame::Results, false);
+    harness.settle();
+    harness.app.set_p_value_filter(Some(0.05));
+    harness.settle();
+    assert_eq!(harness.app.tables_made(), (false, false));
+    harness
+        .app
+        .show_frame(stamp_gui::layout::Frame::Features, true);
+    harness.settle();
+    assert_eq!(harness.app.tables_made(), (false, true));
+    let active = harness.app.feature_table().len();
+    harness
+        .app
+        .show_frame(stamp_gui::layout::Frame::Results, true);
+    harness.settle();
+    assert_eq!(harness.app.tables_made(), (true, true));
+    // What they show is what they would have shown made at once.
+    assert!(active > 0);
+    assert_eq!(harness.app.results_table().rows.len(), active);
 }

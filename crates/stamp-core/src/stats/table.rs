@@ -151,6 +151,51 @@ fn collect_rows<'a, R: 'a>(
     Table { headings, rows }
 }
 
+/// One cell of each row: the cell in column `want`, formatted, and the
+/// others only counted.
+struct Column {
+    want: usize,
+    at: usize,
+    cell: Option<String>,
+}
+
+impl Cells for Column {
+    fn text(&mut self, text: &str) {
+        if self.at == self.want {
+            self.cell = Some(text.to_string());
+        }
+        self.at += 1;
+    }
+
+    fn num(&mut self, value: f64) {
+        if self.at == self.want {
+            self.cell = Some(num(value));
+        }
+        self.at += 1;
+    }
+}
+
+/// The cells in `column` of rows built by `cells`, empty where a row is
+/// shorter: what sorting a table by that column needs, without
+/// formatting the cells of every other column.
+fn collect_column<'a, R: 'a>(
+    rows: impl IntoIterator<Item = &'a R>,
+    column: usize,
+    cells: impl Fn(&R, &mut Column),
+) -> Vec<String> {
+    rows.into_iter()
+        .map(|row| {
+            let mut out = Column {
+                want: column,
+                at: 0,
+                cell: None,
+            };
+            cells(row, &mut out);
+            out.cell.unwrap_or_default()
+        })
+        .collect()
+}
+
 /// Coverage as a percentage with at least one decimal: `95.0`, `99.9`.
 fn coverage_percent(coverage: f64) -> String {
     let percent = (coverage * 100.0 * 1e9).round() / 1e9;
@@ -287,6 +332,15 @@ pub fn group_table<'a>(
     })
 }
 
+/// Column `column` of [`group_table`] for these rows, as its cells are.
+pub fn group_table_column<'a>(
+    profile: &GroupProfile,
+    rows: impl IntoIterator<Item = &'a GroupRow>,
+    column: usize,
+) -> Vec<String> {
+    collect_column(rows, column, |row, out| group_cells(profile, row, out))
+}
+
 /// [`group_table`] written as tab-separated text, row by row.
 pub fn write_group_table(
     out: &mut dyn std::io::Write,
@@ -368,6 +422,18 @@ pub fn multi_group_table<'a>(
     })
 }
 
+/// Column `column` of [`multi_group_table`] for these rows, as its cells
+/// are.
+pub fn multi_group_table_column<'a>(
+    profile: &MultiGroupProfile,
+    rows: impl IntoIterator<Item = &'a MultiGroupRow>,
+    column: usize,
+) -> Vec<String> {
+    collect_column(rows, column, |row, out| {
+        multi_group_cells(profile, row, out)
+    })
+}
+
 /// [`multi_group_table`] written as tab-separated text, row by row.
 pub fn write_multi_group_table(
     out: &mut dyn std::io::Write,
@@ -432,6 +498,18 @@ pub fn correlation_table<'a>(
     rows: impl IntoIterator<Item = &'a CorrelationRow>,
 ) -> Table {
     collect_rows(correlation_headings(profile, results), rows, |row, out| {
+        correlation_cells(profile, row, out)
+    })
+}
+
+/// Column `column` of [`correlation_table`] for these rows, as its cells
+/// are.
+pub fn correlation_table_column<'a>(
+    profile: &CorrelationProfile,
+    rows: impl IntoIterator<Item = &'a CorrelationRow>,
+    column: usize,
+) -> Vec<String> {
+    collect_column(rows, column, |row, out| {
         correlation_cells(profile, row, out)
     })
 }
@@ -878,8 +956,23 @@ mod tests {
         assert_eq!(table.rows[2][2], "1");
     }
 
+    /// Each column of `table`, and one past the last, as `column` gives it
+    /// alone.
+    fn same_columns(table: &Table, column: impl Fn(usize) -> Vec<String>) {
+        assert!(!table.rows.is_empty());
+        for c in 0..=table.headings.len() {
+            let whole: Vec<String> = table
+                .rows
+                .iter()
+                .map(|row| row.get(c).cloned().unwrap_or_default())
+                .collect();
+            assert_eq!(column(c), whole, "column {c}");
+        }
+    }
+
     /// The tables with a column for every sample, written row by row, are
-    /// exactly the text of the tables built whole.
+    /// exactly the text of the tables built whole, and so is each column
+    /// built alone (for sorting a table without building it).
     #[test]
     fn tables_written_row_by_row_are_the_same_text() {
         use crate::stats::correction::Correction;
@@ -952,6 +1045,10 @@ mod tests {
             }),
             group_table(&profile, &results, rows.iter().copied()).to_tsv()
         );
+        same_columns(
+            &group_table(&profile, &results, rows.iter().copied()),
+            |column| group_table_column(&profile, rows.iter().copied(), column),
+        );
 
         let profile = tree
             .multi_group_profile(&groups, None, None, "Genus", Unclassified::Retain)
@@ -972,6 +1069,10 @@ mod tests {
             }),
             multi_group_table(&profile, &results, rows.iter().copied()).to_tsv()
         );
+        same_columns(
+            &multi_group_table(&profile, &results, rows.iter().copied()),
+            |column| multi_group_table_column(&profile, rows.iter().copied(), column),
+        );
 
         let profile = tree
             .correlation_profile(&metadata, "Depth", None, "Genus", Unclassified::Retain)
@@ -984,6 +1085,10 @@ mod tests {
             run_correlation_analysis(&profile, analysis, &mut rng_from_seed(1), &mut |_, _| true)
                 .unwrap();
         let rows: Vec<&CorrelationRow> = results.rows.iter().collect();
+        same_columns(
+            &correlation_table(&profile, &results, rows.iter().copied()),
+            |column| correlation_table_column(&profile, rows.iter().copied(), column),
+        );
         let text = written(&|out, progress| {
             write_correlation_table(out, &profile, &results, &rows, progress).unwrap()
         });

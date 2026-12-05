@@ -88,16 +88,43 @@ impl Relation {
     }
 }
 
+/// The profile an analysis compared and its results, once computed. Both
+/// are shared, so that a plot can be built from them on another thread
+/// (see [`Session::snapshot`]) without copying them.
+pub type Output<P, R> = Option<(Arc<P>, Arc<R>)>;
+
+fn shared<P, R>(output: Option<(P, R)>) -> Output<P, R> {
+    output.map(|(profile, results)| (Arc::new(profile), Arc::new(results)))
+}
+
+/// Put `new` in place of the results in `slot`, and free the old ones on
+/// another thread: the profile of a large analysis (tens of thousands of
+/// features in hundreds of samples) takes long enough to free to hold up
+/// a frame.
+fn replace_output<P: Send + Sync + 'static, R: Send + Sync + 'static>(
+    slot: &mut Output<P, R>,
+    new: Output<P, R>,
+) {
+    if let Some(old) = std::mem::replace(slot, new) {
+        // Should no thread start, the results are freed here, as before.
+        let _ = std::thread::Builder::new()
+            .name("free results".to_string())
+            .spawn(move || drop(old));
+    }
+}
+
 /// A two-sample analysis: settings, then results once computed.
+#[derive(Clone)]
 pub struct SampleState {
     pub sample1: String,
     pub sample2: String,
     pub analysis: SampleAnalysis,
     pub filter: SampleFilter,
-    pub output: Option<(SampleProfile, SampleResults)>,
+    pub output: Output<SampleProfile, SampleResults>,
 }
 
 /// A two-group analysis.
+#[derive(Clone)]
 pub struct GroupState {
     pub group1: String,
     /// `None` compares against all other samples.
@@ -111,20 +138,22 @@ pub struct GroupState {
     pub adjust_for: Vec<String>,
     pub analysis: GroupAnalysis,
     pub filter: GroupFilter,
-    pub output: Option<(GroupProfile, GroupResults)>,
+    pub output: Output<GroupProfile, GroupResults>,
 }
 
 /// A correlation analysis: every feature against a numeric metadata field.
+#[derive(Clone)]
 pub struct CorrelationState {
     pub field: Option<String>,
     /// Metadata fields the correlation is adjusted for.
     pub adjust_for: Vec<String>,
     pub analysis: CorrelationAnalysis,
     pub filter: CorrelationFilter,
-    pub output: Option<(CorrelationProfile, CorrelationResults)>,
+    pub output: Output<CorrelationProfile, CorrelationResults>,
 }
 
 /// A multiple-group analysis.
+#[derive(Clone)]
 pub struct MultiState {
     /// The groups ticked in the group list: those with at least one sample
     /// switched on. Unticking a group switches its samples off
@@ -144,7 +173,7 @@ pub struct MultiState {
     pub filter: MultiGroupFilter,
     pub post_hoc_test: PostHocTest,
     pub post_hoc_coverage: f64,
-    pub output: Option<(MultiGroupProfile, MultiGroupResults)>,
+    pub output: Output<MultiGroupProfile, MultiGroupResults>,
 }
 
 enum Finished {
@@ -171,6 +200,10 @@ pub struct AddedFields {
 /// What the metadata is called when it was made in STAMP, without a file.
 pub const MADE_METADATA: &str = "Metadata made in STAMP";
 
+/// The last grouping of the samples, and the metadata revision, group
+/// field and group order it was made from.
+type GroupingCache = std::sync::Mutex<Option<((u64, String, Vec<String>), Option<Arc<Groups>>)>>;
+
 /// Everything the application knows about the current analysis.
 pub struct Session {
     pub profile_name: String,
@@ -185,6 +218,8 @@ pub struct Session {
     errors: [Option<String>; 4],
     /// See [`Session::numeric_fields`].
     numeric_fields: Vec<String>,
+    /// See [`Session::fields_holding_numbers`].
+    fields_holding_numbers: Vec<String>,
 
     pub profile_level: String,
     /// `None` is the entire sample.
@@ -210,17 +245,29 @@ pub struct Session {
     /// The order the user has put the groups of the group field in; empty
     /// for alphabetical order. Groups it does not name follow the others.
     group_order: Vec<String>,
+    /// The last grouping made ([`Session::grouping`]), with the metadata
+    /// revision, group field and order it was made from: it is asked for
+    /// many times in every frame.
+    grouping_cache: GroupingCache,
     /// Colour of the "All other samples" group.
     pub other_samples_color: stamp_plot::Color,
 
     /// Which analyses are out of date.
     dirty: [bool; 4],
     jobs: [Option<Job<Outcome>>; 4],
+    /// The results of the multiple-group analysis are to be put in the new
+    /// order of the groups, which changes no test (see
+    /// `MultiGroupProfile::with_groups_in_order`), rather than computed
+    /// again.
+    regroup: bool,
+    /// The job of the multiple-group analysis is only putting its results
+    /// in the order of the groups.
+    regrouping: bool,
     /// Increases whenever results change, so that views know to refresh.
     pub generation: u64,
     /// Ordination layouts already computed, reused while only how the
     /// plot looks changes.
-    pub ordinations: crate::plots::OrdinationCache,
+    pub ordinations: Arc<crate::plots::OrdinationCache>,
     /// The settings of the community analysis, shared by every kind of
     /// analysis and by the plots of whole communities.
     pub community: CommunitySettings,
@@ -290,6 +337,10 @@ struct CommunitySlot {
     /// A hash of what the permutation tests are computed from; zero for
     /// nothing.
     key: u64,
+    /// A hash of what `key` was last worked out from, which is quick to
+    /// make: working out `key` describes every sample, too slow to do in
+    /// every frame for hundreds of them. Zero for never.
+    checked: u64,
     job: Option<Job<Option<Result<CommunityResults, String>>>>,
     outcome: Option<CommunityOutcome>,
     /// The design and covariates of the analysis, for running the tests of
@@ -339,6 +390,109 @@ fn finish<P, R, S>(
     Some(Ok(outcome(profile, results)))
 }
 
+/// The samples of a community analysis, its design and covariates, written
+/// the same whatever order the samples (and groups) are in: sample by
+/// sample in the order of their names, each with its group by name (or
+/// value), its subject numbered in that order, and its covariates.
+fn design_whatever_the_order(
+    samples: &[String],
+    design: &CommunityDesign,
+    covariates: &Covariates,
+) -> String {
+    let mut order: Vec<usize> = (0..samples.len()).collect();
+    order.sort_by(|&a, &b| samples[a].cmp(&samples[b]));
+    let design = match design {
+        CommunityDesign::Groups {
+            field,
+            names,
+            of_sample,
+            subjects,
+        } => {
+            let mut numbers = std::collections::HashMap::new();
+            let each: Vec<(&str, &str, Option<usize>)> = order
+                .iter()
+                .map(|&i| {
+                    let subject = subjects.as_ref().map(|subjects| {
+                        let next = numbers.len();
+                        *numbers.entry(subjects[i]).or_insert(next)
+                    });
+                    (samples[i].as_str(), names[of_sample[i]].as_str(), subject)
+                })
+                .collect();
+            let mut names = names.clone();
+            names.sort();
+            format!("groups|{field}|{names:?}|{each:?}")
+        }
+        CommunityDesign::Numeric { field, values } => {
+            let each: Vec<(&str, u64)> = order
+                .iter()
+                .map(|&i| (samples[i].as_str(), values[i].to_bits()))
+                .collect();
+            format!("numeric|{field}|{each:?}")
+        }
+    };
+    format!("{design}|{:?}", covariates.with_samples_in_order(&order))
+}
+
+/// The samples of a community analysis, its design and covariates, with
+/// the samples in the order `order` gives (sample `k` becomes sample
+/// `order[k]`). Groups that `sort_groups` asks for are numbered in
+/// alphabetical order.
+fn design_in_order(
+    samples: &[String],
+    design: CommunityDesign,
+    covariates: &Covariates,
+    order: &[usize],
+    sort_groups: bool,
+) -> (Vec<String>, CommunityDesign, Covariates) {
+    let samples = order.iter().map(|&i| samples[i].clone()).collect();
+    let design = match design {
+        CommunityDesign::Groups {
+            field,
+            names,
+            of_sample,
+            subjects,
+        } => {
+            let mut renumbered: Vec<usize> = (0..names.len()).collect();
+            let mut sorted = names.clone();
+            if sort_groups {
+                sorted.sort();
+                renumbered = names
+                    .iter()
+                    .map(|name| sorted.iter().position(|n| n == name).unwrap_or(0))
+                    .collect();
+            }
+            CommunityDesign::Groups {
+                field,
+                names: sorted,
+                of_sample: order.iter().map(|&i| renumbered[of_sample[i]]).collect(),
+                subjects: subjects.map(|subjects| order.iter().map(|&i| subjects[i]).collect()),
+            }
+        }
+        CommunityDesign::Numeric { field, values } => CommunityDesign::Numeric {
+            field,
+            values: order.iter().map(|&i| values[i]).collect(),
+        },
+    };
+    (samples, design, covariates.with_samples_in_order(order))
+}
+
+/// The profile ANCOM is computed from: that of a two-group or a
+/// multiple-group analysis.
+enum AncomSource {
+    Two(Arc<GroupProfile>),
+    Multi(Arc<MultiGroupProfile>),
+}
+
+impl AncomSource {
+    fn profile(&self) -> &stamp_core::Profile {
+        match self {
+            AncomSource::Two(profile) => &profile.profile,
+            AncomSource::Multi(profile) => &profile.profile,
+        }
+    }
+}
+
 fn mode_index(mode: Mode) -> usize {
     match mode {
         Mode::MultipleGroups => 0,
@@ -359,6 +513,7 @@ impl Default for Session {
             warnings: Vec::new(),
             errors: Default::default(),
             numeric_fields: Vec::new(),
+            fields_holding_numbers: Vec::new(),
             profile_level: String::new(),
             parent_level: None,
             unclassified: Unclassified::ProportionsOnly,
@@ -426,9 +581,12 @@ impl Default for Session {
             shown_custom: 0,
             group_colors: std::collections::HashMap::new(),
             group_order: Vec::new(),
+            grouping_cache: Default::default(),
             other_samples_color: stamp_plot::Color::rgb(127, 127, 127),
             dirty: [false; 4],
             jobs: [None, None, None, None],
+            regroup: false,
+            regrouping: false,
             generation: 0,
             ordinations: Default::default(),
             community: CommunitySettings::default(),
@@ -441,6 +599,64 @@ impl Default for Session {
 }
 
 impl Session {
+    /// A copy of the session to build a plot from on another thread: the
+    /// data, settings and results, with the large parts (the profile tree,
+    /// the analyses' profiles and results, the community and ANCOM
+    /// results) shared rather than copied, and no running jobs. Its slow
+    /// parts of plots are kept in the same cache as this session's.
+    pub fn snapshot(&self) -> Session {
+        Session {
+            profile_name: self.profile_name.clone(),
+            metadata_name: self.metadata_name.clone(),
+            tree: self.tree.clone(),
+            metadata: self.metadata.clone(),
+            added_fields: self.added_fields.clone(),
+            warnings: self.warnings.clone(),
+            errors: self.errors.clone(),
+            numeric_fields: self.numeric_fields.clone(),
+            fields_holding_numbers: self.fields_holding_numbers.clone(),
+            profile_level: self.profile_level.clone(),
+            parent_level: self.parent_level.clone(),
+            unclassified: self.unclassified,
+            group_field: self.group_field.clone(),
+            stats: self.stats,
+            seed: self.seed,
+            samples: self.samples.clone(),
+            groups: self.groups.clone(),
+            multi: self.multi.clone(),
+            correlation: self.correlation.clone(),
+            selected_feature: self.selected_feature.clone(),
+            custom_plots: self.custom_plots.clone(),
+            shown_custom: self.shown_custom,
+            group_colors: self.group_colors.clone(),
+            group_order: self.group_order.clone(),
+            grouping_cache: Default::default(),
+            other_samples_color: self.other_samples_color,
+            dirty: self.dirty,
+            jobs: Default::default(),
+            regroup: self.regroup,
+            regrouping: self.regrouping,
+            generation: self.generation,
+            ordinations: Arc::clone(&self.ordinations),
+            community: self.community,
+            community_runs: self.community_runs.each_ref().map(|run| CommunitySlot {
+                key: run.key,
+                checked: run.checked,
+                job: None,
+                outcome: run.outcome.clone(),
+                inputs: run.inputs.clone(),
+            }),
+            community_generation: self.community_generation,
+            ancom: self.ancom,
+            ancom_runs: self.ancom_runs.each_ref().map(|run| AncomSlot {
+                seen: run.seen,
+                key: run.key,
+                job: None,
+                outcome: run.outcome.clone(),
+            }),
+        }
+    }
+
     /// Load a profile, replacing any current data.
     pub fn load_profile(&mut self, name: &str, text: &str) -> Result<(), String> {
         let tree = ProfileTree::read(text).map_err(|e| e.to_string())?;
@@ -503,6 +719,7 @@ impl Session {
         self.metadata = Some(metadata);
         self.added_fields = AddedFields::default();
         self.numeric_fields = self.find_numeric_fields();
+        self.fields_holding_numbers = self.find_fields_holding_numbers();
         // Without a field there are no groups: those of earlier metadata,
         // their colours and the results comparing them go.
         match field {
@@ -922,6 +1139,7 @@ impl Session {
     /// the field to group the samples by, for metadata just made.
     fn fields_changed(&mut self, group_by: Option<&str>) {
         self.numeric_fields = self.find_numeric_fields();
+        self.fields_holding_numbers = self.find_fields_holding_numbers();
         if let Some(field) = group_by {
             self.set_group_field(field);
         }
@@ -942,6 +1160,26 @@ impl Session {
     /// metadata is loaded, since the window asks for them every frame.
     pub fn numeric_fields(&self) -> Vec<String> {
         self.numeric_fields.clone()
+    }
+
+    /// The metadata fields that hold numbers as the plots take them
+    /// ([`stamp_plot::ordination_style::is_numeric_field`]: mostly numbers),
+    /// for Configure plot. Worked out when the fields change, since the
+    /// window asks for them every frame.
+    pub fn fields_holding_numbers(&self) -> &[String] {
+        &self.fields_holding_numbers
+    }
+
+    fn find_fields_holding_numbers(&self) -> Vec<String> {
+        let Some(metadata) = &self.metadata else {
+            return Vec::new();
+        };
+        metadata
+            .fields()
+            .iter()
+            .filter(|field| stamp_plot::ordination_style::is_numeric_field(metadata, field))
+            .cloned()
+            .collect()
     }
 
     fn find_numeric_fields(&self) -> Vec<String> {
@@ -1182,12 +1420,29 @@ impl Session {
     }
 
     /// The samples grouped by the chosen metadata field.
-    pub fn grouping(&self) -> Option<Groups> {
-        self.metadata
-            .as_ref()?
-            .groups(self.group_field.as_deref()?)
+    pub fn grouping(&self) -> Option<Arc<Groups>> {
+        let metadata = self.metadata.as_ref()?;
+        let field = self.group_field.as_deref()?;
+        let key = (
+            metadata.revision(),
+            field.to_string(),
+            self.group_order.clone(),
+        );
+        let mut cache = self
+            .grouping_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((cached, groups)) = &*cache {
+            if *cached == key {
+                return groups.clone();
+            }
+        }
+        let groups = metadata
+            .groups(field)
             .ok()
-            .map(|groups| groups.in_order(&self.group_order))
+            .map(|groups| Arc::new(groups.in_order(&self.group_order)));
+        *cache = Some((key, groups.clone()));
+        groups
     }
 
     /// The groups of the group field in the order they are listed: the
@@ -1213,11 +1468,28 @@ impl Session {
             return;
         }
         self.group_order = order;
-        // The groups of the multiple-group analysis are in the new order;
-        // the two groups compared stay as chosen.
-        self.multi.active_groups = self.groups_with_samples();
-        self.invalidate(Mode::TwoGroups);
-        self.invalidate(Mode::MultipleGroups);
+        // The groups of the multiple-group analysis are in the new order.
+        // When they are the same groups, the results are put in that order
+        // rather than computed again: no test depends on it.
+        let active = self.groups_with_samples();
+        let same_groups = active.len() == self.multi.active_groups.len()
+            && active.iter().all(|g| self.multi.active_groups.contains(g));
+        self.multi.active_groups = active;
+        let index = mode_index(Mode::MultipleGroups);
+        if same_groups
+            && self.multi.output.is_some()
+            && !self.dirty[index]
+            && (!self.is_running(Mode::MultipleGroups) || self.regrouping)
+        {
+            self.regroup = true;
+        } else {
+            self.invalidate(Mode::MultipleGroups);
+        }
+        // The two groups compared stay as chosen; only the samples of "all
+        // other samples" follow the order of the groups.
+        if self.groups.group2.is_none() {
+            self.invalidate(Mode::TwoGroups);
+        }
         self.generation += 1;
     }
 
@@ -1390,10 +1662,10 @@ impl Session {
     /// Forget the results of `mode`, which no longer match its settings.
     fn clear_output(&mut self, mode: Mode) {
         match mode {
-            Mode::TwoSamples => self.samples.output = None,
-            Mode::TwoGroups => self.groups.output = None,
-            Mode::MultipleGroups => self.multi.output = None,
-            Mode::Correlation => self.correlation.output = None,
+            Mode::TwoSamples => replace_output(&mut self.samples.output, None),
+            Mode::TwoGroups => replace_output(&mut self.groups.output, None),
+            Mode::MultipleGroups => replace_output(&mut self.multi.output, None),
+            Mode::Correlation => replace_output(&mut self.correlation.output, None),
         }
     }
 
@@ -1401,6 +1673,10 @@ impl Session {
     /// cleared too: they were made with settings that have since changed.
     pub fn cancel(&mut self, mode: Mode) {
         let index = mode_index(mode);
+        if mode == Mode::MultipleGroups {
+            self.regroup = false;
+            self.regrouping = false;
+        }
         if self.jobs[index].take().is_some() {
             self.clear_output(mode);
             self.set_error(
@@ -1416,6 +1692,23 @@ impl Session {
     /// should check again soon.
     pub fn update(&mut self, mode: Mode) -> bool {
         let index = mode_index(mode);
+        if mode == Mode::MultipleGroups {
+            if self.dirty[index] {
+                // Computed again, in the order of the groups when it starts.
+                self.regroup = false;
+                self.regrouping = false;
+            } else if std::mem::take(&mut self.regroup) {
+                // In place of putting them in an order since changed, if
+                // that is still going on.
+                match self.regroup_job() {
+                    Some(job) => {
+                        self.jobs[index] = Some(job);
+                        self.regrouping = true;
+                    }
+                    None => self.dirty[index] = true,
+                }
+            }
+        }
         if self.dirty[index] {
             self.dirty[index] = false;
             self.errors[index] = None;
@@ -1440,12 +1733,23 @@ impl Session {
         }
         if let Some(outcome) = finished {
             self.jobs[index] = None;
+            if mode == Mode::MultipleGroups {
+                self.regrouping = false;
+            }
             self.generation += 1;
             match outcome {
-                Ok(Finished::Samples(output)) => self.samples.output = output,
-                Ok(Finished::Groups(output)) => self.groups.output = output,
-                Ok(Finished::Multi(output)) => self.multi.output = output,
-                Ok(Finished::Correlation(output)) => self.correlation.output = output,
+                Ok(Finished::Samples(output)) => {
+                    replace_output(&mut self.samples.output, shared(output))
+                }
+                Ok(Finished::Groups(output)) => {
+                    replace_output(&mut self.groups.output, shared(output))
+                }
+                Ok(Finished::Multi(output)) => {
+                    replace_output(&mut self.multi.output, shared(output))
+                }
+                Ok(Finished::Correlation(output)) => {
+                    replace_output(&mut self.correlation.output, shared(output))
+                }
                 Err(message) => {
                     // The earlier results no longer match the settings.
                     self.clear_output(mode);
@@ -1464,11 +1768,74 @@ impl Session {
         false
     }
 
+    /// A job putting the results of the multiple-group analysis in the
+    /// current order of the groups. `None` if they are not results of
+    /// the same groups, which must then be computed again.
+    fn regroup_job(&self) -> Option<Job<Outcome>> {
+        let (profile, results) = self.multi.output.clone()?;
+        let order: Vec<String> = self
+            .group_order()
+            .into_iter()
+            .filter(|g| profile.group_names.contains(g))
+            .collect();
+        if order.len() != profile.group_names.len() {
+            return None;
+        }
+        Some(Job::spawn(move |_| {
+            let Some((profile, from)) = profile.with_groups_in_order(&order) else {
+                return Err("The groups could not be put in their new order.".to_string());
+            };
+            let results = results.with_groups_in_order(&from);
+            Ok(Finished::Multi(Some((profile, results))))
+        }))
+    }
+
     /// Run the analysis of `mode` to completion. For tests and scripts.
     pub fn run_to_completion(&mut self, mode: Mode) {
         while self.update(mode) {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
+    }
+
+    /// The order in which the community tests and the ordinations take
+    /// the samples of the analysis of `mode` (`samples`, in the order of
+    /// its profile): the groups of the group field in alphabetical order,
+    /// whatever order they are listed in, the samples of a group in the
+    /// order given, and for two groups those of group 1 first. Putting the
+    /// groups in another order then changes no result, and results are
+    /// those of `stamp-cli`, which takes the groups in alphabetical order.
+    /// Indices into `samples`.
+    pub fn computing_order(&self, mode: Mode, samples: &[String]) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..samples.len()).collect();
+        if !matches!(mode, Mode::TwoGroups | Mode::MultipleGroups) {
+            return order;
+        }
+        let groups = self.grouping();
+        let mut group_of: std::collections::HashMap<&str, &str> = Default::default();
+        if let Some(groups) = &groups {
+            for name in groups.names() {
+                for sample in groups.samples(name).unwrap_or_default() {
+                    group_of.insert(sample.as_str(), name);
+                }
+            }
+        }
+        let first: std::collections::HashSet<&str> = match (&self.groups.output, mode) {
+            (Some((profile, _)), Mode::TwoGroups) => {
+                let n = profile.samples_in_group1().len();
+                profile.profile.sample_names[..n]
+                    .iter()
+                    .map(String::as_str)
+                    .collect()
+            }
+            _ => Default::default(),
+        };
+        let key = |i: usize| {
+            let sample = samples[i].as_str();
+            let second = mode == Mode::TwoGroups && !first.contains(sample);
+            (second, group_of.get(sample).copied().unwrap_or(""), i)
+        };
+        order.sort_by_key(|&i| key(i));
+        order
     }
 
     /// What the community analysis of `mode` is computed from: the samples
@@ -1583,88 +1950,119 @@ impl Session {
         let Some(tree) = self.tree.clone() else {
             return false;
         };
-        let Some((samples, design, covariates)) = self.community_inputs(mode) else {
-            let slot = &mut self.community_runs[index];
-            if slot.key != 0 {
-                *slot = CommunitySlot::default();
-                self.community_generation += 1;
-            }
-            return false;
-        };
+        let settings = format!(
+            "{:?}|{:?}|{}|{:?}",
+            self.community.distance,
+            self.community.normalisation,
+            self.community.permutations,
+            numeric.then_some(chosen.correlation),
+        );
+        // What the analysis's results are made of changes only with them
+        // (and the group field, which names the groups).
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        // The diversity test (and, for groups, the correlation) is left
-        // out: it changes no permutation test, and the tests of diversity
-        // are run again below without them.
         (
-            &samples,
-            format!(
-                "{design:?}|{covariates:?}|{:?}|{:?}|{}|{:?}",
-                self.community.distance,
-                self.community.normalisation,
-                self.community.permutations,
-                numeric.then_some(chosen.correlation),
-            ),
+            self.generation,
+            &self.group_field,
+            &settings,
             &self.profile_level,
             format!("{:?}", self.unclassified),
             self.seed,
             Arc::as_ptr(&tree) as usize,
         )
             .hash(&mut hasher);
-        let key = hasher.finish().max(1);
-        let slot = &mut self.community_runs[index];
-        if slot.key != key {
-            slot.key = key;
-            slot.outcome = None;
-            slot.inputs = Some((design.clone(), covariates.clone()));
-            let (level, unclassified, settings, seed) = (
-                self.profile_level.clone(),
-                self.unclassified,
-                chosen,
-                self.seed,
+        let checked = hasher.finish().max(1);
+        if self.community_runs[index].checked != checked {
+            let Some((samples, design, covariates)) = self.community_inputs(mode) else {
+                let slot = &mut self.community_runs[index];
+                slot.checked = checked;
+                if slot.key != 0 {
+                    *slot = CommunitySlot::default();
+                    self.community_generation += 1;
+                }
+                return false;
+            };
+            // Computed in an order that does not depend on the order of the
+            // groups ([`Session::computing_order`]).
+            let order = self.computing_order(mode, &samples);
+            let (samples, design, covariates) = design_in_order(
+                &samples,
+                design,
+                &covariates,
+                &order,
+                mode == Mode::MultipleGroups,
             );
-            let mut design = Some((design, covariates));
-            let mut run: Option<CommunityAnalysisRun> = None;
-            let mut last = String::new();
-            slot.job = Some(Job::spawn_steps(move |progress, out_of_time| {
-                if run.is_none() {
-                    let names: Vec<&str> = samples.iter().map(String::as_str).collect();
-                    let mut rng = rng_from_seed(seed);
-                    let table = tree
-                        .profile(&names, None, &level, unclassified)
-                        .map_err(|e| e.to_string())
-                        .and_then(|profile| {
-                            CommunityTable::new(&profile, settings.normalisation, &mut rng)
-                                .map_err(str::to_string)
-                        });
-                    let table = match table {
-                        Ok(table) => table,
-                        Err(message) => return Some(Some(Err(message))),
-                    };
-                    let (design, covariates) = design.take()?;
-                    run = Some(CommunityAnalysisRun::new(
-                        &table, design, covariates, settings, rng,
-                    ));
-                }
-                let current = run.as_mut()?;
-                let mut pace = |stage: &str, done: usize, total: usize| {
-                    if !progress.report_stage(stage, done, total) {
-                        Control::Cancel
-                    } else if last != stage {
-                        last = stage.to_string();
-                        Control::Pause
-                    } else if out_of_time() {
-                        Control::Pause
-                    } else {
-                        Control::Continue
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            // The diversity test (and, for groups, the correlation) is left
+            // out: it changes no permutation test, and the tests of diversity
+            // are run again below without them. The samples and design are
+            // described whatever their order, so that putting the groups in
+            // another order keeps the results, which name their groups.
+            (
+                design_whatever_the_order(&samples, &design, &covariates),
+                &settings,
+                &self.profile_level,
+                format!("{:?}", self.unclassified),
+                self.seed,
+                Arc::as_ptr(&tree) as usize,
+            )
+                .hash(&mut hasher);
+            let key = hasher.finish().max(1);
+            let slot = &mut self.community_runs[index];
+            slot.checked = checked;
+            if slot.key != key {
+                slot.key = key;
+                slot.outcome = None;
+                slot.inputs = Some((design.clone(), covariates.clone()));
+                let (level, unclassified, settings, seed) = (
+                    self.profile_level.clone(),
+                    self.unclassified,
+                    chosen,
+                    self.seed,
+                );
+                let mut design = Some((design, covariates));
+                let mut run: Option<CommunityAnalysisRun> = None;
+                let mut last = String::new();
+                slot.job = Some(Job::spawn_steps(move |progress, out_of_time| {
+                    if run.is_none() {
+                        let names: Vec<&str> = samples.iter().map(String::as_str).collect();
+                        let mut rng = rng_from_seed(seed);
+                        let table = tree
+                            .profile(&names, None, &level, unclassified)
+                            .map_err(|e| e.to_string())
+                            .and_then(|profile| {
+                                CommunityTable::new(&profile, settings.normalisation, &mut rng)
+                                    .map_err(str::to_string)
+                            });
+                        let table = match table {
+                            Ok(table) => table,
+                            Err(message) => return Some(Some(Err(message))),
+                        };
+                        let (design, covariates) = design.take()?;
+                        run = Some(CommunityAnalysisRun::new(
+                            &table, design, covariates, settings, rng,
+                        ));
                     }
-                };
-                match current.advance(&mut pace) {
-                    Step::Done(results) => Some(Some(Ok(results))),
-                    Step::Paused => None,
-                    Step::Cancelled => Some(None),
-                }
-            }));
-            self.community_generation += 1;
+                    let current = run.as_mut()?;
+                    let mut pace = |stage: &str, done: usize, total: usize| {
+                        if !progress.report_stage(stage, done, total) {
+                            Control::Cancel
+                        } else if last != stage {
+                            last = stage.to_string();
+                            Control::Pause
+                        } else if out_of_time() {
+                            Control::Pause
+                        } else {
+                            Control::Continue
+                        }
+                    };
+                    match current.advance(&mut pace) {
+                        Step::Done(results) => Some(Some(Ok(results))),
+                        Step::Paused => None,
+                        Step::Cancelled => Some(None),
+                    }
+                }));
+                self.community_generation += 1;
+            }
         }
         let slot = &mut self.community_runs[index];
         if let Some(job) = &slot.job {
@@ -1726,40 +2124,55 @@ impl Session {
         self.community_generation += 1;
     }
 
-    /// The abundances ANCOM works on for the results of `mode`
-    /// (`samples[s][f]`) and the group of each sample. `None` without
-    /// results, and for analyses that are not of groups.
-    fn ancom_inputs(&self, mode: Mode) -> Option<(Vec<Vec<f64>>, Vec<usize>)> {
-        let (profile, groups): (&stamp_core::Profile, Vec<usize>) = match mode {
+    /// What ANCOM of `mode` is computed from: the profile of the
+    /// analysis's results, the group of each of its samples, and a text
+    /// that tells apart profiles that differ, cheaply (from what the
+    /// profile is made of rather than its counts) and whatever the order of
+    /// the groups of a multiple-group analysis, which changes no W.
+    fn ancom_inputs(&self, mode: Mode) -> Option<(AncomSource, Vec<usize>, String)> {
+        let (source, groups, labels): (AncomSource, Vec<usize>, Vec<String>) = match mode {
             Mode::TwoGroups => {
                 let (profile, _) = self.groups.output.as_ref()?;
                 let first = profile.samples_in_group1().len();
-                (
-                    &profile.profile,
-                    (0..profile.profile.sample_names.len())
-                        .map(|i| usize::from(i >= first))
-                        .collect(),
-                )
+                let groups: Vec<usize> = (0..profile.profile.sample_names.len())
+                    .map(|i| usize::from(i >= first))
+                    .collect();
+                // The first group is the one the effect is measured from.
+                let labels = groups.iter().map(|g| g.to_string()).collect();
+                (AncomSource::Two(Arc::clone(profile)), groups, labels)
             }
             Mode::MultipleGroups => {
                 let (profile, _) = self.multi.output.as_ref()?;
-                (
-                    &profile.profile,
-                    profile
-                        .samples_in_groups()
-                        .iter()
-                        .enumerate()
-                        .flat_map(|(group, members)| std::iter::repeat_n(group, members.len()))
-                        .collect(),
-                )
+                let groups: Vec<usize> = profile
+                    .samples_in_groups()
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(group, members)| std::iter::repeat_n(group, members.len()))
+                    .collect();
+                let labels = groups
+                    .iter()
+                    .map(|&g| profile.group_names[g].clone())
+                    .collect();
+                (AncomSource::Multi(Arc::clone(profile)), groups, labels)
             }
             Mode::TwoSamples | Mode::Correlation => return None,
         };
-        let features = profile.features();
-        let samples = (0..profile.sample_names.len())
-            .map(|s| features.iter().map(|f| f.counts[s]).collect())
+        let samples = &source.profile().sample_names;
+        let mut each: Vec<(&str, &str)> = samples
+            .iter()
+            .zip(&labels)
+            .map(|(sample, label)| (sample.as_str(), label.as_str()))
             .collect();
-        Some((samples, groups))
+        each.sort_unstable();
+        let made_of = format!(
+            "{:?}|{}|{:?}|{:?}|{:?}|{each:?}",
+            self.tree.as_ref().map(Arc::as_ptr),
+            self.profile_level,
+            self.parent(),
+            self.unclassified,
+            source.profile().num_features(),
+        );
+        Some((source, groups, made_of))
     }
 
     /// Run ANCOM for the results of `mode` if it is `wanted` (its plot or
@@ -1779,7 +2192,7 @@ impl Session {
             let inputs = self.ancom_inputs(mode);
             let slot = &mut self.ancom_runs[index];
             slot.seen = Some((self.generation, settings));
-            let Some((samples, groups)) = inputs else {
+            let Some((source, groups, made_of)) = inputs else {
                 if slot.key != 0 {
                     *slot = AncomSlot::default();
                     self.community_generation += 1;
@@ -1787,27 +2200,28 @@ impl Session {
                 return false;
             };
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            for row in &samples {
-                for value in row {
-                    value.to_bits().hash(&mut hasher);
-                }
-            }
             // The cut-off on W is not part of the key: it is applied to
             // the outcome as it is (below).
-            (&groups, settings.test, settings.alpha.to_bits()).hash(&mut hasher);
+            (made_of, settings.test, settings.alpha.to_bits()).hash(&mut hasher);
             let key = hasher.finish().max(1);
             if slot.key != key {
                 slot.key = key;
                 slot.outcome = None;
-                let mut samples = Some(samples);
+                let mut source = Some(source);
                 let mut run: Option<AncomRun> = None;
                 slot.job = Some(Job::spawn_steps(move |progress, out_of_time| {
                     if run.is_none() {
                         if !progress.report_stage("Preparing ANCOM", 0, 0) {
                             return Some(None);
                         }
+                        // The counts sample by sample.
+                        let profile = source.take()?;
+                        let features = profile.profile().features();
+                        let samples: Vec<Vec<f64>> = (0..profile.profile().sample_names.len())
+                            .map(|s| features.iter().map(|f| f.counts[s]).collect())
+                            .collect();
                         match AncomRun::new(
-                            &samples.take()?,
+                            &samples,
                             &groups,
                             settings.test,
                             settings.alpha,
@@ -2417,25 +2831,25 @@ impl Session {
             Mode::TwoSamples => {
                 self.samples.analysis.correction = correction;
                 if let Some((_, results)) = &mut self.samples.output {
-                    results.apply_correction(correction, &mut rng);
+                    Arc::make_mut(results).apply_correction(correction, &mut rng);
                 }
             }
             Mode::TwoGroups => {
                 self.groups.analysis.correction = correction;
                 if let Some((_, results)) = &mut self.groups.output {
-                    results.apply_correction(correction, &mut rng);
+                    Arc::make_mut(results).apply_correction(correction, &mut rng);
                 }
             }
             Mode::MultipleGroups => {
                 self.multi.analysis.correction = correction;
                 if let Some((_, results)) = &mut self.multi.output {
-                    results.apply_correction(correction, &mut rng);
+                    Arc::make_mut(results).apply_correction(correction, &mut rng);
                 }
             }
             Mode::Correlation => {
                 self.correlation.analysis.correction = correction;
                 if let Some((_, results)) = &mut self.correlation.output {
-                    results.apply_correction(correction, &mut rng);
+                    Arc::make_mut(results).apply_correction(correction, &mut rng);
                 }
             }
         }
@@ -2495,6 +2909,36 @@ mod tests {
         session.load_profile("test.spf", SPF).unwrap();
         session.load_metadata("test.tsv", META).unwrap();
         session
+    }
+
+    /// The grouping, kept between calls, follows every change to the
+    /// samples, the group field and the order of the groups.
+    #[test]
+    fn the_kept_grouping_follows_every_change() {
+        let mut session = loaded();
+        session.set_group_field("Group");
+        let first = session.grouping().unwrap();
+        assert!(Arc::ptr_eq(&first, &session.grouping().unwrap()));
+        assert_eq!(first.samples("A").unwrap(), ["A1", "A2", "A3"]);
+        session.set_samples_active(&["A1".to_string()], false);
+        assert_eq!(
+            session.grouping().unwrap().samples("A").unwrap(),
+            ["A2", "A3"]
+        );
+        session.set_group_order(vec!["C".to_string()]);
+        let names = |session: &Session| {
+            let groups = session.grouping().unwrap();
+            groups.names().map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(names(&session), ["C", "A", "B"]);
+        session.set_group_field("Site");
+        assert_eq!(names(&session), ["gut", "skin"]);
+        session.load_metadata("test.tsv", META).unwrap();
+        session.set_group_field("Group");
+        assert_eq!(
+            session.grouping().unwrap().samples("A").unwrap(),
+            ["A1", "A2", "A3"]
+        );
     }
 
     /// A test without an adjusted form, adjusted for a field, says so in
@@ -2739,6 +3183,58 @@ mod tests {
                 .len(),
             6
         );
+    }
+
+    /// Moving a group puts the results of the multiple-group analysis in
+    /// the new order instead of computing them again (here the test was
+    /// changed without asking for the analysis to run, which computing it
+    /// again would show), and leaves a two-group comparison of two named
+    /// groups alone.
+    #[test]
+    fn moving_a_group_reorders_the_results() {
+        let mut session = loaded();
+        session.set_group_field("Group");
+        session.groups.group1 = "A".to_string();
+        session.groups.group2 = Some("B".to_string());
+        session.invalidate(Mode::TwoGroups);
+        session.run_to_completion(Mode::MultipleGroups);
+        session.run_to_completion(Mode::TwoGroups);
+        let (profile, results) = session.multi.output.clone().unwrap();
+        assert_eq!(profile.group_names, ["A", "B", "C"]);
+        let two_groups = session.groups.output.clone().unwrap();
+
+        session.multi.analysis.test = MultiGroupTest::KruskalWallis;
+        session.move_group("A", 2);
+        assert!(!session.dirty[mode_index(Mode::TwoGroups)]);
+        session.run_to_completion(Mode::MultipleGroups);
+        let (moved, moved_results) = session.multi.output.clone().unwrap();
+        assert_eq!(moved.group_names, ["B", "C", "A"]);
+        assert_eq!(moved_results.analysis.test, MultiGroupTest::Anova);
+        for (before, after) in results.rows.iter().zip(&moved_results.rows) {
+            assert_eq!(before.p_value.to_bits(), after.p_value.to_bits());
+            assert_eq!(
+                after.group_means,
+                [
+                    before.group_means[1],
+                    before.group_means[2],
+                    before.group_means[0]
+                ]
+            );
+        }
+        session.run_to_completion(Mode::TwoGroups);
+        assert!(Arc::ptr_eq(
+            &session.groups.output.unwrap().1,
+            &two_groups.1
+        ));
+
+        // Against all other samples, whose order follows the groups', the
+        // two-group comparison is made again.
+        let mut session = loaded();
+        session.set_group_field("Group");
+        session.groups.group1 = "A".to_string();
+        session.groups.group2 = None;
+        session.move_group("A", 2);
+        assert!(session.dirty[mode_index(Mode::TwoGroups)]);
     }
 
     #[test]

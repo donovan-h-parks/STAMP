@@ -131,16 +131,22 @@ Add an entry here whenever a feature is added that v2 did not have.
   the example data, every control of the window and command, and pages
   that explain each test, post-hoc test, correction and plot for
   biologists, with worked examples and what to look for.
-- **Progress of slow work, and cancelling it.** Analyses, plots that
-  take a while to compute (PCoA with its community tests, NMDS, the
-  distance box and Mantel plots, ANCOM), reading large profiles and building
-  large results tables run in the background (on another thread) and show what they are doing with
+- **Progress of slow work, and cancelling it.** Analyses, every plot
+  (those that take a while to compute, such as PCoA with its community
+  tests, NMDS, the distance box and Mantel plots and ANCOM, and those
+  slow to draw for large profiles), and reading large profiles run in
+  the background (on another thread) and show what they are doing with
   a progress bar ("PERMANOVA 412/999") or a spinner, in the status bar and,
   for plots and loading, over the plot area, with a Cancel button; the
   window stays usable meanwhile. `stamp-cli` shows progress bars and
   spinners on standard error when it is a terminal (`--quiet` turns them
   off), and writes results tables row by row instead of building them in
-  memory.
+  memory. The window's results and Feature tables are made only when
+  shown and write only the rows on screen, so a table of tens of
+  thousands of features and hundreds of samples shows at once; moving a
+  group in the group list puts the results in the new order without
+  computing anything again (community tests and ordinations take the
+  groups in alphabetical order whatever order they are listed in).
 - **Repeatable resampling.** Bootstrap and permutation tests use a seed that
   can be set in the preferences, so results can be reproduced exactly.
 

@@ -22,20 +22,23 @@ use crate::session::{Mode, Session};
 /// plot looks (colours, shapes, sizes, fonts, the legend) draws it again
 /// without computing it again.
 ///
-/// A plot whose slow part is not kept asks for it to be computed
-/// ([`take_request`](Self::take_request)) and is drawn as a placeholder; the
-/// window computes it in a job on another thread, showing its progress, keeps the outcome here
-/// and draws the plot again.
+/// The window builds every plot on another thread (see
+/// [`with_progress`]); a slow part not kept is computed there as the plot
+/// is built, reporting its progress, and kept here. A session and its
+/// snapshots share the cache.
 #[derive(Default)]
 pub struct OrdinationCache {
     /// Most recently used last.
     entries: std::sync::Mutex<Vec<(OrdinationKey, Cached)>>,
     computed: std::sync::atomic::AtomicUsize,
-    /// The slow part the last plot built needs, not yet kept.
-    request: std::sync::Mutex<Option<PlotRequest>>,
-    /// Compute what is needed at once, while the plot is built, instead of
-    /// asking for it: for tests and scripts that build figures directly.
-    synchronous: std::sync::atomic::AtomicBool,
+    /// The number of calculations started, finished or not.
+    started: std::sync::atomic::AtomicUsize,
+    /// The slow parts being computed.
+    computing: std::sync::Mutex<Vec<std::sync::Arc<InFlight>>>,
+    /// The slow part whose calculation the user cancelled, not computed
+    /// again until asked ([`forget_cancelled`](Self::forget_cancelled)):
+    /// plots that need it say it was cancelled.
+    cancelled: std::sync::Mutex<Option<OrdinationKey>>,
 }
 
 /// What an ordination layout is computed from.
@@ -70,89 +73,69 @@ pub enum Cached {
     Unavailable(String),
 }
 
-/// Work computing the slow part of a plot, in steps as [`Job::spawn_steps`]
-/// takes them: `None` while there is more to do, `Some(None)` once
-/// cancelled.
-///
-/// [`Job::spawn_steps`]: crate::jobs::Job::spawn_steps
+/// A slow part of a plot being computed, by the first plot that needed
+/// it, for every plot that needs it meanwhile: a plot built again while it
+/// is computed (because its look or other data changed) waits for it
+/// instead of starting again.
+struct InFlight {
+    key: OrdinationKey,
+    /// The calculation's own progress.
+    progress: std::sync::Arc<crate::jobs::Progress>,
+    /// The progress of each plot waiting for it. It stops once all of them
+    /// have been cancelled for a while (plots no longer wanted, unless a
+    /// plot built again comes to wait for it).
+    wanted_by: std::sync::Mutex<Vec<std::sync::Arc<crate::jobs::Progress>>>,
+    /// Set when the user cancelled it: it stops at once.
+    cancelled: std::sync::atomic::AtomicBool,
+    /// `Some` once finished: `Some(None)` if it stopped without a result.
+    outcome: std::sync::Mutex<Option<Option<Cached>>>,
+    finished: std::sync::Condvar,
+}
+
+/// How long a slow part of a plot goes on being computed after no plot
+/// wants it, for a plot built again meanwhile to come and wait for it.
+const UNWANTED_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// How often a slow part of a plot looks up from its work: to pass on its
+/// progress to the plots waiting for it, and to learn whether they still
+/// want it.
+const LOOK_UP: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Work computing the slow part of a plot, in steps: `None` while there
+/// is more to do, `Some(None)` once cancelled.
 type Work =
     Box<dyn FnMut(&crate::jobs::Progress, &dyn Fn() -> bool) -> Option<Option<Cached>> + Send>;
 
-/// The slow part of a plot, to be computed.
-pub struct PlotRequest {
-    key: OrdinationKey,
-    work: Work,
+thread_local! {
+    /// The progress of the plot being built on this thread, which its slow
+    /// parts report to and learn of cancelling from.
+    static BUILD_PROGRESS: std::cell::RefCell<Option<std::sync::Arc<crate::jobs::Progress>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
-/// The slow part of a plot being computed.
-pub struct RunningPlot {
-    key: OrdinationKey,
-    job: crate::jobs::Job<Option<Cached>>,
-}
-
-/// How a [`RunningPlot`] is getting on.
-pub enum PlotPoll {
-    Running,
-    /// Finished, and kept in the cache.
-    Finished,
-    Cancelled,
-    Failed,
-}
-
-impl PlotRequest {
-    /// Start computing.
-    pub fn start(self) -> RunningPlot {
-        RunningPlot {
-            key: self.key,
-            job: crate::jobs::Job::spawn_steps(self.work),
-        }
-    }
-
-    /// Whether this asks for what `running` computes.
-    pub fn is_running_in(&self, running: &RunningPlot) -> bool {
-        self.key == running.key
-    }
-
-    /// A text that tells requests apart.
-    pub fn id(&self) -> String {
-        self.key.inputs.clone()
-    }
-}
-
-impl RunningPlot {
-    /// A text that tells calculations apart, as [`PlotRequest::id`].
-    pub fn id(&self) -> String {
-        self.key.inputs.clone()
-    }
-
-    pub fn progress(&self) -> &crate::jobs::Progress {
-        self.job.progress()
-    }
-
-    pub fn cancel(&self) {
-        self.job.cancel();
-    }
-
-    /// Collect the outcome, if there is one, into `cache`.
-    pub fn poll(&self, cache: &OrdinationCache) -> PlotPoll {
-        match self.job.poll() {
-            Ok(Some(value)) => {
-                cache.insert(self.key.clone(), value);
-                PlotPoll::Finished
-            }
-            Ok(None) => PlotPoll::Cancelled,
-            Err(true) => PlotPoll::Running,
-            Err(false) => PlotPoll::Failed,
-        }
-    }
+/// Run `build` (building a plot) with `progress`: what is slow to compute
+/// for the plot says there what it is doing, and stops once the progress
+/// is cancelled, leaving the plot a placeholder.
+pub fn with_progress<T>(
+    progress: std::sync::Arc<crate::jobs::Progress>,
+    build: impl FnOnce() -> T,
+) -> T {
+    let before = BUILD_PROGRESS.with(|current| current.replace(Some(progress)));
+    let value = build();
+    BUILD_PROGRESS.with(|current| *current.borrow_mut() = before);
+    value
 }
 
 /// Layouts kept.
 const ORDINATION_CACHE_SIZE: usize = 6;
 
-/// The text of the placeholder drawn while the slow part of a plot is
-/// computed.
+/// The text of the placeholder shown while a plot is built, when there is
+/// no plot before it to show instead.
 pub const COMPUTING: &str = "Drawing the plot...";
+
+/// What a plot says in its place once the calculation it needs was
+/// cancelled.
+pub const CANCELLED: &str = "The calculation of this plot was cancelled";
 
 /// How a run inside a [`Work`] paces itself: it reports what it is doing,
 /// stops once cancelled, pauses when its time is up, and pauses too
@@ -180,26 +163,136 @@ fn stage_pace<'a>(
 }
 
 impl OrdinationCache {
-    /// The slow part for `key`, if kept. Otherwise it is computed now by
-    /// `work`, if the cache is synchronous, or else asked for (see
-    /// [`take_request`](Self::take_request)) and `None` returned.
-    fn get_or_request(&self, key: OrdinationKey, work: impl FnOnce() -> Work) -> Option<Cached> {
+    /// The slow part for `key`, if kept; otherwise computed now by `work`
+    /// (or, if another plot is computing it, when that finishes), reporting
+    /// to the progress of the plot being built (see [`with_progress`]), and
+    /// kept. `None` if that progress was cancelled, or this calculation was
+    /// cancelled by the user, now or before.
+    fn get_or_compute(&self, key: OrdinationKey, work: impl FnOnce() -> Work) -> Option<Cached> {
         if let Some(value) = self.get(&key) {
             return Some(value);
         }
-        let mut work = work();
-        if self.synchronous.load(std::sync::atomic::Ordering::Relaxed) {
-            let progress = crate::jobs::Progress::default();
-            let value = loop {
-                if let Some(value) = work(&progress, &|| false) {
-                    break value?;
-                }
-            };
-            self.insert(key, value.clone());
-            return Some(value);
+        if self.lock(&self.cancelled).as_ref() == Some(&key) {
+            return None;
         }
-        *self.request.lock().unwrap_or_else(|e| e.into_inner()) = Some(PlotRequest { key, work });
-        None
+        let mine: std::sync::Arc<crate::jobs::Progress> = BUILD_PROGRESS
+            .with(|current| current.borrow().clone())
+            .unwrap_or_default();
+        if mine.is_cancelled() {
+            return None;
+        }
+        let (flight, first) = {
+            let mut computing = self.lock(&self.computing);
+            match computing.iter().find(|flight| flight.key == key) {
+                Some(flight) => {
+                    self.lock(&flight.wanted_by).push(mine.clone());
+                    (flight.clone(), false)
+                }
+                None => {
+                    let flight = std::sync::Arc::new(InFlight {
+                        key: key.clone(),
+                        progress: Default::default(),
+                        wanted_by: std::sync::Mutex::new(vec![mine.clone()]),
+                        cancelled: Default::default(),
+                        outcome: Default::default(),
+                        finished: Default::default(),
+                    });
+                    computing.push(flight.clone());
+                    self.started
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    (flight, true)
+                }
+            }
+        };
+        let outcome = if first {
+            let outcome = self.compute(&flight, work());
+            self.lock(&self.computing)
+                .retain(|other| !std::sync::Arc::ptr_eq(other, &flight));
+            *self.lock(&flight.outcome) = Some(outcome.clone());
+            flight.finished.notify_all();
+            if let Some(value) = &outcome {
+                self.insert(key, value.clone());
+            }
+            outcome
+        } else {
+            let mut done = self.lock(&flight.outcome);
+            loop {
+                if let Some(outcome) = done.as_ref() {
+                    break outcome.clone();
+                }
+                if mine.is_cancelled() {
+                    return None;
+                }
+                done = flight
+                    .finished
+                    .wait_timeout(done, LOOK_UP)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .0;
+            }
+        };
+        outcome.filter(|_| !mine.is_cancelled())
+    }
+
+    /// Run the work of a slow part until it has a result, passing on its
+    /// progress to the plots waiting for it, and stopping once cancelled by
+    /// the user or no longer wanted.
+    fn compute(&self, flight: &InFlight, mut work: Work) -> Option<Cached> {
+        let mut last_look = std::time::Instant::now();
+        let mut unwanted_since: Option<std::time::Instant> = None;
+        loop {
+            let out_of_time = || last_look.elapsed() >= LOOK_UP;
+            if let Some(outcome) = work(&flight.progress, &out_of_time) {
+                return outcome;
+            }
+            last_look = std::time::Instant::now();
+            let stage = flight.progress.stage();
+            let (done, total) = flight.progress.counts();
+            let mut wanted = false;
+            for plot in self.lock(&flight.wanted_by).iter() {
+                wanted |= plot.report_stage(&stage, done, total);
+            }
+            if wanted {
+                unwanted_since = None;
+            }
+            let unwanted_too_long = !wanted
+                && unwanted_since
+                    .get_or_insert_with(std::time::Instant::now)
+                    .elapsed()
+                    >= UNWANTED_GRACE;
+            if flight.cancelled.load(std::sync::atomic::Ordering::Relaxed) || unwanted_too_long {
+                flight.progress.cancel();
+            }
+        }
+    }
+
+    /// Cancel what is computed for the plot built with `progress`, as the
+    /// user asked: it is not computed again until asked.
+    pub fn cancel(&self, progress: &crate::jobs::Progress) {
+        progress.cancel();
+        for flight in self.lock(&self.computing).iter() {
+            let wanted = self
+                .lock(&flight.wanted_by)
+                .iter()
+                .any(|p| std::ptr::eq(std::sync::Arc::as_ptr(p), progress));
+            if wanted {
+                flight
+                    .cancelled
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                flight.progress.cancel();
+                *self.lock(&self.cancelled) = Some(flight.key.clone());
+            }
+        }
+    }
+
+    /// Compute again what was cancelled, when a plot needs it.
+    pub fn forget_cancelled(&self) {
+        *self.lock(&self.cancelled) = None;
+    }
+
+    fn lock<'a, T>(&self, mutex: &'a std::sync::Mutex<T>) -> std::sync::MutexGuard<'a, T> {
+        mutex
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The slow part for `key`, if kept, which makes it the most recently
@@ -235,19 +328,9 @@ impl OrdinationCache {
         self.computed.load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// What the plot built last needs computed, if anything; asked for
-    /// once.
-    pub fn take_request(&self) -> Option<PlotRequest> {
-        self.request
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-    }
-
-    /// Compute slow parts while plots are built rather than asking for them.
-    pub fn set_synchronous(&self, synchronous: bool) {
-        self.synchronous
-            .store(synchronous, std::sync::atomic::Ordering::Relaxed);
+    /// The number of calculations started so far, finished or not.
+    pub fn started(&self) -> usize {
+        self.started.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
 
@@ -1739,6 +1822,31 @@ pub fn ordination_fields(session: &Session, mode: Mode, settings: &PlotSettings)
     field.iter().cloned().collect()
 }
 
+/// A slow part computed for samples in the order `order` gives (sample
+/// `k` of the calculation is sample `order[k]` of those shown), put in
+/// the order of the samples shown.
+fn in_order_shown(cached: Cached, order: &[usize]) -> Cached {
+    let mut position = vec![0; order.len()];
+    for (k, &i) in order.iter().enumerate() {
+        position[i] = k;
+    }
+    match cached {
+        Cached::Community(Ok(mut layout)) if layout.positions.len() == order.len() => {
+            layout.positions = position
+                .iter()
+                .map(|&k| layout.positions[k].clone())
+                .collect();
+            Cached::Community(Ok(layout))
+        }
+        Cached::Distances(matrix, depth) if matrix.size() == order.len() => {
+            let shown =
+                DistanceMatrix::from_fn(order.len(), |i, j| matrix.get(position[i], position[j]));
+            Cached::Distances(std::sync::Arc::new(shown), depth)
+        }
+        other => other,
+    }
+}
+
 /// The lines of the community tests written above an unconstrained
 /// ordination of `mode`: the community analysis's tests, or what it is
 /// doing while it runs.
@@ -1840,29 +1948,43 @@ fn community_plot(
         } else {
             Some(distance)
         };
+        // Distances, PCoA and NMDS do not depend on the groups, and are
+        // computed for the samples in an order that does not depend on the
+        // order of the groups ([`Session::computing_order`]), so that
+        // putting the groups (and so the samples) in another order changes
+        // neither what is computed nor the layout drawn, which is put in the
+        // order of the samples shown. The explanatory variables of a
+        // constrained ordination are in the order of the samples.
+        let sorted: Option<Vec<usize>> = match job {
+            community_plots::CommunityJob::Constrained { .. } => None,
+            _ => Some(session.computing_order(mode, &samples)),
+        };
+        let (run_samples, run_groups, run_names) = match &sorted {
+            Some(order) => (
+                order.iter().map(|&i| samples[i].clone()).collect(),
+                vec![0; samples.len()],
+                vec![String::new()],
+            ),
+            None => (samples.clone(), sample_groups.clone(), groups.clone()),
+        };
         let key = OrdinationKey {
             tree: Some(tree.clone()),
             inputs: format!(
-                "{kind:?}|{}|{:?}|{:?}|{}|{distance_key:?}|{samples:?}|{sample_groups:?}|{job:?}",
+                "{kind:?}|{}|{:?}|{:?}|{}|{distance_key:?}|{run_samples:?}|{run_groups:?}|{job:?}",
                 session.profile_level,
                 session.unclassified,
                 session.community.normalisation,
                 session.seed,
             ),
         };
-        let work = || {
-            community_work(
-                session,
-                tree,
-                &samples,
-                sample_groups.clone(),
-                groups.clone(),
-                job,
-            )
-        };
-        let cached = match session.ordinations.get_or_request(key, work) {
+        let work = || community_work(session, tree, &run_samples, run_groups, run_names, job);
+        let cached = match session.ordinations.get_or_compute(key, work) {
             Some(cached) => cached,
-            None => return Figure::message(COMPUTING),
+            None => return Figure::message(CANCELLED),
+        };
+        let cached = match &sorted {
+            Some(order) => in_order_shown(cached, order),
+            None => cached,
         };
         // What drawing needs of the community: its samples, groups and how
         // they look, not their abundances.
@@ -2116,7 +2238,7 @@ fn mantel_figure(
             community_plots::CommunityJob::Distances,
         )
     };
-    match session.ordinations.get_or_request(key, work) {
+    match session.ordinations.get_or_compute(key, work) {
         Some(Cached::Distances(matrix, depth)) => {
             let community = Community {
                 samples: samples.clone(),
@@ -2147,7 +2269,7 @@ fn mantel_figure(
         }
         Some(Cached::Unavailable(message)) => Figure::message(&message),
         Some(_) => Figure::message(NO_RESULTS),
-        None => Figure::message(COMPUTING),
+        None => Figure::message(CANCELLED),
     }
 }
 
@@ -3185,17 +3307,16 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
         }
-        // The slow parts of plots computed as they are built.
-        session.ordinations.set_synchronous(true);
         session
     }
 
-    /// A slow plot asks for its slow part to be computed and is drawn as a
-    /// placeholder until it has been.
+    /// The slow part of a plot reports what it is doing to the progress
+    /// it is built with and is kept for the next build; when that progress
+    /// is cancelled the plot says so. (Cancelling by the user, which keeps
+    /// it from being computed again until asked, is tested in tests/ui.rs.)
     #[test]
-    fn slow_plots_are_computed_in_a_job() {
+    fn slow_parts_of_plots_report_progress_and_are_kept() {
         let session = session();
-        session.ordinations.set_synchronous(false);
         use community_plots::OrdinationMethod;
         for (kind, method) in [
             (PlotKind::Ordination, OrdinationMethod::Pcoa),
@@ -3208,37 +3329,29 @@ mod tests {
                 ordination_method: method,
                 ..PlotSettings::default()
             };
-            let figure = build(&session, Mode::MultipleGroups, kind, &settings);
+            let build_with = |progress: &std::sync::Arc<crate::jobs::Progress>| {
+                with_progress(progress.clone(), || {
+                    build(&session, Mode::MultipleGroups, kind, &settings)
+                })
+            };
+            let computed = session.ordinations.computed();
+            let cancelled = std::sync::Arc::new(crate::jobs::Progress::default());
+            cancelled.cancel();
+            let figure = build_with(&cancelled);
             assert_eq!(figure.shapes.len(), 1, "{kind:?} {method:?}");
-            let request = session.ordinations.take_request().expect("a request");
-            assert!(session.ordinations.take_request().is_none());
-            let running = request.start();
-            let mut stages = Vec::new();
-            loop {
-                let stage = running.progress().stage();
-                if stages.last() != Some(&stage) {
-                    stages.push(stage);
-                }
-                match running.poll(&session.ordinations) {
-                    PlotPoll::Finished => break,
-                    PlotPoll::Running => std::thread::sleep(std::time::Duration::from_millis(1)),
-                    _ => panic!("{kind:?} {method:?}: the calculation failed"),
-                }
-            }
-            assert!(
-                stages.iter().any(|s| !s.is_empty()),
-                "{kind:?} {method:?}: {stages:?}"
-            );
-            let figure = build(&session, Mode::MultipleGroups, kind, &settings);
+            assert_eq!(session.ordinations.computed(), computed);
+
+            let progress = std::sync::Arc::new(crate::jobs::Progress::default());
+            let figure = build_with(&progress);
             assert!(
                 !figure.regions.is_empty(),
                 "{kind:?} {method:?}: {:?}",
                 figure.shapes.first()
             );
-            assert!(
-                session.ordinations.take_request().is_none(),
-                "{kind:?} {method:?}"
-            );
+            assert!(!progress.stage().is_empty(), "{kind:?} {method:?}");
+            assert_eq!(session.ordinations.computed(), computed + 1);
+            build_with(&std::sync::Arc::new(crate::jobs::Progress::default()));
+            assert_eq!(session.ordinations.computed(), computed + 1);
         }
     }
 

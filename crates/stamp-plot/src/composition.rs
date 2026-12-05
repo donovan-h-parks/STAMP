@@ -618,10 +618,14 @@ fn sample_order(data: &Data, order: SampleOrder) -> Vec<usize> {
     } else {
         classified
     };
+    let means: Vec<f64> = data
+        .values
+        .iter()
+        .map(|row| row.iter().sum::<f64>() / bars)
+        .collect();
     let dominant = candidates.into_iter().max_by(|&a, &b| {
-        let mean = |f: usize| data.values[f].iter().sum::<f64>() / bars;
-        mean(a)
-            .total_cmp(&mean(b))
+        means[a]
+            .total_cmp(&means[b])
             .then_with(|| data.features[b].cmp(&data.features[a]))
     });
     let mut groups: Vec<usize> = data.sample_groups.clone();
@@ -676,15 +680,16 @@ fn sample_order(data: &Data, order: SampleOrder) -> Vec<usize> {
                 }
             }
             SampleOrder::Composition => {
-                let profiles: Vec<Vec<f64>> = members
-                    .iter()
-                    .map(|&s| {
-                        data.values
-                            .iter()
-                            .map(|row| if row[s].is_finite() { row[s] } else { 0.0 })
-                            .collect()
-                    })
-                    .collect();
+                // Read row by row, as the values are kept: a profile has
+                // tens of thousands of features.
+                let mut profiles = vec![vec![0.0; data.values.len()]; members.len()];
+                for (f, row) in data.values.iter().enumerate() {
+                    for (profile, &s) in profiles.iter_mut().zip(&members) {
+                        if row[s].is_finite() {
+                            profile[f] = row[s];
+                        }
+                    }
+                }
                 if let Some(tree) = cluster(&profiles, Linkage::Average) {
                     members = tree.order.iter().map(|&i| members[i]).collect();
                 }
@@ -899,18 +904,30 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
 
     // The most abundant features on average, largest first; ties by name
     // so that the order does not depend on the order of the profile.
-    let mean = |feature: usize| data.values[feature].iter().sum::<f64>() / bars as f64;
+    // Each mean is worked out once: profiles have tens of thousands of
+    // features, and sorting compares each of them many times.
+    let means: Vec<f64> = data
+        .values
+        .iter()
+        .map(|row| row.iter().sum::<f64>() / bars as f64)
+        .collect();
     let mut order = classified;
     order.sort_by(|&a, &b| {
-        mean(b)
-            .total_cmp(&mean(a))
+        means[b]
+            .total_cmp(&means[a])
             .then_with(|| data.features[a].cmp(&data.features[b]))
     });
     let shown = options.features_to_show.max(1).min(order.len());
     let (top, rest) = order.split_at(shown);
-    let other: Vec<f64> = (0..bars)
-        .map(|bar| rest.iter().map(|&f| data.values[f][bar]).sum())
-        .collect();
+    // Feature by feature, as the values are kept, rather than bar by bar
+    // across every row; each bar's sum is taken in the same order, from
+    // what an empty sum is.
+    let mut other = vec![std::iter::empty::<f64>().sum::<f64>(); bars];
+    for &f in rest {
+        for (sum, value) in other.iter_mut().zip(&data.values[f]) {
+            *sum += value;
+        }
+    }
     let has_other = options.show_other && !rest.is_empty();
 
     let shorten = |name: &str| match options.truncate_labels {

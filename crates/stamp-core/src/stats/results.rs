@@ -936,6 +936,21 @@ pub struct MultiGroupResults {
     pub adjustment: Option<Adjustment>,
 }
 
+impl MultiGroupResults {
+    /// The results with their groups in another order, as
+    /// [`MultiGroupProfile::with_groups_in_order`] puts them: group `i` of
+    /// the result is group `from[i]` of these. Only the means and standard
+    /// deviations of the groups are in group order; no test depends on it.
+    pub fn with_groups_in_order(&self, from: &[usize]) -> MultiGroupResults {
+        let mut results = self.clone();
+        for row in &mut results.rows {
+            row.group_means = from.iter().map(|&g| row.group_means[g]).collect();
+            row.group_std_devs = from.iter().map(|&g| row.group_std_devs[g]).collect();
+        }
+        results
+    }
+}
+
 /// Filters applied to multiple-group results. A disabled filter is `None`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MultiGroupFilter {
@@ -2404,6 +2419,104 @@ mod tests {
             };
             assert_eq!(resumed, whole, "{}", test.name());
         }
+    }
+
+    /// Putting the results of a multiple-group analysis in another group
+    /// order gives what the analysis of the groups in that order gives, so
+    /// moving a group need not compute the analysis again.
+    #[test]
+    fn multi_group_results_put_in_another_group_order() {
+        let tree = ProfileTree::read(ADJ_SPF).unwrap();
+        let (meta, _) = Metadata::read(ADJ_META, &tree).unwrap();
+        let fields = vec!["Site".to_string()];
+        let (meta, _) = meta.leave_out_missing(&fields);
+        let groups = meta.groups("Trio").unwrap();
+        let profile_in = |order: &[String], adjusted: bool| {
+            let mut profile = tree
+                .multi_group_profile(
+                    &groups.clone().in_order(order),
+                    None,
+                    None,
+                    "Feature",
+                    Unclassified::Retain,
+                )
+                .unwrap();
+            if adjusted {
+                profile.covariates =
+                    Covariates::from_metadata(&meta, &fields, &profile.profile.sample_names)
+                        .unwrap();
+            }
+            profile
+        };
+        let first: Vec<String> = groups.names().map(str::to_string).collect();
+        assert_eq!(first.len(), 3);
+        let moved = vec![first[2].clone(), first[0].clone(), first[1].clone()];
+        let close = |a: f64, b: f64| {
+            (a.is_nan() && b.is_nan()) || (a - b).abs() <= 1e-12 * a.abs().max(b.abs()).max(1e-300)
+        };
+        for adjusted in [false, true] {
+            for (test, transform) in [
+                (MultiGroupTest::Anova, Transform::None),
+                (MultiGroupTest::Anova, Transform::CentredLogRatio),
+                (MultiGroupTest::WelchAnova, Transform::None),
+                (MultiGroupTest::KruskalWallis, Transform::None),
+                (MultiGroupTest::ChiSquarePresence, Transform::None),
+            ] {
+                let analysis = MultiGroupAnalysis {
+                    test,
+                    effect_size: MultiGroupEffectSize::EtaSquared,
+                    correction: Correction::BenjaminiHochberg,
+                    transform,
+                };
+                let run = |profile: &MultiGroupProfile| {
+                    run_multi_group_analysis(
+                        profile,
+                        analysis,
+                        &mut rng_from_seed(1),
+                        &mut |_, _| true,
+                    )
+                    .unwrap()
+                };
+                let before = profile_in(&first, adjusted);
+                let (reordered, from) = before.with_groups_in_order(&moved).unwrap();
+                let fresh = profile_in(&moved, adjusted);
+                assert_eq!(reordered.group_names, fresh.group_names);
+                assert_eq!(reordered.group_sizes(), fresh.group_sizes());
+                assert_eq!(reordered.profile.sample_names, fresh.profile.sample_names);
+                assert_eq!(reordered.covariates, fresh.covariates);
+                for (a, b) in reordered
+                    .profile
+                    .features()
+                    .iter()
+                    .zip(fresh.profile.features())
+                {
+                    assert_eq!(a.counts, b.counts);
+                }
+                let put = run(&before).with_groups_in_order(&from);
+                let again = run(&fresh);
+                let label = format!("{} {transform:?} adjusted {adjusted}", test.name());
+                assert_eq!(put.rows.len(), again.rows.len(), "{label}");
+                for (a, b) in put.rows.iter().zip(&again.rows) {
+                    assert_eq!(a.feature, b.feature, "{label}");
+                    assert_eq!(a.note, b.note, "{label}");
+                    assert_eq!(a.group_means, b.group_means, "{label}");
+                    assert_eq!(a.group_std_devs, b.group_std_devs, "{label}");
+                    for (x, y) in [
+                        (a.p_value, b.p_value),
+                        (a.p_value_corrected, b.p_value_corrected),
+                        (a.effect_size, b.effect_size),
+                        (a.spread_p_value, b.spread_p_value),
+                    ] {
+                        assert!(close(x, y), "{label} {}: {x} vs {y}", a.feature);
+                    }
+                }
+            }
+        }
+        // Names that are not the groups, or name one twice, are refused.
+        let before = profile_in(&first, false);
+        assert!(before.with_groups_in_order(&first[..2]).is_none());
+        let twice = vec![first[0].clone(), first[0].clone(), first[1].clone()];
+        assert!(before.with_groups_in_order(&twice).is_none());
     }
 
     #[test]

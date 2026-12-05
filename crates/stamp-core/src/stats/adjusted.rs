@@ -315,6 +315,28 @@ impl Covariates {
         })
     }
 
+    /// The same covariates for the samples in another order: sample `i` of
+    /// the result is sample `order[i]` of these.
+    pub fn with_samples_in_order(&self, order: &[usize]) -> Covariates {
+        let columns = self
+            .columns
+            .iter()
+            .map(|column| match column {
+                Covariate::Numeric(values) => {
+                    Covariate::Numeric(order.iter().map(|&i| values[i]).collect())
+                }
+                Covariate::Categorical(codes, levels) => {
+                    Covariate::Categorical(order.iter().map(|&i| codes[i]).collect(), *levels)
+                }
+            })
+            .collect();
+        Covariates {
+            names: self.names.clone(),
+            columns,
+            left_out: self.left_out,
+        }
+    }
+
     /// The same covariates, recording that `left_out` samples that would
     /// have been in the analysis were left out for want of a value.
     pub fn with_left_out(mut self, left_out: usize) -> Covariates {

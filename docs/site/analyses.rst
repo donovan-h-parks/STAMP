@@ -356,7 +356,8 @@ the Community table notes *Permuted within subjects*. See
 **Community table** (beneath the results, or **View > Community table**)
 lists every test, along the bottom of the window: the tests of all the
 groups, then each test of every pair of groups (with Holm-corrected
-p-values), the Mantel test, the multi-factor PERMANOVA, and the test of each
+p-values; the pairs in alphabetical order of the groups, which the
+tests take in that order whatever order they are listed in), the Mantel test, the multi-factor PERMANOVA, and the test of each
 diversity measure. Its columns are *Measure* (the distance or the diversity
 measure), *Test*, *Comparison* (*All groups*, a pair such as *Core vs Deep
 cutting*, a field given others, or the numeric field), *Statistic* and its

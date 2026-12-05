@@ -25,7 +25,8 @@ use stamp_core::stats::results::{
     format_fixed, format_p_value, FilterOperator, GroupCountFilter, SampleCountFilter,
 };
 use stamp_core::stats::table::{
-    community_table, correlation_table, group_table, multi_group_table, sample_table, Table,
+    community_table, correlation_table, correlation_table_column, group_table, group_table_column,
+    multi_group_table, multi_group_table_column, sample_table, Table,
 };
 use stamp_core::stats::two_group::GroupTest;
 use stamp_core::stats::two_sample::SampleTest;
@@ -76,8 +77,28 @@ pub const ZOOM_VERSION: u32 = 1;
 /// Seconds a slow plot computes before its progress is shown, so that
 /// quick ones do not make the window flicker.
 const PROGRESS_DELAY: f64 = 0.3;
+
+/// How long a frame waits for a plot being built before showing the plot
+/// before meanwhile (see `StampApp::plot_wait`).
+const PLOT_WAIT: std::time::Duration = std::time::Duration::from_millis(25);
+
+/// What the progress of a plot says while it is built, until a slow part
+/// of it says what it is doing.
+const DRAWING: &str = "Drawing the plot";
+
+/// A plot being built on another thread, from a snapshot of the session.
+struct PlotJob {
+    /// The figure cache key of the plot.
+    key: String,
+    /// The figure, and the feature a co-occurrence scatter plot was drawn
+    /// against when none was chosen.
+    job: Job<(Figure, Option<String>)>,
+    /// When it was first seen still running, in the time of the user
+    /// interface.
+    started: Option<f64>,
+}
 /// What the plot area says after the user cancelled the calculation of a plot.
-const PLOT_CANCELLED: &str = "The calculation of this plot was cancelled";
+const PLOT_CANCELLED: &str = plots::CANCELLED;
 
 /// Example data built into the application: gut enterotypes from Arumugam et
 /// al. (2011).
@@ -589,6 +610,45 @@ fn compare_cells(a: &str, b: &str) -> std::cmp::Ordering {
 /// A value worked out from the state of the window, kept with what it was
 /// worked out from (the key) until that changes.
 type Cached<K, V> = std::cell::RefCell<Option<(K, V)>>;
+
+/// A row of the Feature table as kept between frames: which row of the
+/// results it shows, and whether that feature passes the filters. Its
+/// cells are written only when the row is on screen (or its column is
+/// sorted), as tens of thousands of rows take a while to write.
+struct FeatureEntry {
+    /// Index into the rows of the results.
+    row: usize,
+    active: bool,
+}
+
+/// The rows of the Feature table as shown: indices, in the order shown,
+/// into the rows of the table in alphabetical order.
+struct FeatureView<'a> {
+    app: &'a StampApp,
+    entries: &'a [FeatureEntry],
+    order: std::rc::Rc<Vec<usize>>,
+}
+
+impl<'a> FeatureView<'a> {
+    fn len(&self) -> usize {
+        self.order.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.order.is_empty()
+    }
+
+    /// The feature of the row at `position`.
+    fn name(&self, position: usize) -> &'a str {
+        self.app
+            .feature_name(self.entries[self.order[position]].row)
+    }
+
+    /// The row at `position`, written out.
+    fn row(&self, position: usize) -> FeatureRow {
+        self.app.feature_row(&self.entries[self.order[position]])
+    }
+}
 
 /// A table cell as it is sorted: numbers by value (a p-value shown as a
 /// bound, such as `< 1e-15`, by its bound), ahead of text, which is
@@ -1437,25 +1497,29 @@ pub struct StampApp {
     /// Counts the figures shown, built or taken from the cache, so that
     /// "Fit to window" knows when the plot has been redrawn.
     figures_shown: usize,
-    /// The slow part of the current plot, while it is computed, and when
-    /// that started (in the time of the user interface, once known).
-    plot_job: Option<(plots::RunningPlot, Option<f64>)>,
-    /// The plot shown before, drawn greyed out while the current one is
-    /// computed.
+    /// The current plot, while it is built on another thread.
+    plot_job: Option<PlotJob>,
+    /// How long building a plot may hold up the frame that asked for it
+    /// before the plot shown before stays up while it is built: long
+    /// enough for quick plots to appear at once.
+    plot_wait: std::time::Duration,
+    /// The plot shown before, shown (greyed out after a moment) while the
+    /// current one is built.
     stale_figure: Option<Figure>,
-    /// The calculation the user cancelled, not to be started again until
-    /// asked.
-    cancelled_plot: Option<String>,
     /// A profile being read (and converted) from files, with what is said
     /// meanwhile and when that started.
     loading: Option<Loading>,
     /// Metadata opened while a profile was still being read, for that
     /// profile once it is ready (its name and text).
     pending_metadata: Option<(String, String)>,
-    table: Table,
-    table_features: Vec<String>,
+    table: ResultsTable,
     /// What the results table was last built from (see `refresh_view`).
     table_key: String,
+    /// What the feature table's rows were last made from.
+    features_key: String,
+    /// How the plot shown is drawn, apart from the data (see
+    /// `refresh_view`).
+    figure_looks: String,
     /// Increases whenever the rows of the results table change, so that its
     /// order is worked out again only then (see `results_table_order`).
     table_version: u64,
@@ -1464,16 +1528,20 @@ pub struct StampApp {
     /// The same for the feature table, which also depends on whether only
     /// active features are shown.
     feature_rows_version: u64,
-    feature_order: Cached<(u64, bool, SortState, String), Vec<usize>>,
+    feature_order: Cached<(u64, bool, SortState, String), std::rc::Rc<Vec<usize>>>,
+    /// How many features the analysis of a mode has and how many pass its
+    /// filters, shown in every frame, by the results and filters they
+    /// were counted for.
+    feature_counts: Cached<(Mode, String), (usize, usize)>,
     /// The last highlighting choices, for the session generation, mode and
     /// level they were found for.
     highlight_cache: Cached<(u64, Mode, String), Vec<String>>,
-    /// A large results table still being built.
-    table_pending: Option<TablePending>,
-    /// For saving the results table once built.
+    /// For saving the results table.
     table_context: Option<egui::Context>,
-    /// Every feature of the current analysis, in alphabetical order.
-    feature_rows: Vec<FeatureRow>,
+    /// Every feature of the current analysis, in alphabetical order, made
+    /// the first time they are needed (the Feature table is shown) rather
+    /// than whenever the results change.
+    feature_rows: std::cell::OnceCell<Vec<FeatureEntry>>,
     /// Heading of the effect-size column of the feature table.
     effect_heading: &'static str,
     view_dirty: bool,
@@ -1976,16 +2044,6 @@ fn mode_slot(mode: Mode) -> usize {
     Mode::ALL.iter().position(|m| *m == mode).unwrap_or(0)
 }
 
-fn empty_table() -> (Table, Vec<String>) {
-    (
-        Table {
-            headings: Vec::new(),
-            rows: Vec::new(),
-        },
-        Vec::new(),
-    )
-}
-
 impl StampApp {
     /// Create the application. Registers the plot font with `ctx`.
     pub fn new(ctx: &egui::Context) -> StampApp {
@@ -2014,24 +2072,22 @@ impl StampApp {
             figures_built: 0,
             figures_shown: 0,
             plot_job: None,
+            plot_wait: PLOT_WAIT,
             stale_figure: None,
-            cancelled_plot: None,
             loading: None,
             pending_metadata: None,
-            table: Table {
-                headings: Vec::new(),
-                rows: Vec::new(),
-            },
-            table_features: Vec::new(),
+            table: ResultsTable::default(),
             table_key: String::new(),
+            features_key: String::new(),
+            figure_looks: String::new(),
             table_version: 0,
             results_order: Default::default(),
             feature_rows_version: 0,
             feature_order: Default::default(),
+            feature_counts: Default::default(),
             highlight_cache: Default::default(),
-            table_pending: None,
             table_context: None,
-            feature_rows: Vec::new(),
+            feature_rows: Default::default(),
             effect_heading: "Effect size",
             view_dirty: true,
             seen_generation: 0,
@@ -2524,8 +2580,7 @@ impl StampApp {
     /// While the slow part of the current plot is computed: what it is
     /// doing, and the fraction done (`None` when that cannot be told).
     pub fn plot_progress(&self) -> Option<(String, Option<f32>)> {
-        let (job, _) = self.plot_job.as_ref()?;
-        let progress = job.progress();
+        let progress = self.plot_job.as_ref()?.job.progress();
         let (_, total) = progress.counts();
         Some((progress.stage(), (total > 0).then(|| progress.fraction())))
     }
@@ -2625,9 +2680,9 @@ impl StampApp {
 
     /// Stop computing the current plot, as its Cancel button does.
     pub fn cancel_plot(&mut self) {
-        if let Some((job, _)) = self.plot_job.take() {
-            job.cancel();
-            self.cancelled_plot = Some(job.id());
+        if let Some(running) = self.plot_job.take() {
+            // What it was computing is not computed again until asked.
+            self.session.ordinations.cancel(running.job.progress());
             self.figure = Figure::message(PLOT_CANCELLED);
             self.stale_figure = None;
         }
@@ -2635,7 +2690,7 @@ impl StampApp {
 
     /// Compute a cancelled plot after all, as its Compute button does.
     pub fn compute_plot(&mut self) {
-        self.cancelled_plot = None;
+        self.session.ordinations.forget_cancelled();
         self.view_dirty = true;
     }
 
@@ -3471,7 +3526,7 @@ impl StampApp {
         let Some(profile) = profile else {
             return String::new();
         };
-        let (_, active) = s.feature_counts(self.mode);
+        let (_, active) = self.feature_counts(self.mode);
         format!(
             "Parent categories: {}, Features: {}{}, Active features: {active}",
             profile.num_parent_categories(),
@@ -4047,7 +4102,7 @@ impl StampApp {
     /// of each sample unless they were asked for.
     pub fn results_table_headings(&mut self) -> Vec<String> {
         let columns = self.results_columns();
-        self.results_table().headings[..columns].to_vec()
+        self.table.headings[..columns].to_vec()
     }
 
     /// How many columns of the results table are of the features (up to
@@ -4071,68 +4126,240 @@ impl StampApp {
 
     /// The results table: the rows that pass the filters, with every
     /// column (the Results table hides those of each sample unless asked).
+    /// Built whole only when asked for: the Results table formats the
+    /// cells of the rows it draws (see [`ResultsTable`]).
     pub fn results_table(&mut self) -> &Table {
-        while self.table_pending.is_some() {
-            self.continue_table(f64::INFINITY);
+        if self.table.whole.is_none() {
+            let whole = self.results_table_part(self.table_rows());
+            self.table.whole = Some(whole);
         }
-        &self.table
+        self.table.whole.as_ref().expect("just built")
     }
 
-    /// While a large results table is built: rows built, and rows.
-    pub fn results_table_progress(&self) -> Option<(usize, usize)> {
-        self.table_pending
-            .as_ref()
-            .map(|pending| (pending.next, pending.total))
+    /// The cells of the row at `position` in the results table, formatted
+    /// the first time the row is drawn.
+    fn results_row_cells(&self, position: usize) -> std::rc::Rc<Vec<String>> {
+        if let Some(cells) = self.table.cells.borrow().get(&position) {
+            return cells.clone();
+        }
+        let Some(&index) = self.table_rows().get(position) else {
+            return Default::default();
+        };
+        let cells = std::rc::Rc::new(
+            self.results_table_part(&[index])
+                .rows
+                .pop()
+                .unwrap_or_default(),
+        );
+        let mut cache = self.table.cells.borrow_mut();
+        if cache.len() >= RESULTS_ROWS_KEPT {
+            cache.clear();
+        }
+        cache.insert(position, cells.clone());
+        cells
     }
 
-    /// Build more of a large results table, for up to `milliseconds`, then
-    /// download it if that was asked for.
-    fn continue_table(&mut self, milliseconds: f64) {
-        let Some(pending) = &self.table_pending else {
-            return;
-        };
-        let deadline = crate::jobs::now_ms() + milliseconds;
-        let (mut next, total) = (pending.next, pending.total);
-        let shown = match &pending.shown {
-            Some(shown) => shown.clone(),
-            None => std::rc::Rc::new(self.shown_rows()),
-        };
-        let mut built: Vec<Table> = Vec::new();
-        // Rows at a time: enough to take a moment, few enough to stop soon.
-        const STEP: usize = 16;
-        while next < total {
-            let end = (next + STEP).min(total).min(shown.len());
-            let part = self.results_table_part(&shown[next.min(end)..end]);
-            next = (next + STEP).min(total);
-            built.push(part);
-            if crate::jobs::now_ms() >= deadline {
-                break;
-            }
-        }
-        let Some(pending) = &mut self.table_pending else {
-            return;
-        };
-        let first = pending.next == 0;
-        pending.next = next;
-        pending.shown = Some(shown);
-        for part in built {
-            if first && self.table.headings.is_empty() {
-                // A different analysis has different columns.
-                if part.headings != pending.headings {
-                    self.table_sort = SortState::default();
+    /// The cells in one column of the results table, for sorting by it,
+    /// without formatting the other columns.
+    fn results_table_column(&self, column: usize) -> Vec<String> {
+        let s = &self.session;
+        let shown = self.table_rows();
+        macro_rules! column {
+            ($output:expr, $column:path) => {
+                match &$output {
+                    Some((profile, results)) => $column(
+                        profile,
+                        shown.iter().filter_map(|&i| results.rows.get(i)),
+                        column,
+                    ),
+                    None => Vec::new(),
                 }
-                self.table.headings = part.headings;
-            }
-            self.table.rows.extend(part.rows);
-            self.table_version += 1;
+            };
         }
-        if next >= total {
-            let download = pending.download;
-            self.table_pending = None;
-            if download {
-                self.save_table();
-            }
+        match self.mode {
+            // Two samples make a small table.
+            Mode::TwoSamples => self
+                .results_table_part(shown)
+                .rows
+                .into_iter()
+                .map(|mut row| {
+                    if column < row.len() {
+                        row.swap_remove(column)
+                    } else {
+                        String::new()
+                    }
+                })
+                .collect(),
+            Mode::TwoGroups => column!(s.groups.output, group_table_column),
+            Mode::MultipleGroups => column!(s.multi.output, multi_group_table_column),
+            Mode::Correlation => column!(s.correlation.output, correlation_table_column),
         }
+    }
+
+    /// The results table as tab-separated text, written row by row rather
+    /// than built whole first.
+    fn results_tsv(&self) -> Vec<u8> {
+        use stamp_core::stats::table::{
+            write_correlation_table, write_group_table, write_multi_group_table,
+        };
+        let s = &self.session;
+        let shown = self.table_rows();
+        let mut out = Vec::new();
+        macro_rules! write {
+            ($output:expr, $write:path) => {
+                if let Some((profile, results)) = &$output {
+                    let rows: Vec<_> = shown.iter().filter_map(|&i| results.rows.get(i)).collect();
+                    // Written to memory, which cannot fail.
+                    let _ = $write(&mut out, profile, results, &rows, &mut |_, _| {});
+                }
+            };
+        }
+        match self.mode {
+            Mode::TwoSamples => return self.results_table_part(shown).to_tsv().into_bytes(),
+            Mode::TwoGroups => write!(s.groups.output, write_group_table),
+            Mode::MultipleGroups => write!(s.multi.output, write_multi_group_table),
+            Mode::Correlation => write!(s.correlation.output, write_correlation_table),
+        }
+        out
+    }
+
+    /// Every feature of the current analysis, as the Feature table shows
+    /// them: in alphabetical order, as in STAMP v2, with those that pass
+    /// the filters marked active.
+    fn feature_rows(&self) -> &[FeatureEntry] {
+        self.feature_rows.get_or_init(|| self.build_feature_rows())
+    }
+
+    fn build_feature_rows(&self) -> Vec<FeatureEntry> {
+        let s = &self.session;
+        macro_rules! rows {
+            ($output:expr, $active:expr) => {
+                match &$output {
+                    Some((_, results)) => {
+                        let active: std::collections::HashSet<&str> =
+                            $active.iter().map(|r| r.feature.as_str()).collect();
+                        let mut rows: Vec<FeatureEntry> = results
+                            .rows
+                            .iter()
+                            .enumerate()
+                            .map(|(row, r)| FeatureEntry {
+                                row,
+                                active: active.contains(r.feature.as_str()),
+                            })
+                            .collect();
+                        rows.sort_by(|a, b| {
+                            results.rows[a.row]
+                                .feature
+                                .cmp(&results.rows[b.row].feature)
+                        });
+                        rows
+                    }
+                    None => Vec::new(),
+                }
+            };
+        }
+        match self.mode {
+            Mode::TwoSamples => rows!(s.samples.output, s.sample_rows()),
+            Mode::TwoGroups => rows!(s.groups.output, s.group_rows()),
+            Mode::MultipleGroups => rows!(s.multi.output, s.multi_rows()),
+            Mode::Correlation => rows!(s.correlation.output, s.correlation_rows()),
+        }
+    }
+
+    /// The feature, effect size, p-value, corrected p-value and note of row
+    /// `index` of the results of the current analysis.
+    fn feature_values(&self, index: usize) -> Option<(&str, f64, f64, f64, &str)> {
+        let s = &self.session;
+        macro_rules! values {
+            ($output:expr, $effect:ident) => {
+                $output.as_ref().and_then(|(_, results)| {
+                    let r = results.rows.get(index)?;
+                    Some((
+                        r.feature.as_str(),
+                        r.$effect,
+                        r.p_value,
+                        r.p_value_corrected,
+                        r.note.as_str(),
+                    ))
+                })
+            };
+        }
+        match self.mode {
+            Mode::TwoSamples => values!(s.samples.output, effect_size),
+            Mode::TwoGroups => values!(s.groups.output, effect_size),
+            Mode::MultipleGroups => values!(s.multi.output, effect_size),
+            Mode::Correlation => values!(s.correlation.output, coefficient),
+        }
+    }
+
+    /// The feature of row `index` of the results of the current analysis.
+    fn feature_name(&self, index: usize) -> &str {
+        self.feature_values(index).map_or("", |values| values.0)
+    }
+
+    /// One cell of a row of the Feature table, as written there.
+    fn feature_cell(&self, entry: &FeatureEntry, column: usize) -> std::borrow::Cow<'_, str> {
+        let Some((feature, effect, p, corrected, note)) = self.feature_values(entry.row) else {
+            return "".into();
+        };
+        let min_exponent = self.plot_settings.min_p_exponent;
+        match column {
+            0 => feature.into(),
+            1 => format_fixed(effect, 3).into(),
+            2 => format_p_value(p, min_exponent).into(),
+            3 => format_p_value(corrected, min_exponent).into(),
+            _ => note.into(),
+        }
+    }
+
+    /// A row of the Feature table, written out.
+    fn feature_row(&self, entry: &FeatureEntry) -> FeatureRow {
+        let cell = |column| self.feature_cell(entry, column).into_owned();
+        FeatureRow {
+            feature: cell(0),
+            effect_size: cell(1),
+            p_value: cell(2),
+            p_value_corrected: cell(3),
+            note: cell(4),
+            active: entry.active,
+        }
+    }
+
+    /// The rows of the results table: indices into the rows of the
+    /// results.
+    fn table_rows(&self) -> &[usize] {
+        &self.table_shown().0
+    }
+
+    /// The feature of each row of the results table.
+    fn table_features(&self) -> &[String] {
+        &self.table_shown().1
+    }
+
+    fn table_shown(&self) -> &(Vec<usize>, Vec<String>) {
+        self.table.shown.get_or_init(|| {
+            let rows = self.shown_rows();
+            let s = &self.session;
+            macro_rules! features {
+                ($output:expr) => {
+                    match &$output {
+                        Some((_, results)) => rows
+                            .iter()
+                            .filter_map(|&i| results.rows.get(i))
+                            .map(|row| row.feature.clone())
+                            .collect(),
+                        None => Vec::new(),
+                    }
+                };
+            }
+            let features = match self.mode {
+                Mode::TwoSamples => features!(s.samples.output),
+                Mode::TwoGroups => features!(s.groups.output),
+                Mode::MultipleGroups => features!(s.multi.output),
+                Mode::Correlation => features!(s.correlation.output),
+            };
+            (rows, features)
+        })
     }
 
     /// The rows of the results table of the current analysis, as
@@ -4194,22 +4421,73 @@ impl StampApp {
         }
     }
 
-    /// The features listed beside single-feature plots, honouring the "show
-    /// only active features" choice.
     /// True if the current analysis has a feature of this name, whether or
     /// not the Feature table shows it (its search box and "only active
     /// features" hide some).
     pub fn has_feature(&self, name: &str) -> bool {
-        self.feature_rows.iter().any(|row| row.feature == name)
+        let s = &self.session;
+        match self.mode {
+            Mode::TwoSamples => s
+                .samples
+                .output
+                .as_ref()
+                .is_some_and(|(_, r)| r.rows.iter().any(|row| row.feature == name)),
+            Mode::TwoGroups => s
+                .groups
+                .output
+                .as_ref()
+                .is_some_and(|(_, r)| r.rows.iter().any(|row| row.feature == name)),
+            Mode::MultipleGroups => s
+                .multi
+                .output
+                .as_ref()
+                .is_some_and(|(_, r)| r.rows.iter().any(|row| row.feature == name)),
+            Mode::Correlation => s
+                .correlation
+                .output
+                .as_ref()
+                .is_some_and(|(_, r)| r.rows.iter().any(|row| row.feature == name)),
+        }
     }
 
-    pub fn feature_table(&self) -> Vec<&FeatureRow> {
-        let rows: Vec<&FeatureRow> = self
-            .feature_rows
-            .iter()
-            .filter(|row| row.active || !self.show_only_active_features)
-            .filter(|row| matches_search(&row.feature, &self.feature_search))
-            .collect();
+    /// Whether the rows of the results table and of the Feature table have
+    /// been made since the results last changed: they are made only once
+    /// shown (or asked for), as for large profiles that takes a while.
+    pub fn tables_made(&self) -> (bool, bool) {
+        (
+            self.table.shown.get().is_some(),
+            self.feature_rows.get().is_some(),
+        )
+    }
+
+    /// How many features the analysis of `mode` has and how many pass its
+    /// filters ([`Session::feature_counts`]), counted again only when the
+    /// results or the filters change.
+    fn feature_counts(&self, mode: Mode) -> (usize, usize) {
+        let key = (mode, self.session.table_fingerprint(mode, true));
+        let mut cache = self.feature_counts.borrow_mut();
+        match &*cache {
+            Some((cached, counts)) if *cached == key => *counts,
+            _ => {
+                let counts = self.session.feature_counts(mode);
+                *cache = Some((key, counts));
+                counts
+            }
+        }
+    }
+
+    /// The rows of the Feature table, honouring the "show only active
+    /// features" choice, the search box and the sorting.
+    pub fn feature_table(&self) -> Vec<FeatureRow> {
+        let view = self.feature_view();
+        (0..view.len()).map(|position| view.row(position)).collect()
+    }
+
+    /// The rows of the Feature table without copying them: they are
+    /// filtered and sorted again only when something they depend on
+    /// changes, not in every frame.
+    fn feature_view(&self) -> FeatureView<'_> {
+        let entries = self.feature_rows();
         let key = (
             self.feature_rows_version,
             self.show_only_active_features,
@@ -4218,13 +4496,32 @@ impl StampApp {
         );
         let mut cache = self.feature_order.borrow_mut();
         if cache.as_ref().is_none_or(|(cached, _)| *cached != key) {
+            let shown: Vec<usize> = (0..entries.len())
+                .filter(|&i| entries[i].active || !self.show_only_active_features)
+                .filter(|&i| {
+                    matches_search(self.feature_name(entries[i].row), &self.feature_search)
+                })
+                .collect();
+            // Only the sorted column is written out for every row.
+            let texts: Vec<std::borrow::Cow<'_, str>> = match self.feature_sort.column {
+                Some(column) => shown
+                    .iter()
+                    .map(|&i| self.feature_cell(&entries[i], column.min(4)))
+                    .collect(),
+                None => Vec::new(),
+            };
             let order = self
                 .feature_sort
-                .order(rows.len(), |row, column| rows[row].cells()[column.min(4)]);
-            *cache = Some((key, order));
+                .order(shown.len(), |row, _| texts[row].as_ref());
+            let order = order.into_iter().map(|row| shown[row]).collect();
+            *cache = Some((key, std::rc::Rc::new(order)));
         }
         let (_, order) = cache.as_ref().expect("just filled");
-        order.iter().map(|&index| rows[index]).collect()
+        FeatureView {
+            app: self,
+            entries,
+            order: std::rc::Rc::clone(order),
+        }
     }
 
     /// The text in the Feature table's Find features box.
@@ -4256,10 +4553,14 @@ impl StampApp {
         let key = (self.table_version, self.table_sort);
         let mut cache = self.results_order.borrow_mut();
         if cache.as_ref().is_none_or(|(cached, _)| *cached != key) {
-            let rows = &self.table.rows;
-            let order = self.table_sort.order(rows.len(), |row, column| {
-                rows[row].get(column).map_or("", String::as_str)
-            });
+            let order = match self.table_sort.sorted_by() {
+                Some((column, _)) => {
+                    let cells = self.results_table_column(column);
+                    self.table_sort
+                        .order(cells.len(), |row, _| cells[row].as_str())
+                }
+                None => (0..self.table_rows().len()).collect(),
+            };
             *cache = Some((key, order));
         }
         cache.as_ref().expect("just filled").1.clone()
@@ -4850,21 +5151,14 @@ impl StampApp {
     /// Save the results table as it is shown, through the save dialog.
     pub fn download_table(&mut self, ctx: &egui::Context) {
         self.table_context = Some(ctx.clone());
-        match &mut self.table_pending {
-            // Saved once built; the results table shows how far it has got.
-            Some(pending) => {
-                pending.download = true;
-                self.show_table = true;
-            }
-            None => self.save_table(),
-        }
+        self.save_table();
     }
 
     fn save_table(&self) {
         let Some(ctx) = &self.table_context else {
             return;
         };
-        let bytes = self.table.to_tsv().into_bytes();
+        let bytes = self.results_tsv();
         self.platform.request(
             Request::Save {
                 name: "results.tsv".to_string(),
@@ -5088,15 +5382,7 @@ impl StampApp {
         let metadata = self.session.metadata.as_ref();
         plot_config::Context {
             fields: metadata.map(|m| m.fields().to_vec()).unwrap_or_default(),
-            numeric_fields: metadata
-                .map(|m| {
-                    m.fields()
-                        .iter()
-                        .filter(|f| stamp_plot::ordination_style::is_numeric_field(m, f))
-                        .cloned()
-                        .collect()
-                })
-                .unwrap_or_default(),
+            numeric_fields: self.session.fields_holding_numbers().to_vec(),
             groups,
             group_field: self.session.group_field.clone(),
             correlation_field: self.session.correlation.field.clone(),
@@ -5141,6 +5427,52 @@ impl StampApp {
     /// plot shows as the choice.
     pub fn pair_partner(&self) -> Option<&str> {
         self.pair_partner.as_deref()
+    }
+
+    /// Build the plot `kind` of the current mode, whose figure cache key
+    /// is `key`, on another thread from a snapshot of the session, so that
+    /// the window stays responsive however long it takes. A quick plot is
+    /// shown at once; meanwhile a slow one shows the plot before (greyed
+    /// out, with the progress and a Cancel button, after a moment).
+    fn build_plot(&mut self, key: String, kind: PlotKind) {
+        if self
+            .plot_job
+            .as_ref()
+            .is_some_and(|running| running.key == key)
+        {
+            return;
+        }
+        self.figures_built += 1;
+        let session = self.session.snapshot();
+        let (mode, settings) = (self.mode, self.plot_settings.clone());
+        let job = Job::spawn_shared(move |progress| {
+            progress.report_stage(DRAWING, 0, 0);
+            plots::with_progress(progress, || {
+                let figure = plots::build(&session, mode, kind, &settings);
+                (figure, plots::take_pair_partner())
+            })
+        });
+        // While another plot was being built, the plot before it is still
+        // the one shown; a job building another plot is cancelled as it is
+        // dropped.
+        if self.plot_job.take().is_none() {
+            let shown = std::mem::replace(&mut self.figure, Figure::message(plots::COMPUTING));
+            self.stale_figure = (!is_placeholder(&shown)).then_some(shown);
+        }
+        match job.wait(self.plot_wait) {
+            Ok(built) => self.show_built_plot(key, built),
+            Err(true) => {
+                self.plot_job = Some(PlotJob {
+                    key,
+                    job,
+                    started: None,
+                });
+            }
+            Err(false) => {
+                self.stale_figure = None;
+                self.figure = Figure::message("The calculation of the plot stopped unexpectedly");
+            }
+        }
     }
 
     /// Rebuild the plot and the tables from the session.
@@ -5198,81 +5530,39 @@ impl StampApp {
             self.session.plot_fingerprint(),
             self.plot_settings
         );
-        if let Some(index) = self.figure_cache.iter().position(|(k, _, _)| *k == key) {
-            let (key, figure, partner) = self.figure_cache.remove(index);
-            self.figures_shown += 1;
-            self.figure = figure.clone();
-            self.pair_partner = partner.clone();
-            self.figure_cache.push((key, figure, partner));
-            self.plot_job = None;
-            self.stale_figure = None;
-            self.cancelled_plot = None;
-        } else {
-            let figure = plots::build(&self.session, self.mode, kind, &self.plot_settings);
-            self.pair_partner = plots::take_pair_partner();
-            self.figures_built += 1;
-            self.figures_shown += 1;
-            match self.session.ordinations.take_request() {
-                // The plot needs something slow computed first: in a job,
-                // showing the plot before greyed out with the progress.
-                Some(request) => {
-                    if self.cancelled_plot.as_deref() == Some(request.id().as_str()) {
-                        self.plot_job = None;
-                        self.stale_figure = None;
-                        self.figure = Figure::message(PLOT_CANCELLED);
-                    } else {
-                        let running = self
-                            .plot_job
-                            .as_ref()
-                            .is_some_and(|(job, _)| request.is_running_in(job));
-                        if !running {
-                            // A job computing something else is cancelled
-                            // as it is dropped.
-                            self.plot_job = Some((request.start(), None));
-                            self.cancelled_plot = None;
-                        }
-                        let shown = std::mem::replace(&mut self.figure, figure);
-                        if !is_placeholder(&shown) {
-                            self.stale_figure = Some(shown);
-                        }
-                    }
-                }
-                None => {
-                    self.plot_job = None;
-                    self.stale_figure = None;
-                    self.cancelled_plot = None;
-                    self.figure = figure;
-                    // Very large figures (big heatmaps) are not kept, to
-                    // bound the memory used.
-                    if self.figure.shapes.len() <= FIGURE_CACHE_SHAPES {
-                        if self.figure_cache.len() >= FIGURE_CACHE_SIZE {
-                            self.figure_cache.remove(0);
-                        }
-                        self.figure_cache.push((
-                            key,
-                            self.figure.clone(),
-                            self.pair_partner.clone(),
-                        ));
-                    }
-                }
+        // While the analysis of this mode runs, a plot built now would be
+        // built from results about to be replaced, and built again once
+        // they are in; large plots take a while to build. It stays as it is
+        // meanwhile, unless what changed is how it is drawn.
+        let looks = format!(
+            "{:?}|{:?}|{feature:?}|{community}|{:?}",
+            self.mode, kind, self.plot_settings
+        );
+        let waiting = self.session.is_running(self.mode)
+            && looks == self.figure_looks
+            && !is_placeholder(&self.figure);
+        self.figure_looks = looks;
+        if !waiting {
+            if let Some(index) = self.figure_cache.iter().position(|(k, _, _)| *k == key) {
+                let (key, figure, partner) = self.figure_cache.remove(index);
+                self.figures_shown += 1;
+                self.figure = figure.clone();
+                self.pair_partner = partner.clone();
+                self.figure_cache.push((key, figure, partner));
+                self.plot_job = None;
+                self.stale_figure = None;
+                self.session.ordinations.forget_cancelled();
+            } else {
+                self.build_plot(key, kind);
             }
         }
         let s = &self.session;
         let min_exponent = self.plot_settings.min_p_exponent;
-        let feature_row =
-            |feature: &str, effect: f64, p: f64, corrected: f64, note: &str| FeatureRow {
-                feature: feature.to_string(),
-                effect_size: format_fixed(effect, 3),
-                p_value: format_p_value(p, min_exponent),
-                p_value_corrected: format_p_value(corrected, min_exponent),
-                note: note.to_string(),
-                active: false,
-            };
 
         // The results table holds every value of every sample, which takes
         // a while for large profiles: it is built again only when the
         // results, their filters or the choice of rows change, not when
-        // only the plot does.
+        // only the plot does, and then only once it is shown.
         let table_key = format!(
             "{:?}|{}|{}",
             self.mode,
@@ -5280,202 +5570,60 @@ impl StampApp {
             self.results_only_active
         );
         let rebuild_table = table_key != self.table_key;
-        // A stand-in for the table when it is kept as it is.
-        let unchanged_table = || Table {
-            headings: Vec::new(),
-            rows: Vec::new(),
-        };
-
-        // The features that pass the filters.
-        let mut active: Vec<String> = Vec::new();
-        let mut feature_rows = Vec::new();
-        let mut effect_heading = "Effect size";
-        // A table too large to build at once is built a few rows at a time
-        // while the results table is open (see `continue_table`).
-        let mut deferred = None;
-        let (table, features): (Table, Vec<String>) = match self.mode {
-            Mode::TwoSamples => match &s.samples.output {
-                Some((profile, results)) => {
-                    feature_rows = results
-                        .rows
-                        .iter()
-                        .map(|r| {
-                            feature_row(
-                                &r.feature,
-                                r.effect_size,
-                                r.p_value,
-                                r.p_value_corrected,
-                                &r.note,
-                            )
-                        })
-                        .collect();
-                    let rows = s.sample_rows();
-                    active = rows.iter().map(|r| r.feature.clone()).collect();
-                    let shown = if self.results_only_active {
-                        rows
-                    } else {
-                        results.rows.iter().collect()
-                    };
-                    let features = shown.iter().map(|r| r.feature.clone()).collect();
-                    let table = if rebuild_table {
-                        sample_table(profile, results, shown)
-                    } else {
-                        unchanged_table()
-                    };
-                    (table, features)
-                }
-                None => empty_table(),
-            },
-            Mode::TwoGroups => match &s.groups.output {
-                Some((profile, results)) => {
-                    effect_heading = if results.effect_is_odds_ratio() {
-                        "Odds ratio"
-                    } else {
-                        "Diff. in means"
-                    };
-                    feature_rows = results
-                        .rows
-                        .iter()
-                        .map(|r| {
-                            feature_row(
-                                &r.feature,
-                                r.effect_size,
-                                r.p_value,
-                                r.p_value_corrected,
-                                &r.note,
-                            )
-                        })
-                        .collect();
-                    let rows = s.group_rows();
-                    active = rows.iter().map(|r| r.feature.clone()).collect();
-                    let shown = if self.results_only_active {
-                        rows
-                    } else {
-                        results.rows.iter().collect()
-                    };
-                    let features = shown.iter().map(|r| r.feature.clone()).collect();
-                    let table = if !rebuild_table {
-                        unchanged_table()
-                    } else if is_large(shown.len(), profile.profile.sample_names.len()) {
-                        deferred = Some(shown.len());
-                        unchanged_table()
-                    } else {
-                        group_table(profile, results, shown)
-                    };
-                    (table, features)
-                }
-                None => empty_table(),
-            },
-            Mode::MultipleGroups => match &s.multi.output {
-                Some((profile, results)) => {
-                    effect_heading = if results.adjustment.is_some() {
-                        "Partial eta-squared"
-                    } else {
-                        "Eta-squared"
-                    };
-                    feature_rows = results
-                        .rows
-                        .iter()
-                        .map(|r| {
-                            feature_row(
-                                &r.feature,
-                                r.effect_size,
-                                r.p_value,
-                                r.p_value_corrected,
-                                &r.note,
-                            )
-                        })
-                        .collect();
-                    let rows = s.multi_rows();
-                    active = rows.iter().map(|r| r.feature.clone()).collect();
-                    let shown = if self.results_only_active {
-                        rows
-                    } else {
-                        results.rows.iter().collect()
-                    };
-                    let features = shown.iter().map(|r| r.feature.clone()).collect();
-                    let table = if !rebuild_table {
-                        unchanged_table()
-                    } else if is_large(shown.len(), profile.profile.sample_names.len()) {
-                        deferred = Some(shown.len());
-                        unchanged_table()
-                    } else {
-                        multi_group_table(profile, results, shown)
-                    };
-                    (table, features)
-                }
-                None => empty_table(),
-            },
-            Mode::Correlation => match &s.correlation.output {
-                Some((profile, results)) => {
-                    effect_heading = if results.adjustment.is_some() {
-                        "Partial correlation"
-                    } else {
-                        "Correlation"
-                    };
-                    feature_rows = results
-                        .rows
-                        .iter()
-                        .map(|r| {
-                            feature_row(
-                                &r.feature,
-                                r.coefficient,
-                                r.p_value,
-                                r.p_value_corrected,
-                                &r.note,
-                            )
-                        })
-                        .collect();
-                    let rows = s.correlation_rows();
-                    active = rows.iter().map(|r| r.feature.clone()).collect();
-                    let shown = if self.results_only_active {
-                        rows
-                    } else {
-                        results.rows.iter().collect()
-                    };
-                    let features = shown.iter().map(|r| r.feature.clone()).collect();
-                    let table = if !rebuild_table {
-                        unchanged_table()
-                    } else if is_large(shown.len(), profile.profile.sample_names.len()) {
-                        deferred = Some(shown.len());
-                        unchanged_table()
-                    } else {
-                        correlation_table(profile, results, shown)
-                    };
-                    (table, features)
-                }
-                None => empty_table(),
-            },
-        };
-        let active: std::collections::HashSet<String> = active.into_iter().collect();
-        for row in feature_rows.iter_mut() {
-            row.active = active.contains(&row.feature);
+        // The rows of the feature table follow the results, their filters
+        // and how p-values are written; tens of thousands of them take a
+        // while to make, and a selection or a plot setting changes none of
+        // that.
+        let features_key = format!(
+            "{:?}|{}|{min_exponent}",
+            self.mode,
+            s.table_fingerprint(self.mode, true)
+        );
+        if !rebuild_table && features_key == self.features_key {
+            self.view_dirty = false;
+            return;
         }
-        // The feature table starts in alphabetical order, as in STAMP v2.
-        feature_rows.sort_by(|a, b| a.feature.cmp(&b.feature));
+        self.features_key = features_key;
+        let effect_heading = match self.mode {
+            Mode::TwoSamples => None,
+            Mode::TwoGroups => s.groups.output.as_ref().map(|(_, results)| {
+                if results.effect_is_odds_ratio() {
+                    "Odds ratio"
+                } else {
+                    "Diff. in means"
+                }
+            }),
+            Mode::MultipleGroups => s.multi.output.as_ref().map(|(_, results)| {
+                if results.adjustment.is_some() {
+                    "Partial eta-squared"
+                } else {
+                    "Eta-squared"
+                }
+            }),
+            Mode::Correlation => s.correlation.output.as_ref().map(|(_, results)| {
+                if results.adjustment.is_some() {
+                    "Partial correlation"
+                } else {
+                    "Correlation"
+                }
+            }),
+        }
+        .unwrap_or("Effect size");
 
         if rebuild_table {
-            self.table_pending = deferred.map(|total| TablePending {
-                next: 0,
-                total,
-                headings: std::mem::take(&mut self.table.headings),
-                download: false,
-                shown: None,
-            });
-            if deferred.is_none() {
-                // A different analysis has different columns.
-                if table.headings != self.table.headings {
-                    self.table_sort = SortState::default();
-                }
-                self.table = table;
-            } else {
-                self.table.rows.clear();
+            let headings = self.results_table_part(&[]).headings;
+            // A different analysis has different columns.
+            if headings != self.table.headings {
+                self.table_sort = SortState::default();
             }
-            self.table_features = features;
+            self.table = ResultsTable {
+                headings,
+                ..Default::default()
+            };
             self.table_key = table_key;
             self.table_version += 1;
         }
-        self.feature_rows = feature_rows;
+        self.feature_rows = Default::default();
         self.feature_rows_version += 1;
         self.effect_heading = effect_heading;
         self.view_dirty = false;
@@ -5518,12 +5666,6 @@ impl StampApp {
         }
         self.poll_plot_job(ui.ctx());
         self.poll_loading(ui.ctx());
-        let download = self.table_pending.as_ref().is_some_and(|p| p.download);
-        if self.table_pending.is_some() && (self.show_table || download) {
-            // A slice of each frame, so that the window stays responsive.
-            self.continue_table(30.0);
-            ui.ctx().request_repaint();
-        }
 
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
@@ -5828,10 +5970,7 @@ impl StampApp {
                 });
                 let save_table = item(icons::DOWNLOAD, "Save results table...", None);
                 if ui
-                    .add_enabled(
-                        !self.table.rows.is_empty() || self.table_pending.is_some(),
-                        save_table,
-                    )
+                    .add_enabled(!self.table_rows().is_empty(), save_table)
                     .clicked()
                 {
                     self.download_table(&ctx);
@@ -6047,7 +6186,8 @@ impl StampApp {
                     self.session.cancel_community(self.mode);
                 }
             }
-            if let Some((stage, fraction)) = self.plot_progress() {
+            let shown = self.plot_progress_shown(ui.input(|i| i.time));
+            if let Some((stage, fraction)) = self.plot_progress().filter(|_| shown) {
                 ui.separator();
                 let text = format!("Plot: {}", progress_text(&stage, self.plot_job_counts()));
                 let bar = match fraction {
@@ -7681,7 +7821,7 @@ impl StampApp {
             ui.label("Filters apply once an analysis has been run.");
             return;
         }
-        let counts = self.session.feature_counts(mode);
+        let counts = self.feature_counts(mode);
         let q_values = match mode {
             Mode::TwoSamples => self.session.samples.analysis.correction,
             Mode::TwoGroups => self.session.groups.analysis.correction,
@@ -7750,30 +7890,70 @@ impl StampApp {
         }
     }
 
-    /// Collect the slow part of the plot once computed, and draw the plot.
+    /// Show the plot once built.
     fn poll_plot_job(&mut self, ctx: &egui::Context) {
-        let Some((job, started)) = &mut self.plot_job else {
+        let Some(running) = &mut self.plot_job else {
             return;
         };
-        match job.poll(&self.session.ordinations) {
-            plots::PlotPoll::Running => {
-                if started.is_none() {
-                    *started = Some(ctx.input(|i| i.time));
+        match running.job.poll() {
+            Err(true) => {
+                if running.started.is_none() {
+                    running.started = Some(ctx.input(|i| i.time));
                 }
                 ctx.request_repaint_after(std::time::Duration::from_millis(50));
             }
-            plots::PlotPoll::Finished => {
-                self.plot_job = None;
-                self.view_dirty = true;
+            Ok(built) => {
+                let key = running.key.clone();
+                self.show_built_plot(key, built);
                 ctx.request_repaint();
             }
-            plots::PlotPoll::Cancelled => self.plot_job = None,
-            plots::PlotPoll::Failed => {
+            Err(false) => {
                 self.plot_job = None;
                 self.stale_figure = None;
                 self.figure = Figure::message("The calculation of the plot stopped unexpectedly");
             }
         }
+    }
+
+    /// Show a plot just built, and keep it for when the same plot is
+    /// shown again.
+    fn show_built_plot(&mut self, key: String, (figure, partner): (Figure, Option<String>)) {
+        self.plot_job = None;
+        self.stale_figure = None;
+        self.figures_shown += 1;
+        self.figure = figure;
+        self.pair_partner = partner;
+        // A plot whose calculation was cancelled is built again once asked
+        // for; showing another forgets the cancelling. Very large figures
+        // (big heatmaps) are not kept, to bound the memory used.
+        if is_placeholder(&self.figure) {
+            return;
+        }
+        self.session.ordinations.forget_cancelled();
+        if self.figure.shapes.len() <= FIGURE_CACHE_SHAPES {
+            if self.figure_cache.len() >= FIGURE_CACHE_SIZE {
+                self.figure_cache.remove(0);
+            }
+            self.figure_cache
+                .push((key, self.figure.clone(), self.pair_partner.clone()));
+        }
+    }
+
+    /// Whether the plot has been building long enough (at `now`) for its
+    /// progress to be shown, which quick plots never are, so that they do
+    /// not flicker.
+    fn plot_progress_shown(&self, now: f64) -> bool {
+        self.plot_job
+            .as_ref()
+            .and_then(|running| running.started)
+            .is_some_and(|started| now - started >= PROGRESS_DELAY)
+    }
+
+    /// How long building a plot may hold up the frame that asked for it
+    /// before the plot before is shown while it is built. Tests make it
+    /// long, to look at plots as soon as they are asked for.
+    pub fn set_plot_wait(&mut self, wait: std::time::Duration) {
+        self.plot_wait = wait;
     }
 
     /// Over the plot area while the plot is computed (after a moment, so
@@ -7810,11 +7990,8 @@ impl StampApp {
                 return;
             }
         }
-        let computing = match &self.plot_job {
-            Some((_, Some(started))) => now - started >= PROGRESS_DELAY,
-            _ => false,
-        };
-        let cancelled = self.plot_job.is_none() && self.cancelled_plot.is_some();
+        let computing = self.plot_progress_shown(now);
+        let cancelled = self.plot_job.is_none() && is_cancelled(&self.figure);
         if !computing && !cancelled {
             return;
         }
@@ -7864,7 +8041,7 @@ impl StampApp {
     fn plot_job_counts(&self) -> (usize, usize) {
         self.plot_job
             .as_ref()
-            .map_or((0, 0), |(job, _)| job.progress().counts())
+            .map_or((0, 0), |running| running.job.progress().counts())
     }
 
     /// The middle of the window: the plot, the choice of plot beneath it,
@@ -7936,7 +8113,7 @@ impl StampApp {
                     // A click on a selected one deselects it, as in the
                     // tables.
                     ItemKind::Feature => {
-                        if self.feature_rows.iter().any(|row| row.feature == item) {
+                        if self.has_feature(&item) {
                             self.click_feature_row(&item, None, modifiers, &[]);
                         }
                     }
@@ -8549,9 +8726,16 @@ impl StampApp {
                         Column::auto().at_least(70.0).clip(true).resizable(true),
                         table.samples.len(),
                     )
+                    // Only cells in view are drawn: with a column for each
+                    // of hundreds of samples, laying out the text of every
+                    // one in every row slows every frame.
                     .header(20.0, |mut header| {
                         for (column, heading) in headings.iter().enumerate().skip(names) {
-                            header.col(|ui| sort.heading(ui, column, heading));
+                            header.col(|ui| {
+                                if ui.is_rect_visible(ui.max_rect()) {
+                                    sort.heading(ui, column, heading);
+                                }
+                            });
                         }
                     })
                     .body(|body| {
@@ -8561,7 +8745,9 @@ impl StampApp {
                             table_row.set_selected(chosen.contains(row.feature()));
                             for value in &row.values {
                                 table_row.col(|ui| {
-                                    plain_label(ui, profile_table::cell_text(*value));
+                                    if ui.is_rect_visible(ui.max_rect()) {
+                                        plain_label(ui, profile_table::cell_text(*value));
+                                    }
                                 });
                             }
                             let response = table_row.response();
@@ -8670,7 +8856,7 @@ impl StampApp {
         });
         ui.separator();
         let mut sort = self.feature_sort;
-        let rows = self.feature_table();
+        let rows = self.feature_view();
         if rows.is_empty() {
             ui.label(if let Some(message) = self.empty_table_message() {
                 message
@@ -8710,10 +8896,10 @@ impl StampApp {
         let keys = egui::Id::unique("feature-table-keys");
         let current = selected
             .as_deref()
-            .and_then(|f| rows.iter().position(|row| row.feature == f));
+            .and_then(|f| (0..rows.len()).position(|row| rows.name(row) == f));
         let moved = step_row(current, table_keys(ui, keys), rows.len());
         if let Some(row) = moved {
-            select = Some(rows[row].feature.clone());
+            select = Some(rows.name(row).to_string());
         }
         // A feature selected elsewhere is brought into view once.
         let shown = if self.scroll_wanted(FEATURE_TABLE, current.is_some()) {
@@ -8745,7 +8931,7 @@ impl StampApp {
                 })
                 .body(|body| {
                     body.rows(18.0, rows.len(), |mut table_row| {
-                        let feature = rows[table_row.index()];
+                        let feature = rows.row(table_row.index());
                         table_row.set_selected(
                             chosen.contains(&feature.feature) || listed.contains(&feature.feature),
                         );
@@ -8770,7 +8956,11 @@ impl StampApp {
             ((), body)
         });
         table_focus(ui, keys, table.1, clicked);
-        let order = shift_order(&click, || rows.iter().map(|r| r.feature.clone()).collect());
+        let order = shift_order(&click, || {
+            (0..rows.len())
+                .map(|row| rows.name(row).to_string())
+                .collect()
+        });
         self.feature_sort = sort;
         if let Some(feature) = select {
             self.select_feature_alone(&feature, Some(FEATURE_TABLE));
@@ -8912,7 +9102,7 @@ impl StampApp {
         egui::Frame::NONE.show(ui, |ui| {
             ui.horizontal(|ui| {
                 download = ui
-                    .add_enabled(!self.table.rows.is_empty(), egui::Button::new("Download"))
+                    .add_enabled(!self.table_rows().is_empty(), egui::Button::new("Download"))
                     .on_hover_text(
                         "Save this table as a tab-separated file, with the columns of each \
                          sample whether or not they are shown",
@@ -8932,28 +9122,13 @@ impl StampApp {
                     "Add the columns of each sample: its sequences, those of its parent and \
                      its proportion",
                 );
-                ui.label(format!("{} features", self.table.rows.len()));
+                ui.label(format!("{} features", self.table_rows().len()));
             });
-            if let Some(pending) = &self.table_pending {
-                ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new());
-                    ui.label(format!(
-                        "Building the table: {} of {} rows",
-                        pending.next, pending.total
-                    ));
-                });
-                ui.add(
-                    egui::ProgressBar::new(pending.next as f32 / pending.total.max(1) as f32)
-                        .desired_width(300.0),
+            if self.table_rows().is_empty() {
+                ui.label(
+                    self.empty_table_message()
+                        .unwrap_or_else(|| NO_FEATURES_PASS.to_string()),
                 );
-            }
-            if self.table.rows.is_empty() {
-                if self.table_pending.is_none() {
-                    ui.label(
-                        self.empty_table_message()
-                            .unwrap_or_else(|| NO_FEATURES_PASS.to_string()),
-                    );
-                }
                 return;
             }
             ui.separator();
@@ -8962,11 +9137,12 @@ impl StampApp {
             // Up and Down move the selection once a row has been clicked.
             let keys = egui::Id::unique("results-table-keys");
             let current = order.iter().position(|&index| {
-                selected.is_some() && selected == self.table_features.get(index).map(String::as_str)
+                selected.is_some()
+                    && selected == self.table_features().get(index).map(String::as_str)
             });
             let moved = step_row(current, table_keys(ui, keys), order.len());
             if let Some(row) = moved {
-                select = self.table_features.get(order[row]).cloned();
+                select = self.table_features().get(order[row]).cloned();
             }
             // A feature selected elsewhere is brought into view once.
             let shown = if self.scroll_wanted(RESULTS_TABLE, current.is_some()) {
@@ -9008,16 +9184,18 @@ impl StampApp {
                         }
                     })
                     .body(|body| {
-                        body.rows(18.0, self.table.rows.len(), |mut row| {
+                        body.rows(18.0, self.table_rows().len(), |mut row| {
                             let index = order[row.index()];
                             row.set_selected(
-                                self.table_features
+                                self.table_features()
                                     .get(index)
                                     .is_some_and(|feature| chosen.contains(feature)),
                             );
-                            for cell in self.table.rows[index].iter().take(columns) {
+                            let cells = self.results_row_cells(index);
+                            for column in 0..columns {
                                 row.col(|ui| {
                                     if ui.is_rect_visible(ui.max_rect()) {
+                                        let cell = cells.get(column).map_or("", String::as_str);
                                         plain_label(ui, shorten_number(cell));
                                     }
                                 });
@@ -9029,7 +9207,7 @@ impl StampApp {
                                 clicked = true;
                                 let modifiers = response.ctx.input(|i| i.modifiers);
                                 click = self
-                                    .table_features
+                                    .table_features()
                                     .get(index)
                                     .cloned()
                                     .map(|feature| (feature, modifiers));
@@ -9043,7 +9221,7 @@ impl StampApp {
         let rows = shift_order(&click, || {
             order
                 .iter()
-                .filter_map(|&index| self.table_features.get(index).cloned())
+                .filter_map(|&index| self.table_features().get(index).cloned())
                 .collect()
         });
         if let Some(feature) = select {
@@ -9729,6 +9907,15 @@ fn asks_for_focus(frame: u32, focused: Option<bool>) -> bool {
     frame == FOCUS_FRAME && focused == Some(false)
 }
 
+/// Whether a figure is what is drawn in place of a plot whose
+/// calculation was cancelled.
+fn is_cancelled(figure: &Figure) -> bool {
+    figure.regions.is_empty()
+        && figure.shapes.len() == 1
+        && matches!(&figure.shapes[0], stamp_plot::Shape::Text { text, .. }
+            if text == PLOT_CANCELLED)
+}
+
 /// Whether a figure is the placeholder drawn while a plot is computed or
 /// after its calculation was cancelled.
 fn is_placeholder(figure: &Figure) -> bool {
@@ -9880,24 +10067,26 @@ impl Loading {
     }
 }
 
-/// A large results table being built a few rows at a time.
-struct TablePending {
-    /// Rows built so far, and rows.
-    next: usize,
-    total: usize,
-    /// Headings of the table before, to tell whether the columns changed.
+/// The results table: which rows of the current analysis's results it
+/// shows, and its headings. With a column for every sample it runs to
+/// millions of cells for large profiles, which took seconds to format and
+/// a lot of memory to keep, while a few dozen rows are in view: cells are
+/// formatted as rows are drawn, sorted by or saved.
+#[derive(Default)]
+struct ResultsTable {
     headings: Vec<String>,
-    /// Save the table once built.
-    download: bool,
-    /// The rows of the results shown, once found.
-    shown: Option<std::rc::Rc<Vec<usize>>>,
+    /// Indices into the rows of the results, in the order found, and the
+    /// feature of each, found the first time they are needed (the table
+    /// is shown, sorted or saved) rather than whenever the results change.
+    shown: std::cell::OnceCell<(Vec<usize>, Vec<String>)>,
+    /// The cells of rows drawn, by position in `rows`.
+    cells: std::cell::RefCell<std::collections::HashMap<usize, std::rc::Rc<Vec<String>>>>,
+    /// The whole table, once asked for ([`StampApp::results_table`]).
+    whole: Option<Table>,
 }
 
-/// Whether a results table of `rows` rows with columns for `samples`
-/// samples takes long enough to build to be built a few rows at a time.
-fn is_large(rows: usize, samples: usize) -> bool {
-    rows * (3 * samples + 20) > 400_000
-}
+/// How many rows of the results table keep their formatted cells.
+const RESULTS_ROWS_KEPT: usize = 2000;
 
 /// The zoom of "Fit": the largest, up to the largest zoom that can be
 /// chosen (400%), at which `figure` fits in `room` (points); 1 until the

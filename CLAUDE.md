@@ -80,7 +80,7 @@ Inside `stamp-gui`:
 
 - `session.rs` holds the state and logic of an analysis session (loaded data, settings, results, running jobs) with no UI code, so it is tested on its own. `app.rs` is the window and owns only presentation state.
 - The same `Figure` is drawn on screen by `figure_painter.rs` using egui's painter (the "two renderers" design: native drawing on screen, SVG for export). `plots.rs` chooses and builds the figure from the session and holds `PlotSettings`, one options struct per plot, edited by `plot_config.rs`.
-- `jobs.rs` runs analyses on their own thread, with shared progress and cancelling. `platform.rs` puts file access (the system's file dialogs) behind a request/event queue, so tests can deliver files as events.
+- `jobs.rs` runs analyses on their own thread, with shared progress and cancelling. Every plot is built on its own thread too, from `Session::snapshot()` (the analyses' outputs are shared in `Arc`s, so a snapshot is cheap); `StampApp::build_plot` waits `PLOT_WAIT` for quick plots. Slow parts of plots (ordinations, distances) are kept in `plots::OrdinationCache`, which a rebuilt plot waits on rather than computing them again. `platform.rs` puts file access (the system's file dialogs) behind a request/event queue, so tests can deliver files as events.
 - `headless.rs` is the software renderer used by `tests/ui.rs`. GUI behaviour is exposed through public methods on `StampApp` (for example `set_plot_settings`, `open_profile_file`, `sort_feature_table`) so tests drive the same code paths as the controls.
 
 ## Testing against the Python version

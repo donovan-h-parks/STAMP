@@ -6,6 +6,90 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-06): sluggishness on a large dataset (540 samples,
+46,529 OTUs).** Asked: fix the slow mode switches, results table and
+composition plot, and the freeze after moving a group. Done:
+the results table formats only the rows on screen (a sort formats one
+column; `*_table_column` in stats/table.rs) instead of every cell of
+every row in slices; refresh_view skips rebuilding the feature rows
+when nothing they depend on changed; the plot is not rebuilt while the
+analysis it shows is rerunning (it was built twice per group move);
+the composition plot precomputes means and sums "Other" feature by
+feature; clustering skips features absent from both samples (exact,
+same sums bit for bit; test `distances_of_sparse_profiles_are_exact`);
+numeric metadata fields and off-screen profile-table columns no longer
+cost every frame. Measured at OTU level: mode switch 4-11 s -> ~70 ms,
+select feature 60 -> 6 ms, composition build 1.6 -> 0.6 s.
+Then (asked: build plots in the background; the user suggested all
+plots alike): every plot is built on its own thread from
+`Session::snapshot()` (analysis outputs are now `Arc`s, `Output<P, R>`);
+`StampApp::build_plot` waits 25 ms (`PLOT_WAIT`) so quick plots show at
+once, else the plot before stays up (greyed with progress after 0.3 s).
+The request/RunningPlot machinery is gone: `OrdinationCache` computes
+slow parts in the build thread, shares one in flight with a rebuilt plot
+that needs it (stops 1 s after no plot wants it), and remembers a user
+cancel (`cancel`, `forget_cancelled`). Tests:
+`slow_parts_of_plots_report_progress_and_are_kept`,
+`a_plot_built_again_waits_for_its_slow_part` (fails without sharing).
+Measured at OTU level: worst frame showing any plot 16-45 ms (was
+0.3-0.85 s). Left: a 125-170 ms frame when a group moves (analysis
+restart and results arriving, not plots; was there before); ANCOM's first
+frame 359 ms; volcano draws 46k points (~37 ms a frame).
+fmt, clippy (Linux, Windows), workspace tests and Sphinx pass. Docs:
+main_window.rst, NEW_FEATURES.md, CLAUDE.md. Not committed.
+Then (asked: no reruns for display-only changes, lazy tables and
+per-frame caches): done. Done: moving a group puts the
+multiple-group results in the new order in a quick job
+(`MultiGroupProfile::with_groups_in_order`,
+`MultiGroupResults::with_groups_in_order`; regroup/regrouping flags in
+Session) and leaves Two groups alone unless group 2 is "all other
+samples"; community tests and ordinations are computed in one order
+whatever the group order (`Session::computing_order`: groups
+alphabetical, as stamp-cli), so they are kept after a move and equal a
+fresh run; ANCOM's key is cheap and its matrix built in the job; the
+results and Feature tables are made only when shown (`tables_made`) and
+the Feature table writes only rows on screen (`FeatureEntry`,
+`FeatureView`); grouping cached by `Metadata::revision()`; status-bar
+counts cached; community key gated by a cheap hash; replaced results are
+freed on another thread. Measured: group move frames 110-180 ms ->
+40-80 ms (25 ms of it the plot wait), steady frame 2.7 -> 1.4 ms. Tests
+added: `multi_group_results_put_in_another_group_order`,
+`moving_a_group_reorders_the_results`,
+`moving_a_group_computes_nothing_again`, `hidden_tables_are_not_made`,
+`every_change_gives_another_revision`,
+`the_kept_grouping_follows_every_change`. Docs: main_window.rst,
+analyses.rst (community pairs in alphabetical order of the groups),
+NEW_FEATURES.md. fmt, clippy (Linux, Windows), workspace tests and Sphinx
+pass. Not committed. Another session ("Glacier dataset plot
+complexity") works in this checkout too and leaves zz_* tests in
+crates/stamp-gui/tests; those are its own.
+
+**Idle (2026-12-06): heatmap colour scale stays inside the figure.**
+Asked: fix the heatmap colour scale running past the right edge. Cause:
+with the group legend lower left, the scale started right of the legend
+at a fixed 1.5 inches, so a long group name in a narrow figure pushed it
+off. Done (heatmap.rs): the scale narrows to the room left (as the group
+heatmap's does); with less than 0.6 inch it goes against the right edge;
+its title is kept inside the figure; the band kept for it is now its real
+height (it was 0.45 inch, a few points short, so the title touched the
+longest column names). Test `the_colour_scale_stays_inside_the_figure`
+(fails without the fix). fmt, clippy and workspace tests pass.
+Committed, not pushed. Seen, not changed: a long group name in the lower-left legend
+can cover the row dendrogram and cells.
+
+**Idle (2026-12-06): every slanted name stays inside the figure.**
+Asked: find and fix other plots where a slanted name runs off the left
+edge (8af7ef5 fixed only the first name of box plots). Cause: each plot
+made room for its first name only; a long later name (or, in the feature
+bar plot, any sample name) still reached past the edge. Done:
+`axes::name_reach` and `axes::room_for_names` (every name, allowing for
+plots that narrow); used by box/dot plots, feature bar plot (group and
+sample names), profile bar plot, composition plot, heatmap and custom
+plots. Tests with a long second name in each (they fail without the fix),
+plus a unit test of the helper. fmt, clippy and the workspace tests pass
+(only the untracked zz_* scratch tests fail). Committed, not pushed. Seen but not
+changed: a 4-inch heatmap puts its colour-scale label past the right edge.
+
 **Idle (2026-12-06): scroll bars that kept swapping (another session,
 forked from the sluggishness one).** Asked: scroll bars sometimes appear
 and disappear in an endless loop. Cause: egui decides each bar from the

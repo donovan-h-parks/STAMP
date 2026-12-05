@@ -65,14 +65,19 @@ pub fn cluster(items: &[Vec<f64>], linkage: Linkage) -> Option<Dendrogram> {
         return None;
     }
     let mut condensed = Vec::with_capacity(n * (n - 1) / 2);
+    // Profiles of many features are mostly zeros (an OTU table of tens of
+    // thousands of features has a few thousand in each sample), and a
+    // feature that is zero in both items adds exactly nothing to the sum:
+    // only the features that are not zero in one of them are summed, in
+    // the same order, which gives the very same distances in a fraction
+    // of the time.
+    let nonzero: Vec<Vec<usize>> = items
+        .iter()
+        .map(|v| (0..v.len()).filter(|&k| v[k] != 0.0).collect())
+        .collect();
     for i in 0..n {
         for j in i + 1..n {
-            let squared: f64 = items[i]
-                .iter()
-                .zip(&items[j])
-                .map(|(a, b)| (a - b) * (a - b))
-                .sum();
-            condensed.push(squared.sqrt());
+            condensed.push(squared_distance(&items[i], &items[j], &nonzero[i], &nonzero[j]).sqrt());
         }
     }
     let method = match linkage {
@@ -108,6 +113,51 @@ pub fn cluster(items: &[Vec<f64>], linkage: Linkage) -> Option<Dendrogram> {
     Some(Dendrogram { merges, order })
 }
 
+/// The squared Euclidean distance between `a` and `b`, summed in the order
+/// of the features, given the features at which each is not zero (`NaN`
+/// counts as not zero).
+fn squared_distance(a: &[f64], b: &[f64], in_a: &[usize], in_b: &[usize]) -> f64 {
+    let term = |k: usize| (a[k] - b[k]) * (a[k] - b[k]);
+    // Every term is zero or more, so starting from zero and leaving out the
+    // features that are zero in both changes nothing.
+    let mut sum = 0.0;
+    if in_a.len() + in_b.len() > a.len() / 4 {
+        for k in 0..a.len() {
+            sum += term(k);
+        }
+        return sum;
+    }
+    let (mut x, mut y) = (0, 0);
+    while x < in_a.len() || y < in_b.len() {
+        let k = match (in_a.get(x), in_b.get(y)) {
+            (Some(&p), Some(&q)) if p == q => {
+                x += 1;
+                y += 1;
+                p
+            }
+            (Some(&p), Some(&q)) if p < q => {
+                x += 1;
+                p
+            }
+            (Some(_), Some(&q)) => {
+                y += 1;
+                q
+            }
+            (Some(&p), None) => {
+                x += 1;
+                p
+            }
+            (None, Some(&q)) => {
+                y += 1;
+                q
+            }
+            (None, None) => unreachable!(),
+        };
+        sum += term(k);
+    }
+    sum
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,6 +189,55 @@ mod tests {
             assert!((a - e).abs() < 1e-12, "{heights:?}");
         }
         assert_eq!(d.max_height(), 24.5);
+    }
+
+    /// Summing only where one of the items is not zero gives exactly the
+    /// distance summed over every feature, whichever way it is summed.
+    #[test]
+    fn distances_of_sparse_profiles_are_exact() {
+        let mut state = 7u64;
+        let mut next = || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 33) as f64 / (1u64 << 31) as f64
+        };
+        for density in [0.01, 0.05, 0.3, 0.9] {
+            let items: Vec<Vec<f64>> = (0..12)
+                .map(|_| {
+                    (0..400)
+                        .map(|_| {
+                            if next() < density {
+                                next() * 37.0
+                            } else if next() < 0.01 {
+                                -0.0
+                            } else {
+                                0.0
+                            }
+                        })
+                        .collect()
+                })
+                .collect();
+            let nonzero: Vec<Vec<usize>> = items
+                .iter()
+                .map(|v| (0..v.len()).filter(|&k| v[k] != 0.0).collect())
+                .collect();
+            for i in 0..items.len() {
+                for j in 0..items.len() {
+                    let whole: f64 = items[i]
+                        .iter()
+                        .zip(&items[j])
+                        .map(|(a, b)| (a - b) * (a - b))
+                        .sum();
+                    let sparse = squared_distance(&items[i], &items[j], &nonzero[i], &nonzero[j]);
+                    assert_eq!(sparse.to_bits(), whole.to_bits(), "{density} {i} {j}");
+                }
+            }
+        }
+        // Missing values are not zero, and make the distance missing.
+        let a = [0.0, f64::NAN, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let b = [0.0; 9];
+        assert!(squared_distance(&a, &b, &[1], &[]).is_nan());
     }
 
     #[test]

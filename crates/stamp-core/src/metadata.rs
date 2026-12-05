@@ -20,6 +20,15 @@ pub struct Metadata {
     /// The sample filter, and which samples it keeps.
     selection: SampleSelection,
     selected: Vec<bool>,
+    /// Different for metadata that differ: a new number whenever metadata
+    /// are made or changed ([`Metadata::revision`]).
+    revision: u64,
+}
+
+/// A number no metadata have had before.
+fn new_revision() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Samples grouped by the value of one metadata field. The groups are in
@@ -70,6 +79,7 @@ impl Metadata {
             active: Vec::new(),
             selection: SampleSelection::default(),
             selected: Vec::new(),
+            revision: new_revision(),
         };
 
         let mut unknown = Vec::new();
@@ -165,6 +175,7 @@ impl Metadata {
             active: vec![true; n],
             selection: SampleSelection::default(),
             selected: vec![true; n],
+            revision: new_revision(),
         }
     }
 
@@ -198,6 +209,7 @@ impl Metadata {
             )));
         }
         self.fields.push(name.to_string());
+        self.revision = new_revision();
         for (row, value) in self.values.iter_mut().zip(values) {
             row.push(value);
         }
@@ -210,6 +222,7 @@ impl Metadata {
             return false;
         };
         self.fields.remove(f);
+        self.revision = new_revision();
         for row in &mut self.values {
             row.remove(f);
         }
@@ -307,12 +320,21 @@ impl Metadata {
             .collect();
         self.selected = selected;
         self.selection = selection;
+        self.revision = new_revision();
         Ok(self.num_selected())
     }
 
     /// The sample filter (empty if every sample is kept).
     pub fn selection(&self) -> &SampleSelection {
         &self.selection
+    }
+
+    /// A number that identifies these metadata as they are: metadata that
+    /// have been changed, or made afresh, have another, and a copy has the
+    /// same. Lets what is worked out from metadata be kept until they
+    /// change.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Number of samples the sample filter keeps.
@@ -324,6 +346,7 @@ impl Metadata {
     pub fn set_active(&mut self, sample: &str, active: bool) {
         if let Some(&i) = self.sample_index.get(sample) {
             self.active[i] = active;
+            self.revision = new_revision();
         }
     }
 
@@ -396,6 +419,7 @@ impl Metadata {
     /// is not a number.
     pub fn leave_out_missing(&self, fields: &[String]) -> (Metadata, Vec<String>) {
         let mut out = self.clone();
+        out.revision = new_revision();
         let mut left_out = Vec::new();
         let indices: Vec<(usize, bool)> = fields
             .iter()
@@ -904,6 +928,36 @@ mod tests {
         assert_eq!(meta.num_selected(), 2);
         assert_eq!(meta.set_selection(SampleSelection::default()).unwrap(), 3);
         assert_eq!(meta.active_samples(), ["S3", "S2"]);
+    }
+
+    /// Every change gives the metadata a revision they have not had, so
+    /// that what is worked out from them is worked out again; a copy
+    /// keeps its revision until it is changed.
+    #[test]
+    fn every_change_gives_another_revision() {
+        let (mut meta, _) = Metadata::read(META, &tree()).unwrap();
+        let (other, _) = Metadata::read(META, &tree()).unwrap();
+        assert_ne!(meta.revision(), other.revision());
+        let mut seen = vec![meta.revision(), other.revision()];
+        let mut changed = |meta: &Metadata| {
+            assert!(!seen.contains(&meta.revision()), "{seen:?}");
+            seen.push(meta.revision());
+        };
+        let copy = meta.clone();
+        assert_eq!(copy.revision(), meta.revision());
+        meta.set_active("S1", false);
+        changed(&meta);
+        let only_a = SampleSelection::parse(&["Group=A".to_string()], &[]).unwrap();
+        meta.set_selection(only_a).unwrap();
+        changed(&meta);
+        let values = vec!["1".to_string(); meta.samples().len()];
+        meta.add_field("Extra", values).unwrap();
+        changed(&meta);
+        assert!(meta.remove_field("Extra"));
+        changed(&meta);
+        let (left, _) = meta.leave_out_missing(&["Age".to_string()]);
+        changed(&left);
+        assert_eq!(copy.revision(), seen[0]);
     }
 
     #[test]

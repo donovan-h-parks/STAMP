@@ -38,7 +38,11 @@ click a tab to bring it to the front.
   another order (*low*, *medium*, *high*, say), drag a group by the handle
   of six dots at the left of its row and let it go where the line shows.
   Tables, legends and plots then list the groups in that order, each with
-  the colour it had. **Edit > Undo** puts the order back, and choosing
+  the colour it had. Nothing is computed again: no test depends on the
+  order of the groups, and the community tests and ordinations take the
+  samples with the groups in alphabetical order whatever order they are
+  listed in, so their results (and the samples' places in a PCoA or
+  NMDS) stay as they are. **Edit > Undo** puts the order back, and choosing
   another group field starts alphabetically again. **Metadata table**,
   beneath the groups, opens the table of every sample with its metadata
   and brings it to the front.
@@ -262,26 +266,30 @@ bar at the bottom of the window, with a **Cancel** button:
   ANCOM runs after the analysis has results. The status bar shows *ANCOM:*
   with a progress bar and a **Cancel** button; once cancelled, **Run
   again** beside its settings starts it again.
-* **Slow plots.** The ordination plot (PCoA, NMDS, and db-RDA and CCA with
-  their tests) and the distance box plot compute distances,
-  ordinations and permutation tests that take several seconds for hundreds
-  of samples (NMDS, which makes 21 starts, takes a minute or more for
-  1,300 samples). If the plot is still being computed after a moment, the plot
-  shown before is greyed out and a box in the middle of the plot area says
-  what is being done, with a progress bar where the work can be counted
-  (for example *NMDS starts 3/21* or *Permutation test of the model
-  412/999*; steps that cannot be counted, such as finding the principal
-  coordinates, show a moving bar). **Cancel**
-  stops the calculation; the plot area then offers **Compute again**.
-  Everything else in the window can be used meanwhile, and once computed a
-  plot is kept, so changing its colours, shapes or sizes redraws it at
-  once.
+* **Plots.** Every plot is drawn in the background, so a plot that takes
+  a while (a heatmap or rarefaction curves of tens of thousands of
+  features, say) never holds up the window. The ordination plot (PCoA,
+  NMDS, and db-RDA and CCA with their tests) and the distance box plot
+  compute distances, ordinations and permutation tests that take several
+  seconds for hundreds of samples (NMDS, which makes 21 starts, takes a
+  minute or more for 1,300 samples). If a plot is still being drawn after
+  a moment, the plot shown before is greyed out and a box in the middle of
+  the plot area says what is being done (*Drawing the plot...*, or for
+  the ordinations what is being computed, with a progress bar where the
+  work can be counted, for example *NMDS starts 3/21* or *Permutation
+  test of the model 412/999*; steps that cannot be counted, such as
+  finding the principal coordinates, show a moving bar). **Cancel** stops
+  it; the plot area then offers **Compute again**. Everything else in the
+  window can be used meanwhile. A plot changed while it is computed (its
+  colours, say) goes on with the calculation already under way rather than
+  starting again, and once computed a plot is kept, so changing its
+  colours, shapes or sizes redraws it at once.
 * **Large profiles.** Reading a large profile, or many Sandpiper files
   together, shows *Reading ...* in the status bar and the plot area.
-* **The results table** of a large analysis (a column for every sample of
-  a thousand samples or more) is built a few rows at a time while
-  **View > Results table** is open, which shows how far it has got; saving
-  it before it is complete saves it once it is.
+* **Tables.** The results table and the Feature table are made only
+  when shown (a table closed, or behind another tab, costs nothing), and
+  write only the rows on screen, so they open at once however many
+  features and samples they have.
 
 .. figure:: images/gui_plot_progress.png
    :width: 100%

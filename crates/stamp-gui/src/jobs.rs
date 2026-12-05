@@ -6,7 +6,7 @@
 //! ([`Job::spawn_steps`]), the form the resumable analyses take.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex};
 
 /// Shared progress of a running job.
@@ -53,6 +53,11 @@ impl Progress {
             self.done.load(Ordering::Relaxed),
             self.total.load(Ordering::Relaxed),
         )
+    }
+
+    /// Ask the work to stop.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Relaxed);
     }
 
     /// True once the job has been asked to stop.
@@ -102,7 +107,7 @@ impl<T> Job<T> {
     /// Ask the job to stop. Its result, if any, is discarded when the job is
     /// dropped.
     pub fn cancel(&self) {
-        self.progress.cancelled.store(true, Ordering::Relaxed);
+        self.progress.cancel();
     }
 }
 
@@ -118,12 +123,18 @@ impl<T: Send + 'static> Job<T> {
     /// Start `work` on another thread. It is given the job's progress
     /// handle to report to and to learn of cancellation from.
     pub fn spawn(work: impl FnOnce(&Progress) -> T + Send + 'static) -> Job<T> {
+        Job::spawn_shared(move |progress| work(&progress))
+    }
+
+    /// As [`Job::spawn`], with the progress handle given as one that can be
+    /// kept, for work that hands it on.
+    pub fn spawn_shared(work: impl FnOnce(Arc<Progress>) -> T + Send + 'static) -> Job<T> {
         let (sender, receiver) = channel();
         let progress = Arc::new(Progress::default());
         let shared = Arc::clone(&progress);
         std::thread::spawn(move || {
             // The receiver is gone if the job was dropped; that is fine.
-            let _ = sender.send(work(&shared));
+            let _ = sender.send(work(shared));
         });
         Job {
             inner: Inner(receiver),
@@ -151,6 +162,15 @@ impl<T: Send + 'static> Job<T> {
             Ok(value) => Ok(value),
             Err(TryRecvError::Empty) => Err(true),
             Err(TryRecvError::Disconnected) => Err(false),
+        }
+    }
+
+    /// As [`Job::poll`], waiting up to `timeout` for the result.
+    pub fn wait(&self, timeout: std::time::Duration) -> Result<T, bool> {
+        match self.inner.0.recv_timeout(timeout) {
+            Ok(value) => Ok(value),
+            Err(RecvTimeoutError::Timeout) => Err(true),
+            Err(RecvTimeoutError::Disconnected) => Err(false),
         }
     }
 }

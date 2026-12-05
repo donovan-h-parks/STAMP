@@ -110,6 +110,33 @@ impl Profile {
         &self.parents[feature.parent]
     }
 
+    /// The same profile with its samples in another order: sample `i` of
+    /// the result is sample `order[i]` of this one. `order` must name every
+    /// sample once.
+    pub fn with_samples_in_order(&self, order: &[usize]) -> Profile {
+        debug_assert_eq!(order.len(), self.sample_names.len());
+        let permute = |values: &[f64]| order.iter().map(|&i| values[i]).collect::<Vec<f64>>();
+        Profile {
+            hierarchy_headings: self.hierarchy_headings.clone(),
+            sample_names: order
+                .iter()
+                .map(|&i| self.sample_names[i].clone())
+                .collect(),
+            features: self
+                .features
+                .iter()
+                .map(|feature| Feature {
+                    name: feature.name.clone(),
+                    hierarchy: feature.hierarchy.clone(),
+                    counts: permute(&feature.counts),
+                    parent: feature.parent,
+                })
+                .collect(),
+            index: self.index.clone(),
+            parents: self.parents.iter().map(|parent| permute(parent)).collect(),
+        }
+    }
+
     pub fn num_parent_categories(&self) -> usize {
         self.parents.len()
     }
@@ -579,6 +606,54 @@ impl MultiGroupProfile {
     pub fn percentages(&self, feature: &Feature) -> Vec<Vec<f64>> {
         let all = self.profile.percentages(feature);
         self.split(&all).into_iter().map(<[f64]>::to_vec).collect()
+    }
+
+    /// The same profile with its groups in the order of `names`, which must
+    /// name each of its groups once, and the position each group had: the
+    /// samples of each group keep their order. `None` if `names` are not
+    /// its groups. No test of the groups depends on their order, so the
+    /// results of an analysis can be put in the new order
+    /// ([`MultiGroupResults::with_groups_in_order`]) instead of computed
+    /// again.
+    ///
+    /// [`MultiGroupResults::with_groups_in_order`]: crate::stats::results::MultiGroupResults::with_groups_in_order
+    pub fn with_groups_in_order(
+        &self,
+        names: &[String],
+    ) -> Option<(MultiGroupProfile, Vec<usize>)> {
+        if names.len() != self.group_names.len() {
+            return None;
+        }
+        let from: Vec<usize> = names
+            .iter()
+            .map(|name| self.group_names.iter().position(|g| g == name))
+            .collect::<Option<_>>()?;
+        let mut seen = vec![false; from.len()];
+        for &group in &from {
+            if std::mem::replace(&mut seen[group], true) {
+                return None;
+            }
+        }
+        let starts: Vec<usize> = self
+            .group_sizes
+            .iter()
+            .scan(0, |start, &size| {
+                let first = *start;
+                *start += size;
+                Some(first)
+            })
+            .collect();
+        let order: Vec<usize> = from
+            .iter()
+            .flat_map(|&group| starts[group]..starts[group] + self.group_sizes[group])
+            .collect();
+        let profile = MultiGroupProfile {
+            profile: self.profile.with_samples_in_order(&order),
+            group_names: names.to_vec(),
+            group_sizes: from.iter().map(|&group| self.group_sizes[group]).collect(),
+            covariates: self.covariates.with_samples_in_order(&order),
+        };
+        Some((profile, from))
     }
 
     /// Values given for every sample of the profile, divided between the
