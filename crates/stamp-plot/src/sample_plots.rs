@@ -12,8 +12,9 @@ use crate::axes::{
 };
 use crate::axis::Ticks;
 use crate::figure::{Color, Figure, HAlign, Stroke, VAlign};
+use crate::merge::Dot;
 use crate::multi_box::ValueAxis;
-use crate::p_values::PValueKind;
+use crate::p_values::{tooltip_lines, PValueKind};
 use crate::text;
 
 const NOTHING: &str = "Nothing to plot: no feature passes the filters, or the values do not vary.";
@@ -703,15 +704,19 @@ impl Default for MultCompOptions {
     }
 }
 
+/// Smallest power of ten written as a number in the tooltips of the
+/// multiple comparison plots; smaller p-values are written as below it.
+const MIN_P_VALUE_EXPONENT: i32 = -15;
+
 /// Three views of a multiple-test correction: a histogram of corrected
 /// p-values, corrected against uncorrected p-values, and the number of
 /// significant features at each significance level.
 pub fn multiple_comparison(results: &SampleResults, options: &MultCompOptions) -> Figure {
-    let mut pairs: Vec<(f64, f64)> = results
+    let mut pairs: Vec<(f64, f64, &str)> = results
         .rows
         .iter()
-        .map(|r| (r.p_value_corrected, r.p_value))
-        .filter(|(c, p)| c.is_finite() && p.is_finite())
+        .map(|r| (r.p_value_corrected, r.p_value, r.feature.as_str()))
+        .filter(|(c, p, _)| c.is_finite() && p.is_finite())
         .collect();
     if pairs.is_empty() || !(options.bin_width.is_finite() && options.bin_width > 0.0) {
         return Figure::message(NOTHING);
@@ -751,7 +756,7 @@ pub fn multiple_comparison(results: &SampleResults, options: &MultCompOptions) -
     let limit = x_limit(options.histogram_limit);
     let bins = ((limit / options.bin_width).ceil() as usize).clamp(1, 10_000);
     let mut counts = vec![0usize; bins];
-    for (corrected, _) in pairs.iter().filter(|(c, _)| *c <= limit) {
+    for (corrected, _, _) in pairs.iter().filter(|(c, _, _)| *c <= limit) {
         counts[((corrected / options.bin_width) as usize).min(bins - 1)] += 1;
     }
     let most = counts.iter().copied().max().unwrap_or(0);
@@ -807,27 +812,42 @@ pub fn multiple_comparison(results: &SampleResults, options: &MultCompOptions) -
     // 2. Corrected against uncorrected values.
     let frame = panel(1);
     let limit = x_limit(options.correction_limit);
-    let shown: Vec<&(f64, f64)> = pairs.iter().filter(|(c, _)| *c <= limit).collect();
+    let shown: Vec<&(f64, f64, &str)> = pairs.iter().filter(|(c, _, _)| *c <= limit).collect();
     let y_ticks = Ticks::covering(
         0.0,
         shown
             .iter()
-            .map(|(_, p)| *p)
+            .map(|(_, p, _)| *p)
             .fold(f64::MIN_POSITIVE, f64::max),
     );
     let (x, y) = (
         frame.x_scale(0.0, limit),
         frame.y_scale(y_ticks.min, y_ticks.max),
     );
-    for (corrected, raw) in shown {
-        figure.circle(
-            x.map(*corrected),
-            y.map(*raw),
-            2.0,
-            Some(grey),
-            Some(Stroke::solid(Color::BLACK, 0.5)),
-        );
-    }
+    let kind = PValueKind::of(results.correction.method);
+    let markers: Vec<Dot> = shown
+        .iter()
+        .map(|&&(corrected, raw, feature)| Dot {
+            x: x.map(corrected),
+            y: y.map(raw),
+            radius: 2.0,
+            fill: Some(grey),
+            edge: Some(Stroke::solid(Color::BLACK, 0.5)),
+            item: feature.to_string(),
+            tooltip: format!(
+                "{feature}\n\n{}",
+                tooltip_lines(
+                    &format_p_value(raw, MIN_P_VALUE_EXPONENT),
+                    &format_p_value(corrected, MIN_P_VALUE_EXPONENT),
+                    kind,
+                )
+            ),
+            mergeable: true,
+            margin: 1.0,
+        })
+        .collect();
+    // Markers on top of one another are drawn as one.
+    crate::merge::draw(&mut figure, &markers, "features");
     let x_ticks: Vec<(f64, String)> = few_ticks(limit)
         .into_iter()
         .map(|(p, l)| (x.map(p), l))
@@ -851,14 +871,14 @@ pub fn multiple_comparison(results: &SampleResults, options: &MultCompOptions) -
     // 3. Number of significant features at each level.
     let frame = panel(2);
     let limit = x_limit(options.significant_limit);
-    let within = pairs.iter().filter(|(c, _)| *c <= limit).count();
+    let within = pairs.iter().filter(|(c, _, _)| *c <= limit).count();
     let y_ticks = Ticks::covering(0.0, (within.max(1)) as f64);
     let (x, y) = (
         frame.x_scale(0.0, limit),
         frame.y_scale(y_ticks.min, y_ticks.max),
     );
     let mut points: Vec<(f64, f64)> = vec![(x.map(0.0), y.map(0.0))];
-    for (i, (corrected, _)) in pairs.iter().take(within).enumerate() {
+    for (i, (corrected, _, _)) in pairs.iter().take(within).enumerate() {
         // A step up at each corrected value.
         points.push((x.map(*corrected), y.map(i as f64)));
         points.push((x.map(*corrected), y.map(i as f64 + 1.0)));
@@ -1481,7 +1501,24 @@ mod tests {
             .iter()
             .filter(|s| matches!(s, Shape::Circle { .. }))
             .count();
-        assert_eq!(circles, 12);
+        // Features with the same p-values are drawn as one point, whose
+        // tooltip says how many it stands for: all 12 are accounted for.
+        assert!(circles < 12, "{circles}");
+        assert_eq!(figure.regions.len(), circles);
+        let stood_for: usize = figure
+            .regions
+            .iter()
+            .map(|r| {
+                r.tooltip
+                    .split_once(" features at this point")
+                    .map_or(1, |(n, _)| n.parse().unwrap())
+            })
+            .sum();
+        assert_eq!(stood_for, 12);
+        assert!(figure
+            .regions
+            .iter()
+            .all(|r| r.tooltip.contains("Uncorrected p-value: ")));
         assert_eq!(
             multiple_comparison(
                 &results,
@@ -1519,12 +1556,13 @@ mod tests {
             assert!(!crate::svg::to_svg(&figure).contains("NaN"));
             assert!(has_text(&figure, NOTHING), "{bin_width}");
         }
+        // Every feature is still drawn, as with the usual limit.
         assert_eq!(
             odd.shapes
                 .iter()
                 .filter(|s| matches!(s, Shape::Circle { .. }))
                 .count(),
-            12
+            circles
         );
     }
 }

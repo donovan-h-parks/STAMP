@@ -14,6 +14,7 @@ use crate::axes::{
 use crate::axis::Ticks;
 use crate::extended_error_bar::{SAMPLE1_COLOR, SAMPLE2_COLOR};
 use crate::figure::{Color, Figure, Stroke};
+use crate::merge::{draw as draw_markers, Dot};
 use crate::p_values::{tooltip_lines, PValueKind};
 
 /// One feature.
@@ -439,7 +440,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     });
     top.truncate(options.label_top);
     let mut labels: Vec<PointLabel> = Vec::new();
-    let mut drawn: Vec<(f64, f64, f64)> = Vec::new();
+    let mut markers: Vec<Dot> = Vec::with_capacity(ordered.len());
     for point in ordered {
         let color = if !significant(point) {
             MUTED
@@ -467,8 +468,6 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         } else {
             color.with_opacity(options.opacity)
         };
-        figure.circle(cx, cy, radius, Some(fill), Some(edge));
-        drawn.push((cx, cy, radius));
         let named_as_highlighted = highlighted && options.label_highlighted;
         if named_as_highlighted || top.iter().any(|p| std::ptr::eq(*p, point)) {
             labels.push(PointLabel {
@@ -485,13 +484,14 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 priority: p_of(point),
             });
         }
-        figure.region(
-            cx - radius - 1.0,
-            cy - radius - 1.0,
-            2.0 * radius + 2.0,
-            2.0 * radius + 2.0,
-            &point.feature,
-            format!(
+        markers.push(Dot {
+            x: cx,
+            y: cy,
+            radius,
+            fill: Some(fill),
+            edge: Some(edge),
+            item: point.feature.clone(),
+            tooltip: format!(
                 "{}\n\n{}\n{}",
                 point.feature,
                 match &data.log2_of {
@@ -509,8 +509,12 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                     data.corrected_kind,
                 ),
             ),
-        );
+            mergeable: !highlighted,
+            margin: 1.0,
+        });
     }
+    // Markers on top of one another are drawn as one.
+    let drawn = draw_markers(&mut figure, &markers, "features");
 
     point_labels_avoiding(
         &mut figure,
@@ -667,6 +671,41 @@ mod tests {
             tooltip.contains("Uncorrected p-value: 1.00e-4\nCorrected p-value: 1.00e-3"),
             "{tooltip}"
         );
+    }
+
+    #[test]
+    fn features_on_top_of_one_another_are_drawn_as_one() {
+        // A thousand features absent from both groups: no difference,
+        // p-value 1, all at one spot; one of them highlighted.
+        let mut data = data();
+        data.points
+            .extend((0..1000).map(|i| point(&format!("absent{i:04}"), 0.0, 1.0, 1.0)));
+        let options = Options {
+            highlighted: vec!["absent0500".to_string()],
+            ..Options::default()
+        };
+        let figure = plot(&data, &options);
+        // The five features apart, the 999 drawn as one, and the
+        // highlighted one on its own.
+        assert_eq!(circles(&figure).len(), 7);
+        assert_eq!(figure.regions.len(), 7);
+        let merged = figure
+            .regions
+            .iter()
+            .find(|r| r.item == "absent0000")
+            .unwrap();
+        assert!(
+            merged
+                .tooltip
+                .starts_with("999 features at this point\n\nabsent0000\n\n"),
+            "{}",
+            merged.tooltip
+        );
+        assert!(merged.tooltip.ends_with("absent0005\nand 993 more"));
+        assert!(figure.regions.iter().any(|r| r.item == "absent0500"));
+        // Each feature apart keeps its own tooltip.
+        let up = figure.regions.iter().find(|r| r.item == "up").unwrap();
+        assert!(up.tooltip.starts_with("up\n\n"), "{}", up.tooltip);
     }
 
     #[test]

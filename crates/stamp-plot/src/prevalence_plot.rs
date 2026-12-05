@@ -27,6 +27,7 @@ use crate::axes::{
 use crate::axis::{LinearScale, Ticks};
 use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
 use crate::group_heatmap::format_significant;
+use crate::merge::Dot;
 use crate::multi_box::ValueAxis;
 use crate::text;
 
@@ -514,25 +515,27 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         let mut placed: Vec<(f64, f64, f64, f64)> = Vec::new();
         let mut labels = Vec::new();
         // Every point drawn, which the names keep clear of.
-        let mut drawn: Vec<(f64, f64, f64)> = Vec::new();
+        let mut markers: Vec<Dot> = Vec::new();
         for point in points.iter().filter(|p| !p.highlighted) {
             let (px, py) = (x.map(point.x.log10()), y.map(point.y));
-            drawn.push((px, py, radius));
             // In the specificity view the specialists stand out, nearly
             // opaque, over the shared features.
             let specialist = options.view == View::Specificity && point.color != SHARED;
             let a = if specialist { alpha.max(217) } else { alpha };
-            figure.circle(px, py, radius, Some(Color { a, ..point.color }), None);
-            let item = &data.features[point.feature].feature;
-            figure.region(
-                px - radius,
-                py - radius,
-                2.0 * radius,
-                2.0 * radius,
-                item,
-                point.tooltip.clone(),
-            );
+            markers.push(Dot {
+                x: px,
+                y: py,
+                radius,
+                fill: Some(Color { a, ..point.color }),
+                edge: None,
+                item: data.features[point.feature].feature.clone(),
+                tooltip: point.tooltip.clone(),
+                mergeable: true,
+                margin: 0.0,
+            });
         }
+        // Markers on top of one another are drawn as one.
+        let mut drawn = crate::merge::draw(&mut figure, &markers, "features");
         for point in points.iter().filter(|p| p.highlighted) {
             let (px, py) = (x.map(point.x.log10()), y.map(point.y));
             let r = radius * 1.5;

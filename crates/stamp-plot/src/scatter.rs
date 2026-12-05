@@ -12,6 +12,7 @@ use crate::axes::{
 use crate::axis::{LinearScale, Ticks};
 use crate::figure::TextStyle;
 use crate::figure::{Color, Figure, HAlign, Stroke, VAlign};
+use crate::merge::Dot;
 use crate::multi_box::ValueAxis;
 use crate::p_values::{tooltip_lines, PValueKind};
 
@@ -411,25 +412,25 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
 
     let drawn = |p: &Point| axis.contains(p.x) && axis.contains(p.y);
     if options.show_spread {
+        let mut segments = Vec::new();
         for p in data.points.iter().filter(|p| drawn(p)) {
             if let Some((low, high)) = p.x_spread {
-                figure.line(
-                    &[
-                        (x.map(axis.clamped(low)), y.map(axis.coord(p.y))),
-                        (x.map(axis.clamped(high)), y.map(axis.coord(p.y))),
-                    ],
-                    grey,
-                );
+                segments.push((
+                    (x.map(axis.clamped(low)), y.map(axis.coord(p.y))),
+                    (x.map(axis.clamped(high)), y.map(axis.coord(p.y))),
+                ));
             }
             if let Some((low, high)) = p.y_spread {
-                figure.line(
-                    &[
-                        (x.map(axis.coord(p.x)), y.map(axis.clamped(low))),
-                        (x.map(axis.coord(p.x)), y.map(axis.clamped(high))),
-                    ],
-                    grey,
-                );
+                segments.push((
+                    (x.map(axis.coord(p.x)), y.map(axis.clamped(low))),
+                    (x.map(axis.coord(p.x)), y.map(axis.clamped(high))),
+                ));
             }
+        }
+        // Spreads drawn on top of one another are drawn once.
+        for index in crate::merge::distinct_segments(&segments) {
+            let (start, end) = segments[index];
+            figure.line(&[start, end], grey);
         }
     }
 
@@ -438,7 +439,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     top.sort_by(|a, b| (b.x - b.y).abs().total_cmp(&(a.x - a.y).abs()));
     top.truncate(options.label_top);
     let mut labels: Vec<PointLabel> = Vec::new();
-    let mut marks: Vec<(f64, f64, f64)> = Vec::new();
+    let mut markers: Vec<Dot> = Vec::new();
     let radius = options.marker_size.max(0.0).sqrt() / 2.0;
     for p in &data.points {
         if !drawn(p) {
@@ -459,8 +460,6 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 Stroke::solid(Color::BLACK.with_opacity(options.opacity), 0.75),
             )
         };
-        figure.circle(cx, cy, radius, Some(fill), Some(edge));
-        marks.push((cx, cy, radius));
         let named_as_highlighted = highlighted && options.label_highlighted;
         if named_as_highlighted || top.iter().any(|t| std::ptr::eq(*t, p)) {
             labels.push(PointLabel {
@@ -477,13 +476,14 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 priority: -(p.x - p.y).abs(),
             });
         }
-        figure.region(
-            cx - radius - 1.0,
-            cy - radius - 1.0,
-            2.0 * radius + 2.0,
-            2.0 * radius + 2.0,
-            &p.feature,
-            if p.tooltip.is_empty() {
+        markers.push(Dot {
+            x: cx,
+            y: cy,
+            radius,
+            fill: Some(fill),
+            edge: Some(edge),
+            item: p.feature.clone(),
+            tooltip: if p.tooltip.is_empty() {
                 format!(
                     "{}\n{}: {:.3}\n{}: {:.3}\nDifference: {:.3}",
                     p.feature,
@@ -496,8 +496,12 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             } else {
                 p.tooltip.clone()
             },
-        );
+            mergeable: !highlighted,
+            margin: 1.0,
+        });
     }
+    // Markers on top of one another are drawn as one.
+    let marks = crate::merge::draw(&mut figure, &markers, "features");
     point_labels_avoiding(
         &mut figure,
         &frame,

@@ -862,6 +862,20 @@ Add an entry here whenever a feature is added that v2 did not have.
 
 ## Plots
 
+- **Points on top of one another drawn as one** (2026-12-06,
+  `crates/stamp-plot/src/merge.rs`). In the volcano, ANCOM, scatter,
+  prevalence-abundance, multiple comparison and Mantel test plots, points
+  whose centres lie within half a point of the first of a group, drawn in
+  the same colour, are drawn as one point, as opaque as the stack it
+  replaces; the scatter plot's spread lines on top of one another are drawn
+  once. The picture is the same; the figure is far smaller, on screen and
+  in PNG, SVG and PDF. The tooltip says how many features (or pairs of
+  samples) the point stands for ("29,146 features at this point"), gives
+  the values of the first and names five others; highlighted features keep
+  their own point. On 46,529 OTUs the volcano plot draws 30 to 630 points
+  instead of 46,529, and the Mantel plot 8,411 instead of 142,311 for 534
+  samples. The multiple comparison plot's points gained tooltips.
+
 - **Fit to window** (2026-12-03): a "Fit to window" button beside each
   length in Configure plot's Figure size group, on every plot, sets that
   length so the plot, at the current zoom, just fits the plot area,

@@ -3048,10 +3048,10 @@ fn volcano_and_composition_plots() {
     harness.app.show_feature_table(false);
     harness.app.set_plot_kind(PlotKind::Volcano);
     harness.settle();
-    // A point for each of the 17 phyla; the one significant phylum is
-    // coloured, the rest muted.
+    // A point for each of the 17 phyla (those on top of one another drawn
+    // as one); the one significant phylum is coloured, the rest muted.
     let figure = harness.app.figure().clone();
-    assert_eq!(figure.regions.len(), 17);
+    assert_eq!(items_drawn(&figure), 17);
     let coloured = |figure: &stamp_plot::Figure, color: stamp_plot::Color| {
         figure
             .shapes
@@ -3113,11 +3113,8 @@ fn volcano_and_composition_plots() {
             harness.app.set_plot_kind(kind);
             harness.settle();
             // At least two bars of five features and "Other", or a point
-            // for each phylum.
-            assert!(
-                harness.app.figure().regions.len() >= 12,
-                "{mode:?} {kind:?}"
-            );
+            // for each phylum (those on top of one another drawn as one).
+            assert!(items_drawn(harness.app.figure()) >= 12, "{mode:?} {kind:?}");
         }
     }
 }
@@ -3388,6 +3385,34 @@ fn coal_with_pairs_and_depths() -> Harness {
     harness
 }
 
+/// How many items (features, pairs of samples) the points of a plot stand
+/// for: a point drawn for several on top of one another says how many in
+/// the first line of its tooltip ("3 features at this point").
+fn items_drawn(figure: &stamp_plot::Figure) -> usize {
+    figure
+        .regions
+        .iter()
+        .map(|r| {
+            r.tooltip
+                .lines()
+                .next()
+                .and_then(|line| line.strip_suffix(" at this point"))
+                .and_then(|head| head.split(' ').next())
+                .and_then(|n| n.replace(',', "").parse().ok())
+                .unwrap_or(1)
+        })
+        .sum()
+}
+
+/// Whether a plot draws this item, with a point of its own or among those
+/// drawn as one (whose tooltips name them on lines of their own).
+fn draws_item(figure: &stamp_plot::Figure, item: &str) -> bool {
+    figure
+        .regions
+        .iter()
+        .any(|r| r.item == item || r.tooltip.lines().any(|line| line == item))
+}
+
 fn figure_texts(app: &StampApp) -> Vec<String> {
     app.figure()
         .shapes
@@ -3455,7 +3480,7 @@ fn features_are_correlated_with_a_numeric_field() {
     // The other plots of the mode.
     harness.app.set_plot_kind(PlotKind::Volcano);
     harness.settle();
-    assert_eq!(harness.app.figure().regions.len(), features);
+    assert_eq!(items_drawn(harness.app.figure()), features);
     assert!(figure_texts(&harness.app).contains(&"Pearson correlation (r)".to_string()));
     harness.screenshot("correlation_volcano");
     harness.app.set_plot_kind(PlotKind::PValueHistogram);
@@ -3676,7 +3701,7 @@ fn tier_four_plots() {
     // ANCOM: a point per feature, clicking one selects it.
     harness.app.set_plot_kind(PlotKind::Ancom);
     harness.settle();
-    assert_eq!(harness.app.figure().regions.len(), features);
+    assert_eq!(items_drawn(harness.app.figure()), features);
     let summary = figure_texts(&harness.app)
         .into_iter()
         .find(|t| t.starts_with("ANCOM (ANOVA, alpha = 0.05): "))
@@ -3802,7 +3827,9 @@ fn tier_four_plots() {
         .0
         .values
         .len();
-    assert_eq!(harness.app.figure().regions.len(), n * (n - 1) / 2);
+    // A point per pair of samples, those on top of one another drawn as
+    // one.
+    assert_eq!(items_drawn(harness.app.figure()), n * (n - 1) / 2);
     let shown = figure_texts(&harness.app);
     assert!(
         shown.iter().any(|t| t.starts_with("Mantel test: rho = ")),
@@ -8534,8 +8561,8 @@ fn an_undefined_eta_squared_is_nan() {
     harness.app.set_plot_kind(PlotKind::Volcano);
     harness.settle();
     let figure = harness.app.figure();
-    assert!(figure.regions.iter().any(|r| r.item == "Rising"));
-    assert!(!figure.regions.iter().any(|r| r.item == "Steady"));
+    assert!(draws_item(figure, "Rising"));
+    assert!(!draws_item(figure, "Steady"));
 
     // No "-0.000" anywhere in the Feature table of a real dataset.
     let mut harness = Harness::enterotypes();

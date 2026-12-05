@@ -6,6 +6,25 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-06, session "Glacier dataset plot complexity"): points
+on top of one another drawn as one.** Asked: in point plots, markers
+within 1/2 pt of each other (and drawn alike) become one marker, on
+screen and in PNG, SVG and PDF; the tooltip says how many features (or
+pairs of samples) it stands for. Done: `stamp-plot/src/merge.rs` (`Dot`,
+`groups`, `draw`, `distinct_segments`, `count_text`); used by volcano,
+ANCOM, scatter (also its spread lines), prevalence-abundance, multiple
+comparison (whose points gained tooltips) and Mantel
+(`correlation_plot::plot_pairs`; points of one sample are never merged).
+Merged opacity is that of the stack; highlighted features keep their own
+point; a merged point's item is its first feature. Measured on the globdb
+OTUs: volcano 46,583 shapes -> 86-685, Mantel 142,355 -> 8,455. Tests:
+merge.rs unit tests, `features_on_top_of_one_another_are_drawn_as_one`,
+Mantel and multiple-comparison tests updated; GUI tests that counted a
+region per feature count what merged points stand for (`items_drawn`,
+`draws_item` in tests/ui.rs). Docs: plots.rst,
+NEW_FEATURES.md. fmt, clippy (Linux, Windows), workspace tests and
+Sphinx pass. Committed on rust-port.
+
 **Idle (2026-12-06): sluggishness on a large dataset (540 samples,
 46,529 OTUs).** Asked: fix the slow mode switches, results table and
 composition plot, and the freeze after moving a group. Done:
