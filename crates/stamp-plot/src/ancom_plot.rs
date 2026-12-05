@@ -11,6 +11,7 @@ use crate::axes::{
 };
 use crate::axis::Ticks;
 use crate::figure::{Color, Figure, HAlign, Stroke, VAlign};
+use crate::merge::Dot;
 
 /// Appearance of the plot. Lengths are in inches.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -137,7 +138,7 @@ pub fn plot(
     });
     top.truncate(options.label_top);
     let mut labels: Vec<PointLabel> = Vec::new();
-    let mut drawn: Vec<(f64, f64, f64)> = Vec::new();
+    let mut markers: Vec<Dot> = Vec::with_capacity(order.len());
     for i in order {
         let row = &result.rows[i];
         if !row.clr_effect.is_finite() {
@@ -154,8 +155,6 @@ pub fn plot(
                 Stroke::solid(Color::BLACK.with_opacity(options.opacity), 0.5),
             )
         };
-        figure.circle(cx, cy, radius, Some(fill), Some(edge));
-        drawn.push((cx, cy, radius));
         let named_as_highlighted = highlighted && options.label_highlighted;
         if named_as_highlighted || top.contains(&i) {
             labels.push(PointLabel {
@@ -172,13 +171,14 @@ pub fn plot(
                 priority: -(row.w as f64),
             });
         }
-        figure.region(
-            cx - radius - 1.0,
-            cy - radius - 1.0,
-            2.0 * radius + 2.0,
-            2.0 * radius + 2.0,
-            &features[i],
-            format!(
+        markers.push(Dot {
+            x: cx,
+            y: cy,
+            radius,
+            fill: Some(fill),
+            edge: Some(edge),
+            item: features[i].clone(),
+            tooltip: format!(
                 "{}\n\nW: {} of {}\n{effect_name}: {:.3}\nDifferent: {}",
                 features[i],
                 row.w,
@@ -186,8 +186,12 @@ pub fn plot(
                 row.clr_effect,
                 if row.reject { "yes" } else { "no" }
             ),
-        );
+            mergeable: !highlighted,
+            margin: 1.0,
+        });
     }
+    // Markers on top of one another are drawn as one.
+    let drawn = crate::merge::draw(&mut figure, &markers, "features");
 
     point_labels_avoiding(
         &mut figure,

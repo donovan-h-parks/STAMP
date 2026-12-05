@@ -1200,7 +1200,7 @@ pub fn draw_mantel(
         value_label: Some(label),
     };
     // Each point is a pair of samples, not one.
-    let mut figure = correlation_plot::plot(&data, options);
+    let mut figure = correlation_plot::plot_pairs(&data, options);
     figure.regions_not_samples();
     figure
 }
@@ -2450,6 +2450,41 @@ mod tests {
         assert!(figure.regions[0].tooltip.contains("A1 : A2"));
         // Pairs of samples are not samples.
         assert!(figure.regions.iter().all(|r| r.kind == ItemKind::Feature));
+        // Pairs at the same distance and difference are drawn as one point,
+        // whose tooltip says how many pairs it stands for.
+        let same = stamp_core::stats::diversity::DistanceMatrix::from_fn(6, |i, j| {
+            if (i < 3) == (j < 3) {
+                0.2
+            } else {
+                0.8
+            }
+        });
+        let differences = differences_of(&[1.0, 1.0, 1.0, 5.0, 5.0, 5.0]);
+        let merged = draw_mantel(
+            &community,
+            "Depth",
+            Distance::BrayCurtis,
+            CorrelationMethod::Spearman,
+            &same,
+            &differences,
+            None,
+            &correlation_plot::Options::default(),
+        );
+        // 6 pairs within the two sets of three, 9 between them.
+        assert_eq!(merged.regions.len(), 2);
+        let mut counts: Vec<&str> = merged
+            .regions
+            .iter()
+            .map(|r| r.tooltip.lines().next().unwrap())
+            .collect();
+        counts.sort_unstable();
+        assert_eq!(
+            counts,
+            [
+                "6 pairs of samples at this point",
+                "9 pairs of samples at this point"
+            ]
+        );
         let short = mantel_plot(
             &community,
             &values[..2],

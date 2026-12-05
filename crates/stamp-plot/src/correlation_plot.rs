@@ -10,6 +10,7 @@ use crate::axes::{
 };
 use crate::axis::Ticks;
 use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
+
 use crate::multi_box::ValueAxis;
 
 /// One sample.
@@ -147,6 +148,19 @@ const UNGROUPED: Color = Color::rgb(128, 177, 211);
 const LINE: Color = Color::rgb(60, 60, 60);
 
 pub fn plot(data: &Data, options: &Options) -> Figure {
+    plot_points(data, options, false)
+}
+
+/// [`plot`] for points that each stand for a pair of samples (the Mantel
+/// test plot): markers on top of one another are drawn as one, whose
+/// tooltip says how many pairs it stands for. (Points that stand for one
+/// sample are never merged, so that each can be selected and
+/// highlighted.)
+pub(crate) fn plot_pairs(data: &Data, options: &Options) -> Figure {
+    plot_points(data, options, true)
+}
+
+fn plot_points(data: &Data, options: &Options, pairs: bool) -> Figure {
     let points: Vec<&Point> = data
         .points
         .iter()
@@ -327,6 +341,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
 
     let radius = options.marker_size.max(0.0).sqrt() / 2.0;
     let edge = Stroke::solid(Color::BLACK.with_opacity(options.opacity), 0.75);
+    let mut pair_markers: Vec<crate::merge::Dot> = Vec::new();
     for point in &points {
         if !(x_axis_.contains(point.value) && y_axis_.contains(point.percent)) {
             continue;
@@ -342,6 +357,28 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             Some(group) => (data.color_of(group), Marker::for_group(0)),
             None => (UNGROUPED, Marker::for_group(0)),
         };
+        if pairs {
+            // Pairs of samples are not grouped: every marker is a circle.
+            pair_markers.push(crate::merge::Dot {
+                x: cx,
+                y: cy,
+                radius,
+                fill: Some(color.with_opacity(options.opacity)),
+                edge: Some(edge),
+                item: point.sample.clone(),
+                tooltip: format!(
+                    "{}\n\n{}: {:.4}\n{}: {:.4}",
+                    point.sample,
+                    data.field,
+                    point.value,
+                    data.value_label.as_deref().unwrap_or(&data.feature),
+                    point.percent
+                ),
+                mergeable: true,
+                margin: 1.0,
+            });
+            continue;
+        }
         marker_styled(
             &mut figure,
             shape,
@@ -374,6 +411,8 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             },
         );
     }
+    // Pairs on top of one another are drawn as one.
+    crate::merge::draw(&mut figure, &pair_markers, "pairs of samples");
 
     x_axis(
         &mut figure,

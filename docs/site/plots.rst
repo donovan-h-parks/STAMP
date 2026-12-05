@@ -27,6 +27,17 @@ Plots that an AI assistant drew for you are listed last, by name, under
 Every plot can be changed with **Configure plot** and saved with **File >
 Save plot as**. Point at any part of a plot to see what it stands for.
 
+Plots of every feature (volcano, ANCOM, scatter, prevalence-abundance and
+multiple comparison plots) and the Mantel test plot draw points that lie on
+top of one another as one: points drawn in the same colour whose centres
+are within half a point (1/144 inch) of each other. The plot looks the
+same, but is quicker to draw and makes smaller files, on screen and when
+saved. Pointing at such a point says how many features (or pairs of
+samples) it stands for, for example *29,146 features at this point*, gives
+the values of the first of them and names a few others; clicking it
+selects that first feature. Highlighted features always keep a point of
+their own.
+
 .. _p-value-labels:
 
 .. note::

@@ -33,6 +33,7 @@ pub mod group_heatmap;
 pub mod heatmap;
 pub mod histogram;
 pub mod map_plot;
+pub mod merge;
 pub mod multi_box;
 pub mod ordination_plot;
 pub mod ordination_style;
