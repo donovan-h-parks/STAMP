@@ -453,7 +453,9 @@ impl PlotKind {
             | PlotKind::ProfileBar
             | PlotKind::Volcano
             | PlotKind::Ancom
-            | PlotKind::PrevalenceAbundance => true,
+            | PlotKind::PrevalenceAbundance
+            | PlotKind::GroupHeatmap
+            | PlotKind::CoOccurrence => true,
             PlotKind::Bar => mode == Mode::TwoSamples,
             _ => false,
         }
@@ -1187,6 +1189,7 @@ fn co_occurrence_figure(
     };
     let options = &co_occurrence_plot::Options {
         min_p_value_exponent: settings.min_p_exponent,
+        highlighted: settings.highlighted.clone(),
         ..settings.co_occurrence_options.clone()
     };
     let samples = columns
@@ -1578,6 +1581,10 @@ pub fn build(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSetti
     }
     if kind.highlights_samples(mode) {
         figure.highlight_samples(&settings.highlighted_samples);
+    }
+    // The group heatmap outlines the rows of highlighted features.
+    if kind == PlotKind::GroupHeatmap {
+        figure.highlight_features(&settings.highlighted);
     }
     describe_group_legends(session, &mut figure);
     figure

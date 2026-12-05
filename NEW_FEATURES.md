@@ -438,7 +438,8 @@ Add an entry here whenever a feature is added that v2 did not have.
   selected on screen: a red ring round points (volcano, scatter, ANCOM,
   prevalence-abundance, ordination and the other sample plots), a red
   outline round rows, bars, boxes and strips (extended error bar, heatmap
-  rows, the group heatmap's rows, composition segments, the bar plots);
+  rows, the group heatmap's rows, composition segments), and a red dot
+  above a selected sample's bar in the bar and composition plots;
   the single-feature plots and the co-occurrence matrix do not mark
   features. Saved images are unchanged. `StampApp::selected_features`,
   `selected_samples`, `click_feature_row`, `click_sample_row`,
@@ -456,7 +457,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   (categorical fields only) then their values. The samples are ringed in
   red in the figure itself, so saved images have it; the bar and
   composition plots put a red dot above each one's bar (`Region::dot`,
-  `Figure::dot_last`), and a heatmap outlines its strip. The map, the
+  `Figure::dot_last`), and a heatmap outlines its column. The map, the
   rank-abundance curves and the rarefaction curves highlight no samples
   (`PlotKind::highlights_samples`). Kept in saved sessions and stepped
   through by Undo.
@@ -485,6 +486,24 @@ Add an entry here whenever a feature is added that v2 did not have.
   draw them in red and name them (volcano: *Name highlighted features*).
   The feature STAMP picks for the single-feature plots when none was chosen
   is not.
+- **Selection and highlighting drawn alike** (`StampApp::marked_items`,
+  `Figure::highlight_features`, `Region::outline`, `Region::members`,
+  `Figure::legend_members`, 2026-12-05). A feature or sample selected in a
+  table (or clicked in a plot, or chosen by a legend or a Metadata rule) is
+  drawn exactly as the Highlight controls draw it, in the figure and so in
+  saved images, in every plot of every analysis; the screen-only rings and
+  outlines are gone, except for a selected feature in the plots that draw
+  samples (heatmap rows, composition segments, the boxes of a box plot of
+  several features). The map, rank-abundance and rarefaction plots mark
+  nothing selected. The group heatmap outlines highlighted rows and the
+  co-occurrence heatmap the row and column of each highlighted feature, and
+  both take the Highlight controls' *Feature*; a heatmap outlines a
+  highlighted sample's whole column; the profile bar plot puts a red dot
+  above a highlighted feature's bars instead of reddening its name.
+  Clicking an entry of an ordination's legend of colours or shapes from
+  metadata selects the samples drawn so. A GUI test compares, for every
+  plot and analysis, the figure highlighted by the controls with that of
+  the same items selected in the tables.
 - **The Profile table follows the selected feature** (`PROFILE_TABLE`,
   2026-12-05). Like the Feature, Results and ANCOM tables, the Profile
   table scrolls to a feature selected elsewhere, and a feature clicked in

@@ -76,9 +76,14 @@ Beneath the plot are:
 * **Highlight**, three boxes that draw chosen features or samples in red.
   The first says what is highlighted. In the plots of features that can
   (the extended error bar, two-sample bar, profile bar, scatter, volcano,
-  ANCOM and prevalence-abundance plots) it says *Feature* and cannot be
-  changed: choose a level and a name, and every feature under that name is
-  drawn in red. In the plots that draw samples (the bar and box plots of a
+  ANCOM, prevalence-abundance, group heatmap and co-occurrence heatmap
+  plots) it says *Feature* and cannot be changed: choose a level and a
+  name, and every feature under that name is highlighted. Its name is
+  drawn in red in the extended error bar and two-sample bar plots, its
+  point in red in the scatter, volcano, ANCOM and prevalence-abundance
+  plots, a red dot above its bars in the profile bar plot, and a red outline
+  round its row in the group heatmap (its row and its column in the
+  co-occurrence heatmap). In the plots that draw samples (the bar and box plots of a
   feature in a group analysis, the correlation scatter, composition, alpha
   diversity, ordination and heatmap plots) it is *Group* or *Metadata*.
   The map, the rank-abundance curves and the rarefaction curves highlight
@@ -88,9 +93,9 @@ Beneath the plot are:
   are not offered) and then one of its values, and every sample with that
   value is highlighted. Highlighted samples are
   ringed in red; in the bar and composition plots a red dot is drawn above
-  each one's bar, and in a heatmap its strip is outlined. *None* in the second box
-  highlights nothing. Unlike the marks of a selection (below), highlighting
-  is drawn in the saved images too. (A box or alpha diversity plot shows
+  each one's bar, and in a heatmap its column is outlined. *None* in the
+  second box highlights nothing. Highlighting is drawn in the figure, and so
+  in the saved images too. (A box or alpha diversity plot shows
   highlighted samples only while it draws the samples as points.)
 
   What is highlighted is also selected in the tables: the samples in the
@@ -130,27 +135,26 @@ the plots, as in most programs:
   to the one clicked (with Ctrl, or Cmd, too, it adds them).
 
 The metadata table selects samples; the feature, profile, results and
-ANCOM tables select features, and share their selection. Every plot marks
-what is selected: a red ring round a point (a sample in each panel of an
-ordination plot, the start of a rank-abundance curve, the end of a
-rarefaction curve; a feature in the volcano, scatter, ANCOM and
-prevalence-abundance plots), or a red outline round a bar, box, row or
-strip (a feature's row of the extended error bar plot and heatmaps, its
-segments of the composition plot, its box in a box plot of several
-features). The plots of a single feature show the feature clicked last.
-What is selected stays so until something else is clicked or other data
-are loaded. The marks are drawn on screen only: saved images do not have
-them (use **Highlight**, below the plot, for samples and features drawn in
-red in the saved images). Features selected in the tables or clicked in a
-plot are also drawn as highlighted features are, in the plots that
-highlight features: in red, and named in the volcano, scatter, ANCOM and
-prevalence-abundance plots where they name highlighted features (the
+ANCOM tables select features, and share their selection. A plot draws what
+is selected exactly as it draws what **Highlight** chooses (above), in the
+figure and so in the saved images: features in the plots that highlight
+features (named, too, in the volcano, scatter, ANCOM and
+prevalence-abundance plots where they name highlighted features; in the
 prevalence-abundance plot only while its *Highlight selected feature* is
-ticked).
+ticked), samples in the plots that highlight samples. The map, the
+rank-abundance curves and the rarefaction curves mark nothing selected.
+Plots that draw samples but cannot highlight features mark a selected
+feature on screen only, with a red outline: its row of the heatmap, its
+segments of the composition plot, its box in a box plot of several
+features. The plots of a single feature show the feature clicked last.
+What is selected stays so until something else is clicked or other data
+are loaded.
 
 Pointing at a group in a plot's legend says how many samples it has;
 clicking it selects all of them in the metadata table, which comes to the front and goes to them; Ctrl+click
-(Cmd+click) adds another group's samples.
+(Cmd+click) adds another group's samples. In an ordination coloured or
+shaped by a metadata field, clicking an entry of its legend selects the
+samples drawn in that colour or shape.
 
 .. figure:: images/gui_plot_selector.png
    :width: 70%

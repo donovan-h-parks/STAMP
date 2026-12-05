@@ -265,6 +265,19 @@ pub enum Mark {
 /// The radius, in points, of the dot above a highlighted sample's bar.
 pub const HIGHLIGHT_DOT: f64 = 3.0;
 
+/// The red outline, and the white line inside it, round a highlighted area.
+fn highlight_outline(x: f64, y: f64, width: f64, height: f64) -> [Shape; 2] {
+    let rect = |inset: f64, color: Color, stroke: f64| Shape::Rect {
+        x: x - inset,
+        y: y - inset,
+        width: width + 2.0 * inset,
+        height: height + 2.0 * inset,
+        fill: None,
+        stroke: Some(Stroke::solid(color, stroke)),
+    };
+    [rect(0.5, Color::WHITE, 1.0), rect(2.0, Color::RED, 2.0)]
+}
+
 /// How far, in points, the centre of that dot is beyond the end of the
 /// bar.
 pub const HIGHLIGHT_DOT_GAP: f64 = 5.0;
@@ -294,6 +307,14 @@ pub struct Region {
     /// sample, just beyond the end of its bar ([`Figure::dot_last`]);
     /// highlighted samples without one are ringed or outlined.
     pub dot: Option<(f64, f64)>,
+    /// The area outlined when the item is highlighted, if larger than the
+    /// area pointed at: the whole column of a heatmap's sample, whose strip
+    /// alone stands for it ([`Figure::outline_last`]).
+    pub outline: Option<(f64, f64, f64, f64)>,
+    /// For an entry of a legend: the samples it stands for, which clicking
+    /// it selects ([`Figure::legend_members`]). Empty for a group's entry,
+    /// whose samples are the group's.
+    pub members: Vec<String>,
 }
 
 impl Region {
@@ -344,6 +365,14 @@ impl Figure {
         for region in self.regions.iter_mut().chain(&mut self.legend) {
             region.x += dx;
             region.y += dy;
+            if let Some((x, y)) = &mut region.dot {
+                *x += dx;
+                *y += dy;
+            }
+            if let Some((x, y, _, _)) = &mut region.outline {
+                *x += dx;
+                *y += dy;
+            }
         }
     }
 
@@ -507,6 +536,8 @@ impl Figure {
                 Mark::Outline
             },
             dot: None,
+            outline: None,
+            members: Vec::new(),
         });
     }
 
@@ -539,7 +570,21 @@ impl Figure {
             tooltip: String::new(),
             mark: Mark::None,
             dot: None,
+            outline: None,
+            members: Vec::new(),
         });
+    }
+
+    /// Give the entries of a legend drawn since the legend had `first`
+    /// areas the samples they stand for: `entries` holds, in the order they
+    /// were drawn, each entry's name and samples.
+    pub fn legend_members(&mut self, first: usize, entries: Vec<(String, Vec<String>)>) {
+        let mut entries = entries.into_iter();
+        for region in self.legend.iter_mut().skip(first) {
+            if let Some((_, samples)) = entries.by_ref().find(|(name, _)| *name == region.item) {
+                region.members = samples;
+            }
+        }
     }
 
     /// Highlight the sample of the area added last, its bar, with a red
@@ -548,6 +593,20 @@ impl Figure {
         if let Some(region) = self.regions.last_mut() {
             region.dot = Some((x, y));
         }
+    }
+
+    /// Outline this area (x, y, width, height) rather than the area added
+    /// last when its item is highlighted.
+    pub fn outline_last(&mut self, x: f64, y: f64, width: f64, height: f64) {
+        if let Some(region) = self.regions.last_mut() {
+            region.outline = Some((x, y, width, height));
+        }
+    }
+
+    /// Outline an area as highlighted items are outlined: in red, with a
+    /// thin white line inside to set it off from what it surrounds.
+    pub fn outline_highlighted(&mut self, x: f64, y: f64, width: f64, height: f64) {
+        self.shapes.extend(highlight_outline(x, y, width, height));
     }
 
     /// How a selected item is marked on screen in the area added last.
@@ -573,19 +632,34 @@ impl Figure {
     /// which only the screen shows, these are part of the figure and of
     /// the images saved of it.
     pub fn highlight_samples(&mut self, samples: &[String]) {
-        if samples.is_empty() {
+        self.highlight(ItemKind::Sample, samples);
+    }
+
+    /// Highlight the features named as [`Figure::highlight_samples`]
+    /// highlights samples, in their areas (a red outline round a row of
+    /// the group heatmap): for plots that do not draw highlighted features
+    /// themselves.
+    pub fn highlight_features(&mut self, features: &[String]) {
+        self.highlight(ItemKind::Feature, features);
+    }
+
+    fn highlight(&mut self, kind: ItemKind, items: &[String]) {
+        if items.is_empty() {
             return;
         }
-        let samples: std::collections::HashSet<&str> = samples.iter().map(String::as_str).collect();
+        let items: std::collections::HashSet<&str> = items.iter().map(String::as_str).collect();
         let white = |width| Some(Stroke::solid(Color::WHITE, width));
         let red = |width| Some(Stroke::solid(Color::RED, width));
         let mut added = Vec::new();
         for region in self
             .regions
             .iter()
-            .filter(|r| r.kind == ItemKind::Sample && samples.contains(r.item.as_str()))
+            .filter(|r| r.kind == kind && items.contains(r.item.as_str()))
         {
-            let (x, y, width, height) = (region.x, region.y, region.width, region.height);
+            let (x, y, width, height) =
+                region
+                    .outline
+                    .unwrap_or((region.x, region.y, region.width, region.height));
             if let Some((cx, cy)) = region.dot {
                 added.push(Shape::Circle {
                     cx,
@@ -626,24 +700,7 @@ impl Figure {
                         stroke: red(2.0),
                     });
                 }
-                Mark::Outline => {
-                    added.push(Shape::Rect {
-                        x: x - 0.5,
-                        y: y - 0.5,
-                        width: width + 1.0,
-                        height: height + 1.0,
-                        fill: None,
-                        stroke: white(1.0),
-                    });
-                    added.push(Shape::Rect {
-                        x: x - 2.0,
-                        y: y - 2.0,
-                        width: width + 4.0,
-                        height: height + 4.0,
-                        fill: None,
-                        stroke: red(2.0),
-                    });
-                }
+                Mark::Outline => added.extend(highlight_outline(x, y, width, height)),
                 Mark::None => {}
             }
         }

@@ -389,6 +389,9 @@ pub struct Options {
     /// p- and q-values below ten to this power are shown as a bound in the
     /// tooltips.
     pub min_p_value_exponent: i32,
+    /// Features whose row and column of the matrix are outlined in red.
+    #[serde(skip)]
+    pub highlighted: Vec<String>,
 }
 
 impl Default for Options {
@@ -409,6 +412,7 @@ impl Default for Options {
             truncate_labels: Some(40),
             label_font_size: NOTE_SIZE,
             min_p_value_exponent: -15,
+            highlighted: Vec::new(),
         }
     }
 }
@@ -595,6 +599,14 @@ pub fn matrix_plot(data: &Data, settings: &Settings, options: &Options) -> Figur
         None,
         Some(Stroke::solid(Color::BLACK, 0.5)),
     );
+    // The row and the column of each highlighted feature.
+    for (k, &i) in order.iter().enumerate() {
+        if options.highlighted.contains(&result.features[i]) {
+            let start = cell * k as f64;
+            figure.outline_highlighted(left, top + start, right - left, cell);
+            figure.outline_highlighted(left + start, top, cell, bottom - top);
+        }
+    }
 
     let style = TextStyle::new(size);
     if cell >= size * 0.8 {

@@ -21,6 +21,9 @@ fn example(relative: &str) -> String {
     stamp_core::text::decode(&bytes).into_owned()
 }
 
+/// How long `settle` waits for analyses, plots and loading to finish.
+const SETTLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
 struct Harness {
     renderer: Renderer,
     app: StampApp,
@@ -101,14 +104,18 @@ impl Harness {
     }
 
     fn settle(&mut self) {
-        for _ in 0..2000 {
+        // A time limit, not a number of frames: with every test running
+        // at once on a busy machine, work in the background can take many
+        // times longer than alone, while frames stay quick.
+        let deadline = std::time::Instant::now() + SETTLE_LIMIT;
+        while std::time::Instant::now() < deadline {
             self.frames(3);
             if self.app.is_settled() {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        panic!("the window did not settle");
+        panic!("the window did not settle within {SETTLE_LIMIT:?}");
     }
 
     /// Queue a tool call as the server does.

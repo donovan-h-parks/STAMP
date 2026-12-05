@@ -23,6 +23,9 @@ fn example(relative: &str) -> String {
     stamp_core::text::decode(&bytes).into_owned()
 }
 
+/// How long `settle` waits for analyses, plots and loading to finish.
+const SETTLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
 struct Harness {
     renderer: Renderer,
     app: StampApp,
@@ -66,7 +69,11 @@ impl Harness {
     /// Run frames until the analysis of the current mode, and the plot,
     /// have finished.
     fn settle(&mut self) {
-        for _ in 0..2000 {
+        // A time limit, not a number of frames: with every test running
+        // at once on a busy machine, work in the background can take many
+        // times longer than alone, while frames stay quick.
+        let deadline = std::time::Instant::now() + SETTLE_LIMIT;
+        while std::time::Instant::now() < deadline {
             let app = &mut self.app;
             self.renderer.run(2, |ui| app.draw(ui));
             if !self.app.is_busy() {
@@ -84,7 +91,7 @@ impl Harness {
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        panic!("the analysis did not finish");
+        panic!("the analysis did not finish within {SETTLE_LIMIT:?}");
     }
 
     fn screenshot(&mut self, name: &str) -> Image {
@@ -2153,13 +2160,23 @@ fn a_directory_of_several_kinds_asks_which_to_load() {
 #[test]
 fn a_picrust2_output_directory_loads_the_chosen_table() {
     // EC_metagenome_out as PICRUSt2 writes it: the functions, their
-    // contributions by sequence, and two tables that are not profiles.
+    // contributions by sequence, and two tables that are not profiles. The
+    // contributions are cut to their first rows: what is tested here is
+    // choosing among the tables, and reading the whole table (3 MB) took
+    // long among the other tests' threads. stamp-core's tests read it all
+    // (`picrust2_chemerin.rs`).
+    let mut directory = example_directory("PICRUSt2/chemerin/EC_metagenome_out");
+    let strat = directory
+        .files
+        .iter_mut()
+        .find(|f| f.name == "pred_metagenome_strat.tsv.gz")
+        .expect("the contributions");
+    let text = String::from_utf8(strat.bytes.clone()).unwrap();
+    let rows: Vec<&str> = text.lines().take(301).collect();
+    assert_eq!(rows.len(), 301);
+    strat.bytes = format!("{}\n", rows.join("\n")).into_bytes();
     let mut harness = Harness::new();
-    harness
-        .app
-        .deliver(Event::ProfileDirectory(example_directory(
-            "PICRUSt2/chemerin/EC_metagenome_out",
-        )));
+    harness.app.deliver(Event::ProfileDirectory(directory));
     harness.settle();
     assert_eq!(harness.app.pending_profile(), Some("directory"));
     harness
@@ -9371,24 +9388,29 @@ fn ordination_font_labels_switch_their_text() {
     assert!(!settings.ordination.show_notes);
 }
 
-/// The number of pixels of the red that marks the selected sample in a
-/// plot, within `rect`.
+/// The number of pixels of the red that marks a selected or highlighted
+/// item in a plot, within `rect`: that of the marks drawn on screen, or
+/// that of highlighting, drawn in the figure.
 fn marked_pixels(image: &Image, rect: egui::Rect) -> usize {
-    let red = egui::Color32::from_rgb(220, 0, 0);
+    let screen = egui::Color32::from_rgb(220, 0, 0);
+    let figure = egui::Color32::from_rgb(255, 0, 0);
     let (x0, y0) = (rect.min.x.max(0.0) as usize, rect.min.y.max(0.0) as usize);
     let (x1, y1) = (rect.max.x as usize, rect.max.y as usize);
     (y0..y1)
         .flat_map(|y| (x0..x1).map(move |x| (x, y)))
-        .filter(|&(x, y)| image.pixel(x, y) == red)
+        .filter(|&(x, y)| {
+            let pixel = image.pixel(x, y);
+            pixel == screen || pixel == figure
+        })
         .count()
 }
 
 /// Clicking a row of the Metadata table selects its sample, as a row of the
 /// Profile table selects a feature; the tick box beside the name still
-/// switches the sample on or off without selecting it. The plots mark the
-/// selected sample on screen with a red ring (an outline round a strip),
-/// once along a curve, and leave the figure, and so the images
-/// saved of it, as they were.
+/// switches the sample on or off without selecting it. The plots highlight
+/// the selected sample as the Highlight controls do, in the figure (and so
+/// in the images saved of it): a red ring round a point, an outline round a
+/// heatmap's column. The curves of samples are not marked.
 #[test]
 fn selecting_a_sample_in_the_metadata_table_marks_it_in_the_plot() {
     use stamp_gui::layout::Frame;
@@ -9443,8 +9465,8 @@ fn selecting_a_sample_in_the_metadata_table_marks_it_in_the_plot() {
         .set_samples_active(std::slice::from_ref(&other), true);
     harness.settle();
 
-    // The ordination plot marks it, on screen only.
-    assert_eq!(harness.app.figure(), &figure, "the figure is unchanged");
+    // The ordination plot highlights it, in the figure.
+    assert_ne!(harness.app.figure(), &figure, "the figure highlights it");
     let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
     let image = harness.screenshot("gui_sample_marked");
     assert!(marked_pixels(&image, plot) > 30, "a ring round the sample");
@@ -9469,38 +9491,35 @@ fn selecting_a_sample_in_the_metadata_table_marks_it_in_the_plot() {
         "round the sample's point"
     );
 
-    // A rank-abundance curve is marked once, at its start; the strips of
-    // a heatmap get an outline. (A rarefaction curve is marked once, at its
-    // end, which stamp-plot's tests check: these profiles are not counts.)
+    // Rank-abundance curves are not marked: the figure is as it is with
+    // nothing selected.
     harness.app.set_plot_kind(PlotKind::RankAbundance);
     harness.settle();
-    let marked = |harness: &Harness| {
-        harness
-            .app
-            .figure()
-            .regions
-            .iter()
-            .filter(|r| r.item == target && r.mark != stamp_plot::figure::Mark::None)
-            .count()
-    };
-    assert_eq!(marked(&harness), 1);
-    let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
-    let image = harness.screenshot("rank_abundance_sample_marked");
-    assert!(marked_pixels(&image, plot) > 30);
+    let selected = harness.app.figure().clone();
+    harness.app.select_samples(Vec::new());
+    harness.settle();
+    assert_eq!(harness.app.figure(), &selected, "rank-abundance: unmarked");
+    harness
+        .app
+        .click_sample_row(&target, egui::Modifiers::NONE, &[]);
+    harness.settle();
+
+    // A heatmap outlines the sample's whole column, strips and cells.
     harness.app.set_plot_kind(PlotKind::Heatmap);
     harness.settle();
-    assert_eq!(marked(&harness), 1, "the sample's strip");
-    let strip = harness
-        .app
-        .figure()
-        .regions
-        .iter()
-        .find(|r| r.item == target)
-        .unwrap();
+    let figure = harness.app.figure().clone();
+    let strip = figure.regions.iter().find(|r| r.item == target).unwrap();
     assert_eq!(strip.mark, stamp_plot::figure::Mark::Outline);
+    let (_, _, _, column) = strip.outline.expect("the sample's column");
+    assert!(column > strip.height * 2.0);
+    let outlined = figure.shapes.iter().any(|shape| {
+        matches!(shape, stamp_plot::Shape::Rect { height, stroke: Some(stroke), .. }
+            if stroke.color == stamp_plot::Color::RED && *height > column)
+    });
+    assert!(outlined, "a red rectangle round the column");
     let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
     let image = harness.screenshot("heatmap_sample_marked");
-    assert!(marked_pixels(&image, plot) > 30);
+    assert!(marked_pixels(&image, plot) > 100);
 }
 
 /// Click at a point while holding keys (Ctrl, Shift, ...).
@@ -10084,11 +10103,28 @@ fn samples_of_a_group_or_with_a_metadata_value_are_highlighted() {
         PlotKind::RankAbundance,
         PlotKind::Rarefaction,
     ] {
-        assert!(!kind.highlights_samples(Mode::MultipleGroups), "{kind:?}");
+        for mode in Mode::ALL {
+            assert!(!kind.highlights_samples(mode), "{kind:?} in {mode:?}");
+            assert!(!kind.supports_highlight(mode), "{kind:?} in {mode:?}");
+        }
         harness.app.set_plot_kind(kind);
         harness.settle();
         assert_eq!(highlight_rings(harness.app.figure()), 0, "{kind:?}");
         assert!(harness.app.locked_samples().is_empty(), "{kind:?}");
+        // Nor do they mark a sample selected in the Metadata table, in the
+        // figure or on screen.
+        let figure = harness.app.figure().clone();
+        let sample = harness.app.session.metadata.as_ref().unwrap().samples()[0].clone();
+        harness
+            .app
+            .click_sample_row(&sample, egui::Modifiers::NONE, &[]);
+        harness.settle();
+        assert_eq!(harness.app.figure(), &figure, "{kind:?}");
+        let image = harness.screenshot(&format!("{kind:?}_sample_selected").to_lowercase());
+        let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
+        assert_eq!(screen_marked_pixels(&image, plot), 0, "{kind:?}");
+        harness.app.select_samples(Vec::new());
+        harness.settle();
     }
 
     // A plot of features highlights features: no rings, and the first box
@@ -10510,4 +10546,490 @@ fn a_click_on_a_selected_point_deselects_it() {
     click_at(&mut harness, at);
     harness.settle();
     assert!(!harness.app.selected_features().contains(&feature));
+}
+
+/// A sample selected in the Metadata table is marked in the bar and
+/// composition plots by a red dot above its bar, drawn in the figure as the
+/// Highlight controls draw it, rather than an outline round its column.
+#[test]
+fn a_selected_sample_has_a_dot_above_its_bar() {
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    for kind in [PlotKind::Bar, PlotKind::Composition] {
+        harness.app.set_plot_kind(kind);
+        harness.settle();
+        let figure = harness.app.figure().clone();
+        let region = figure
+            .regions
+            .iter()
+            .find(|r| r.dot.is_some())
+            .expect("a sample's bar")
+            .clone();
+        harness
+            .app
+            .click_sample_row(&region.item, egui::Modifiers::NONE, &[]);
+        harness.settle();
+        let (x, y) = region.dot.unwrap();
+        let dot = harness.app.figure().shapes.iter().any(|shape| {
+            matches!(shape, stamp_plot::Shape::Circle { cx, cy, fill: Some(fill), .. }
+                if *fill == stamp_plot::Color::RED && (cx - x).abs() < 1e-9 && (cy - y).abs() < 1e-9)
+        });
+        assert!(dot, "{kind:?}: the dot is drawn in the figure");
+        let image = harness.screenshot(&format!("{kind:?}_sample_selected").to_lowercase());
+        let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
+        let zoom = harness.app.shown_zoom();
+        let centre = plot.min + egui::vec2(x as f32, y as f32) * zoom;
+        let around = egui::Rect::from_center_size(centre, egui::vec2(12.0, 12.0));
+        assert!(marked_pixels(&image, around) > 10, "{kind:?}: a dot");
+        // No outline round the sample's column (the composition plot also
+        // outlines the selected feature's segments).
+        assert!(
+            kind == PlotKind::Composition || marked_pixels(&image, plot) < 80,
+            "{kind:?}: {} red pixels",
+            marked_pixels(&image, plot)
+        );
+        harness.app.select_samples(Vec::new());
+    }
+}
+
+/// Pixels of the plot in the red of the marks drawn on screen only (the
+/// figure's red is brighter).
+fn screen_marked_pixels(image: &Image, rect: egui::Rect) -> usize {
+    let screen = egui::Color32::from_rgb(220, 0, 0);
+    let (x0, y0) = (rect.min.x.max(0.0) as usize, rect.min.y.max(0.0) as usize);
+    let (x1, y1) = (rect.max.x as usize, rect.max.y as usize);
+    (y0..y1)
+        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+        .filter(|&(x, y)| image.pixel(x, y) == screen)
+        .count()
+}
+
+/// A feature selected in a table is highlighted as the Highlight controls
+/// highlight it, in the figure and nothing more: a red name in the
+/// extended error bar plot and the two-sample bar plot, a red dot above the
+/// bars of the profile bar plot, a red outline round the row of the group
+/// heatmap (which the Highlight controls can now choose features for).
+#[test]
+fn features_selected_and_highlighted_are_drawn_alike() {
+    let mut harness = Harness::enterotypes();
+    let red_name = |harness: &Harness, feature: &str| {
+        harness.app.figure().shapes.iter().any(|s| {
+            matches!(s, stamp_plot::Shape::Text { text, style, .. }
+                if text == feature && style.color == stamp_plot::Color::RED)
+        })
+    };
+    let red_dots = |harness: &Harness| {
+        harness
+            .app
+            .figure()
+            .shapes
+            .iter()
+            .filter(|s| {
+                matches!(s, stamp_plot::Shape::Circle { fill: Some(c), radius, .. }
+                    if *c == stamp_plot::Color::RED
+                        && *radius == stamp_plot::figure::HIGHLIGHT_DOT)
+            })
+            .count()
+    };
+    let outlined_rows = |harness: &Harness| {
+        harness
+            .app
+            .figure()
+            .shapes
+            .iter()
+            .filter(|s| {
+                matches!(s, stamp_plot::Shape::Rect { fill: None, stroke: Some(stroke), .. }
+                    if stroke.color == stamp_plot::Color::RED)
+            })
+            .count()
+    };
+    let select_first = |harness: &mut Harness| {
+        // A row not already selected: a click on that one deselects it.
+        let feature = harness
+            .app
+            .feature_table()
+            .iter()
+            .map(|r| r.feature.clone())
+            .find(|f| harness.app.session.selected_feature.as_ref() != Some(f))
+            .unwrap();
+        harness
+            .app
+            .click_feature_row(&feature, None, egui::Modifiers::NONE, &[]);
+        harness.settle();
+        feature
+    };
+    let no_screen_marks = |harness: &mut Harness, name: &str| {
+        let image = harness.screenshot(name);
+        let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
+        assert!(
+            screen_marked_pixels(&image, plot) < 5,
+            "{name}: marked on screen"
+        );
+    };
+
+    // Extended error bar plot: the name in red.
+    harness.settle();
+    let feature = select_first(&mut harness);
+    assert!(red_name(&harness, &feature));
+    assert_eq!(outlined_rows(&harness), 0);
+    no_screen_marks(&mut harness, "extended_error_bar_feature_selected");
+
+    // Two samples: the bar plot's name in red; the profile bar plot's dot.
+    harness.app.set_mode(Mode::TwoSamples);
+    harness.app.set_plot_kind(PlotKind::Bar);
+    harness.settle();
+    let feature = select_first(&mut harness);
+    assert!(red_name(&harness, &feature));
+    no_screen_marks(&mut harness, "two_sample_bar_feature_selected");
+    harness.app.set_plot_kind(PlotKind::ProfileBar);
+    harness.settle();
+    assert!(!red_name(&harness, &feature));
+    assert_eq!(red_dots(&harness), 1, "a dot above the feature's bars");
+    no_screen_marks(&mut harness, "profile_bar_feature_selected");
+
+    // Group heatmap: the row outlined, whether selected or chosen with the
+    // Highlight controls.
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::GroupHeatmap);
+    harness.settle();
+    assert!(PlotKind::GroupHeatmap.supports_highlight(Mode::MultipleGroups));
+    let feature = select_first(&mut harness);
+    assert_eq!(
+        harness.app.plot_settings().highlighted,
+        std::slice::from_ref(&feature)
+    );
+    assert_eq!(outlined_rows(&harness), 1, "the selected row");
+    no_screen_marks(&mut harness, "group_heatmap_feature_selected");
+    harness
+        .app
+        .click_feature_row(&feature, None, egui::Modifiers::NONE, &[]);
+    harness.app.set_highlight(Some("Phyla"), "Firmicutes");
+    harness.settle();
+    let firmicutes = harness.app.highlighted_features();
+    assert!(!firmicutes.is_empty());
+    let shown = harness
+        .app
+        .figure()
+        .regions
+        .iter()
+        .filter(|r| firmicutes.contains(&r.item) && r.mark == stamp_plot::figure::Mark::Outline)
+        .count();
+    assert!(shown > 0);
+    assert_eq!(outlined_rows(&harness), shown, "the Firmicutes rows");
+}
+
+/// Every plot, in every kind of analysis, draws a feature or a sample
+/// chosen with the Highlight controls exactly as it draws one selected in
+/// a table: the figures are the same.
+#[test]
+fn highlighting_is_the_same_however_it_is_chosen() {
+    use stamp_gui::app::{HighlightBy, SampleHighlight};
+    let mut harness = Harness::new();
+    harness.app.load_profile(
+        "Enterotypes.profile.spf",
+        &example("EnterotypesArumugam/Enterotypes.profile.spf"),
+    );
+    // A numeric field, for the correlations.
+    let metadata: String = example("EnterotypesArumugam/Enterotypes.metadata.tsv")
+        .lines()
+        .enumerate()
+        .map(|(i, line)| match i {
+            0 => format!("{line}\tScore\n"),
+            _ => format!("{line}\t{}\n", (i * 7) % 11),
+        })
+        .collect();
+    harness
+        .app
+        .load_metadata("Enterotypes.metadata.tsv", &metadata);
+    harness.app.set_p_value_filter(None);
+    harness.app.session.unclassified = stamp_core::Unclassified::Retain;
+    harness.app.session.invalidate_all();
+    harness.settle();
+
+    let clear_features = |harness: &mut Harness| {
+        harness.app.set_highlight(None, "");
+        for feature in harness.app.chosen_features() {
+            harness.app.click_feature_row(&feature, None, CTRL, &[]);
+        }
+        harness.settle();
+        assert!(harness.app.chosen_features().is_empty());
+    };
+    let clear_samples = |harness: &mut Harness| {
+        harness.app.set_sample_highlight(SampleHighlight::default());
+        harness.app.select_samples(Vec::new());
+        harness.settle();
+    };
+    let mut differences = Vec::new();
+    let mut unchanged = Vec::new();
+    for mode in Mode::ALL {
+        harness.app.set_mode(mode);
+        harness.settle();
+        assert!(harness.app.session.error(mode).is_none(), "{mode:?}");
+        for &kind in PlotKind::available(mode) {
+            harness.app.set_plot_kind(kind);
+            harness.settle();
+            if kind.supports_highlight(mode) {
+                clear_features(&mut harness);
+                let plain = harness.app.figure().clone();
+                let shown: Vec<String> = harness
+                    .app
+                    .feature_table()
+                    .iter()
+                    .map(|r| r.feature.clone())
+                    .collect();
+                harness.app.set_highlight(Some("Phyla"), "Firmicutes");
+                harness.settle();
+                let features: Vec<String> = harness
+                    .app
+                    .highlighted_features()
+                    .into_iter()
+                    .filter(|f| shown.contains(f))
+                    .collect();
+                assert!(!features.is_empty(), "{mode:?} {kind:?}");
+                let by_controls = harness.app.figure().clone();
+                if by_controls == plain {
+                    unchanged.push(format!("{mode:?} {kind:?}: features"));
+                }
+                clear_features(&mut harness);
+                for (i, feature) in features.iter().enumerate() {
+                    let keys = if i == 0 { egui::Modifiers::NONE } else { CTRL };
+                    harness.app.click_feature_row(feature, None, keys, &[]);
+                }
+                harness.settle();
+                if harness.app.figure() != &by_controls {
+                    differences.push(format!("{mode:?} {kind:?}: features"));
+                }
+                clear_features(&mut harness);
+            }
+            if kind.highlights_samples(mode) {
+                // The plots of a feature's samples need one.
+                if kind.uses_selected_feature(mode) {
+                    let first = harness.app.feature_table()[0].feature.clone();
+                    harness.app.select_feature(&first);
+                }
+                clear_samples(&mut harness);
+                let plain = harness.app.figure().clone();
+                let group = harness.app.session.group_order()[0].clone();
+                harness.app.set_sample_highlight(SampleHighlight {
+                    by: HighlightBy::Group,
+                    key: Some(group.clone()),
+                    value: None,
+                });
+                harness.settle();
+                let samples = harness.app.highlighted_samples();
+                assert!(!samples.is_empty(), "{mode:?} {kind:?}");
+                let by_controls = harness.app.figure().clone();
+                if by_controls == plain {
+                    unchanged.push(format!("{mode:?} {kind:?}: samples"));
+                }
+                clear_samples(&mut harness);
+                harness.app.select_samples(samples);
+                harness.settle();
+                if harness.app.figure() != &by_controls {
+                    differences.push(format!("{mode:?} {kind:?}: samples"));
+                }
+                clear_samples(&mut harness);
+            }
+        }
+    }
+    assert!(differences.is_empty(), "{differences:#?}");
+    // Highlighting shows everywhere but where the samples are not drawn:
+    // the box plots draw no points unless asked, and the composition plot
+    // of two samples does not show the first group's.
+    assert_eq!(
+        unchanged,
+        [
+            "MultipleGroups Box: samples",
+            "MultipleGroups AlphaDiversity: samples",
+            "TwoGroups Box: samples",
+            "TwoGroups AlphaDiversity: samples",
+            "TwoSamples Composition: samples",
+        ]
+    );
+}
+
+/// An entry of an ordination's legend of colours or shapes from metadata
+/// stands for the samples drawn so: clicking it selects them, and the plot
+/// highlights them.
+#[test]
+fn clicking_an_ordination_legend_entry_selects_its_samples() {
+    use stamp_plot::ordination_style::ColorSource;
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    let mut settings = harness.app.plot_settings().clone();
+    settings.ordination.color_by = ColorSource::Field("Nationality".to_string());
+    settings.ordination.shape_by = Some("Gender".to_string());
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    // The samples in the plot.
+    let plotted: Vec<String> = harness
+        .app
+        .figure()
+        .regions
+        .iter()
+        .filter(|r| r.kind == stamp_plot::figure::ItemKind::Sample)
+        .map(|r| r.item.clone())
+        .collect();
+    let metadata = harness.app.session.metadata.as_ref().unwrap();
+    let with = |field: &str, value: &str| -> Vec<String> {
+        metadata
+            .samples()
+            .iter()
+            .filter(|s| metadata.value(s, field) == Some(value) && plotted.contains(*s))
+            .cloned()
+            .collect()
+    };
+    let (american, female) = (with("Nationality", "american"), with("Gender", "F"));
+    assert!(!american.is_empty() && !female.is_empty());
+    let entry = |prefix: &str| {
+        harness
+            .app
+            .figure()
+            .legend
+            .iter()
+            .find(|r| r.item.starts_with(prefix))
+            .unwrap_or_else(|| panic!("{prefix} is in the legend"))
+            .item
+            .clone()
+    };
+    let (colour, shape) = (entry("american ("), entry("F ("));
+    let sorted = |mut v: Vec<String>| {
+        v.sort();
+        v
+    };
+    assert!(harness
+        .app
+        .click_group_in_legend(&colour, egui::Modifiers::NONE));
+    harness.settle();
+    assert_eq!(
+        sorted(harness.app.selected_samples()),
+        sorted(american.clone())
+    );
+    assert!(harness
+        .app
+        .click_group_in_legend(&shape, egui::Modifiers::NONE));
+    harness.settle();
+    assert_eq!(
+        sorted(harness.app.selected_samples()),
+        sorted(female.clone())
+    );
+    // With Ctrl, added to those selected.
+    assert!(harness.app.click_group_in_legend(&colour, CTRL));
+    harness.settle();
+    let mut both = female.clone();
+    both.extend(american.into_iter().filter(|s| !female.contains(s)));
+    assert_eq!(sorted(harness.app.selected_samples()), sorted(both.clone()));
+    assert_eq!(
+        harness.app.plot_settings().highlighted_samples.len(),
+        both.len()
+    );
+}
+
+/// The co-occurrence heatmap outlines the row and the column of each
+/// highlighted feature.
+#[test]
+fn the_co_occurrence_heatmap_outlines_highlighted_features() {
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::CoOccurrence);
+    harness.settle();
+    assert!(PlotKind::CoOccurrence.supports_highlight(Mode::MultipleGroups));
+    let red_outlines = |harness: &Harness| -> Vec<(f64, f64)> {
+        harness
+            .app
+            .figure()
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                stamp_plot::Shape::Rect {
+                    width,
+                    height,
+                    fill: None,
+                    stroke: Some(stroke),
+                    ..
+                } if stroke.color == stamp_plot::Color::RED => Some((*width, *height)),
+                _ => None,
+            })
+            .collect()
+    };
+    let feature = harness
+        .app
+        .figure()
+        .regions
+        .first()
+        .expect("a cell")
+        .item
+        .clone();
+    harness.app.select_samples(Vec::new());
+    if harness.app.chosen_features().contains(&feature) {
+        harness.app.click_feature_row(&feature, None, CTRL, &[]);
+    }
+    harness.settle();
+    assert!(red_outlines(&harness).is_empty());
+    harness
+        .app
+        .click_feature_row(&feature, None, egui::Modifiers::NONE, &[]);
+    harness.settle();
+    let outlines = red_outlines(&harness);
+    assert_eq!(outlines.len(), 2, "its row and its column");
+    // One wide, one tall.
+    assert!(outlines.iter().any(|(w, h)| w > h) && outlines.iter().any(|(w, h)| h > w));
+    harness.screenshot("co_occurrence_feature_highlighted");
+}
+
+/// A table wider than its frame keeps its scroll bar down at the frame's
+/// right edge, in view before the table is scrolled across (it was at the
+/// table's far right), and dragging that bar scrolls the table.
+#[test]
+fn wide_tables_show_their_vertical_scroll_bar() {
+    use stamp_gui::layout::Frame;
+    let mut harness = Harness::enterotypes();
+    harness.app.open_frame(Frame::ProfileTable);
+    harness.settle();
+    let frame = frame_rect(&harness, Frame::ProfileTable);
+    // The handle: dark pixels in the strip at the frame's right edge.
+    let handle = |harness: &mut Harness, name: &str| -> Option<(f32, f32)> {
+        let image = harness.screenshot(name);
+        let mut rows = Vec::new();
+        for y in (frame.top() + 40.0) as usize..frame.bottom() as usize {
+            let dark = ((frame.right() - 12.0) as usize..frame.right() as usize)
+                .filter(|&x| {
+                    let p = image.pixel(x, y);
+                    p.r() < 100 && p.g() < 100 && p.b() < 100
+                })
+                .count();
+            if dark >= 4 {
+                rows.push(y as f32);
+            }
+        }
+        Some((*rows.first()?, *rows.last()?))
+    };
+    let (top, bottom) = handle(&mut harness, "profile_table_scroll_bar").expect("a handle in view");
+    assert!(bottom - top >= 10.0, "{top}..{bottom}");
+
+    // Dragged down, the table scrolls and the handle follows.
+    let at = egui::pos2(frame.right() - 6.0, (top + bottom) / 2.0);
+    let to = at + egui::vec2(0.0, 80.0);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::default(),
+    };
+    let app = &mut harness.app;
+    let mut ui = |ui: &mut egui::Ui| app.draw(ui);
+    harness.renderer.move_pointer(at);
+    harness
+        .renderer
+        .send_events(vec![button(at, true)], &mut ui);
+    harness.renderer.move_pointer(to);
+    harness.renderer.send_events(Vec::new(), &mut ui);
+    harness
+        .renderer
+        .send_events(vec![button(to, false)], &mut ui);
+    harness.renderer.move_pointer(egui::pos2(2.0, 2.0));
+    harness.settle();
+    let (moved, _) = handle(&mut harness, "profile_table_scrolled").expect("a handle in view");
+    assert!(moved > top + 20.0, "{top} -> {moved}");
 }

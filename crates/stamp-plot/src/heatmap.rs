@@ -1150,8 +1150,14 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             sample,
             tooltip,
         );
-        // A strip, even a square one.
+        // A strip, even a square one; highlighted, its whole column.
         figure.mark_last(crate::figure::Mark::Outline);
+        figure.outline_last(
+            left + cell_w * c as f64,
+            top - strips,
+            cell_w,
+            bottom - top + strips,
+        );
     }
 
     if let Some(clusters) = &row_clusters {

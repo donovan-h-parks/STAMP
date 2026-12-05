@@ -4440,6 +4440,8 @@ impl StampApp {
             order,
         );
         self.sample_selection = selection;
+        // The plots draw the samples selected.
+        self.view_dirty = true;
     }
 
     /// Whether `name` is a group of the group field.
@@ -4447,17 +4449,16 @@ impl StampApp {
         self.session.group_order().iter().any(|group| group == name)
     }
 
-    /// A click on a group in a plot's legend, with the keys `modifiers`
-    /// held: the group's samples are selected in the Metadata table, which
+    /// A click on an entry of a plot's legend, with the keys `modifiers`
+    /// held: the samples it stands for (a group's, or those of a colour or
+    /// shape of an ordination) are selected in the Metadata table, which
     /// comes to the front and goes to them, and the plots mark them. With
     /// Ctrl (Command on macOS) they are added to the samples selected.
-    /// False, and nothing changes, if `group` is not a group of the group
-    /// field (the legend is of something else).
+    /// False, and nothing changes, if the entry stands for no samples.
     pub fn click_group_in_legend(&mut self, group: &str, modifiers: egui::Modifiers) -> bool {
-        if !self.is_group(group) {
+        let Some(members) = self.legend_entry_samples(group) else {
             return false;
-        }
-        let members = self.session.group_members(group);
+        };
         let samples = if modifiers.command {
             let mut samples = self.clicked_samples();
             for member in members {
@@ -4475,6 +4476,23 @@ impl StampApp {
         true
     }
 
+    /// The samples an entry of the plot's legend stands for: those the
+    /// figure gives it (an ordination's colour or shape), else those of the
+    /// group it names. None for an entry of something else.
+    fn legend_entry_samples(&self, entry: &str) -> Option<Vec<String>> {
+        let given = self
+            .figure()
+            .legend
+            .iter()
+            .find(|r| r.item == entry && !r.members.is_empty());
+        match given {
+            Some(region) => Some(region.members.clone()),
+            None => self
+                .is_group(entry)
+                .then(|| self.session.group_members(entry)),
+        }
+    }
+
     /// Select these samples, as clicking their rows in the Metadata table
     /// would (the first clicked first, so that Shift+click counts from it):
     /// their rows are highlighted and the plots mark them. None selects
@@ -4483,6 +4501,7 @@ impl StampApp {
         self.sample_anchor = samples.first().cloned();
         self.shown_sample = samples.last().cloned();
         self.sample_selection = samples;
+        self.view_dirty = true;
     }
 
     /// Highlight the samples matching a rule in the Metadata table, as
@@ -4507,21 +4526,28 @@ impl StampApp {
         row_selection::effective(self.shown_sample.as_deref(), &self.sample_selection)
     }
 
-    /// The samples and features the plots mark on screen: those selected
-    /// by clicking (those the Highlight controls chose are drawn in red in
-    /// the figure itself). The plots of the selected feature alone (the box
-    /// plot, the bar plot of a feature, ...) do not mark it, being all
-    /// about it; a box plot of listed features does.
+    /// The samples and features the plots mark on screen only: the
+    /// features selected, in the plots that cannot highlight features (the
+    /// heatmaps, the composition plot, a box plot of listed features).
+    /// Elsewhere what is selected is drawn in the figure as highlighted
+    /// items are. The plots of the selected feature alone (the box plot,
+    /// the bar plot of a feature, ...) do not mark it, being all about it.
     fn marked_items(&self) -> (Vec<String>, Vec<String>) {
         let kind = self.plot_kind();
         let listed =
             kind == PlotKind::Box && self.plot_settings.box_features == plots::BoxFeatures::Listed;
-        let features = if kind.uses_selected_feature(self.mode) && !listed {
+        // A plot that highlights features draws those selected as it draws
+        // highlighted ones, in the figure; so does one that highlights
+        // samples. The map, rank-abundance and rarefaction curves mark no
+        // samples, as they highlight none.
+        let features = if kind.supports_highlight(self.mode)
+            || (kind.uses_selected_feature(self.mode) && !listed)
+        {
             Vec::new()
         } else {
             self.clicked_features()
         };
-        (self.clicked_samples(), features)
+        (Vec::new(), features)
     }
 
     /// Whether the metadata loaded has a sample.
@@ -5103,8 +5129,10 @@ impl StampApp {
             }
         }
         self.plot_settings.highlighted = highlighted;
+        // Likewise the samples of the Highlight controls and those selected
+        // by clicking, drawn alike.
         self.plot_settings.highlighted_samples = if kind.highlights_samples(self.mode) {
-            self.highlighted_samples()
+            with_locked(self.highlighted_samples(), self.clicked_samples())
         } else {
             Vec::new()
         };
@@ -6619,14 +6647,18 @@ impl StampApp {
             })
         });
         let shown = current.filter(|_| self.scroll_wanted(ANCOM_TABLE, current.is_some()));
-        egui::ScrollArea::horizontal().show(ui, |ui| {
+        crate::wide_table::show(ui, "ancom-table", |ui, offset| {
             let mut builder = TableBuilder::new(ui)
                 .id_salt(("ancom-table", self.table_epoch))
-                .striped(true);
+                .striped(true)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+            if let Some(offset) = offset {
+                builder = builder.vertical_scroll_offset(offset);
+            }
             if let Some(row) = shown {
                 builder = builder.scroll_to_row(row, Some(egui::Align::Center));
             }
-            builder
+            let body = builder
                 .sense(egui::Sense::click())
                 .columns(
                     Column::auto().at_least(90.0).clip(true).resizable(true),
@@ -6656,6 +6688,7 @@ impl StampApp {
                         }
                     });
                 });
+            ((), body)
         });
         self.ancom_sort = sort;
         let rows = shift_order(&select, || {
@@ -7074,10 +7107,15 @@ impl StampApp {
         let order = sort.order(table.rows.len(), |row, column| {
             table.rows[row].get(column).map_or("", String::as_str)
         });
-        egui::ScrollArea::horizontal().show(ui, |ui| {
-            TableBuilder::new(ui)
+        crate::wide_table::show(ui, "community-table", |ui, offset| {
+            let mut builder = TableBuilder::new(ui)
                 .id_salt(("community-table", self.table_epoch))
                 .striped(true)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+            if let Some(offset) = offset {
+                builder = builder.vertical_scroll_offset(offset);
+            }
+            let body = builder
                 .columns(
                     Column::auto().at_least(70.0).clip(true).resizable(true),
                     table.headings.len(),
@@ -7097,6 +7135,7 @@ impl StampApp {
                         }
                     });
                 });
+            ((), body)
         });
         self.community_sort = sort;
     }
@@ -7832,7 +7871,7 @@ impl StampApp {
                 .as_deref()
                 .is_some_and(|item| match response.kind {
                     ItemKind::Sample => self.in_metadata(item),
-                    ItemKind::Legend => self.is_group(item),
+                    ItemKind::Legend => self.legend_entry_samples(item).is_some(),
                     ItemKind::Feature => false,
                 });
             if clickable {
@@ -8202,10 +8241,14 @@ impl StampApp {
             .as_deref()
             .and_then(|shown| order.iter().position(|&row| samples[row] == shown));
         let scroll = shown_row.filter(|_| std::mem::take(scroll_to_sample));
-        egui::ScrollArea::horizontal().show(ui, |ui| {
+        crate::wide_table::show(ui, "metadata-table", |ui, offset| {
             let mut builder = TableBuilder::new(ui)
                 .id_salt(("metadata-table", self.table_epoch))
-                .striped(true);
+                .striped(true)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+            if let Some(offset) = offset {
+                builder = builder.vertical_scroll_offset(offset);
+            }
             if let Some(row) = scroll {
                 builder = builder.scroll_to_row(row, Some(egui::Align::Center));
             }
@@ -8214,7 +8257,7 @@ impl StampApp {
             // A row is clicked to select its sample (with Ctrl, Command on
             // macOS, or Shift for several); the tick box beside the name
             // switches the sample on or off.
-            builder
+            let body = builder
                 .sense(egui::Sense::click())
                 .min_scrolled_height(0.0)
                 .column(Column::auto().at_least(150.0).resizable(true))
@@ -8258,6 +8301,7 @@ impl StampApp {
                         }
                     });
                 });
+            ((), body)
         });
         // The samples in the order shown, for Shift+click.
         let clicked = select.map(|(sample, modifiers)| {
@@ -8442,9 +8486,15 @@ impl StampApp {
             });
         let drawn_width = left.min_rect().width();
         let values_left = left.min_rect().right() + ui.spacing().item_spacing.x;
+        // The scroll bar down stays at the frame's right edge, in view
+        // however far across the values are scrolled.
+        let bar = crate::wide_table::bar_room(ui);
         let mut right = half(
             ui,
-            egui::Rect::from_min_max(egui::pos2(values_left, full.top()), full.max),
+            egui::Rect::from_min_max(
+                egui::pos2(values_left, full.top()),
+                egui::pos2((full.right() - bar).max(values_left), full.bottom()),
+            ),
             "profile-table-values",
         );
         let across = egui::ScrollArea::horizontal()
@@ -8456,6 +8506,7 @@ impl StampApp {
                     .sense(egui::Sense::click())
                     .vertical_scroll_offset(offset)
                     .min_scrolled_height(0.0)
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .columns(
                         Column::auto().at_least(70.0).clip(true).resizable(true),
                         table.samples.len(),
@@ -8485,12 +8536,23 @@ impl StampApp {
             });
         ui.advance_cursor_after_rect(full);
         // Whichever half was scrolled down, the other follows in the next
-        // frame; the values half is the one with the scroll bar.
+        // frame; so do both when the scroll bar is dragged.
         let (names_offset, values_offset) = (
             names_scroll.state.clamped_offset().y,
             across.inner.state.clamped_offset().y,
         );
-        let moved = if (values_offset - offset).abs() > 0.5 {
+        let view = across.inner.inner_rect;
+        let dragged = crate::wide_table::vertical_bar(
+            ui,
+            ui.make_persistent_id("profile-table-bar"),
+            egui::Rect::from_x_y_ranges((full.right() - bar)..=full.right(), view.y_range()),
+            values_offset,
+            across.inner.content_size.y,
+            view.height(),
+        );
+        let moved = if let Some(dragged) = dragged {
+            dragged
+        } else if (values_offset - offset).abs() > 0.5 {
             values_offset
         } else {
             names_offset
@@ -8622,14 +8684,18 @@ impl StampApp {
             moved.map(|row| (row, None))
         };
         let mut clicked = false;
-        let table = egui::ScrollArea::horizontal().show(ui, |ui| {
+        let table = crate::wide_table::show(ui, "feature-table", |ui, offset| {
             let mut builder = TableBuilder::new(ui)
                 .id_salt(("feature-table", self.table_epoch))
-                .striped(true);
+                .striped(true)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+            if let Some(offset) = offset {
+                builder = builder.vertical_scroll_offset(offset);
+            }
             if let Some((row, align)) = shown {
                 builder = builder.scroll_to_row(row, align);
             }
-            builder
+            let body = builder
                 .sense(egui::Sense::click())
                 .column(Column::auto().at_least(110.0).clip(true).resizable(true))
                 .columns(Column::auto().at_least(60.0).resizable(true), 3)
@@ -8663,8 +8729,9 @@ impl StampApp {
                         }
                     });
                 });
+            ((), body)
         });
-        table_focus(ui, keys, table.inner_rect, clicked);
+        table_focus(ui, keys, table.1, clicked);
         let order = shift_order(&click, || rows.iter().map(|r| r.feature.clone()).collect());
         self.feature_sort = sort;
         if let Some(feature) = select {
@@ -8870,14 +8937,18 @@ impl StampApp {
                 moved.map(|row| (row, None))
             };
             let mut clicked = false;
-            let table = egui::ScrollArea::horizontal().show(ui, |ui| {
+            let table = crate::wide_table::show(ui, "results-table", |ui, offset| {
                 let mut builder = TableBuilder::new(ui)
                     .id_salt(("results-table", self.table_epoch))
-                    .striped(true);
+                    .striped(true)
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+                if let Some(offset) = offset {
+                    builder = builder.vertical_scroll_offset(offset);
+                }
                 if let Some((row, align)) = shown {
                     builder = builder.scroll_to_row(row, align);
                 }
-                builder
+                let body = builder
                     .sense(egui::Sense::click())
                     .columns(
                         Column::auto().at_least(70.0).clip(true).resizable(true),
@@ -8927,8 +8998,9 @@ impl StampApp {
                             }
                         });
                     });
+                ((), body)
             });
-            table_focus(ui, keys, table.inner_rect, clicked);
+            table_focus(ui, keys, table.1, clicked);
         });
         let rows = shift_order(&click, || {
             order

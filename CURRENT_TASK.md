@@ -6,6 +6,53 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-05): wide tables' scroll bar; PICRUSt2 test diagnosed.**
+Asked: the vertical scroll bar of a wide table showed only when scrolled
+all the way right. Done: `wide_table.rs` (`show`, `vertical_bar`,
+`bar_room`) hides the table's own bar and draws one at the frame's right
+edge; used by the ANCOM, community, Metadata, Feature and Results tables,
+and the Profile table's values half. Test
+`wide_tables_show_their_vertical_scroll_bar`. Asked also why
+`a_picrust2_output_directory_loads_the_chosen_table` fails: it fails every
+full GUI suite run (reading still under way after 13-17 s; alone 0.7 s,
+40 separate processes at once 1 s each). Stacks of an unstripped build:
+`picrust2::read_table` in malloc/free/realloc, contended with the ~100
+other threads of the test process (two String clones per value: about a
+million small allocations for the 3.2 MB stratified table). Fixed:
+`picrust2::read_table` names each row once (`Table::rows`, values as
+row/sample/value) and leaves out values at or below zero as it reads
+(`to_spf` left them out anyway); profiles written are byte-identical for
+the six chemerin tables, 20-30% faster alone. The GUI test feeds the first
+300 rows of the contributions (0.73 s -> 0.09 s); `settle` in ui.rs and
+assistant.rs waits up to `SETTLE_LIMIT` (120 s) instead of 2000 rounds.
+Full GUI suite: 3/3 pass in 16-22 s (was failing, 32-38 s); with the whole
+file the test also passes. Not committed.
+
+**Idle (2026-12-05): selection drawn as highlighting, in every plot.**
+Asked (several messages): highlighting by selection and by the Highlight
+controls identical (controls' way wins); group heatmap and co-occurrence
+heatmap take the controls (row; row and column outlines); heatmap
+outlines a sample's whole column; profile bar plot red dot; ordination
+legend entries select their samples; map and rank-abundance mark nothing;
+review all modes. Done: `marked_items` keeps only feature marks in plots
+that cannot highlight features; selected samples go into
+`highlighted_samples`; `Figure::highlight_features`, `outline_highlighted`,
+`Region::outline`, `Region::members`, `legend_members`; `translate` moves
+dots and outlines. Tests: `features_selected_and_highlighted_are_drawn_alike`,
+`highlighting_is_the_same_however_it_is_chosen` (every mode and plot),
+`clicking_an_ordination_legend_entry_selects_its_samples`,
+`the_co_occurrence_heatmap_outlines_highlighted_features`; older tests
+updated. Docs: main_window.rst; NEW_FEATURES. Not committed.
+
+**Idle (2026-12-05): selected bars marked with a dot on screen.**
+Asked: the new exe still marked bars as before. The Highlight controls
+drew dots, but a sample selected by a click (row, legend, Metadata rule)
+was still marked on screen by an outline round its whole column. Now
+`figure_painter::mark_items` draws a red dot at `Region::dot` for such
+regions. Test `a_selected_sample_has_a_dot_above_its_bar`; main_window.rst,
+NEW_FEATURES. Checks: fmt, clippy (Linux and Windows targets), 1121
+tests and Sphinx -W pass. Not committed.
+
 **Idle (2026-12-05): bar/composition highlight dots; prevalence names.**
 Asked: bar and composition plots put a red dot above each highlighted
 sample's bar; map, rank-abundance and rarefaction plots switch the

@@ -298,13 +298,27 @@ pub fn profile_bar<'a>(
             }
         }
         let centre = start + bar_width;
+        let tallest = y.map(axis.clamped(pair.iter().map(bar_top).fold(0.0, f64::max)));
+        // A highlighted feature has a red dot above its taller bar (and
+        // above the star of a significant one), as the bar plots mark a
+        // highlighted sample.
+        let mut dot = tallest - crate::figure::HIGHLIGHT_DOT_GAP;
         if options.show_p_values && row.p_value_corrected <= options.p_value_threshold {
-            let tallest = pair.iter().map(bar_top).fold(0.0, f64::max);
             figure.text(
                 centre,
-                y.map(axis.clamped(tallest)) - 2.0,
+                tallest - 2.0,
                 "*",
                 tick_style().align(HAlign::Center, VAlign::Baseline),
+            );
+            dot -= 0.75 * fonts().tick;
+        }
+        if options.highlighted.contains(&row.feature) {
+            figure.circle(
+                centre,
+                dot,
+                crate::figure::HIGHLIGHT_DOT,
+                Some(Color::RED),
+                None,
             );
         }
         x_ticks.push((centre, labels[i].clone()));
@@ -342,19 +356,13 @@ pub fn profile_bar<'a>(
         LabelRotation::Vertical,
         AXES_COLOR,
     );
-    for (i, row) in rows.iter().enumerate() {
-        // Highlighted features are drawn again in red over their labels.
-        let highlighted = options.highlighted.contains(&row.feature);
-        if highlighted || angle.is_some() {
+    if angle.is_some() {
+        for (tick, label) in x_ticks.iter().zip(&labels) {
             figure.text(
-                x_ticks[i].0,
+                tick.0,
                 frame.bottom + axes::TICK_PAD,
-                labels[i].clone(),
-                if highlighted {
-                    name_style.color(Color::RED)
-                } else {
-                    name_style
-                },
+                label.clone(),
+                name_style,
             );
         }
     }
@@ -1231,10 +1239,21 @@ mod tests {
             .collect();
         assert_eq!(rotations.len(), 12);
         assert!(rotations.iter().all(|r| (r - 45.0).abs() < 1e-9));
-        assert!(slanted.shapes.iter().any(|s| matches!(
+        // A highlighted feature has a red dot above its bars; its name
+        // stays black.
+        assert!(slanted.shapes.iter().all(|s| !matches!(
             s,
             Shape::Text { text, style, .. } if text == "feature 12" && style.color == Color::RED
         )));
+        let dots = slanted
+            .shapes
+            .iter()
+            .filter(|s| {
+                matches!(s, Shape::Circle { fill: Some(c), radius, .. }
+                    if *c == Color::RED && *radius == crate::figure::HIGHLIGHT_DOT)
+            })
+            .count();
+        assert_eq!(dots, 1);
     }
 
     #[test]

@@ -315,10 +315,14 @@ struct Look {
     tooltip: String,
 }
 
+/// The name and samples of each entry of a legend, in order.
+type Members = Vec<(String, Vec<String>)>;
+
 /// The colours, shapes and tooltips of the samples, the order to draw them
 /// in, and the legend beside the plot (empty for a plot coloured and shaped
-/// only by group, whose legend goes inside the frame).
-fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendItem>) {
+/// only by group, whose legend goes inside the frame) with the name and
+/// samples of each of its entries.
+fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendItem>, Members) {
     let styling = &data.styling;
     let alpha = (options.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
     let with_alpha = |c: Color| Color { a: alpha, ..c };
@@ -326,6 +330,16 @@ fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendIt
     let names = || data.samples.iter().map(|s| s.name.as_str());
     let group_name = |group: usize| data.groups.get(group).map(String::as_str).unwrap_or("");
     let mut items = Vec::new();
+    // The samples of each entry of the legend, in order.
+    let mut color_members: Members = Vec::new();
+    let mut shape_members: Members = Vec::new();
+    let samples_where = |keep: &dyn Fn(&Sample) -> bool| -> Vec<String> {
+        data.samples
+            .iter()
+            .filter(|s| keep(s))
+            .map(|s| s.name.clone())
+            .collect()
+    };
     let no_value_entry = |count: usize, shape: Marker| LegendItem::Entry {
         shape,
         fill: None,
@@ -353,6 +367,7 @@ fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendIt
                     edge: Color::BLACK,
                     label: group.clone(),
                 });
+                color_members.push((group.clone(), samples_where(&|s| s.group == i)));
             }
         }
         SampleColors::Categories { label, values } => {
@@ -379,10 +394,18 @@ fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendIt
                     edge: Color::BLACK,
                     label: format!("{category} ({count})"),
                 });
+                color_members.push((
+                    format!("{category} ({count})"),
+                    samples_where(&|s| values.get(&s.name) == Some(category)),
+                ));
             }
             let missing = fills.iter().filter(|f| f.is_none()).count();
             if missing > 0 {
                 color_items.push(no_value_entry(missing, Marker::Circle));
+                color_members.push((
+                    format!("No value ({missing})"),
+                    samples_where(&|s| !values.contains_key(&s.name)),
+                ));
             }
             if let Some(note) = repeated_colors_note(counts.len()) {
                 color_items.push(LegendItem::Note(note.replace("groups", "values")));
@@ -407,6 +430,10 @@ fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendIt
             let missing = raw.iter().filter(|v| v.is_none()).count();
             if missing > 0 {
                 color_items.push(no_value_entry(missing, Marker::Circle));
+                color_members.push((
+                    format!("No value ({missing})"),
+                    samples_where(&|s| !values.contains_key(&s.name)),
+                ));
             }
         }
     }
@@ -443,6 +470,12 @@ fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendIt
             }
         }
         shape_items = plan.legend(&field.label, &counts, missing);
+        for item in &shape_items {
+            if let LegendItem::Entry { shape, label, .. } = item {
+                let samples = samples_where(&|s| plan.shape(field.values.get(&s.name)) == *shape);
+                shape_members.push((label.clone(), samples));
+            }
+        }
     } else if options.unique_shapes {
         for (i, sample) in data.samples.iter().enumerate() {
             shapes[i] = Marker::for_group(sample.group);
@@ -499,14 +532,17 @@ fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendIt
         }
     }
 
+    let mut members = Vec::new();
     if styling.is_extended() {
         items.extend(color_items);
+        members.extend(color_members);
         if !shape_items.is_empty() {
             items.push(LegendItem::Gap);
             items.extend(shape_items);
+            members.extend(shape_members);
         }
     }
-    (looks, order, items)
+    (looks, order, items, members)
 }
 
 /// Draw samples at positions found by any ordination: `positions[sample]`
@@ -530,7 +566,7 @@ pub fn plot_ordination(
     if components < 2 {
         return Figure::message("Degenerate plot: the samples vary along a single direction.");
     }
-    let (looks, order, mut items) = looks(data, options);
+    let (looks, order, mut items, entry_samples) = looks(data, options);
     if options.legend == LegendPosition::None {
         items.clear();
     }
@@ -887,7 +923,9 @@ pub fn plot_ordination(
 
     if data.styling.is_extended() {
         let x = width - padding - legend_width;
+        let first = figure.legend.len();
         draw_legend(&mut figure, &items, x, top, options.marker_size);
+        figure.legend_members(first, entry_samples);
     } else {
         let entries: Vec<(String, Color)> = data
             .groups

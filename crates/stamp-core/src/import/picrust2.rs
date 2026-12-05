@@ -153,9 +153,14 @@ struct Table {
     /// Pathways rather than gene functions (for contributions).
     pathways: bool,
     samples: Vec<String>,
-    /// Function (with its description), sequence (contributions only),
-    /// sample index and value.
-    values: Vec<(String, Option<String>, usize, f64)>,
+    /// Function (with its description) and sequence (contributions only)
+    /// of each row.
+    rows: Vec<(String, Option<String>)>,
+    /// Row index, sample index and value, leaving out values at or below
+    /// zero, which a profile leaves out. Rows are named once, not once for
+    /// each value: a stratified table has millions of values, and two
+    /// strings for each made reading it slow.
+    values: Vec<(usize, usize, f64)>,
     /// The identifiers of the functions, without descriptions.
     ids: Vec<String>,
 }
@@ -213,6 +218,7 @@ fn read_table(file: &NamedText<'_>, kind: TableKind) -> Result<Table> {
     let mut table = Table {
         pathways: header[0] == "pathway",
         samples: Vec::new(),
+        rows: Vec::new(),
         values: Vec::new(),
         ids: Vec::new(),
     };
@@ -238,12 +244,14 @@ fn read_table(file: &NamedText<'_>, kind: TableKind) -> Result<Table> {
                 table.samples.len() - 1
             });
             table.ids.push(row[1].to_string());
-            table.values.push((
-                row[1].to_string(),
-                Some(row[2].to_string()),
-                sample,
-                number(row[column], line)?,
-            ));
+            let value = number(row[column], line)?;
+            if value <= 0.0 {
+                continue;
+            }
+            table
+                .rows
+                .push((row[1].to_string(), Some(row[2].to_string())));
+            table.values.push((table.rows.len() - 1, sample, value));
         }
         return Ok(table);
     }
@@ -270,10 +278,14 @@ fn read_table(file: &NamedText<'_>, kind: TableKind) -> Result<Table> {
         };
         table.ids.push(row[0].to_string());
         let sequence = stratified.then(|| row[1].to_string());
+        let index = table.rows.len();
+        table.rows.push((name, sequence));
         for (sample, cell) in row[first_sample..].iter().enumerate() {
-            table
-                .values
-                .push((name.clone(), sequence.clone(), sample, number(cell, line)?));
+            let value = number(cell, line)?;
+            if value <= 0.0 {
+                continue;
+            }
+            table.values.push((index, sample, value));
         }
     }
     Ok(table)
@@ -320,13 +332,11 @@ pub fn to_spf(files: &[NamedText<'_>], kind: TableKind) -> Result<String> {
     let mut lineages = Lineages::with_ranks(ranks);
     for table in &tables {
         let indexes: Vec<usize> = table.samples.iter().map(|s| lineages.sample(s)).collect();
-        for (function, sequence, sample, value) in &table.values {
-            if *value <= 0.0 {
-                continue;
-            }
+        for &(row, sample, value) in &table.values {
+            let (function, sequence) = &table.rows[row];
             let mut lineage = vec![function.as_str()];
             lineage.extend(sequence.as_deref());
-            lineages.add(indexes[*sample], &lineage, *value)?;
+            lineages.add(indexes[sample], &lineage, value)?;
         }
     }
     lineages.to_spf()

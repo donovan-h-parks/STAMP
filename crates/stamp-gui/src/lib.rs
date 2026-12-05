@@ -18,6 +18,7 @@ pub mod select_features;
 pub mod session;
 pub mod session_file;
 pub mod theme;
+pub mod wide_table;
 pub mod wizard;
 pub mod wizard_ui;
 

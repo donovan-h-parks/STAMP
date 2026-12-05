@@ -146,8 +146,9 @@ impl Marked<'_> {
 /// top-left corner at `origin`, in each area that stands for one of them.
 /// A point gets a red ring, with a thin white edge inside so that it shows
 /// against a red group, and the shapes within the point are painted again
-/// so that its marker is on top of any others; a bar, strip or row gets a
-/// red outline. Only on screen: the figure, and the images saved of it,
+/// so that its marker is on top of any others; a sample's bar in the bar
+/// and composition plots gets a red dot above it, as highlighting draws;
+/// another bar, strip or row gets a red outline. Only on screen: the figure, and the images saved of it,
 /// are unchanged.
 pub fn mark_items(
     painter: &egui::Painter,
@@ -170,13 +171,23 @@ pub fn mark_items(
         ItemKind::Legend => false,
     });
     for region in regions {
+        let (x, y, width, height) =
+            region
+                .outline
+                .unwrap_or((region.x, region.y, region.width, region.height));
         let rect = Rect::from_min_size(
-            Pos2::new(
-                origin.x + region.x as f32 * scale,
-                origin.y + region.y as f32 * scale,
-            ),
-            Vec2::new(region.width as f32 * scale, region.height as f32 * scale),
+            Pos2::new(origin.x + x as f32 * scale, origin.y + y as f32 * scale),
+            Vec2::new(width as f32 * scale, height as f32 * scale),
         );
+        // A sample's bar (bar and composition plots): a dot above the bar,
+        // as highlighting draws it.
+        if let Some((x, y)) = region.dot {
+            let centre = Pos2::new(origin.x + x as f32 * scale, origin.y + y as f32 * scale);
+            let radius = stamp_plot::figure::HIGHLIGHT_DOT as f32 * scale;
+            painter.circle_filled(centre, radius + 1.0, Color32::WHITE);
+            painter.circle_filled(centre, radius, RED);
+            continue;
+        }
         if region.mark == Mark::Ring {
             let within = |(left, top, right, bottom): (f64, f64, f64, f64)| {
                 left >= region.x - 0.5
