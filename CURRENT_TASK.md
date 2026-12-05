@@ -6,6 +6,20 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-05): committed and pushed d8d9d0c; Windows zips built.**
+The three tasks below (legend toggles and map places; two-sample
+composition plot; glacier example from GlobDB) were committed together as
+d8d9d0c and pushed to rust-port. Windows clippy clean; dist/ has
+stamp-3.0.0-windows-x86_64.zip and -with-examples.zip from that commit.
+
+**Idle (2026-12-05): composition plots mark no features.**
+Asked: no feature highlighting in any composition bar plot, only the red
+dots of samples. Done: `marked_items` leaves out the composition plot (its
+on-screen segment outlines are gone); the all-plots test checks that a
+selected feature changes no composition plot, in the figure or on screen,
+in all four analyses. Docs: main_window.rst; NEW_FEATURES. Committed and
+pushed; Windows zips built.
+
 **Idle (2026-12-05): legend toggles; map selects a whole place.**
 Asked: a legend click selects its group's samples, or deselects them when
 all are selected; a map marker selects every sample at its location (only

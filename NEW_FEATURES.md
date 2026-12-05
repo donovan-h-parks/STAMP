@@ -494,8 +494,8 @@ Add an entry here whenever a feature is added that v2 did not have.
   drawn exactly as the Highlight controls draw it, in the figure and so in
   saved images, in every plot of every analysis; the screen-only rings and
   outlines are gone, except for a selected feature in the plots that draw
-  samples (heatmap rows, composition segments, the boxes of a box plot of
-  several features). The map, rank-abundance and rarefaction plots, and
+  samples (heatmap rows, the boxes of a box plot of several features);
+  the composition plots mark samples only, never features. The map, rank-abundance and rarefaction plots, and
   the composition plot of two samples, mark nothing selected and switch
   the Highlight controls off (`PlotKind::marks_nothing`). The group heatmap outlines highlighted rows and the
   co-occurrence heatmap the row and column of each highlighted feature, and

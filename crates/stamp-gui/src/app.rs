@@ -4562,7 +4562,7 @@ impl StampApp {
 
     /// The samples and features the plots mark on screen only: the
     /// features selected, in the plots that cannot highlight features (the
-    /// heatmaps, the composition plot, a box plot of listed features).
+    /// heatmap, a box plot of listed features).
     /// Elsewhere what is selected is drawn in the figure as highlighted
     /// items are. The plots of the selected feature alone (the box plot,
     /// the bar plot of a feature, ...) do not mark it, being all about it.
@@ -4574,9 +4574,10 @@ impl StampApp {
         // highlighted ones, in the figure; so does one that highlights
         // samples. Those that mark nothing (the map, the rank-abundance and
         // rarefaction curves, the composition plot of two samples) mark
-        // neither.
+        // neither, and a composition plot marks samples only.
         let features = if kind.supports_highlight(self.mode)
             || kind.marks_nothing(self.mode)
+            || kind == PlotKind::Composition
             || (kind.uses_selected_feature(self.mode) && !listed)
         {
             Vec::new()

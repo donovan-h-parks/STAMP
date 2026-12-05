@@ -149,8 +149,8 @@ rank-abundance curves, the rarefaction curves and the composition plot of
 two samples mark nothing selected.
 Plots that draw samples but cannot highlight features mark a selected
 feature on screen only, with a red outline: its row of the heatmap, its
-segments of the composition plot, its box in a box plot of several
-features. The plots of a single feature show the feature clicked last.
+box in a box plot of several features. The composition plots mark samples
+only, never features. The plots of a single feature show the feature clicked last.
 What is selected stays so until something else is clicked or other data
 are loaded.
 

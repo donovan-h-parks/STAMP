@@ -10766,6 +10766,7 @@ fn highlighting_is_the_same_however_it_is_chosen() {
     let mut differences = Vec::new();
     let mut unchanged = Vec::new();
     let mut unmarked = Vec::new();
+    let mut compositions = Vec::new();
     for mode in Mode::ALL {
         harness.app.set_mode(mode);
         harness.settle();
@@ -10804,6 +10805,33 @@ fn highlighting_is_the_same_however_it_is_chosen() {
                 if harness.app.figure() != &by_controls {
                     differences.push(format!("{mode:?} {kind:?}: features"));
                 }
+                clear_features(&mut harness);
+            }
+            if kind == PlotKind::Composition {
+                // Features are never marked, in the figure or on screen.
+                clear_features(&mut harness);
+                clear_samples(&mut harness);
+                let plain = harness.app.figure().clone();
+                let feature = harness
+                    .app
+                    .feature_table()
+                    .iter()
+                    .map(|r| r.feature.clone())
+                    .find(|f| harness.app.session.selected_feature.as_ref() != Some(f))
+                    .unwrap();
+                harness
+                    .app
+                    .click_feature_row(&feature, None, egui::Modifiers::NONE, &[]);
+                harness.settle();
+                if harness.app.figure() != &plain {
+                    differences.push(format!("{mode:?} {kind:?}: feature in the figure"));
+                }
+                let image = harness.screenshot("composition_feature_selected");
+                let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
+                if screen_marked_pixels(&image, plot) > 0 {
+                    differences.push(format!("{mode:?} {kind:?}: feature on screen"));
+                }
+                compositions.push(mode);
                 clear_features(&mut harness);
             }
             if kind.marks_nothing(mode) {
@@ -10890,6 +10918,7 @@ fn highlighting_is_the_same_however_it_is_chosen() {
             "TwoGroups AlphaDiversity: samples",
         ]
     );
+    assert_eq!(compositions, Mode::ALL, "every composition plot was tried");
     // The plots that mark nothing were all tried.
     for (mode, kind) in [
         (Mode::TwoSamples, PlotKind::Composition),
