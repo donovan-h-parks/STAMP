@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::counts::Counts;
 use crate::error::{Result, StampError};
 use crate::metadata::{Groups, Metadata};
 use crate::profile_tree::{ProfileTree, ENTIRE_SAMPLE};
@@ -64,8 +65,9 @@ pub struct Feature {
     pub name: String,
     /// Names from the top hierarchical level down to the profile level.
     pub hierarchy: Vec<String>,
-    /// Count in each sample of the profile.
-    pub counts: Vec<f64>,
+    /// Count in each sample of the profile; most are zero in large
+    /// profiles, and only those that are not are kept.
+    pub counts: Counts,
     parent: usize,
 }
 
@@ -128,13 +130,26 @@ impl Profile {
                 .map(|feature| Feature {
                     name: feature.name.clone(),
                     hierarchy: feature.hierarchy.clone(),
-                    counts: permute(&feature.counts),
+                    counts: feature.counts.in_order(order),
                     parent: feature.parent,
                 })
                 .collect(),
             index: self.index.clone(),
             parents: self.parents.iter().map(|parent| permute(parent)).collect(),
         }
+    }
+
+    /// The count of every feature in each sample, by sample and then by
+    /// feature (`[sample][feature]`), with only the counts that are not zero
+    /// gone through.
+    pub fn counts_by_sample(&self) -> Vec<Vec<f64>> {
+        let mut by_sample = vec![vec![0.0; self.features.len()]; self.sample_names.len()];
+        for (f, feature) in self.features.iter().enumerate() {
+            for (s, count) in feature.counts.nonzero() {
+                by_sample[s][f] = count;
+            }
+        }
+        by_sample
     }
 
     pub fn num_parent_categories(&self) -> usize {
@@ -156,13 +171,26 @@ impl Profile {
     /// Relative frequency (%) of a feature in each sample, against its
     /// parent category.
     pub fn percentages(&self, feature: &Feature) -> Vec<f64> {
+        // A count of zero is 0% whatever its parent, so only the others are
+        // worked out.
         let parents = self.parent_counts(feature);
-        feature
-            .counts
-            .iter()
-            .zip(parents)
-            .map(|(&c, &p)| percent(c, p))
-            .collect()
+        let mut values = vec![0.0; feature.counts.len()];
+        for (s, c) in feature.counts.nonzero() {
+            values[s] = percent(c, parents[s]);
+        }
+        values
+    }
+
+    /// [`Profile::percentages`] kept as those that are not zero.
+    pub fn percentages_nonzero(&self, feature: &Feature) -> Counts {
+        let parents = self.parent_counts(feature);
+        Counts::from_nonzero(
+            feature.counts.len(),
+            feature
+                .counts
+                .nonzero()
+                .map(|(s, c)| (s, percent(c, parents[s]))),
+        )
     }
 }
 
@@ -198,11 +226,40 @@ impl ProfileTree {
         let mut index: HashMap<String, usize> = HashMap::new();
         let mut parents: Vec<Vec<f64>> = Vec::new();
         let mut parent_index: HashMap<&str, usize> = HashMap::new();
+        // Where each sample of the tree is in the profile (a sample asked
+        // for twice is in it twice), so that a leaf's counts, of which only
+        // those that are not zero are kept, become those of the profile.
+        let mut positions: Vec<Vec<u32>> = vec![Vec::new(); self.num_samples()];
+        for (j, &col) in columns.iter().enumerate() {
+            positions[col].push(j as u32);
+        }
+        let all_in_order = columns.len() == self.num_samples()
+            && columns.iter().enumerate().all(|(j, &col)| j == col);
+        let mut pairs: Vec<(u32, f64)> = Vec::new();
         // Features first met as a copy with a " - #n" suffix.
         let mut from_suffixed: HashSet<String> = HashSet::new();
 
         for leaf in self.leaves() {
             let node_name = self.node_name(leaf.path[profile_depth - 1]);
+            // The leaf's counts in the samples of the profile, made only
+            // once they are needed.
+            let mut in_profile: Option<Counts> = None;
+            let mut leaf_counts = || -> Counts {
+                if all_in_order {
+                    return leaf.counts.clone();
+                }
+                pairs.clear();
+                for (sample, value) in leaf.counts.nonzero() {
+                    for &j in &positions[sample] {
+                        pairs.push((j, value));
+                    }
+                }
+                pairs.sort_unstable_by_key(|&(j, _)| j);
+                Counts::from_nonzero(
+                    columns.len(),
+                    pairs.iter().map(|&(j, value)| (j as usize, value)),
+                )
+            };
 
             let parent_name = if parent_depth == 0 {
                 ENTIRE_SAMPLE
@@ -271,15 +328,14 @@ impl ProfileTree {
                     features.push(Feature {
                         name: name.to_string(),
                         hierarchy: Vec::new(),
-                        counts: vec![0.0; columns.len()],
+                        counts: Counts::zeros(columns.len()),
                         parent: 0,
                     });
                     index.insert(name.to_string(), features.len() - 1);
                     features.len() - 1
                 });
-                for (total, &col) in features[i].counts.iter_mut().zip(&columns) {
-                    *total += leaf.counts[col];
-                }
+                let counts = in_profile.get_or_insert_with(&mut leaf_counts);
+                features[i].counts.add(counts);
                 feature_index = Some(i);
             }
 
@@ -287,9 +343,9 @@ impl ProfileTree {
                 parents.push(vec![0.0; columns.len()]);
                 parents.len() - 1
             });
-            for (total, &col) in parents[p].iter_mut().zip(&columns) {
-                *total += leaf.counts[col];
-            }
+            in_profile
+                .get_or_insert_with(&mut leaf_counts)
+                .add_to(&mut parents[p]);
 
             if let Some(i) = feature_index {
                 features[i].parent = p;
@@ -543,8 +599,10 @@ impl GroupProfile {
     }
 
     /// Counts of a feature in the samples of each group.
-    pub fn counts<'a>(&self, feature: &'a Feature) -> (&'a [f64], &'a [f64]) {
-        feature.counts.split_at(self.size1)
+    pub fn counts(&self, feature: &Feature) -> (Vec<f64>, Vec<f64>) {
+        let mut first = feature.counts.to_vec();
+        let second = first.split_off(self.size1);
+        (first, second)
     }
 
     /// Parent counts of a feature in the samples of each group.
@@ -593,8 +651,12 @@ impl MultiGroupProfile {
     }
 
     /// Counts of a feature in the samples of each group.
-    pub fn counts<'a>(&self, feature: &'a Feature) -> Vec<&'a [f64]> {
-        self.split(&feature.counts)
+    pub fn counts(&self, feature: &Feature) -> Vec<Vec<f64>> {
+        let counts = feature.counts.to_vec();
+        self.split(&counts)
+            .into_iter()
+            .map(<[f64]>::to_vec)
+            .collect()
     }
 
     /// Parent counts of a feature in the samples of each group.
@@ -969,7 +1031,7 @@ mod tests {
         assert_eq!(g.samples_in_group1(), ["S1", "S3"]);
         assert_eq!(g.samples_in_group2(), ["S4"]);
         let firmicutes = g.profile.feature("Firmicutes").unwrap();
-        assert_eq!(g.counts(firmicutes), (&[15.0, 35.0][..], &[45.0][..]));
+        assert_eq!(g.counts(firmicutes), (vec![15.0, 35.0], vec![45.0]));
         assert_eq!(
             g.parent_counts(firmicutes),
             (&[20.0, 40.0][..], &[50.0][..])

@@ -3234,10 +3234,7 @@ fn run_ancom(
     if !(alpha > 0.0 && alpha < 1.0) {
         return Err("--alpha must lie between 0 and 1".to_string());
     }
-    let features = profile.features();
-    let samples: Vec<Vec<f64>> = (0..profile.sample_names.len())
-        .map(|s| features.iter().map(|f| f.counts[s]).collect())
-        .collect();
+    let samples = profile.counts_by_sample();
     let mut run = stamp_core::stats::ancom::AncomRun::new(
         &samples,
         sample_groups,

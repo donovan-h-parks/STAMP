@@ -430,8 +430,7 @@ pub fn clr_values(profile: &Profile) -> Vec<Vec<f64>> {
     let features = profile.features();
     let samples = profile.sample_names.len();
     let mut values = vec![vec![0.0; samples]; features.len()];
-    for sample in 0..samples {
-        let counts: Vec<f64> = features.iter().map(|f| f.counts[sample]).collect();
+    for (sample, counts) in profile.counts_by_sample().into_iter().enumerate() {
         for (row, value) in values.iter_mut().zip(centred_log_ratio(&counts)) {
             row[sample] = value;
         }
@@ -581,8 +580,15 @@ impl GroupRun {
         }
         let (analysis, settings) = (self.analysis, &self.settings);
         let features = profile.profile.features();
-        let counts = |feature| {
-            let (seq1, seq2) = profile.counts(feature);
+        // A feature's counts in each group, written out from those kept
+        // (only the counts that are not zero are), and the counts the tests
+        // are given, which borrow them.
+        let dense = |feature| profile.counts(feature);
+        fn with_parents<'a>(
+            profile: &'a GroupProfile,
+            feature: &'a crate::profile::Feature,
+            (seq1, seq2): &'a (Vec<f64>, Vec<f64>),
+        ) -> FeatureCounts<'a> {
             let (parent1, parent2) = profile.parent_counts(feature);
             FeatureCounts {
                 seq1,
@@ -590,7 +596,7 @@ impl GroupRun {
                 parent1,
                 parent2,
             }
-        };
+        }
         let method = analysis.test.adjusted_method(&profile.covariates);
         if analysis.transform.applies_to(analysis.test) && self.transformed.is_none() {
             self.transformed = Some(clr_values(&profile.profile));
@@ -606,10 +612,11 @@ impl GroupRun {
                 )
             });
             let outcome = |index: usize| {
+                let seqs = dense(&features[index]);
                 adjusted_group_outcome(
                     method,
                     design,
-                    counts(&features[index]),
+                    with_parents(profile, &features[index], &seqs),
                     transformed.map(|t| t[index].as_slice()),
                     analysis.coverage,
                 )
@@ -619,7 +626,12 @@ impl GroupRun {
             }
         } else if analysis.test == GroupTest::White {
             if self.outcomes.len() < features.len() {
-                let all: Vec<FeatureCounts<'_>> = features.iter().map(counts).collect();
+                let seqs: Vec<(Vec<f64>, Vec<f64>)> = features.iter().map(dense).collect();
+                let all: Vec<FeatureCounts<'_>> = features
+                    .iter()
+                    .zip(&seqs)
+                    .map(|(feature, seqs)| with_parents(profile, feature, seqs))
+                    .collect();
                 // Asked to pause, the test carries on: it cannot resume.
                 let mut progress = |done: usize, total: usize| pace(done, total) != Control::Cancel;
                 match analysis
@@ -634,7 +646,8 @@ impl GroupRun {
             // The other tests treat each feature on its own.
             let streams = &*self.streams.get_or_insert_with(|| Streams::new(rng));
             let outcome = |index: usize| {
-                let one = [counts(&features[index])];
+                let seqs = dense(&features[index]);
+                let one = [with_parents(profile, &features[index], &seqs)];
                 let mut outcome = analysis
                     .test
                     .run_all(
@@ -878,7 +891,7 @@ impl GroupResults {
                 };
                 let (seq1, seq2) = profile.counts(feature);
                 let (parent1, parent2) = profile.parent_counts(feature);
-                if !filter.sequences.is_none_or(|f| f.passes(seq1, seq2))
+                if !filter.sequences.is_none_or(|f| f.passes(&seq1, &seq2))
                     || !filter
                         .parent_sequences
                         .is_none_or(|f| f.passes(parent1, parent2))
@@ -2377,8 +2390,8 @@ mod tests {
         let feature = profile.profile.feature("x").unwrap();
         let (seq1, seq2) = profile.counts(feature);
         let (parent1, parent2) = profile.parent_counts(feature);
-        let mut values = proportions(seq1, parent1).0;
-        values.extend(proportions(seq2, parent2).0);
+        let mut values = proportions(&seq1, parent1).0;
+        values.extend(proportions(&seq2, parent2).0);
         let fit = design.linear_model(&values);
         let row = results.rows.iter().find(|r| r.feature == "x").unwrap();
         assert!((row.effect_size - fit.estimate * 100.0).abs() < 1e-12);

@@ -7,6 +7,7 @@
 
 use stamp_core::profile::Unclassified;
 use stamp_core::profile_tree::ProfileTree;
+use stamp_core::Counts;
 
 /// What the cells of the table show.
 #[derive(
@@ -40,7 +41,9 @@ pub struct Row {
     /// last is the feature.
     pub hierarchy: Vec<String>,
     /// The value in each sample, in the order of [`ProfileTable::samples`].
-    pub values: Vec<f64>,
+    /// Kept as the values that are not zero: a profile has tens of
+    /// thousands of features, of which each sample has few.
+    pub values: Counts,
 }
 
 impl Row {
@@ -80,7 +83,7 @@ impl ProfileTable {
             .map(|feature| Row {
                 hierarchy: feature.hierarchy.clone(),
                 values: match values {
-                    CellValues::Percent => profile.percentages(feature),
+                    CellValues::Percent => profile.percentages_nonzero(feature),
                     CellValues::Loaded => feature.counts.clone(),
                 },
             })
@@ -168,9 +171,9 @@ impl ProfileTable {
             order.sort_by(|&a, &b| directed(keys[a].cmp(&keys[b])));
         } else if column - names < self.samples.len() {
             let sample = column - names;
-            order.sort_by(|&a, &b| {
-                directed(self.rows[a].values[sample].total_cmp(&self.rows[b].values[sample]))
-            });
+            // Each value looked up once, not at every comparison.
+            let keys: Vec<f64> = self.rows.iter().map(|r| r.values.get(sample)).collect();
+            order.sort_by(|&a, &b| directed(keys[a].total_cmp(&keys[b])));
         }
         order
     }

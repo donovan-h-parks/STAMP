@@ -24,7 +24,13 @@ pub struct Sample {
     pub name: String,
     /// Index into [`Data::groups`].
     pub group: usize,
+    /// The sequences of each feature the sample has. Features it lacks are
+    /// left out: profiles are mostly zeros, and a feature without sequences
+    /// adds nothing to a sample's richness.
     pub counts: Vec<u64>,
+    /// The feature (its index in the profile) of each of `counts`, in
+    /// increasing order.
+    pub features: Vec<u32>,
     /// Every sequence of the sample, including those in categories that are
     /// not counted as features.
     pub total: u64,
@@ -67,6 +73,7 @@ impl Data {
                 name: name.clone(),
                 group: sample_groups.get(i).copied().unwrap_or(0),
                 counts: Vec::new(),
+                features: Vec::new(),
                 total: 0,
             })
             .collect();
@@ -74,10 +81,12 @@ impl Data {
         for (sample, total) in samples.iter_mut().zip(totals) {
             sample.total = total;
         }
-        for feature in profile.features() {
-            let counts = whole_counts(&feature.counts).ok_or(NOT_COUNTS)?;
-            for (sample, count) in samples.iter_mut().zip(counts) {
+        for (index, feature) in profile.features().iter().enumerate() {
+            let counts = whole_counts(feature.counts.nonzero_values()).ok_or(NOT_COUNTS)?;
+            for (&sample, count) in feature.counts.nonzero_indices().iter().zip(counts) {
+                let sample = &mut samples[sample as usize];
                 sample.counts.push(count);
+                sample.features.push(index as u32);
             }
         }
         Ok(Data {
@@ -123,17 +132,30 @@ impl Data {
             .filter_map(|group| {
                 let members: Vec<&Sample> =
                     self.samples.iter().filter(|s| s.group == group).collect();
-                let first = members.first()?;
-                let mut counts = vec![0u64; first.counts.len()];
+                members.first()?;
+                let features = members
+                    .iter()
+                    .filter_map(|s| s.features.last())
+                    .max()
+                    .map_or(0, |&f| f as usize + 1);
+                let mut sums = vec![0u64; features];
                 for member in &members {
-                    for (sum, count) in counts.iter_mut().zip(&member.counts) {
-                        *sum += count;
+                    for (&feature, count) in member.features.iter().zip(&member.counts) {
+                        sums[feature as usize] += count;
+                    }
+                }
+                let (mut counts, mut features) = (Vec::new(), Vec::new());
+                for (feature, sum) in sums.into_iter().enumerate() {
+                    if sum > 0 {
+                        counts.push(sum);
+                        features.push(feature as u32);
                     }
                 }
                 Some(Sample {
                     name: self.groups[group].clone(),
                     group,
                     counts,
+                    features,
                     total: members.iter().map(|s| s.total).sum(),
                 })
             })
@@ -363,25 +385,33 @@ fn plot_by_samples(data: &Data, options: &Options) -> Figure {
     let curves: Vec<Curve> = (0..data.groups.len())
         .filter_map(|group| {
             let members: Vec<&&Sample> = sampled.iter().filter(|s| s.group == group).collect();
-            let features = members.first()?.counts.len();
-            let absent: Vec<Vec<f64>> = (0..features)
-                .map(|feature| {
-                    members
-                        .iter()
-                        .map(|sample| {
-                            let depth = if options.truncate_to_smallest {
-                                smallest
-                            } else {
-                                sample.total
-                            };
-                            absence_probability(sample.counts[feature], sample.total, depth)
-                        })
-                        .collect()
-                })
+            members.first()?;
+            // Only the features some member has: one that none has is
+            // never found, whichever samples are chosen.
+            let mut features: Vec<u32> = members
+                .iter()
+                .flat_map(|s| s.features.iter().copied())
                 .collect();
-            let incidence: Vec<usize> = (0..features)
-                .map(|feature| members.iter().filter(|s| s.counts[feature] > 0).count())
-                .collect();
+            features.sort_unstable();
+            features.dedup();
+            let mut row = vec![u32::MAX; features.last().map_or(0, |&f| f as usize + 1)];
+            for (index, &feature) in features.iter().enumerate() {
+                row[feature as usize] = index as u32;
+            }
+            let mut absent = vec![vec![1.0; members.len()]; features.len()];
+            let mut incidence = vec![0usize; features.len()];
+            for (column, sample) in members.iter().enumerate() {
+                let depth = if options.truncate_to_smallest {
+                    smallest
+                } else {
+                    sample.total
+                };
+                for (&feature, &count) in sample.features.iter().zip(&sample.counts) {
+                    let index = row[feature as usize] as usize;
+                    absent[index][column] = absence_probability(count, sample.total, depth);
+                    incidence[index] += usize::from(count > 0);
+                }
+            }
             Some(Curve {
                 group,
                 richness: accumulation(&absent, members.len()),
@@ -1105,6 +1135,7 @@ mod tests {
             name: name.to_string(),
             group: 0,
             counts: vec![20, 20, 20 + extra],
+            features: vec![0, 1, 2],
             total: 60 + extra,
         };
         let close_together = Data {
@@ -1137,7 +1168,8 @@ mod tests {
             samples: vec![Sample {
                 name: "x".into(),
                 group: 0,
-                counts: vec![0],
+                counts: Vec::new(),
+                features: Vec::new(),
                 total: 0,
             }],
             groups: vec!["G".into()],

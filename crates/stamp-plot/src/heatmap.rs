@@ -486,7 +486,7 @@ impl Data {
                 .iter()
                 .map(|f| {
                     if sequence_counts {
-                        f.counts.clone()
+                        f.counts.to_vec()
                     } else {
                         profile.percentages(f)
                     }

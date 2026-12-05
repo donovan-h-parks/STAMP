@@ -154,6 +154,13 @@ Add an entry here whenever a feature is added that v2 did not have.
   group in the group list puts the results in the new order without
   computing anything again (community tests and ordinations take the
   groups in alphabetical order whatever order they are listed in).
+  Profiles, the tables community analyses work from and the data of the
+  composition, rank-abundance, shared-features and rarefaction plots
+  keep only the counts that are not zero, so a profile of mostly absent
+  features (46,529 OTUs in 540 samples, 99.6% zeros) takes an eighth of
+  the memory (145 MB rather than 1.1 GB at its peak) and is turned into
+  each of them 4 to 100 times faster, with the same results to the last
+  digit.
 - **Repeatable resampling.** Bootstrap and permutation tests use a seed that
   can be set in the preferences, so results can be reproduced exactly.
 

@@ -2,7 +2,7 @@
 //! made of.
 
 use stamp_core::stats::cluster::{cluster, Linkage};
-use stamp_core::Profile;
+use stamp_core::{Counts, Profile};
 
 use crate::axes::{
     fonts, group_color, legend_style, line_height, scaled_ticks, tick_style, x_axis, y_axis,
@@ -17,7 +17,9 @@ use crate::text;
 pub struct Data {
     pub features: Vec<String>,
     pub samples: Vec<String>,
-    pub values: Vec<Vec<f64>>,
+    /// Kept as the values that are not zero: a profile has tens of
+    /// thousands of features, of which each sample has few.
+    pub values: Vec<Counts>,
     /// Group of each sample, as an index into `groups`.
     pub sample_groups: Vec<usize>,
     pub groups: Vec<String>,
@@ -43,23 +45,30 @@ impl Data {
     /// level, so that a sample's features add up to 100%.
     pub fn from_profile(profile: &Profile, sample_groups: Vec<usize>, groups: Vec<String>) -> Data {
         let totals = profile.sample_totals();
-        let values: Vec<Vec<f64>> = profile
+        let values: Vec<Counts> = profile
             .features()
             .iter()
             .map(|f| {
-                f.counts
-                    .iter()
-                    .zip(&totals)
-                    .map(|(&count, &total)| stamp_core::profile::percent(count, total))
-                    .collect()
+                Counts::from_nonzero(
+                    f.counts.len(),
+                    f.counts
+                        .nonzero()
+                        .map(|(s, count)| (s, stamp_core::profile::percent(count, totals[s]))),
+                )
             })
             .collect();
         // What the features leave of each sample: the unclassified
-        // sequences set aside (nothing, to rounding, otherwise).
+        // sequences set aside (nothing, to rounding, otherwise). Each sum
+        // takes the features in order; the zeros left out change none.
+        let mut sums = vec![0.0; profile.sample_names.len()];
+        for row in &values {
+            for (sample, value) in row.nonzero() {
+                sums[sample] += value;
+            }
+        }
         let unclassified = (0..profile.sample_names.len())
             .map(|sample| {
-                let features: f64 = values.iter().map(|row| row[sample]).sum();
-                let rest = 100.0 - features;
+                let rest = 100.0 - sums[sample];
                 if totals[sample] > 0.0 && rest.is_finite() && rest > 1e-9 {
                     rest
                 } else {
@@ -88,10 +97,11 @@ impl Data {
                 .values
                 .iter()
                 .map(|row| {
-                    row.iter()
-                        .enumerate()
-                        .map(|(sample, value)| value * total(sample) / 100.0)
-                        .collect()
+                    Counts::from_nonzero(
+                        row.len(),
+                        row.nonzero()
+                            .map(|(sample, value)| (sample, value * total(sample) / 100.0)),
+                    )
                 })
                 .collect(),
             unclassified: self
@@ -129,21 +139,38 @@ impl Data {
         let kept: Vec<usize> = (0..self.groups.len())
             .filter(|&g| !members[g].is_empty())
             .collect();
+        // The bar of each sample's group, if it has one.
+        let mut bar_of = vec![usize::MAX; self.samples.len()];
+        for (bar, &g) in kept.iter().enumerate() {
+            for &s in &members[g] {
+                bar_of[s] = bar;
+            }
+        }
+        // Each group's sum takes its samples in order, as the values are
+        // kept; the zeros left out change none.
+        let mut sums = vec![0.0; kept.len()];
+        let values = self
+            .values
+            .iter()
+            .map(|row| {
+                sums.fill(0.0);
+                for (s, value) in row.nonzero() {
+                    if let Some(sum) = sums.get_mut(bar_of[s]) {
+                        *sum += value;
+                    }
+                }
+                Counts::from_nonzero(
+                    kept.len(),
+                    kept.iter()
+                        .enumerate()
+                        .map(|(bar, &g)| (bar, sums[bar] / members[g].len() as f64)),
+                )
+            })
+            .collect();
         Data {
             features: self.features.clone(),
             samples: kept.iter().map(|&g| self.groups[g].clone()).collect(),
-            values: self
-                .values
-                .iter()
-                .map(|row| {
-                    kept.iter()
-                        .map(|&g| {
-                            members[g].iter().map(|&s| row[s]).sum::<f64>()
-                                / members[g].len() as f64
-                        })
-                        .collect()
-                })
-                .collect(),
+            values,
             unclassified: kept
                 .iter()
                 .map(|&g| {
@@ -618,11 +645,7 @@ fn sample_order(data: &Data, order: SampleOrder) -> Vec<usize> {
     } else {
         classified
     };
-    let means: Vec<f64> = data
-        .values
-        .iter()
-        .map(|row| row.iter().sum::<f64>() / bars)
-        .collect();
+    let means: Vec<f64> = data.values.iter().map(|row| row.sum() / bars).collect();
     let dominant = candidates.into_iter().max_by(|&a, &b| {
         means[a]
             .total_cmp(&means[b])
@@ -682,11 +705,17 @@ fn sample_order(data: &Data, order: SampleOrder) -> Vec<usize> {
             SampleOrder::Composition => {
                 // Read row by row, as the values are kept: a profile has
                 // tens of thousands of features.
+                let mut column = vec![usize::MAX; data.samples.len()];
+                for (k, &s) in members.iter().enumerate() {
+                    column[s] = k;
+                }
                 let mut profiles = vec![vec![0.0; data.values.len()]; members.len()];
                 for (f, row) in data.values.iter().enumerate() {
-                    for (profile, &s) in profiles.iter_mut().zip(&members) {
-                        if row[s].is_finite() {
-                            profile[f] = row[s];
+                    for (s, value) in row.nonzero() {
+                        if let Some(profile) = profiles.get_mut(column[s]) {
+                            if value.is_finite() {
+                                profile[f] = value;
+                            }
                         }
                     }
                 }
@@ -705,11 +734,7 @@ fn reordered(data: &Data, bars: &[usize]) -> Data {
     Data {
         features: data.features.clone(),
         samples: bars.iter().map(|&s| data.samples[s].clone()).collect(),
-        values: data
-            .values
-            .iter()
-            .map(|row| bars.iter().map(|&s| row[s]).collect())
-            .collect(),
+        values: data.values.iter().map(|row| row.in_order(bars)).collect(),
         sample_groups: bars
             .iter()
             .map(|&s| data.sample_groups.get(s).copied().unwrap_or(0))
@@ -909,7 +934,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
     let means: Vec<f64> = data
         .values
         .iter()
-        .map(|row| row.iter().sum::<f64>() / bars as f64)
+        .map(|row| row.sum() / bars as f64)
         .collect();
     let mut order = classified;
     order.sort_by(|&a, &b| {
@@ -921,11 +946,17 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
     let (top, rest) = order.split_at(shown);
     // Feature by feature, as the values are kept, rather than bar by bar
     // across every row; each bar's sum is taken in the same order, from
-    // what an empty sum is.
-    let mut other = vec![std::iter::empty::<f64>().sum::<f64>(); bars];
+    // what an empty sum is. Only the values that are not zero are added,
+    // which gives the same sums: a sum of zeros alone is 0.0, not -0.0.
+    let start = if rest.is_empty() {
+        std::iter::empty::<f64>().sum::<f64>()
+    } else {
+        0.0
+    };
+    let mut other = vec![start; bars];
     for &f in rest {
-        for (sum, value) in other.iter_mut().zip(&data.values[f]) {
-            *sum += value;
+        for (bar, value) in data.values[f].nonzero() {
+            other[bar] += value;
         }
     }
     let has_other = options.show_other && !rest.is_empty();
@@ -1459,7 +1490,10 @@ mod tests {
                 vec![60.0, 70.0, 20.0],
                 vec![30.0, 25.0, 70.0],
                 vec![5.0, 2.0, 9.0],
-            ],
+            ]
+            .into_iter()
+            .map(stamp_core::Counts::from)
+            .collect(),
             sample_groups: vec![0, 0, 1],
             groups: vec!["A".into(), "B".into()],
             group_colors: Vec::new(),
@@ -2193,9 +2227,7 @@ mod tests {
         // Proportions that do not add up to 100 leave the bars short.
         let mut partial = data();
         for row in &mut partial.values {
-            for value in row.iter_mut() {
-                *value /= 2.0;
-            }
+            *row = row.iter().map(|value| value / 2.0).collect();
         }
         let figure = plot(&partial, &Options::default());
         assert!(self::texts(&figure).contains(&"50".to_string()));
@@ -2219,7 +2251,10 @@ mod tests {
         Data {
             features: vec!["common".into(), "middling".into()],
             samples: vec!["z".into(), "b1".into(), "m".into(), "a".into()],
-            values: vec![vec![90.0, 50.0, 10.0, 80.0], vec![10.0, 50.0, 90.0, 20.0]],
+            values: vec![vec![90.0, 50.0, 10.0, 80.0], vec![10.0, 50.0, 90.0, 20.0]]
+                .into_iter()
+                .map(stamp_core::Counts::from)
+                .collect(),
             sample_groups: vec![0, 1, 0, 0],
             groups: vec!["A".into(), "B".into()],
             group_colors: Vec::new(),
@@ -2386,7 +2421,10 @@ mod tests {
         let data = Data {
             features: vec!["Firmicutes".into()],
             samples,
-            values: vec![vec![50.0; 16]],
+            values: vec![vec![50.0; 16]]
+                .into_iter()
+                .map(stamp_core::Counts::from)
+                .collect(),
             sample_groups: (0..16).collect(),
             groups: names.clone(),
             group_colors: Vec::new(),
@@ -2473,7 +2511,10 @@ mod tests {
         let data = Data {
             features: vec!["common".into()],
             samples: (0..n).map(|i| format!("s{i}")).collect(),
-            values: vec![vec![50.0; n]],
+            values: vec![vec![50.0; n]]
+                .into_iter()
+                .map(stamp_core::Counts::from)
+                .collect(),
             sample_groups: (0..n).collect(),
             groups: (0..n).map(|i| format!("g{i}")).collect(),
             group_colors: Vec::new(),
@@ -2512,7 +2553,7 @@ mod tests {
         // of the bars; the samples are ordered by "common".
         let mut data = unsorted();
         data.features.push("unclassified".into());
-        data.values.push(vec![60.0, 70.0, 95.0, 70.0]);
+        data.values.push(vec![60.0, 70.0, 95.0, 70.0].into());
         let figure = plot(
             &data,
             &Options {

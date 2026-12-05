@@ -2216,10 +2216,7 @@ impl Session {
                         }
                         // The counts sample by sample.
                         let profile = source.take()?;
-                        let features = profile.profile().features();
-                        let samples: Vec<Vec<f64>> = (0..profile.profile().sample_names.len())
-                            .map(|s| features.iter().map(|f| f.counts[s]).collect())
-                            .collect();
+                        let samples = profile.profile().counts_by_sample();
                         match AncomRun::new(
                             &samples,
                             &groups,

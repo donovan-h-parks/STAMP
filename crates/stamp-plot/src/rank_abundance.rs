@@ -63,17 +63,24 @@ pub fn plot(data: &composition::Data, options: &Options) -> Figure {
         Curves::Samples => data.clone(),
         Curves::Groups => data.by_group(),
     };
-    // Every feature of the data: unclassified ones are among them or not
-    // as the data was made.
-    let kept: Vec<usize> = (0..shown.features.len()).collect();
+    // Every feature of the data (unclassified ones are among them or not
+    // as the data was made) that each sample has, in the order of the
+    // features, read row by row as the values are kept.
+    let mut present = vec![Vec::new(); shown.samples.len()];
+    for row in &shown.values {
+        for (s, value) in row.nonzero() {
+            if value.is_finite() && value > 0.0 {
+                if let Some(values) = present.get_mut(s) {
+                    values.push(value);
+                }
+            }
+        }
+    }
     // Each curve: its name, its group, and its proportions largest first.
-    let curves: Vec<(String, usize, Vec<f64>)> = (0..shown.samples.len())
-        .map(|s| {
-            let mut values: Vec<f64> = kept
-                .iter()
-                .map(|&f| shown.values[f][s])
-                .filter(|v| v.is_finite() && *v > 0.0)
-                .collect();
+    let curves: Vec<(String, usize, Vec<f64>)> = present
+        .into_iter()
+        .enumerate()
+        .map(|(s, mut values)| {
             values.sort_by(|a, b| b.total_cmp(a));
             (
                 shown.samples[s].clone(),
@@ -211,7 +218,10 @@ mod tests {
                 vec![60.0, 10.0, 30.0],
                 vec![30.0, 0.0, 30.0],
                 vec![5.0, 80.0, 30.0],
-            ],
+            ]
+            .into_iter()
+            .map(stamp_core::Counts::from)
+            .collect(),
             sample_groups: vec![0, 0, 1],
             groups: vec!["A".to_string(), "B".to_string()],
             group_colors: Vec::new(),
@@ -286,7 +296,7 @@ mod tests {
     #[test]
     fn room_is_left_for_the_labels_of_tiny_proportions() {
         let mut tiny = data();
-        tiny.values[1] = vec![0.000002, 0.0, 30.0];
+        tiny.values[1] = vec![0.000002, 0.0, 30.0].into();
         let figure = plot(&tiny, &Options::default());
         let shown = texts(&figure);
         assert!(shown.contains(&"0.000001".to_string()), "{shown:?}");
@@ -315,7 +325,7 @@ mod tests {
     #[test]
     fn nothing_to_show() {
         let mut empty = data();
-        empty.values = vec![vec![0.0; 3]; 4];
+        empty.values = vec![stamp_core::Counts::zeros(3); 4];
         assert!(plot(&empty, &Options::default()).regions.is_empty());
     }
 }

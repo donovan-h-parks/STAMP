@@ -915,7 +915,7 @@ pub fn constrained_layout(
             PLOTTED_AXES,
         ),
         ConstrainedMethod::Cca => {
-            constrained::cca(&community.table.abundances, variables, PLOTTED_AXES)
+            constrained::cca(&community.table.dense_abundances(), variables, PLOTTED_AXES)
         }
     }?;
     let tests = tests.map(|(permutations, rng)| model.tests(permutations, rng));
@@ -1443,7 +1443,8 @@ impl CommunityRun {
                     Control::Pause => return Step::Paused,
                     Control::Cancel => return Step::Cancelled,
                 }
-                match constrained::cca(&community.table.abundances, variables, PLOTTED_AXES) {
+                match constrained::cca(&community.table.dense_abundances(), variables, PLOTTED_AXES)
+                {
                     Ok(model) => {
                         self.stage = Some(Stage::Constrained {
                             run: tests.map(|n| model.test_run(n)),

@@ -16,6 +16,7 @@
 // Reference values in tests are copied verbatim from their sources.
 #![cfg_attr(test, allow(clippy::excessive_precision))]
 
+pub mod counts;
 pub mod error;
 pub mod import;
 pub mod metadata;
@@ -25,6 +26,7 @@ pub mod selection;
 pub mod stats;
 pub mod text;
 
+pub use counts::Counts;
 pub use error::{Result, StampError};
 pub use metadata::{Groups, Metadata, Pairing};
 pub use profile::{

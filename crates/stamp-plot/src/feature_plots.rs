@@ -134,7 +134,7 @@ impl FeatureData {
         let f = profile.profile.feature(feature)?;
         let values: Vec<Vec<f64>> = match field {
             Field::Proportion => profile.percentages(f),
-            Field::SequenceCount => profile.counts(f).into_iter().map(<[f64]>::to_vec).collect(),
+            Field::SequenceCount => profile.counts(f),
         };
         let groups = profile
             .group_names

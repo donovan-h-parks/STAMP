@@ -70,16 +70,32 @@ impl Data {
         let reaches = |found: usize, n: usize, percent: f64| {
             found as f64 >= percent / 100.0 * n as f64 - 1e-9
         };
+        // The position in `used` of each sample's group, if it has one.
+        let mut column = vec![usize::MAX; data.samples.len()];
+        for (k, &g) in used.iter().enumerate() {
+            for &s in &members[g] {
+                column[s] = k;
+            }
+        }
+        let mut found = vec![0usize; used.len()];
         for (f, name) in data.features.iter().enumerate() {
+            // The samples of each group the feature is found in, from the
+            // values that are not zero, as they are kept.
+            found.fill(0);
+            for (s, value) in data.values[f].nonzero() {
+                if value > 0.0 {
+                    if let Some(found) = found.get_mut(column[s]) {
+                        *found += 1;
+                    }
+                }
+            }
             // Present, or else whether absent, in each group.
             let row: Vec<(bool, bool)> = used
                 .iter()
-                .map(|&g| {
+                .enumerate()
+                .map(|(k, &g)| {
                     let n = members[g].len();
-                    let found = members[g]
-                        .iter()
-                        .filter(|&&s| data.values[f][s] > 0.0)
-                        .count();
+                    let found = found[k];
                     let present = found > 0 && rule.present.is_none_or(|p| reaches(found, n, p));
                     let absent = !present && rule.absent.is_none_or(|a| !reaches(found, n, a));
                     (present, absent)
@@ -561,7 +577,10 @@ mod tests {
                 vec![0.0, 0.0, 0.0, 0.0, 2.0, 2.0], // c: C only
                 vec![1.0, 0.0, 0.0, 0.0, 0.0, 0.0], // d: half of A
                 vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.0], // e: nowhere
-            ],
+            ]
+            .into_iter()
+            .map(stamp_core::Counts::from)
+            .collect(),
             sample_groups: vec![0, 0, 1, 1, 2, 2],
             groups: ["A", "B", "C"].map(String::from).to_vec(),
             group_colors: Vec::new(),

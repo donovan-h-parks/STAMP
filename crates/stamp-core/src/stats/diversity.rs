@@ -9,6 +9,7 @@ use super::pca::symmetric_eigen;
 use super::rarefaction::{chao1, whole_counts};
 use super::results::{Control, Pace, Step};
 use super::{dist, StampRng};
+use crate::counts::Counts;
 use crate::profile::Profile;
 
 /// Measures of the diversity within one sample.
@@ -108,8 +109,10 @@ pub const NEEDS_COUNTS: &str = "Rarefying needs counts of sequences, and this pr
 /// the diversity measures.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommunityTable {
-    /// `abundances[sample][feature]`
-    pub abundances: Vec<Vec<f64>>,
+    /// `abundances[sample][feature]`: each sample's abundance of every
+    /// feature, of which only those that are not zero are kept (most
+    /// features are absent from most samples of a large profile).
+    pub abundances: Vec<Counts>,
     /// The abundance in each sample of what is part of the sample but is
     /// not one of its features: the unclassified sequences, when they are
     /// used only for calculating proportions. Zero otherwise.
@@ -134,20 +137,22 @@ impl CommunityTable {
         let totals = profile.sample_totals();
         match normalisation {
             Normalisation::Proportions => {
-                let abundances: Vec<Vec<f64>> = (0..samples)
-                    .map(|s| {
-                        profile
-                            .features()
-                            .iter()
-                            .map(|f| f.counts[s].max(0.0))
-                            .collect()
-                    })
+                // Only the counts that are not zero are gone through.
+                let mut rows: Vec<Vec<(usize, f64)>> = vec![Vec::new(); samples];
+                for (f, feature) in profile.features().iter().enumerate() {
+                    for (s, count) in feature.counts.nonzero() {
+                        rows[s].push((f, count.max(0.0)));
+                    }
+                }
+                let abundances: Vec<Counts> = rows
+                    .into_iter()
+                    .map(|row| Counts::from_nonzero(profile.num_features(), row))
                     .collect();
                 let set_aside = abundances
                     .iter()
                     .zip(&totals)
                     .map(|(sample, &total)| {
-                        let rest = total - sample.iter().sum::<f64>();
+                        let rest = total - sample.sum();
                         // Rounding in the sums is not a part of the sample.
                         if rest > 1e-9 * total.abs() {
                             rest
@@ -163,11 +168,18 @@ impl CommunityTable {
                 })
             }
             Normalisation::Rarefy => {
+                // Each sample as the features it has, in order, with their
+                // counts: a feature without sequences takes no random number
+                // in the draw (and none of the draw), so drawing from these
+                // alone draws exactly what drawing from every feature would.
+                let mut present: Vec<Vec<usize>> = vec![Vec::new(); samples];
                 let mut columns: Vec<Vec<u64>> = vec![Vec::new(); samples];
-                for feature in profile.features() {
-                    let counts = whole_counts(&feature.counts).ok_or(NEEDS_COUNTS)?;
-                    for (column, count) in columns.iter_mut().zip(counts) {
-                        column.push(count);
+                for (f, feature) in profile.features().iter().enumerate() {
+                    let counts =
+                        whole_counts(feature.counts.nonzero_values()).ok_or(NEEDS_COUNTS)?;
+                    for ((s, _), count) in feature.counts.nonzero().zip(counts) {
+                        present[s].push(f);
+                        columns[s].push(count);
                     }
                 }
                 // What is set aside is drawn from like a feature, last.
@@ -183,10 +195,11 @@ impl CommunityTable {
                     .unwrap_or(0);
                 let mut abundances = Vec::with_capacity(samples);
                 let mut set_aside = Vec::with_capacity(samples);
-                for column in &columns {
+                for (column, present) in columns.iter().zip(&present) {
                     let mut drawn = subsample(column, depth, rng);
                     set_aside.push(drawn.pop().unwrap_or(0) as f64);
-                    abundances.push(drawn.into_iter().map(|count| count as f64).collect());
+                    let drawn = present.iter().zip(drawn).map(|(&f, n)| (f, n as f64));
+                    abundances.push(Counts::from_nonzero(profile.num_features(), drawn));
                 }
                 Ok(CommunityTable {
                     abundances,
@@ -197,13 +210,23 @@ impl CommunityTable {
         }
     }
 
-    /// A table of features alone, with nothing set aside.
+    /// A table of features alone, with nothing set aside, from the
+    /// abundance of every feature in each sample (`[sample][feature]`).
     pub fn of_features(abundances: Vec<Vec<f64>>) -> CommunityTable {
         CommunityTable {
             set_aside: vec![0.0; abundances.len()],
-            abundances,
+            abundances: abundances
+                .iter()
+                .map(|row| Counts::from_dense(row))
+                .collect(),
             depth: None,
         }
+    }
+
+    /// The abundance of every feature in each sample, zeros included
+    /// (`[sample][feature]`), for what needs them all.
+    pub fn dense_abundances(&self) -> Vec<Vec<f64>> {
+        self.abundances.iter().map(Counts::to_vec).collect()
     }
 
     /// What of a sample is set aside (zero for a table without any).
@@ -215,7 +238,7 @@ impl CommunityTable {
     /// defined for a whole sample, so what is set aside counts as one more
     /// category, as if the unclassified features had been pooled into one.
     pub fn alpha_abundances(&self, sample: usize) -> Vec<f64> {
-        let mut abundances = self.abundances[sample].clone();
+        let mut abundances = self.abundances[sample].to_vec();
         let set_aside = self.set_aside_of(sample);
         if set_aside > 0.0 {
             abundances.push(set_aside);
@@ -239,7 +262,7 @@ impl CommunityTable {
 
     /// [`CommunityTable::distances`], computed a row at a time.
     pub fn distance_run(&self, metric: Distance) -> DistanceRun {
-        DistanceRun::with_set_aside(&self.abundances, &self.set_aside, metric)
+        DistanceRun::of_counts(&self.abundances, &self.set_aside, metric)
     }
 }
 
@@ -379,13 +402,22 @@ impl Distance {
     }
 }
 
-/// A sample as proportions of its total; all zeros if it has none.
-fn as_proportions(sample: &[f64], set_aside: f64) -> Vec<f64> {
-    let total: f64 = sample.iter().filter(|a| **a > 0.0).sum::<f64>() + set_aside.max(0.0);
-    sample
+/// A sample (kept as what is not zero) as proportions of its total, with
+/// `set_aside` counted in the total; all zeros if it has none. Negative
+/// abundances count as none.
+fn sparse_proportions(sample: &Counts, set_aside: f64) -> Counts {
+    let total: f64 = sample
+        .nonzero_values()
         .iter()
-        .map(|&a| if total > 0.0 { a.max(0.0) / total } else { 0.0 })
-        .collect()
+        .filter(|a| **a > 0.0)
+        .sum::<f64>()
+        + set_aside.max(0.0);
+    Counts::from_nonzero(
+        sample.len(),
+        sample
+            .nonzero()
+            .map(|(f, a)| (f, if total > 0.0 { a.max(0.0) / total } else { 0.0 })),
+    )
 }
 
 /// Distances between every pair of a set of samples.
@@ -462,11 +494,15 @@ pub fn distances(samples: &[Vec<f64>], metric: Distance) -> DistanceMatrix {
 #[derive(Debug, Clone)]
 pub struct DistanceRun {
     metric: Distance,
-    /// Each sample as the distance uses it: proportions, presence or
-    /// centred log ratios.
-    prepared: Vec<Vec<f64>>,
-    /// The features present in each sample (Bray-Curtis and Jaccard).
-    present: Vec<Vec<usize>>,
+    /// Each sample as Bray-Curtis, Jaccard and Euclidean distances use it
+    /// (proportions or presence), of which only what is not zero is kept:
+    /// profiles are mostly zeros, and a feature neither sample has adds
+    /// nothing to any of their sums, so only the features present in one or
+    /// the other are visited, in the same order as all of them would be,
+    /// and the result is exactly the same.
+    sparse: Vec<Counts>,
+    /// Each sample's centred log ratios (Aitchison), which are never zero.
+    dense: Vec<Vec<f64>>,
     values: Vec<f64>,
     /// The next row to compute.
     row: usize,
@@ -487,36 +523,34 @@ impl DistanceRun {
         set_aside: &[f64],
         metric: Distance,
     ) -> DistanceRun {
-        let prepared: Vec<Vec<f64>> = samples
-            .iter()
-            .enumerate()
-            .map(|(index, sample)| match metric {
-                Distance::BrayCurtis | Distance::Euclidean => {
-                    as_proportions(sample, set_aside.get(index).copied().unwrap_or(0.0))
-                }
-                Distance::Jaccard => sample
-                    .iter()
-                    .map(|&a| if a > 0.0 { 1.0 } else { 0.0 })
-                    .collect(),
-                Distance::Aitchison => centred_log_ratio(sample),
-            })
-            .collect();
-        // Profiles are mostly zeros, and a feature neither sample has adds
-        // nothing to either sum of Bray-Curtis or Jaccard, so only the
-        // features present in one or the other are visited, in the same
-        // order as all of them would be: the result is exactly the same.
-        let present = match metric {
-            Distance::BrayCurtis | Distance::Jaccard => prepared
-                .iter()
-                .map(|sample| (0..sample.len()).filter(|&f| sample[f] != 0.0).collect())
-                .collect(),
-            Distance::Aitchison | Distance::Euclidean => Vec::new(),
-        };
+        let samples: Vec<Counts> = samples.iter().map(|s| Counts::from_dense(s)).collect();
+        DistanceRun::of_counts(&samples, set_aside, metric)
+    }
+
+    /// As [`DistanceRun::with_set_aside`], for samples kept as the
+    /// abundances that are not zero.
+    pub fn of_counts(samples: &[Counts], set_aside: &[f64], metric: Distance) -> DistanceRun {
+        let (mut sparse, mut dense) = (Vec::new(), Vec::new());
+        for (index, sample) in samples.iter().enumerate() {
+            match metric {
+                Distance::BrayCurtis | Distance::Euclidean => sparse.push(sparse_proportions(
+                    sample,
+                    set_aside.get(index).copied().unwrap_or(0.0),
+                )),
+                Distance::Jaccard => sparse.push(Counts::from_nonzero(
+                    sample.len(),
+                    sample
+                        .nonzero()
+                        .map(|(f, a)| (f, if a > 0.0 { 1.0 } else { 0.0 })),
+                )),
+                Distance::Aitchison => dense.push(centred_log_ratio(&sample.to_vec())),
+            }
+        }
         let n = samples.len();
         DistanceRun {
             metric,
-            prepared,
-            present,
+            sparse,
+            dense,
             values: vec![0.0; n * n],
             row: 0,
         }
@@ -524,13 +558,13 @@ impl DistanceRun {
 
     /// The number of rows, each a piece of work.
     pub fn rows(&self) -> usize {
-        self.prepared.len()
+        self.sparse.len().max(self.dense.len())
     }
 
     /// Compute further rows; `pace` is asked before each chunk of rows,
     /// with the number of rows done and the number of rows.
     pub fn advance(&mut self, pace: Pace<'_>) -> Step<DistanceMatrix> {
-        let n = self.prepared.len();
+        let n = self.rows();
         let (mut values, mut row) = (std::mem::take(&mut self.values), self.row);
         let this = &*self;
         let distances = |i: usize| -> (usize, Vec<f64>) {
@@ -557,19 +591,16 @@ impl DistanceRun {
     }
 
     fn distance(&self, i: usize, j: usize) -> f64 {
-        let (a, b) = (&self.prepared[i], &self.prepared[j]);
         let metric = self.metric;
-        if matches!(metric, Distance::Aitchison | Distance::Euclidean) {
-            return squared_difference(a, b).sqrt();
+        if metric == Distance::Aitchison {
+            return squared_difference(&self.dense[i], &self.dense[j]).sqrt();
         }
-        let (fa, fb) = (&self.present[i], &self.present[j]);
-        let (mut p, mut q) = (0, 0);
+        let (a, b) = (&self.sparse[i], &self.sparse[j]);
+        if metric == Distance::Euclidean {
+            return sparse_squared_difference(a, b).sqrt();
+        }
         let (mut first, mut second) = (0.0, 0.0);
-        while p < fa.len() || q < fb.len() {
-            let x = fa.get(p).copied().unwrap_or(usize::MAX);
-            let y = fb.get(q).copied().unwrap_or(usize::MAX);
-            let f = x.min(y);
-            let (u, v) = (a[f], b[f]);
+        a.union_with(b, |_, u, v| {
             if metric == Distance::BrayCurtis {
                 first += (u - v).abs();
                 // In this order, as rounding depends on it.
@@ -578,9 +609,7 @@ impl DistanceRun {
                 first += f64::max(u, v);
                 second += u * v;
             }
-            p += usize::from(x == f);
-            q += usize::from(y == f);
-        }
+        });
         match metric {
             // first: difference, second: sum
             Distance::BrayCurtis if second > 0.0 => first / second,
@@ -589,6 +618,29 @@ impl DistanceRun {
             _ => 0.0,
         }
     }
+}
+
+/// [`squared_difference`] of two vectors kept as what is not zero: the
+/// same four running sums, given the same terms in the same order (a
+/// feature in neither adds zero, which changes no sum), so the same
+/// result to the last bit.
+fn sparse_squared_difference(a: &Counts, b: &Counts) -> f64 {
+    let chunked = a.len() / 4 * 4;
+    let mut sums = [0.0; 4];
+    let mut rest = Vec::new();
+    a.union_with(b, |f, u, v| {
+        let d = u - v;
+        if f < chunked {
+            sums[f % 4] += d * d;
+        } else {
+            rest.push(d * d);
+        }
+    });
+    let mut total = (sums[0] + sums[1]) + (sums[2] + sums[3]);
+    for term in rest {
+        total += term;
+    }
+    total
 }
 
 /// The sum of squared differences of two vectors, in four running sums,
@@ -1815,6 +1867,15 @@ pub(crate) mod tests {
         })
     }
 
+    /// A sample as proportions of its total, as the distances first did.
+    fn as_proportions(sample: &[f64], set_aside: f64) -> Vec<f64> {
+        let total: f64 = sample.iter().filter(|a| **a > 0.0).sum::<f64>() + set_aside.max(0.0);
+        sample
+            .iter()
+            .map(|&a| if total > 0.0 { a.max(0.0) / total } else { 0.0 })
+            .collect()
+    }
+
     /// The distances as first written: every feature of every pair.
     fn distances_reference(samples: &[Vec<f64>], metric: Distance) -> DistanceMatrix {
         let prepared: Vec<Vec<f64>> = samples
@@ -1901,6 +1962,44 @@ pub(crate) mod tests {
                     } else {
                         assert_eq!(a.to_bits(), b.to_bits(), "{metric:?} {i} {j}");
                     }
+                }
+            }
+        }
+    }
+
+    /// Kept as what is not zero, samples give Euclidean distances that are
+    /// the dense four running sums to the last bit, and proportions that
+    /// count a set-aside part as the dense ones do.
+    #[test]
+    fn sparse_distances_are_the_dense_ones_to_the_bit() {
+        for features in [70, 72, 3] {
+            let mut samples = random_community(25, features, 5);
+            samples.push(vec![0.0; features]);
+            let set_aside: Vec<f64> = (0..samples.len()).map(|i| (i % 3) as f64 * 7.0).collect();
+            let run = |metric| match DistanceRun::with_set_aside(&samples, &set_aside, metric)
+                .advance(&mut |_, _| Control::Continue)
+            {
+                Step::Done(matrix) => matrix,
+                _ => unreachable!(),
+            };
+            let euclidean = run(Distance::Euclidean);
+            let bray_curtis = run(Distance::BrayCurtis);
+            let dense: Vec<Vec<f64>> = samples
+                .iter()
+                .zip(&set_aside)
+                .map(|(s, &a)| as_proportions(s, a))
+                .collect();
+            // Each pair is computed once, the first sample first.
+            for i in 0..samples.len() {
+                for j in i + 1..samples.len() {
+                    let d = squared_difference(&dense[i], &dense[j]).sqrt();
+                    assert_eq!(euclidean.get(i, j).to_bits(), d.to_bits(), "{i} {j}");
+                    let (difference, sum) = dense[i]
+                        .iter()
+                        .zip(&dense[j])
+                        .fold((0.0, 0.0), |(d, s), (a, b)| (d + (a - b).abs(), s + a + b));
+                    let d = if sum > 0.0 { difference / sum } else { 0.0 };
+                    assert_eq!(bray_curtis.get(i, j).to_bits(), d.to_bits(), "{i} {j}");
                 }
             }
         }

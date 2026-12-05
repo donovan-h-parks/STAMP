@@ -6,6 +6,31 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-06): sparse profiles (branch sparse-profiles, merged
+into rust-port).** Asked: store profiles sparsely (the glacier-fed dataset,
+540 x 46,529 OTUs, is 99.6% zeros), then list the remaining
+recommendations. Done, uncommitted: `Counts` (stamp-core/src/counts.rs:
+nonzero values only, reads like the dense vector, sums bit-identical) for
+profile-tree leaves and features; profile building and reordering; the
+community table (`abundances: Vec<Counts>`, `dense_abundances()` for CCA)
+and DistanceRun (`of_counts`; Euclidean keeps the four running sums);
+`percentages` scatters the nonzeros; composition `values: Vec<Counts>`
+(by_group, in_counts, reordered, Other, clustering), rank abundance and
+shared features walk the nonzeros; rarefaction `Sample` has `counts` and
+`features` of the nonzeros only, and the accumulation curve skips
+features no member has; the GUI profile table keeps `Counts` rows. Tests:
+Counts unit tests, sparse_distances_are_the_dense_ones_to_the_bit; the
+golden and reference tests pass unchanged. Bench (540 x 46,529, loaded
+machine): OTU profile 290 -> 65 ms, clone 203 -> 49, community table 215
+-> 3.5, rarefied 662 -> 6.6, Bray-Curtis 179 -> 24, composition data 351
+-> 17, rarefaction accumulated 4.2 s -> 1.1 s, peak RSS 1.12 GB -> 145 MB.
+NEW_FEATURES and CLAUDE.md updated. fmt, clippy (Linux, Windows) and the
+workspace tests (1156) pass. Committed and merged into rust-port, not
+pushed. Remaining ideas (not started): faster reading (1.7 s), profiles
+shared between plots, drawn plots kept between frames, community tests
+only when shown, ANCOM's first frame, the adaptive plot wait, the
+by-number-of-samples rarefaction curve on several cores.
+
 **Idle (2026-12-06): analyses on several cores (branch
 claude/youthful-spence-aaa541).** Asked: run the long analyses on several
 cores with results independent of the thread count. Done:

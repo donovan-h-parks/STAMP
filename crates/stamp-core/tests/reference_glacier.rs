@@ -58,7 +58,7 @@ fn glacier() -> Glacier {
     for feature in profile.features() {
         let id = feature.hierarchy.join("|");
         percent.insert(id.clone(), profile.percentages(feature));
-        counts.insert(id, feature.counts.clone());
+        counts.insert(id, feature.counts.to_vec());
     }
     let sample = profile
         .sample_names

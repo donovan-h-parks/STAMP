@@ -221,7 +221,7 @@ fn community_tests_are_the_same_on_any_number_of_threads() {
     let table =
         CommunityTable::new(profile, Normalisation::Proportions, &mut rng_from_seed(1)).unwrap();
     let matrix = same_on_any_threads("distances", || {
-        distances(&table.abundances, Distance::BrayCurtis)
+        distances(&table.dense_abundances(), Distance::BrayCurtis)
     });
     let of_sample: Vec<usize> = several
         .group_sizes()
@@ -309,7 +309,7 @@ fn community_tests_are_the_same_on_any_number_of_threads() {
     let rda = db_rda(&matrix, &variables, 2).unwrap();
     let tests = same_on_any_threads("db-RDA", || rda.tests(99, &mut rng_from_seed(7)));
     assert_eq!(tests.unwrap().variables.len(), 2);
-    let ca = cca(&table.abundances, &variables, 2).unwrap();
+    let ca = cca(&table.dense_abundances(), &variables, 2).unwrap();
     let tests = same_on_any_threads("CCA", || ca.tests(99, &mut rng_from_seed(7)));
     assert_eq!(tests.unwrap().variables.len(), 2);
 

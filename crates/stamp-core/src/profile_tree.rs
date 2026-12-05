@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::counts::Counts;
 use crate::error::{Result, StampError};
 use crate::text;
 
@@ -26,7 +27,9 @@ pub struct ProfileTree {
 pub(crate) struct Leaf {
     /// Node ids from the first hierarchical level down to the leaf.
     pub(crate) path: Vec<usize>,
-    pub(crate) counts: Vec<f64>,
+    /// The count in each sample; most are zero in large profiles, and only
+    /// those that are not are kept.
+    pub(crate) counts: Counts,
 }
 
 /// True if a value marks an unclassified feature: `unclassified` in any case,
@@ -162,7 +165,7 @@ impl ProfileTree {
             if cells.len() != num_levels + num_samples {
                 return Err(parse_error());
             }
-            let mut counts = Vec::with_capacity(num_samples);
+            let mut nonzero = Vec::new();
             for (j, cell) in cells[num_levels..].iter().enumerate() {
                 let count = text::parse_float(cell).ok_or_else(parse_error)?;
                 // A count must be a finite, non-negative number. STAMP v2
@@ -177,8 +180,11 @@ impl ProfileTree {
                         sample_names[j]
                     )));
                 }
-                counts.push(count);
+                if count != 0.0 {
+                    nonzero.push((j, count));
+                }
             }
+            let counts = Counts::from_nonzero(num_samples, nonzero);
 
             // Unclassified entries are named after the last classified level
             // above them. When that name is used on more than one level (a
@@ -208,9 +214,7 @@ impl ProfileTree {
                 node = builder.child(node, name);
             }
 
-            for (total, count) in sample_totals.iter_mut().zip(&counts) {
-                *total += count;
-            }
+            counts.add_to(&mut sample_totals);
             builder.add_counts(node, counts);
         }
 
@@ -255,14 +259,14 @@ impl ProfileTree {
 
     /// Every leaf as its lineage (one name per hierarchical level) and its
     /// counts per sample, in depth-first order.
-    pub fn rows(&self) -> impl Iterator<Item = (Vec<&str>, &[f64])> + '_ {
+    pub fn rows(&self) -> impl Iterator<Item = (Vec<&str>, &Counts)> + '_ {
         self.leaves.iter().map(|leaf| {
             let lineage = leaf
                 .path
                 .iter()
                 .map(|&n| self.node_names[n].as_str())
                 .collect();
-            (lineage, leaf.counts.as_slice())
+            (lineage, &leaf.counts)
         })
     }
 
@@ -349,7 +353,7 @@ struct Builder {
     parents: Vec<usize>,
     children: Vec<Vec<usize>>,
     lookup: HashMap<(usize, String), usize>,
-    counts: HashMap<usize, Vec<f64>>,
+    counts: HashMap<usize, Counts>,
 }
 
 impl Builder {
@@ -376,13 +380,9 @@ impl Builder {
         id
     }
 
-    fn add_counts(&mut self, leaf: usize, counts: Vec<f64>) {
+    fn add_counts(&mut self, leaf: usize, counts: Counts) {
         match self.counts.get_mut(&leaf) {
-            Some(existing) => {
-                for (a, b) in existing.iter_mut().zip(&counts) {
-                    *a += b;
-                }
-            }
+            Some(existing) => existing.add(&counts),
             None => {
                 self.counts.insert(leaf, counts);
             }
