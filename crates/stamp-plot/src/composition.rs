@@ -1217,34 +1217,50 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
     let start = padding + legend_left + y_axis_width(&y_ticks, true);
     let right = figure.width - padding - legend_right;
     // The left of the plot, with the group names at `group_angle`: a long
-    // first name, written at an angle, would reach past the left edge, or
-    // into the list of features there.
+    // name, written at an angle, would reach past the left edge, or into
+    // the list of features there. Any of the names, not only the first,
+    // can reach furthest.
     let left_of = |group_angle: f64| {
-        let first = if group_labels {
-            runs.first().map(|&(group, start, end)| {
-                (group_name(group), group_angle, (start + end) as f64 / 2.0)
-            })
+        // Each name with its angle, where its bar or run is centred (in
+        // bars from the first) and the run it is in.
+        let named: Vec<(String, f64, f64, usize)> = if group_labels {
+            runs.iter()
+                .enumerate()
+                .map(|(run, &(group, start, end))| {
+                    (
+                        group_name(group),
+                        group_angle,
+                        (start + end) as f64 / 2.0,
+                        run,
+                    )
+                })
+                .collect()
         } else if options.labels != Labels::None {
-            angle
-                .filter(|&a| a > 0.0)
-                .and_then(|a| Some((names.first()?.clone(), a, 0.5)))
+            match angle.filter(|&a| a > 0.0) {
+                Some(a) => names
+                    .iter()
+                    .enumerate()
+                    .map(|(bar, name)| (name.clone(), a, bar as f64 + 0.5, run_of[bar]))
+                    .collect(),
+                None => Vec::new(),
+            }
         } else {
-            None
+            Vec::new()
         };
-        let Some((name, angle, position)) = first else {
-            return start;
-        };
+        // Room taken from the bars narrows them, which moves a name less
+        // the further right it is.
         let cell = (right - start - spaces) / bars as f64;
-        let centre = start + at(cell, position, 0);
-        // A name written across is centred beneath its bar; one at an angle
-        // ends there.
-        let width = text::width(&name, sizes.tick);
-        let reach = if angle <= 0.0 {
-            width / 2.0
-        } else {
-            width * angle.to_radians().cos()
-        };
-        start + (padding + legend_left - (centre - reach)).max(0.0)
+        start
+            + crate::axes::room_for_names(
+                padding + legend_left,
+                named.iter().map(|(name, angle, position, run)| {
+                    (
+                        start + at(cell, *position, *run),
+                        crate::axes::name_reach(text::width(name, sizes.tick), *angle),
+                        1.0 - position / bars as f64,
+                    )
+                }),
+            )
     };
     // Group names are slanted steeply enough to keep clear of each other.
     // The bars are narrowest with the names at the least angle, which

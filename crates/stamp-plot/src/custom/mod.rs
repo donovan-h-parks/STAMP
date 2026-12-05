@@ -1677,17 +1677,23 @@ impl<'a> Builder<'a> {
         } else {
             self.x_rotation(&x, width)
         };
-        // Labels turned 45 degrees reach left of their tick.
-        let first_reach = match (&x.scale, rotation, x.ticks.first()) {
-            (Scale::Band { count, .. }, LabelRotation::Diagonal, Some((_, label))) => {
-                let step = width / *count as f64;
-                (text::width(label, fonts.tick) + axes::line_height(fonts.tick))
-                    * std::f64::consts::FRAC_1_SQRT_2
-                    - step / 2.0
-            }
+        // Labels turned 45 degrees reach left of their tick, and any of
+        // them, not only the first, can reach furthest.
+        let label_reach = match (&x.scale, rotation) {
+            (Scale::Band { .. }, LabelRotation::Diagonal) => axes::room_for_names(
+                0.0,
+                x.ticks.iter().filter_map(|(p, label)| {
+                    // The scale still runs from 0 to 1 here.
+                    let at = x.scale.map(p)?;
+                    let at = if x.reversed { 1.0 - at } else { at };
+                    let reach = (text::width(label, fonts.tick) + axes::line_height(fonts.tick))
+                        * std::f64::consts::FRAC_1_SQRT_2;
+                    Some((at * width, reach, 1.0))
+                }),
+            ),
             _ => 0.0,
         };
-        let left = 8.0 + y_room.max(first_reach);
+        let left = 8.0 + y_room.max(label_reach);
         let top = 8.0
             + if title.is_some() {
                 axes::line_height(title_size) + 6.0

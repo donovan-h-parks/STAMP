@@ -236,6 +236,53 @@ impl Frame {
     }
 }
 
+/// How far a name `width` wide, written beneath its tick at `angle`
+/// degrees from level, reaches to the left of the tick: half of it when
+/// it is written across and centred, `width · cos(angle)` when it is
+/// turned to end at the tick, and nothing to speak of when it is upright.
+pub(crate) fn name_reach(width: f64, angle: f64) -> f64 {
+    if angle <= 0.0 {
+        width / 2.0
+    } else if angle >= 90.0 {
+        0.0
+    } else {
+        width * angle.to_radians().cos()
+    }
+}
+
+/// Room to add on the left of a plot so that none of the names beneath it
+/// starts left of `edge`. Each name is given as `(tick, reach, moves)`:
+/// where its tick is with no room added, how far the name reaches to the
+/// left of it ([`name_reach`]), and how far the tick moves to the right
+/// for each point of room. A plot that keeps its width moves over whole
+/// (`moves` 1); one that narrows to make the room moves its ticks less,
+/// the more so the further right they are. Any of the names, not only the
+/// first, can reach furthest: a long name in the second place reaches
+/// past a short first one.
+pub(crate) fn room_for_names(edge: f64, names: impl IntoIterator<Item = (f64, f64, f64)>) -> f64 {
+    names
+        .into_iter()
+        .filter(|&(_, _, moves)| moves > 0.0)
+        .map(|(tick, reach, moves)| (edge + reach - tick) / moves)
+        .fold(0.0, f64::max)
+}
+
+/// The left of the leftmost text whose words start with `prefix`, as its
+/// letters take it, for tests that names stay inside the figure.
+#[cfg(test)]
+pub(crate) fn left_of_text(figure: &crate::figure::Figure, prefix: &str) -> f64 {
+    figure
+        .shapes
+        .iter()
+        .filter_map(|s| match s {
+            crate::figure::Shape::Text { x, y, text, style } if text.starts_with(prefix) => {
+                Some(text_box(*x, *y, text, style).0)
+            }
+            _ => None,
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
 /// How x tick labels are turned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LabelRotation {
@@ -1329,6 +1376,19 @@ pub fn outside_legend(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn room_for_names_is_set_by_whichever_name_reaches_furthest() {
+        assert_eq!(name_reach(40.0, 0.0), 20.0);
+        assert_eq!(name_reach(40.0, 90.0), 0.0);
+        assert!((name_reach(40.0, 60.0) - 20.0).abs() < 1e-12);
+        // Ticks 10 apart from 50; the second name reaches 70 to the left.
+        let names = [(50.0, 30.0, 1.0), (60.0, 70.0, 1.0), (70.0, 5.0, 1.0)];
+        assert_eq!(room_for_names(20.0, names), 30.0);
+        assert_eq!(room_for_names(0.0, [(50.0, 30.0, 1.0)]), 0.0);
+        // A tick that moves half as far as the room needs twice the room.
+        assert_eq!(room_for_names(20.0, [(60.0, 70.0, 0.5)]), 60.0);
+    }
 
     /// A name written: its text, left, top, right and bottom.
     type Written = (String, f64, f64, f64, f64);

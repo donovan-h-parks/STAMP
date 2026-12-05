@@ -240,10 +240,20 @@ pub fn profile_bar<'a>(
     let padding = 0.25 * INCH;
     let column = options.column_width * INCH;
     let mut left = padding + axis.room(true);
-    // A slanted first name would reach past the left edge.
-    if let (Some(angle), Some(first)) = (angle.filter(|&a| a > 0.0), labels.first()) {
-        let reach = text::width(first, fonts().tick) * angle.to_radians().cos();
-        left += (padding - (left + column / 2.0 - reach)).max(0.0);
+    // A name at an angle would reach past the left edge: the plot moves
+    // over, keeping its columns.
+    if let Some(angle) = angle {
+        left += crate::axes::room_for_names(
+            padding,
+            labels.iter().enumerate().map(|(i, name)| {
+                let width = text::width(name, fonts().tick);
+                (
+                    left + column * (i as f64 + 0.5),
+                    crate::axes::name_reach(width, angle),
+                    1.0,
+                )
+            }),
+        );
     }
     let frame = Frame {
         left,
@@ -1144,6 +1154,47 @@ mod tests {
             }
             _ => false,
         }));
+    }
+
+    #[test]
+    fn long_slanted_feature_names_stay_inside_the_figure() {
+        let long = "Glacier-fed stream sediment of the far north";
+        let padding = 0.25 * INCH;
+        // The most abundant feature in A is drawn first: the long name
+        // first, or second behind a short one.
+        for place in [0, 1] {
+            let mut spf = String::from("F\tA\tB\n");
+            for i in 1..=12 {
+                let name = if 12 - i == place {
+                    long.to_string()
+                } else {
+                    format!("feature {i}")
+                };
+                spf.push_str(&format!("{name}\t{}\t{}\n", i * i * 10, (13 - i) * 40));
+            }
+            let tree = ProfileTree::read(&spf).unwrap();
+            let profile = tree
+                .sample_profile("A", "B", None, "F", Unclassified::Retain)
+                .unwrap();
+            let (_, results) = setup(SampleCi::DiffBetweenPropAsymptotic);
+            let results = run_sample_analysis(
+                &profile,
+                results.analysis,
+                &StatsSettings::default(),
+                &mut rng_from_seed(1),
+                &mut |_, _| true,
+            )
+            .unwrap();
+            for angle in [30.0, 45.0, 60.0] {
+                let options = ProfileBarOptions {
+                    label_angle: Some(angle),
+                    ..Default::default()
+                };
+                let figure = profile_bar(&profile, PValueKind::Corrected, &results.rows, &options);
+                let left = crate::axes::left_of_text(&figure, long);
+                assert!(left >= padding - 1e-6, "{place} {angle}: {left}");
+            }
+        }
     }
 
     #[test]

@@ -438,17 +438,25 @@ fn category_labels(widest: f64, slot: f64) -> (LabelRotation, f64) {
     }
 }
 
-/// Room to add left of a plot so that the first category name, written at
-/// 45 degrees and ending at its tick, starts no further left than
-/// `padding`. The plot starts at `left` and is `width` wide, split into
-/// `slots` equal slots with a tick in the middle of each; room taken for
-/// the name narrows the slots, which moves the first tick to the left, so
-/// the room is more than the name's overhang.
-fn slanted_name_room(first: &str, left: f64, width: f64, slots: usize, padding: f64) -> f64 {
-    let reach = text::width(first, fonts().tick) * std::f64::consts::FRAC_1_SQRT_2;
+/// Room to add left of a plot so that none of the category names in its
+/// first slots, written at 45 degrees and ending at their ticks, starts
+/// further left than `padding`. The plot starts at `left` and is `width`
+/// wide, split into `slots` equal slots with a tick in the middle of each;
+/// room taken for the names narrows the slots and moves the ticks less
+/// the further right they are.
+fn slanted_name_room(names: &[String], left: f64, width: f64, slots: usize, padding: f64) -> f64 {
     let slots = slots.max(1) as f64;
-    let short = padding + reach - (left + width / slots / 2.0);
-    (short / (1.0 - 0.5 / slots)).max(0.0)
+    crate::axes::room_for_names(
+        padding,
+        names.iter().enumerate().map(|(i, name)| {
+            let at = (i as f64 + 0.5) / slots;
+            (
+                left + width * at,
+                crate::axes::name_reach(text::width(name, fonts().tick), 45.0),
+                1.0 - at,
+            )
+        }),
+    )
 }
 
 fn widest(labels: &[String], size: f64) -> f64 {
@@ -548,11 +556,11 @@ fn panels(
                 / columns as f64
         };
         let (turn, depth) = category_labels(group_width, width_of(&rooms) / order.len() as f64);
-        // A slanted first group name would reach past the left edge. The
+        // A slanted group name would reach past the left edge. The
         // narrower panels this leaves keep the names slanted.
         if turn == LabelRotation::Diagonal {
             rooms[0] += slanted_name_room(
-                &labels[0],
+                labels,
                 padding + rooms[0],
                 width_of(&rooms) * columns as f64,
                 order.len() * columns,
@@ -839,9 +847,9 @@ fn grouped(
             widest(&names, sizes.tick),
             (right - left) / features.len() as f64,
         );
-        // A slanted first feature name would reach past the left edge.
+        // A slanted feature name would reach past the left edge.
         if turn == LabelRotation::Diagonal {
-            left += slanted_name_room(&names[0], left, right - left, features.len(), padding);
+            left += slanted_name_room(&names, left, right - left, features.len(), padding);
         }
         let top = padding
             + if has_p { p_size * 1.5 } else { 0.0 }
@@ -2611,7 +2619,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_slanted_first_name_stays_inside_the_figure() {
+    fn long_slanted_names_stay_inside_the_figure() {
         let long = "Glacier-fed stream sediment of the far north";
         // Where the text starts (its left end), for a name written at 45
         // degrees ending at its tick.
@@ -2629,34 +2637,49 @@ mod tests {
                 .unwrap()
         };
         let padding = 0.25 * INCH;
-        let mut one = feature("Equivita", 1.0);
-        one.groups[0].name = long.to_string();
-        for name in ["Tapir", "Ape"] {
-            let i = one.groups.iter().position(|g| g.name == name).unwrap();
-            one.groups[i].name = format!("{name} of the high and windy mountains");
+        // The long name first, where it would reach furthest, and second,
+        // where it would still reach past a short first name.
+        for place in [0, 1] {
+            let mut one = feature("Equivita", 1.0);
+            // Seven groups, for slots narrow enough that the second name
+            // reaches as far as the first.
+            for k in 3..7 {
+                let mut group = one.groups[1].clone();
+                group.name = format!("G{k}");
+                group.color = group_color(k);
+                one.groups.push(group);
+            }
+            one.groups[place].name = long.to_string();
+            let mut panels = vec![one.clone(); 4];
+            for (k, feature) in panels.iter_mut().enumerate() {
+                feature.feature = format!("F{k}");
+            }
+            // One feature, then one panel per feature in two columns.
+            let figure = plot(std::slice::from_ref(&one), None, &BoxOptions::default());
+            let left = start(&figure, long);
+            assert!(left >= padding - 1e-6, "{place}: {left}");
+            let options = BoxOptions {
+                layout: BoxLayout::Panels,
+                ..BoxOptions::default()
+            };
+            let figure = plot(&panels, None, &options);
+            let left = start(&figure, long);
+            // The panels are narrow enough that the name sets the margin.
+            assert!((left - padding).abs() < 1e-6, "{place}: {left}");
+            // Several features side by side: the features are named below.
+            let mut data = [
+                feature("Equivita", 1.0),
+                feature("Tapirivita", 0.1),
+                feature("Gorillivita", 0.01),
+            ];
+            data[place].feature = long.to_string();
+            let figure = plot(&data, None, &BoxOptions::default());
+            let left = start(&figure, long);
+            assert!(left >= padding - 1e-6, "{place}: {left}");
+            if place == 0 {
+                assert!((left - padding).abs() < 1e-6, "{left}");
+            }
         }
-        // One feature, then one panel per feature in two columns.
-        let options = BoxOptions::default();
-        let figure = plot(std::slice::from_ref(&one), None, &options);
-        let left = start(&figure, long);
-        assert!((left - padding).abs() < 1e-6, "{left}");
-        let options = BoxOptions {
-            layout: BoxLayout::Panels,
-            ..BoxOptions::default()
-        };
-        let figure = plot(&[one.clone(), one.clone()], None, &options);
-        let left = start(&figure, long);
-        assert!((left - padding).abs() < 1e-6, "{left}");
-        // Several features side by side: the features are named below.
-        let mut data = [
-            feature("Equivita", 1.0),
-            feature("Tapirivita", 0.1),
-            feature("Gorillivita", 0.01),
-        ];
-        data[0].feature = long.to_string();
-        let figure = plot(&data, None, &BoxOptions::default());
-        let left = start(&figure, long);
-        assert!((left - padding).abs() < 1e-6, "{left}");
     }
 
     #[test]

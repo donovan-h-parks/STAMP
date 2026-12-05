@@ -1016,12 +1016,39 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         + strips;
     let right_of_cells = 4.0 + row_label_width + margin;
     let below_cells = 4.0 + column_label_height + legend_height + margin;
+    // The width of a cell when the figure is fitted to its cells.
+    let fitted_cell_w = (options.cell_width * INCH).max(if options.show_values {
+        widest_value + 3.0
+    } else {
+        1.0
+    });
+    // Any later name at an angle, not only the first, can reach past the
+    // left edge. Cells of a set width move over whole; cells that share
+    // the figure's width narrow, which moves them less the further right
+    // they are.
+    if options.label_angle.is_some() {
+        let columns = columns as f64;
+        let fixed_cell = options.fit_to_cells.then_some(fitted_cell_w);
+        let shared =
+            Figure::with_size_inches(options.width, options.height).width - left - right_of_cells;
+        left += crate::axes::room_for_names(
+            margin,
+            column_names.iter().map(|(first, count, name)| {
+                let middle = *first as f64 + *count as f64 / 2.0;
+                let reach = name_extent(name).1;
+                match fixed_cell {
+                    Some(cell) => (left + cell * middle, reach, 1.0),
+                    None => (
+                        left + shared * middle / columns,
+                        reach,
+                        1.0 - middle / columns,
+                    ),
+                }
+            }),
+        );
+    }
     let (cell_w, cell_h, mut figure) = if options.fit_to_cells {
-        let cell_w = (options.cell_width * INCH).max(if options.show_values {
-            widest_value + 3.0
-        } else {
-            1.0
-        });
+        let cell_w = fitted_cell_w;
         let cell_h = (options.cell_height * INCH).max(if options.show_values {
             options.value_font_size * 1.15
         } else {
