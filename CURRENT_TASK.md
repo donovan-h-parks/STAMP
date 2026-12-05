@@ -25,6 +25,24 @@ region per feature count what merged points stand for (`items_drawn`,
 NEW_FEATURES.md. fmt, clippy (Linux, Windows), workspace tests and
 Sphinx pass. Committed on rust-port.
 
+**Idle (2026-12-06): analyses on several cores (branch
+claude/youthful-spence-aaa541).** Asked: run the long analyses on several
+cores with results independent of the thread count. Done:
+stats/parallel.rs (Streams: a ChaCha8 key drawn once, stream i per feature
+or permutation; in_chunks/extend_in_chunks/map; thread_pool, with_pool);
+SampleRun, GroupRun, MultiGroupRun, CorrelationRun, White's test,
+PermutationRun, PairwiseRun (through it), MantelRun, ModelRun, the db-RDA
+and CCA tests, DistanceRun and alpha_values run in parallel, pausing between
+chunks. CLI `--threads`/`-t`; GUI Preferences > Threads (jobs.rs: per
+spawning thread, pools shared per count). Tests: tests/threads.rs (1 vs 2,
+3, 8 threads, every analysis), parallel::tests, jobs test; resumable tests
+on one thread; CLI seed test uses seed 3; the slow-plot GUI test runs on one
+thread. Docs: CHANGES #131 (with timings), NEW_FEATURES, command_line,
+main_window, statistics.rst; CLAUDE.md and lib.rs rules. fmt, clippy
+(Linux, Windows), workspace tests (1144) and Sphinx -W pass. Committed on
+the branch, not pushed. Follow-ups not done: reading the profile (2 s) and
+writing wide tables (2.4 s) are single-threaded; rarefying is sequential.
+
 **Idle (2026-12-06): sluggishness on a large dataset (540 samples,
 46,529 OTUs).** Asked: fix the slow mode switches, results table and
 composition plot, and the freeze after moving a group. Done:

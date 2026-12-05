@@ -37,8 +37,8 @@
 //! those of vegan 2.7.
 
 use super::diversity::DistanceMatrix;
+use super::parallel::{in_chunks, shuffle, Streams};
 use super::results::{Control, Step};
-use super::two_sample::random_index;
 use super::StampRng;
 
 /// The constrained ordination methods.
@@ -711,7 +711,8 @@ struct OneTest {
     residual_df: usize,
     explained: f64,
     observed: f64,
-    shuffled: Vec<usize>,
+    /// The random numbers of each permutation, drawn from those given.
+    streams: Option<Streams>,
     as_extreme: usize,
     done: usize,
 }
@@ -727,7 +728,8 @@ struct Margins {
     residual_df: usize,
     explained: Vec<f64>,
     observed: Vec<f64>,
-    shuffled: Vec<usize>,
+    /// The random numbers of each permutation, drawn from those given.
+    streams: Option<Streams>,
     as_extreme: Vec<usize>,
     done: usize,
 }
@@ -848,20 +850,19 @@ impl OneTest {
             residual_df,
             explained: 0.0,
             observed: f64::NAN,
-            shuffled: identity,
+            streams: None,
             as_extreme: 0,
             done: 0,
         };
-        let (explained, observed) = test.statistic(data);
+        let (explained, observed) = test.statistic(data, &identity);
         test.explained = explained / squares(&data.response);
         test.observed = observed;
         test
     }
 
-    /// What the model accounts for with the samples in their current
-    /// order, and the pseudo-F ratio: that per column over what is left
+    /// What the model accounts for with the samples in `order`, and the pseudo-F ratio: that per column over what is left
     /// per residual degree of freedom.
-    fn statistic(&self, data: &TestData) -> (f64, f64) {
+    fn statistic(&self, data: &TestData, order: &[usize]) -> (f64, f64) {
         if self.df == 0 || self.residual_df == 0 {
             return (0.0, f64::NAN);
         }
@@ -869,7 +870,7 @@ impl OneTest {
         let q = if data.weighted {
             // The samples take their weights with them, so the columns are
             // weighted anew.
-            let weights = weights_in(data, &self.shuffled);
+            let weights = weights_in(data, order);
             let columns: Vec<&[f64]> = data
                 .terms
                 .iter()
@@ -880,7 +881,7 @@ impl OneTest {
         } else {
             &self.q
         };
-        let fitted = squares(&project(q, &data.response, Some(&self.shuffled)));
+        let fitted = squares(&project(q, &data.response, Some(order)));
         let total = squares(&data.response);
         (
             fitted,
@@ -949,22 +950,22 @@ impl Margins {
             bases,
             explained: Vec::new(),
             observed: Vec::new(),
-            shuffled: (0..n).collect(),
+            streams: None,
             as_extreme: vec![0; terms],
             done: 0,
         };
         let total = squares(&data.response);
-        let (added, statistics) = margins.statistics(data);
+        let identity: Vec<usize> = (0..n).collect();
+        let (added, statistics) = margins.statistics(data, &identity);
         margins.explained = added.iter().map(|a| a / total).collect();
         margins.observed = statistics;
         margins
     }
 
-    /// For each variable, with the samples in their current order: what the
+    /// For each variable, with the samples in `order`: what the
     /// model loses without it, and its pseudo-F ratio (`NaN` for a variable
     /// that adds nothing to the others, or with no degrees of freedom left).
-    fn statistics(&self, data: &TestData) -> (Vec<f64>, Vec<f64>) {
-        let order = &self.shuffled;
+    fn statistics(&self, data: &TestData, order: &[usize]) -> (Vec<f64>, Vec<f64>) {
         let rebuilt;
         let bases = if data.weighted {
             rebuilt = MarginBases::new(data, &weights_in(data, order));
@@ -1065,23 +1066,29 @@ impl ConstrainedTestRun {
         if self.overall.is_none() {
             let current = self.current.get_or_insert_with(|| OneTest::new(data));
             if !current.observed.is_nan() {
-                while current.done < self.permutations {
-                    match pace(
-                        "Permutation test of the model",
-                        current.done,
-                        self.permutations,
-                    ) {
-                        Control::Continue => {}
-                        Control::Pause => return Step::Paused,
-                        Control::Cancel => return Step::Cancelled,
-                    }
-                    for i in (1..current.shuffled.len()).rev() {
-                        current.shuffled.swap(i, random_index(rng, i + 1));
-                    }
-                    if reaches(current.statistic(data).1, current.observed) {
-                        current.as_extreme += 1;
-                    }
-                    current.done += 1;
+                let streams = current
+                    .streams
+                    .get_or_insert_with(|| Streams::new(rng))
+                    .clone();
+                let test = &*current;
+                let permutation = |p: usize| {
+                    let mut order: Vec<usize> = (0..data.response.len()).collect();
+                    shuffle(&mut order, &mut streams.get(p));
+                    reaches(test.statistic(data, &order).1, test.observed)
+                };
+                let (mut as_extreme, mut done) = (current.as_extreme, current.done);
+                let made = in_chunks(
+                    &mut done,
+                    self.permutations,
+                    &mut |done, total| pace("Permutation test of the model", done, total),
+                    permutation,
+                    |chunk| as_extreme += chunk.into_iter().filter(|&reached| reached).count(),
+                );
+                (current.as_extreme, current.done) = (as_extreme, done);
+                match made {
+                    Ok(()) => {}
+                    Err(Control::Pause) => return Step::Paused,
+                    Err(_) => return Step::Cancelled,
                 }
             }
             self.overall = Some(current.result(self.permutations));
@@ -1100,26 +1107,40 @@ impl ConstrainedTestRun {
         }
         let margins = self.margins.get_or_insert_with(|| Margins::new(data));
         if margins.observed.iter().any(|f| !f.is_nan()) {
-            while margins.done < self.permutations {
-                match pace(
-                    "Permutation tests of the variables",
-                    margins.done,
-                    self.permutations,
-                ) {
-                    Control::Continue => {}
-                    Control::Pause => return Step::Paused,
-                    Control::Cancel => return Step::Cancelled,
-                }
-                for i in (1..margins.shuffled.len()).rev() {
-                    margins.shuffled.swap(i, random_index(rng, i + 1));
-                }
-                let (_, statistics) = margins.statistics(data);
-                for (t, f) in statistics.iter().enumerate() {
-                    if reaches(*f, margins.observed[t]) {
-                        margins.as_extreme[t] += 1;
+            let streams = margins
+                .streams
+                .get_or_insert_with(|| Streams::new(rng))
+                .clone();
+            let test = &*margins;
+            let permutation = |p: usize| {
+                let mut order: Vec<usize> = (0..data.response.len()).collect();
+                shuffle(&mut order, &mut streams.get(p));
+                let (_, statistics) = test.statistics(data, &order);
+                statistics
+                    .iter()
+                    .zip(&test.observed)
+                    .map(|(&f, &observed)| reaches(f, observed))
+                    .collect::<Vec<bool>>()
+            };
+            let (mut as_extreme, mut done) = (margins.as_extreme.clone(), margins.done);
+            let made = in_chunks(
+                &mut done,
+                self.permutations,
+                &mut |done, total| pace("Permutation tests of the variables", done, total),
+                permutation,
+                |chunk| {
+                    for reached in chunk {
+                        for (count, reached) in as_extreme.iter_mut().zip(reached) {
+                            *count += usize::from(reached);
+                        }
                     }
-                }
-                margins.done += 1;
+                },
+            );
+            (margins.as_extreme, margins.done) = (as_extreme, done);
+            match made {
+                Ok(()) => {}
+                Err(Control::Pause) => return Step::Paused,
+                Err(_) => return Step::Cancelled,
             }
         }
         Step::Done(Ok(ConstrainedTests {
@@ -1540,11 +1561,10 @@ mod tests {
     #[test]
     fn permuted_statistics_of_the_model_match_vegan() {
         let model = cca(&table(), &[ph(), temp(), site()], 2).unwrap();
-        let mut test = OneTest::new(&model.data);
+        let test = OneTest::new(&model.data);
         let vegan = [0.906858240189294, 0.558747396641928, 0.726927421587267];
         for (order, f) in PERMUTATIONS.iter().zip(vegan) {
-            test.shuffled = order.to_vec();
-            close(test.statistic(&model.data).1, f, 1e-9);
+            close(test.statistic(&model.data, order).1, f, 1e-9);
         }
     }
 
@@ -1573,11 +1593,10 @@ mod tests {
             ),
         ];
         for (model, variable, observed, vegan) in cases {
-            let mut margins = Margins::new(&model.data);
+            let margins = Margins::new(&model.data);
             close(margins.observed[variable], observed, 1e-9);
             for (order, f) in PERMUTATIONS.iter().zip(vegan) {
-                margins.shuffled = order.to_vec();
-                close(margins.statistics(&model.data).1[variable], f, 1e-9);
+                close(margins.statistics(&model.data, order).1[variable], f, 1e-9);
             }
         }
     }
@@ -1606,13 +1625,12 @@ mod tests {
             ),
         ];
         for (model, observed, vegan) in cases {
-            let mut margins = Margins::new(&model.data);
+            let margins = Margins::new(&model.data);
             assert_eq!(margins.df, [1, 1]);
             assert_eq!(margins.residual_df, 6);
             close(margins.observed[0], observed, 1e-9);
             for (order, f) in PERMUTATIONS.iter().zip(vegan) {
-                margins.shuffled = order.to_vec();
-                close(margins.statistics(&model.data).1[0], f, 1e-9);
+                close(margins.statistics(&model.data, order).1[0], f, 1e-9);
             }
         }
         // The p-values are no longer pinned at one.
@@ -1743,14 +1761,12 @@ mod tests {
             db_rda(&distances(&table, Distance::BrayCurtis), &variables, 2).unwrap(),
             cca(&table, &variables, 2).unwrap(),
         ] {
-            let mut test = OneTest::new(&model.data);
+            let test = OneTest::new(&model.data);
             assert!(test.observed.is_finite());
-            test.shuffled = by_soil.to_vec();
-            assert_eq!(test.statistic(&model.data).1, f64::INFINITY);
-            let mut margins = Margins::new(&model.data);
+            assert_eq!(test.statistic(&model.data, &by_soil).1, f64::INFINITY);
+            let margins = Margins::new(&model.data);
             assert!(margins.observed.iter().all(|f| f.is_finite()));
-            margins.shuffled = by_soil.to_vec();
-            let permuted = margins.statistics(&model.data).1;
+            let permuted = margins.statistics(&model.data, &by_soil).1;
             // Soil accounts for everything; pH adds nothing to it.
             assert_eq!(permuted[0], f64::INFINITY);
             assert!(permuted[1].is_nan());

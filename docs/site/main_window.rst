@@ -531,6 +531,10 @@ Preferences
   Community statistics section). The same seed gives the same results every time;
 * the **pseudocount** added where a ratio would otherwise be undefined
   (a feature absent from a sample), from 0.01 (as in STAMP 2) to 10;
+* the number of **threads** the analyses share their work among, one per
+  core to begin with. Fewer leave more of the computer free for other
+  programs; the results are the same with any number, so changing it
+  computes nothing again;
 * the **smallest p-value reported**: smaller ones are shown as a bound, such
   as "< 1e-15";
 * the colours of the two samples, of "All other samples", of axes and of

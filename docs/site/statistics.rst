@@ -119,6 +119,12 @@ drawn. STAMP uses a fixed **random seed** (Settings > Preferences), so the
 same data give the same results every time; changing the seed shows how
 much the results depend on chance.
 
+These methods share their work among the processor's cores. Each feature,
+and each permutation, draws its random numbers from a stream of its own,
+derived from the seed, so the results are the same on any computer and with
+any number of threads (Settings > Preferences > Threads, or ``--threads`` on
+the command line).
+
 A resampling p-value can only be as fine as the number of replicates
 allows. With 999 permutations, the community tests cannot report a p-value
 below 0.001, and a p-value of 0.001 then means "0.001 or less"; the

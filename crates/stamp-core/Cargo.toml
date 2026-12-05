@@ -1,6 +1,6 @@
 [package]
 name = "stamp-core"
-description = "STAMP data model, file parsers and statistics (no UI, no filesystem, no threads)"
+description = "STAMP data model, file parsers and statistics (no UI, no filesystem)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,6 +20,7 @@ rand = { workspace = true }
 rand_chacha = { workspace = true }
 rand_distr = { workspace = true }
 libm = { workspace = true }
+rayon = { workspace = true }
 kodama = { workspace = true }
 nalgebra = { workspace = true }
 

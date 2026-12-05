@@ -4,6 +4,7 @@
 
 use rand::RngExt;
 
+use super::parallel::in_chunks;
 use super::pca::symmetric_eigen;
 use super::rarefaction::{chao1, whole_counts};
 use super::results::{Control, Pace, Step};
@@ -526,23 +527,28 @@ impl DistanceRun {
         self.prepared.len()
     }
 
-    /// Compute further rows; `pace` is asked before each, with the number
-    /// of rows done and the number of rows.
+    /// Compute further rows; `pace` is asked before each chunk of rows,
+    /// with the number of rows done and the number of rows.
     pub fn advance(&mut self, pace: Pace<'_>) -> Step<DistanceMatrix> {
         let n = self.prepared.len();
-        while self.row < n {
-            match pace(self.row, n) {
-                Control::Continue => {}
-                Control::Pause => return Step::Paused,
-                Control::Cancel => return Step::Cancelled,
+        let (mut values, mut row) = (std::mem::take(&mut self.values), self.row);
+        let this = &*self;
+        let distances = |i: usize| -> (usize, Vec<f64>) {
+            (i, (i + 1..n).map(|j| this.distance(i, j)).collect())
+        };
+        let made = in_chunks(&mut row, n, pace, distances, |rows| {
+            for (i, row) in rows {
+                for (j, d) in (i + 1..n).zip(row) {
+                    values[i * n + j] = d;
+                    values[j * n + i] = d;
+                }
             }
-            let i = self.row;
-            for j in i + 1..n {
-                let d = self.distance(i, j);
-                self.values[i * n + j] = d;
-                self.values[j * n + i] = d;
-            }
-            self.row += 1;
+        });
+        (self.values, self.row) = (values, row);
+        match made {
+            Ok(()) => {}
+            Err(Control::Pause) => return Step::Paused,
+            Err(_) => return Step::Cancelled,
         }
         Step::Done(DistanceMatrix {
             size: n,

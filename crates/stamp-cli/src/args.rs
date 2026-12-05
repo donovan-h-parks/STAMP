@@ -116,6 +116,17 @@ pub struct Cli {
     /// only when it is a terminal)
     #[arg(long, short = 'q', global = true)]
     pub quiet: bool,
+    /// Number of threads the analyses share their work among; the results
+    /// are the same with any number [default: one per core]
+    #[arg(
+        long,
+        short = 't',
+        global = true,
+        value_name = "N",
+        default_value_t = 0,
+        hide_default_value = true
+    )]
+    pub threads: usize,
     #[command(subcommand)]
     pub command: Command,
 }
