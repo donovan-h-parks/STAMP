@@ -784,7 +784,9 @@ fn the_multi_group_seed_reaches_the_community_tests() {
     };
     let first = pcoa("1");
     assert_eq!(first, pcoa("1"));
-    assert_ne!(first, pcoa("7"));
+    // A seed whose PERMDISP p-value (0.004) differs from seed 1's (0.005)
+    // where the plot shows it; seed 7 gives 0.005 too.
+    assert_ne!(first, pcoa("3"));
     fs::remove_dir_all(&directory).ok();
 }
 

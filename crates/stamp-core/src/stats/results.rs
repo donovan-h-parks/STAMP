@@ -10,6 +10,7 @@ use super::correlation::{correlation_p_value, CorrelationMethod};
 use super::diversity::centred_log_ratio;
 use super::effect_size::{GroupEffectSize, SampleEffectSize};
 use super::multi_group::{brown_forsythe, MultiGroupEffectSize, MultiGroupTest};
+use super::parallel::{extend_in_chunks, Streams};
 use super::post_hoc::{PostHocResult, PostHocTest};
 use super::two_group::{proportions, FeatureCounts, GroupOutcome, GroupTest, ZERO_PARENT};
 use super::two_sample::SampleTest;
@@ -51,6 +52,14 @@ fn pace_of(progress: Progress<'_>) -> impl FnMut(usize, usize) -> Control + '_ {
         } else {
             Control::Cancel
         }
+    }
+}
+
+/// What a run returns when its pace stopped it.
+fn stopped<T>(control: Control) -> Step<T> {
+    match control {
+        Control::Pause => Step::Paused,
+        Control::Continue | Control::Cancel => Step::Cancelled,
     }
 }
 
@@ -221,6 +230,8 @@ pub struct SampleRun {
     /// numbers whether the correction is chosen before the run or applied
     /// to its results afterwards, and whichever test ran.
     correction_rng: Option<StampRng>,
+    /// The random numbers of each feature, drawn from those given.
+    streams: Option<Streams>,
 }
 
 impl SampleRun {
@@ -230,11 +241,12 @@ impl SampleRun {
             settings: *settings,
             rows: Vec::new(),
             correction_rng: None,
+            streams: None,
         }
     }
 
     /// Test further features of `profile`, which with `rng` must be the same
-    /// on every call. `pace` is asked before each feature.
+    /// on every call. `pace` is asked before each chunk of features.
     pub fn advance(
         &mut self,
         profile: &SampleProfile,
@@ -244,20 +256,20 @@ impl SampleRun {
         if self.correction_rng.is_none() {
             self.correction_rng = Some(rng.clone());
         }
+        let streams = &*self.streams.get_or_insert_with(|| Streams::new(rng));
         let (analysis, settings) = (self.analysis, &self.settings);
         let features = profile.profile.features();
-        while self.rows.len() < features.len() {
-            match pace(self.rows.len(), features.len()) {
-                Control::Continue => {}
-                Control::Pause => return Step::Paused,
-                Control::Cancel => return Step::Cancelled,
-            }
-            let feature = &features[self.rows.len()];
+        let row = |index: usize| {
+            let feature = &features[index];
             let c = profile.counts(feature);
-            let test =
-                analysis
-                    .test
-                    .run(c.seq1, c.seq2, c.parent_seq1, c.parent_seq2, settings, rng);
+            let test = analysis.test.run(
+                c.seq1,
+                c.seq2,
+                c.parent_seq1,
+                c.parent_seq2,
+                settings,
+                &mut streams.get(index),
+            );
             let p_value = match analysis.test_type {
                 TestType::OneSided => test.one_sided,
                 TestType::TwoSided => test.two_sided,
@@ -271,7 +283,7 @@ impl SampleRun {
                 settings.pseudocount,
             );
             let (rel_freq1, rel_freq2) = c.percentages();
-            self.rows.push(SampleRow {
+            SampleRow {
                 feature: feature.name.clone(),
                 seq1: c.seq1,
                 seq2: c.seq2,
@@ -285,7 +297,10 @@ impl SampleRun {
                 lower_ci: ci.lower,
                 upper_ci: ci.upper,
                 note: join_notes(test.note, ci.note),
-            });
+            }
+        };
+        if let Err(stop) = extend_in_chunks(&mut self.rows, features.len(), pace, row) {
+            return stopped(stop);
         }
         let mut rows = std::mem::take(&mut self.rows);
         sort_rows(&mut rows, |r| r.p_value, |r| &r.feature);
@@ -536,6 +551,8 @@ pub struct GroupRun {
     /// numbers whether the correction is chosen before the run or applied
     /// to its results afterwards, and whichever test ran.
     correction_rng: Option<StampRng>,
+    /// The random numbers of each feature, drawn from those given.
+    streams: Option<Streams>,
 }
 
 impl GroupRun {
@@ -547,11 +564,12 @@ impl GroupRun {
             transformed: None,
             design: None,
             correction_rng: None,
+            streams: None,
         }
     }
 
     /// Test further features of `profile`, which with `rng` must be the same
-    /// on every call. `pace` is asked before each piece of work.
+    /// on every call. `pace` is asked before each chunk of features.
     pub fn advance(
         &mut self,
         profile: &GroupProfile,
@@ -574,33 +592,30 @@ impl GroupRun {
             }
         };
         let method = analysis.test.adjusted_method(&profile.covariates);
+        if analysis.transform.applies_to(analysis.test) && self.transformed.is_none() {
+            self.transformed = Some(clr_values(&profile.profile));
+        }
+        let transformed = self.transformed.as_deref();
         if !profile.covariates.is_empty() {
             // Adjusted for covariates: a model for each feature.
-            if analysis.transform.applies_to(analysis.test) && self.transformed.is_none() {
-                self.transformed = Some(clr_values(&profile.profile));
-            }
-            let design = self.design.get_or_insert_with(|| {
+            let design = &*self.design.get_or_insert_with(|| {
                 Design::two_groups(
                     &profile.covariates,
                     profile.size1(),
                     profile.profile.sample_names.len(),
                 )
             });
-            while self.outcomes.len() < features.len() {
-                match pace(self.outcomes.len(), features.len()) {
-                    Control::Continue => {}
-                    Control::Pause => return Step::Paused,
-                    Control::Cancel => return Step::Cancelled,
-                }
-                let index = self.outcomes.len();
-                let transformed = self.transformed.as_ref().map(|t| t[index].as_slice());
-                self.outcomes.push(adjusted_group_outcome(
+            let outcome = |index: usize| {
+                adjusted_group_outcome(
                     method,
                     design,
                     counts(&features[index]),
-                    transformed,
+                    transformed.map(|t| t[index].as_slice()),
                     analysis.coverage,
-                ));
+                )
+            };
+            if let Err(stop) = extend_in_chunks(&mut self.outcomes, features.len(), pace, outcome) {
+                return stopped(stop);
             }
         } else if analysis.test == GroupTest::White {
             if self.outcomes.len() < features.len() {
@@ -617,29 +632,26 @@ impl GroupRun {
             }
         } else {
             // The other tests treat each feature on its own.
-            if analysis.transform.applies_to(analysis.test) && self.transformed.is_none() {
-                self.transformed = Some(clr_values(&profile.profile));
-            }
-            while self.outcomes.len() < features.len() {
-                match pace(self.outcomes.len(), features.len()) {
-                    Control::Continue => {}
-                    Control::Pause => return Step::Paused,
-                    Control::Cancel => return Step::Cancelled,
-                }
-                let one = [counts(&features[self.outcomes.len()])];
-                let outcome = analysis
+            let streams = &*self.streams.get_or_insert_with(|| Streams::new(rng));
+            let outcome = |index: usize| {
+                let one = [counts(&features[index])];
+                let mut outcome = analysis
                     .test
-                    .run_all(&one, analysis.coverage, settings, rng, &mut |_, _| true)
-                    .and_then(|mut outcomes| outcomes.pop());
-                let Some(mut outcome) = outcome else {
-                    return Step::Cancelled;
-                };
+                    .run_all(
+                        &one,
+                        analysis.coverage,
+                        settings,
+                        &mut streams.get(index),
+                        &mut |_, _| true,
+                    )
+                    .and_then(|mut outcomes| outcomes.pop())
+                    .expect("a run that is not cancelled has an outcome");
                 // The p-values, and the note about them, come from the
                 // transformed values; the effect size and its interval stay
                 // as they are, and so does the note that a parent count was
                 // zero (which is about the proportions).
-                if let Some(transformed) = &self.transformed {
-                    let (values1, values2) = profile.split(&transformed[self.outcomes.len()]);
+                if let Some(transformed) = transformed {
+                    let (values1, values2) = profile.split(&transformed[index]);
                     if let Some((one_sided, two_sided, note)) =
                         analysis.test.p_values_and_note(values1, values2)
                     {
@@ -650,7 +662,10 @@ impl GroupRun {
                         }
                     }
                 }
-                self.outcomes.push(outcome);
+                outcome
+            };
+            if let Err(stop) = extend_in_chunks(&mut self.outcomes, features.len(), pace, outcome) {
+                return stopped(stop);
             }
         }
 
@@ -974,7 +989,7 @@ impl MultiGroupRun {
     }
 
     /// Test further features of `profile`, which with `rng` must be the same
-    /// on every call. `pace` is asked before each feature.
+    /// on every call. `pace` is asked before each chunk of features.
     pub fn advance(
         &mut self,
         profile: &MultiGroupProfile,
@@ -994,35 +1009,37 @@ impl MultiGroupRun {
         {
             self.transformed = Some(clr_values(&profile.profile));
         }
-        while self.rows.len() < features.len() {
-            match pace(self.rows.len(), features.len()) {
-                Control::Continue => {}
-                Control::Pause => return Step::Paused,
-                Control::Cancel => return Step::Cancelled,
-            }
-            let feature = &features[self.rows.len()];
+        let design =
+            if profile.covariates.is_empty() {
+                None
+            } else {
+                Some(&*self.design.get_or_insert_with(|| {
+                    Design::groups(&profile.covariates, profile.group_sizes())
+                }))
+            };
+        let transformed = self.transformed.as_deref();
+        let row = |index: usize| {
+            let feature = &features[index];
             let percentages = profile.percentages(feature);
             let groups: Vec<&[f64]> = percentages.iter().map(Vec::as_slice).collect();
-            let ((p_value, note), spread_p_value) = match &self.transformed {
+            let ((p_value, note), spread_p_value) = match transformed {
                 Some(transformed) => {
-                    let values = profile.split(&transformed[self.rows.len()]);
+                    let values = profile.split(&transformed[index]);
                     (analysis.test.run(&values), brown_forsythe(&values).0)
                 }
                 None => (analysis.test.run(&groups), brown_forsythe(&groups).0),
             };
-            let (p_value, note, effect_size) = if profile.covariates.is_empty() {
-                (p_value, note, analysis.effect_size.run(&groups))
-            } else {
-                let design = self.design.get_or_insert_with(|| {
-                    Design::groups(&profile.covariates, profile.group_sizes())
-                });
-                let transformed = self
-                    .transformed
-                    .as_ref()
-                    .map(|t| t[self.rows.len()].as_slice());
-                adjusted_multi_group(method, design, profile, feature, transformed)
+            let (p_value, note, effect_size) = match design {
+                None => (p_value, note, analysis.effect_size.run(&groups)),
+                Some(design) => adjusted_multi_group(
+                    method,
+                    design,
+                    profile,
+                    feature,
+                    transformed.map(|t| t[index].as_slice()),
+                ),
             };
-            self.rows.push(MultiGroupRow {
+            MultiGroupRow {
                 feature: feature.name.clone(),
                 p_value,
                 p_value_corrected: p_value,
@@ -1031,7 +1048,10 @@ impl MultiGroupRun {
                 spread_p_value,
                 group_means: groups.iter().map(|g| mean(g)).collect(),
                 group_std_devs: groups.iter().map(|g| population_std(g)).collect(),
-            });
+            }
+        };
+        if let Err(stop) = extend_in_chunks(&mut self.rows, features.len(), pace, row) {
+            return stopped(stop);
         }
         let mut rows = std::mem::take(&mut self.rows);
         sort_rows(&mut rows, |r| r.p_value, |r| &r.feature);
@@ -1371,7 +1391,8 @@ impl CorrelationRun {
     }
 
     /// Correlate further features of `profile`, which with `rng` must be
-    /// the same on every call. `pace` is asked before each feature.
+    /// the same on every call. `pace` is asked before each chunk of
+    /// features.
     pub fn advance(
         &mut self,
         profile: &CorrelationProfile,
@@ -1385,21 +1406,21 @@ impl CorrelationRun {
         let features = profile.profile.features();
         let samples = profile.values.len();
         let field_varies = profile.values.iter().any(|v| *v != profile.values[0]);
-        while self.rows.len() < features.len() {
-            match pace(self.rows.len(), features.len()) {
-                Control::Continue => {}
-                Control::Pause => return Step::Paused,
-                Control::Cancel => return Step::Cancelled,
-            }
-            let feature = &features[self.rows.len()];
+        // The partial correlation, from the linear model, if adjusted.
+        let design = match analysis.method.adjusted_method() {
+            Some(_) if !profile.covariates.is_empty() => Some(
+                &*self
+                    .design
+                    .get_or_insert_with(|| Design::numeric(&profile.covariates, &profile.values)),
+            ),
+            _ => None,
+        };
+        let row = |index: usize| {
+            let feature = &features[index];
             let percentages = profile.profile.percentages(feature);
             let (coefficient, p_value, note) = if !profile.covariates.is_empty() {
-                // The partial correlation, from the linear model.
-                match analysis.method.adjusted_method() {
-                    Some(_) => {
-                        let design = self.design.get_or_insert_with(|| {
-                            Design::numeric(&profile.covariates, &profile.values)
-                        });
+                match design {
+                    Some(design) => {
                         let fit = design.linear_model(&percentages);
                         (fit.partial_r(), fit.p_value, fit.note)
                     }
@@ -1413,7 +1434,7 @@ impl CorrelationRun {
                     None => (0.0, 1.0, CONSTANT_FEATURE),
                 }
             };
-            self.rows.push(CorrelationRow {
+            CorrelationRow {
                 feature: feature.name.clone(),
                 coefficient,
                 p_value,
@@ -1421,7 +1442,10 @@ impl CorrelationRun {
                 mean: mean(&percentages),
                 std_dev: population_std(&percentages),
                 note: note.to_string(),
-            });
+            }
+        };
+        if let Err(stop) = extend_in_chunks(&mut self.rows, features.len(), pace, row) {
+            return stopped(stop);
         }
         let mut rows = std::mem::take(&mut self.rows);
         sort_rows(&mut rows, |r| r.p_value, |r| &r.feature);
@@ -1767,13 +1791,16 @@ mod tests {
             coverage: 0.95,
             correction: Correction::None,
         };
-        let cancelled = run_sample_analysis(
-            &profile,
-            analysis,
-            &settings(),
-            &mut rng_from_seed(1),
-            &mut |done, _| done < 2,
-        );
+        // On one thread, so that the profile takes several chunks.
+        let cancelled = crate::stats::parallel::thread_pool(1).install(|| {
+            run_sample_analysis(
+                &profile,
+                analysis,
+                &settings(),
+                &mut rng_from_seed(1),
+                &mut |done, _| done < 2,
+            )
+        });
         assert!(cancelled.is_none());
     }
 
@@ -1799,10 +1826,17 @@ mod tests {
         assert_eq!(format_fixed(f64::NEG_INFINITY, 3), "-inf");
     }
 
-    /// Advancing a run a feature at a time gives exactly what running it in
+    /// Advancing a run a chunk at a time gives exactly what running it in
     /// one go does, random numbers included.
     #[test]
     fn runs_can_pause_between_features() {
+        // On one thread the chunks start at one feature, so that the run
+        // pauses often.
+        crate::stats::parallel::thread_pool(1)
+            .install(runs_can_pause_between_features_on_this_thread);
+    }
+
+    fn runs_can_pause_between_features_on_this_thread() {
         use crate::stats::rng_from_seed;
         use crate::stats::two_sample::SampleTest;
         use crate::{ProfileTree, SecondGroup, Unclassified};

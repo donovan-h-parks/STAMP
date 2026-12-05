@@ -31,6 +31,18 @@ Command             What it does
 ``stamp-cli <COMMAND> --help`` lists every option of a command, with its
 default.
 
+.. _cli-threads:
+
+Threads
+-------
+
+The analyses share their work among the processor's cores: the features of
+the per-feature tests, the permutations of White's test and of the community
+tests, and the rows of the distance matrix. ``--threads N`` (``-t N``), given
+with any command, uses ``N`` threads instead of one per core; the results are
+the same with any number, so it only changes how long they take and how much
+of the computer they occupy.
+
 .. _cli-progress:
 
 Progress

@@ -16,8 +16,8 @@
 
 use super::constrained::{basis, fits_exactly, names_in_words, no_residual_df, pseudo_f, reaches};
 use super::diversity::DistanceMatrix;
+use super::parallel::{in_chunks, shuffle, Streams};
 use super::results::{Control, Step};
-use super::two_sample::random_index;
 use super::StampRng;
 
 /// An explanatory variable as columns of the design matrix: one for a
@@ -88,7 +88,8 @@ pub struct ModelRun {
     sums: Vec<f64>,
     observed: Vec<f64>,
     residual: f64,
-    shuffled: Vec<usize>,
+    /// The random numbers of each permutation, drawn from those given.
+    streams: Option<Streams>,
     as_extreme: Vec<usize>,
     done: usize,
 }
@@ -179,11 +180,12 @@ impl ModelRun {
             sums: Vec::new(),
             observed: Vec::new(),
             residual: 0.0,
-            shuffled: (0..n).collect(),
+            streams: None,
             as_extreme: vec![0; count],
             done: 0,
         };
-        let (fitted, sums, observed) = run.statistics();
+        let identity: Vec<usize> = (0..n).collect();
+        let (fitted, sums, observed) = run.statistics(&identity);
         run.residual = total - fitted;
         // A model with no residual degrees of freedom (saturated: as many
         // columns as samples less one) can test nothing, and is refused
@@ -202,14 +204,13 @@ impl ModelRun {
         self.terms.len()
     }
 
-    /// With the samples in their current order: what the whole model
+    /// With the samples in `order`: what the whole model
     /// accounts for, and for each variable the sum of squares the model
     /// loses without it and its pseudo-F ratio (`NaN` for a variable that
     /// adds nothing to the others, or with no degrees of freedom left;
     /// infinite where an order of the samples fits exactly, see
     /// [`pseudo_f`]).
-    fn statistics(&self) -> (f64, Vec<f64>, Vec<f64>) {
-        let order = &self.shuffled;
+    fn statistics(&self, order: &[usize]) -> (f64, Vec<f64>, Vec<f64>) {
         let of = |q: &[Vec<f64>]| -> f64 {
             q.iter()
                 .map(|v| form(&self.gower, self.n, v, order))
@@ -284,22 +285,41 @@ impl ModelRun {
             return Step::Done(Err(refusal));
         }
         if self.observed.iter().any(|f| !f.is_nan()) {
-            while self.done < self.permutations {
-                match pace("Multi-factor PERMANOVA", self.done, self.permutations) {
-                    Control::Continue => {}
-                    Control::Pause => return Step::Paused,
-                    Control::Cancel => return Step::Cancelled,
-                }
-                for i in (1..self.shuffled.len()).rev() {
-                    self.shuffled.swap(i, random_index(rng, i + 1));
-                }
-                let (_, _, statistics) = self.statistics();
-                for (t, f) in statistics.iter().enumerate() {
-                    if reaches(*f, self.observed[t]) {
-                        self.as_extreme[t] += 1;
+            let streams = self
+                .streams
+                .get_or_insert_with(|| Streams::new(rng))
+                .clone();
+            let run = &*self;
+            let permutation = |p: usize| {
+                let mut order: Vec<usize> = (0..run.n).collect();
+                shuffle(&mut order, &mut streams.get(p));
+                let (_, _, statistics) = run.statistics(&order);
+                statistics
+                    .iter()
+                    .zip(&run.observed)
+                    .map(|(&f, &observed)| reaches(f, observed))
+                    .collect::<Vec<bool>>()
+            };
+            let mut as_extreme = self.as_extreme.clone();
+            let mut done = self.done;
+            let made = in_chunks(
+                &mut done,
+                self.permutations,
+                &mut |done, total| pace("Multi-factor PERMANOVA", done, total),
+                permutation,
+                |chunk| {
+                    for reached in chunk {
+                        for (count, reached) in as_extreme.iter_mut().zip(reached) {
+                            *count += usize::from(reached);
+                        }
                     }
-                }
-                self.done += 1;
+                },
+            );
+            (self.as_extreme, self.done) = (as_extreme, done);
+            match made {
+                Ok(()) => {}
+                Err(Control::Pause) => return Step::Paused,
+                Err(_) => return Step::Cancelled,
             }
         }
         let terms = self
@@ -357,6 +377,7 @@ mod tests {
     use crate::stats::community::CommunityTest;
     use crate::stats::diversity::{distances, Distance};
     use crate::stats::rng_from_seed;
+    use crate::stats::two_sample::random_index;
 
     // The data of the constrained-ordination section of
     // tests/reference/reference_values.R (Bray-Curtis distances between the
@@ -445,11 +466,10 @@ mod tests {
             (0, [1.14341254614938, 1.04981532242254, 0.882915785639368]),
             (1, [1.12827691340819, 1.03999214774509, 0.515043666731514]),
         ];
-        let mut run = ModelRun::new(&bray_curtis(), terms(), 9);
+        let run = ModelRun::new(&bray_curtis(), terms(), 9);
         for (tested, vegan) in cases {
             for (order, f) in PERMUTATIONS.iter().zip(vegan) {
-                run.shuffled = order.to_vec();
-                close(run.statistics().2[tested], f, 1e-9);
+                close(run.statistics(order).2[tested], f, 1e-9);
             }
         }
     }
@@ -475,7 +495,7 @@ mod tests {
                 })
                 .collect(),
         };
-        let mut run = ModelRun::new(&bray_curtis(), vec![site(), batch.clone()], 9);
+        let run = ModelRun::new(&bray_curtis(), vec![site(), batch.clone()], 9);
         let vegan = [
             (
                 1.07264400989313,
@@ -489,8 +509,7 @@ mod tests {
         for (tested, (observed, permuted)) in vegan.into_iter().enumerate() {
             close(run.observed[tested], observed, 1e-9);
             for (order, f) in PERMUTATIONS.iter().zip(permuted) {
-                run.shuffled = order.to_vec();
-                close(run.statistics().2[tested], f, 1e-9);
+                close(run.statistics(order).2[tested], f, 1e-9);
             }
         }
         let tests = permanova_model(
@@ -696,10 +715,9 @@ mod tests {
     #[test]
     fn permuted_orders_that_fit_exactly_are_infinitely_extreme() {
         let terms = vec![indicator("Soil", "abababab"), number("pH", &PH8)];
-        let mut run = ModelRun::new(&two_profiles(), terms, 0);
+        let run = ModelRun::new(&two_profiles(), terms, 0);
         assert!(run.observed.iter().all(|f| f.is_finite()));
-        run.shuffled = vec![0, 4, 1, 5, 2, 6, 3, 7];
-        let permuted = run.statistics().2;
+        let permuted = run.statistics(&[0, 4, 1, 5, 2, 6, 3, 7]).2;
         assert_eq!(permuted[0], f64::INFINITY);
         assert!(permuted[1].is_nan());
     }
@@ -744,7 +762,7 @@ mod tests {
             })
             .collect();
         let d = distances(&table, Distance::BrayCurtis);
-        let mut run = ModelRun::new(&d, vec![indicator("Group", "aaaabbbb")], 0);
+        let run = ModelRun::new(&d, vec![indicator("Group", "aaaabbbb")], 0);
         let observed = run.observed[0];
         assert!(observed > 1e4, "{observed}");
         // Every order of the samples within their groups, and with the
@@ -759,12 +777,12 @@ mod tests {
                 first.swap(i, random_index(&mut rng, i + 1));
                 second.swap(i, random_index(&mut rng, i + 1));
             }
-            run.shuffled = if k % 2 == 1 {
+            let order = if k % 2 == 1 {
                 [second, first].concat()
             } else {
                 [first, second].concat()
             };
-            let f = run.statistics().2[0];
+            let f = run.statistics(&order).2[0];
             largest = largest.max((f - observed).abs());
             if reaches(f, observed) {
                 reached += 1;

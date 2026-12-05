@@ -17,6 +17,7 @@ pub mod effect_size;
 pub(crate) mod eigen;
 pub mod group_summary;
 pub mod multi_group;
+pub mod parallel;
 pub mod pca;
 pub mod permanova;
 pub mod post_hoc;

@@ -1214,6 +1214,10 @@ pub struct Saved {
     pub seed: u64,
     pub replicates: usize,
     pub pseudocount: f64,
+    /// The number of threads the analyses share their work among; 0 (and
+    /// what settings saved before there was the choice give) for one per
+    /// core.
+    pub threads: usize,
     pub other_samples_color: stamp_plot::Color,
     /// The settings of the community analysis (Statistics > Community
     /// statistics).
@@ -1324,6 +1328,7 @@ impl Default for Saved {
             seed: session.seed,
             replicates: session.stats.replicates,
             pseudocount: session.stats.pseudocount,
+            threads: 0,
             other_samples_color: session.other_samples_color,
             community: session.community,
             ancom: session.ancom,
@@ -1526,6 +1531,9 @@ pub struct StampApp {
     png_dpi: Option<f64>,
     /// Whether PNG images are saved on a transparent background.
     png_transparent: bool,
+    /// The threads the analyses share their work among (Preferences >
+    /// Threads); 0 for one per core.
+    threads: usize,
     plot_windows: Vec<PlotWindow>,
     next_plot_window: u64,
     pending_profile: Option<PendingProfile>,
@@ -2063,6 +2071,7 @@ impl StampApp {
             results_only_active: false,
             png_dpi: None,
             png_transparent: false,
+            threads: 0,
             plot_windows: Vec::new(),
             next_plot_window: 1,
             pending_profile: None,
@@ -2962,6 +2971,7 @@ impl StampApp {
             seed: self.session.seed,
             replicates: self.session.stats.replicates,
             pseudocount: self.session.stats.pseudocount,
+            threads: self.threads,
             other_samples_color: self.session.other_samples_color,
             community: self.session.community,
             ancom: self.session.ancom,
@@ -3019,6 +3029,7 @@ impl StampApp {
         self.session.seed = saved.seed;
         self.session.stats.replicates = saved.replicates.clamp(10, 1_000_000);
         self.session.stats.pseudocount = stamp_core::stats::clamp_pseudocount(saved.pseudocount);
+        self.set_threads(saved.threads);
         self.session.other_samples_color = saved.other_samples_color;
         self.session.community = CommunitySettings {
             permutations: saved
@@ -4927,6 +4938,20 @@ impl StampApp {
     /// Save plot as PNG window does.
     pub fn set_png_transparent(&mut self, transparent: bool) {
         self.png_transparent = transparent;
+    }
+
+    /// Share the work of the analyses started from now on among `threads`
+    /// threads (0: one per core), as Preferences > Threads does. The
+    /// results do not change, so nothing is computed again. (It applies to
+    /// the jobs started from the thread that calls it, the window's.)
+    pub fn set_threads(&mut self, threads: usize) {
+        self.threads = threads;
+        crate::jobs::set_threads(threads);
+    }
+
+    /// The number of threads chosen in Preferences; 0 for one per core.
+    pub fn threads(&self) -> usize {
+        self.threads
     }
 
     /// Put an image of the plot on the clipboard, at twice the resolution
@@ -9148,6 +9173,7 @@ impl StampApp {
 
         let mut changed = false;
         let (mut redraw, mut restore_defaults, mut restore_positions) = (false, false, false);
+        let mut threads_chosen = None;
         egui::Window::new("Preferences")
             .open(&mut self.show_preferences)
             .resizable(false)
@@ -9184,6 +9210,25 @@ impl StampApp {
                                     .speed(0.05)
                                     .range(stamp_core::stats::PSEUDOCOUNT_RANGE);
                             ui.add(pseudocount).changed()
+                        });
+                        // Shown as a number of threads; every core is 0, so
+                        // that it follows the computer the settings are on.
+                        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+                        let mut shown = match self.threads {
+                            0 => cores,
+                            threads => threads.min(cores),
+                        };
+                        row(ui, "Threads:", |ui| {
+                            let threads = egui::DragValue::new(&mut shown).range(1..=cores);
+                            let hint = format!(
+                                "The analyses share their work among this many threads (this \
+                                 computer has {cores} cores). Fewer leave more of the computer \
+                                 free; the results are the same with any number."
+                            );
+                            if ui.add(threads).on_hover_text(hint).changed() {
+                                threads_chosen = Some(if shown == cores { 0 } else { shown });
+                            }
+                            false
                         });
                     });
                 ui.label("The seed makes bootstrap and permutation results repeatable.");
@@ -9257,8 +9302,12 @@ impl StampApp {
         if restore_positions {
             self.restore_window_positions(ctx);
         }
+        if let Some(threads) = threads_chosen {
+            self.set_threads(threads);
+        }
         if restore_defaults {
             let defaults = Saved::default();
+            self.set_threads(defaults.threads);
             self.set_color_scheme(ctx, ColorScheme::default());
             self.session.seed = defaults.seed;
             self.session.stats.replicates = defaults.replicates;

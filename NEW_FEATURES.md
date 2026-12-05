@@ -9,6 +9,13 @@ Add an entry here whenever a feature is added that v2 did not have.
 
 ## Running STAMP
 
+- **Analyses on several cores** (`crates/stamp-core/src/stats/parallel.rs`,
+  `rayon`). The per-feature tests, White's test, the community permutation
+  tests and the distance matrix share their work among the processor's
+  cores; the results are the same with any number of threads (each feature
+  or permutation draws its own stream of random numbers from the seed).
+  `--threads N` on the command line, *Threads* in Settings > Preferences;
+  one per core by default. See `docs/CHANGES_FROM_PYTHON.md` (131).
 - **Movable frames** (`crates/stamp-gui/src/layout.rs`, `egui_tiles`).
   Profile and groups, Statistics (v2's Properties), the Feature table, the
   Metadata table, the Results table, Configure plot and the Assistant are
