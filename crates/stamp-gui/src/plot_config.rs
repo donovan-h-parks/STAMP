@@ -2685,6 +2685,16 @@ fn show_groups(
             dialog.group(BOXES, |rows| rows.boxes(o, Some(mode == Mode::TwoGroups)));
             dialog.group(SIGNIFICANCE, |rows| {
                 rows.check("Show p-value", &mut o.show_p_value);
+                // Between pairs of groups: the diversity test of two
+                // groups, the post-hoc test that goes with it for more.
+                rows.check("Show brackets between groups", &mut o.show_brackets);
+                rows.number_if(
+                    o.show_brackets,
+                    "Significance level:",
+                    &mut o.bracket_level,
+                    0.005,
+                    0.0..=1.0,
+                );
             });
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Titles and p-values:", &mut o.title_font_size);

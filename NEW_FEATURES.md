@@ -907,8 +907,13 @@ Add an entry here whenever a feature is added that v2 did not have.
     volcano, scatter and ANCOM plots (highlighted features, and the first
     few by significance, difference or W; `--volcano-label-top`).
   - *Box plots* (features, alpha diversity, distances): **brackets with
-    p-values between groups** (the test of two groups; the post-hoc test of
-    several), **notched boxes**, outliers on or off; the alpha diversity
+    p-values between groups** on the box plots of features and of alpha
+    diversity (the test of two groups; for several, the post-hoc test of
+    the analysis, or for alpha diversity the one that goes with the
+    diversity test: Dunn's test after Kruskal-Wallis, Tukey-Kramer after
+    ANOVA, Games-Howell after Welch's ANOVA, Wilcoxon signed-rank with
+    Holm's correction for matched groups), **notched boxes**, outliers on
+    or off; the alpha diversity
     and distance box plots gain the order of the groups, the number of
     samples, horizontal boxes, and (distances) violins, swarms, every
     distance as a point and a choice of the boxes: within groups, between

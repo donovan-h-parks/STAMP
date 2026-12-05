@@ -4,6 +4,8 @@
 
 use stamp_core::stats::adjusted::Covariates;
 use stamp_core::stats::community::{mantel, PermutationTest};
+#[cfg(doc)]
+use stamp_core::stats::community_analysis::DiversityTest;
 use stamp_core::stats::community_analysis::{
     diversity_test, CommunityDesign, CommunityResults, CommunitySettings, DiversityResult,
     GroupsTest,
@@ -17,6 +19,7 @@ use stamp_core::stats::diversity::{
     nmds, pcoa_leading, AlphaMetric, CommunityTable, Distance, DistanceMatrix, DistanceRun,
     NmdsRun, Normalisation, Ordination,
 };
+use stamp_core::stats::post_hoc::PostHocP;
 use stamp_core::stats::results::{format_fixed, format_p_value};
 use stamp_core::stats::results::{Control, Step};
 use stamp_core::stats::StampRng;
@@ -303,14 +306,17 @@ pub fn alpha_plot(
     if values.iter().any(|v| v.is_nan()) {
         return Figure::message(stamp_core::stats::community_analysis::CHAO1_NEEDS_COUNTS);
     }
-    let groups: Vec<Group> = community
+    let kept: Vec<(usize, Vec<usize>)> = community
         .members()
         .into_iter()
         .enumerate()
         .filter(|(_, members)| !members.is_empty())
+        .collect();
+    let groups: Vec<Group> = kept
+        .iter()
         .map(|(group, members)| Group {
-            name: community.groups[group].clone(),
-            color: community.group_color(group),
+            name: community.groups[*group].clone(),
+            color: community.group_color(*group),
             samples: members
                 .iter()
                 .map(|&s| community.samples[s].clone())
@@ -323,15 +329,22 @@ pub fn alpha_plot(
     }
     // Two groups of as many samples can be joined pair by pair.
     let pairable = groups.len() == 2 && groups[0].values.len() == groups[1].values.len();
-    let p_value = (groups.len() >= 2).then(|| {
-        let test = alpha_test(community, metric, covariates, settings, subjects);
-        // Named, since nothing else on the plot says which test it is.
+    let test =
+        (groups.len() >= 2).then(|| alpha_test(community, metric, covariates, settings, subjects));
+    // Named, since nothing else on the plot says which test it is.
+    let p_value = test.as_ref().map(|test| {
         if test.p_value.is_nan() {
             format!("{}: {}", test.test, test.note)
         } else {
             format!("{} ({})", format_p_value(test.p_value, -15), test.test)
         }
     });
+    let comparisons = match &test {
+        Some(test) if options.show_brackets => {
+            alpha_comparisons(test, &kept, &values, settings, subjects)
+        }
+        _ => Vec::new(),
+    };
     // The value axis names the measure and the level it is of ("Simpson
     // index (Genus)"). A title would only repeat it, so there is one only
     // to say that the samples were rarefied.
@@ -349,9 +362,64 @@ pub fn alpha_plot(
         p_value_kind: None,
         value_label: Some(label),
         paired: subjects.is_some() && pairable,
-        comparisons: Vec::new(),
+        comparisons,
     };
     feature_plots::box_plot(&data, options)
+}
+
+/// The pairs of groups of the alpha diversity plot, for its brackets: for
+/// two groups, the diversity test itself (`test`, adjusted for covariates
+/// or paired as it was run); for more, the post-hoc test that goes with the
+/// chosen test ([`DiversityTest::post_hoc`]) on the samples' values
+/// (`values`, in the order of the samples), compared within subjects for
+/// matched groups. `kept` holds the groups shown, with their samples; the
+/// pairs refer to them by position. Like the post-hoc brackets of the box
+/// plot of a feature, those of more than two groups are not adjusted for
+/// covariates.
+fn alpha_comparisons(
+    test: &DiversityResult,
+    kept: &[(usize, Vec<usize>)],
+    values: &[f64],
+    settings: &CommunitySettings,
+    subjects: Option<&[usize]>,
+) -> Vec<feature_plots::PairComparison> {
+    let comparison = |first: usize, second: usize, p_value: f64| feature_plots::PairComparison {
+        first,
+        second,
+        p_value,
+        text: format_p_value(p_value, -15),
+    };
+    if kept.len() == 2 {
+        return vec![comparison(0, 1, test.p_value)];
+    }
+    // Matched groups list their samples subject by subject.
+    let of_group: Vec<Vec<f64>> = kept
+        .iter()
+        .map(|(_, members)| {
+            let mut members = members.clone();
+            if let Some(subjects) = subjects {
+                members.sort_by_key(|&s| subjects.get(s).copied().unwrap_or(usize::MAX));
+            }
+            members.iter().map(|&s| values[s]).collect()
+        })
+        .collect();
+    let slices: Vec<&[f64]> = of_group.iter().map(Vec::as_slice).collect();
+    // Plain names: the comparisons are matched to the groups by position.
+    let names: Vec<String> = (0..kept.len()).map(|i| i.to_string()).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let post_hoc = settings.diversity_test.post_hoc(subjects.is_some());
+    let Ok(result) = post_hoc.run(&slices, 0.95, &names) else {
+        return Vec::new();
+    };
+    // The comparisons come pair by pair: 0-1, 0-2, ..., 1-2, ...
+    let pairs = (0..kept.len()).flat_map(|i| (i + 1..kept.len()).map(move |j| (i, j)));
+    pairs
+        .zip(&result.comparisons)
+        .map(|((first, second), c)| {
+            let PostHocP::Value(p_value) = c.p_value;
+            comparison(first, second, p_value)
+        })
+        .collect()
 }
 
 /// An alpha diversity measure of each sample against a number known for
@@ -1518,6 +1586,7 @@ mod tests {
         assert_eq!(p_is(0.0), "p < 1e-15");
     }
     use stamp_core::stats::community_analysis::DiversityTest;
+    use stamp_core::stats::post_hoc::PostHocTest;
     use stamp_core::stats::rng_from_seed;
 
     fn settings(test: DiversityTest) -> CommunitySettings {
@@ -1904,6 +1973,172 @@ mod tests {
             .iter()
             .any(|t| t == "Samples rarefied to 95 sequences"));
         assert_eq!(texts.iter().filter(|t| t.contains("Chao1")).count(), 1);
+    }
+
+    /// Three groups of three samples whose diversity differs.
+    fn three_groups() -> Community {
+        let spf = "Genus\tA1\tA2\tA3\tB1\tB2\tB3\tC1\tC2\tC3\n\
+            a\t90\t85\t95\t40\t30\t45\t10\t12\t9\n\
+            b\t5\t10\t3\t30\t35\t25\t30\t28\t31\n\
+            c\t3\t4\t1\t20\t25\t20\t30\t30\t30\n\
+            d\t2\t1\t1\t10\t10\t10\t30\t30\t30\n";
+        let tree = ProfileTree::read(spf).unwrap();
+        let samples: Vec<String> = tree.sample_names().to_vec();
+        Community::from_tree(
+            &tree,
+            &samples,
+            "Genus",
+            Unclassified::ProportionsOnly,
+            vec![0, 0, 0, 1, 1, 1, 2, 2, 2],
+            vec!["A".into(), "B".into(), "C".into()],
+            Normalisation::Proportions,
+            &mut rng_from_seed(1),
+        )
+        .unwrap()
+    }
+
+    /// The texts of a figure that are p-values of brackets, as written.
+    fn bracket_texts(figure: &Figure, expected: &[f64]) -> Vec<String> {
+        let texts = texts(figure);
+        expected
+            .iter()
+            .map(|&p| format_p_value(p, -15))
+            .filter(|p| texts.contains(p))
+            .collect()
+    }
+
+    #[test]
+    fn alpha_diversity_brackets_compare_pairs_of_groups() {
+        let brackets = BoxOptions {
+            show_brackets: true,
+            bracket_level: 1.0,
+            ..BoxOptions::default()
+        };
+        // Two groups: one bracket, with the p-value of the diversity test.
+        let two = community(Normalisation::Proportions);
+        let test = alpha_test(
+            &two,
+            AlphaMetric::Shannon,
+            &Covariates::none(),
+            &settings(DiversityTest::Means),
+            None,
+        );
+        let figure = alpha_plot(
+            &two,
+            AlphaMetric::Shannon,
+            &Covariates::none(),
+            &settings(DiversityTest::Means),
+            None,
+            &brackets,
+        );
+        let written = format_p_value(test.p_value, -15);
+        // Once in the p-value of the plot and once on the bracket.
+        assert_eq!(
+            texts(&figure)
+                .iter()
+                .filter(|t| t.contains(&written))
+                .count(),
+            2
+        );
+        // More groups: the post-hoc test that goes with each test.
+        let three = three_groups();
+        let values = alpha_values(&three, AlphaMetric::Shannon);
+        let groups: Vec<&[f64]> = values.chunks(3).collect();
+        for (test, post_hoc) in [
+            (DiversityTest::Rank, PostHocTest::Dunn),
+            (DiversityTest::Means, PostHocTest::TukeyKramer),
+            (DiversityTest::Welch, PostHocTest::GamesHowell),
+        ] {
+            assert_eq!(test.post_hoc(false), post_hoc);
+            let expected: Vec<f64> = post_hoc
+                .run(&groups, 0.95, &["A", "B", "C"])
+                .unwrap()
+                .comparisons
+                .iter()
+                .map(|c| {
+                    let PostHocP::Value(p) = c.p_value;
+                    p
+                })
+                .collect();
+            let figure = alpha_plot(
+                &three,
+                AlphaMetric::Shannon,
+                &Covariates::none(),
+                &settings(test),
+                None,
+                &brackets,
+            );
+            assert_eq!(
+                bracket_texts(&figure, &expected).len(),
+                3,
+                "{test:?}: {expected:?} in {:?}",
+                texts(&figure)
+            );
+            // At a stricter level, only the pairs at or below it.
+            let level = expected.iter().copied().fold(f64::INFINITY, f64::min);
+            let strict = alpha_plot(
+                &three,
+                AlphaMetric::Shannon,
+                &Covariates::none(),
+                &settings(test),
+                None,
+                &BoxOptions {
+                    bracket_level: level,
+                    ..brackets.clone()
+                },
+            );
+            let kept = expected.iter().filter(|&&p| p <= level).count();
+            assert!(kept < 3, "{test:?}: {expected:?}");
+            let lines = |figure: &Figure| {
+                figure
+                    .shapes
+                    .iter()
+                    .filter(|s| matches!(s, Shape::Line { .. }))
+                    .count()
+            };
+            assert!(lines(&strict) < lines(&figure), "{test:?}");
+            // Without brackets, none.
+            let none = alpha_plot(
+                &three,
+                AlphaMetric::Shannon,
+                &Covariates::none(),
+                &settings(test),
+                None,
+                &BoxOptions::default(),
+            );
+            assert!(lines(&none) < lines(&strict), "{test:?}");
+        }
+        // Matched groups: the Wilcoxon signed-rank test of each pair
+        // (Holm), within subjects.
+        let subjects = [0, 1, 2, 0, 1, 2, 0, 1, 2];
+        assert_eq!(
+            DiversityTest::Rank.post_hoc(true),
+            PostHocTest::WilcoxonHolm
+        );
+        let expected: Vec<f64> = PostHocTest::WilcoxonHolm
+            .run(&groups, 0.95, &["A", "B", "C"])
+            .unwrap()
+            .comparisons
+            .iter()
+            .map(|c| {
+                let PostHocP::Value(p) = c.p_value;
+                p
+            })
+            .collect();
+        let figure = alpha_plot(
+            &three,
+            AlphaMetric::Shannon,
+            &Covariates::none(),
+            &settings(DiversityTest::Means),
+            Some(&subjects),
+            &brackets,
+        );
+        assert_eq!(
+            bracket_texts(&figure, &expected).len(),
+            3,
+            "{expected:?} in {:?}",
+            texts(&figure)
+        );
     }
 
     #[test]

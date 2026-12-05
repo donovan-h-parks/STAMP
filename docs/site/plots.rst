@@ -749,6 +749,18 @@ size of each group beneath its name. Under *Boxes*, *Horizontal boxes* lays
 the boxes on their sides, and boxes can be notched and drawn without their
 outliers, as for the `Box plot`_.
 
+Under *Significance*, *Show brackets between groups* draws a bracket, with
+its p-value, above each pair of groups that differ, as on the `Box plot`_.
+For two groups the bracket carries the p-value of the diversity test (paired
+or adjusted as it was run). For more, the pairs are compared by the post-hoc
+test that goes with the diversity test: Dunn's test (Bonferroni) after the
+Kruskal-Wallis test, Tukey-Kramer after ANOVA, Games-Howell after Welch's
+ANOVA, and for matched groups (tested by the Friedman test) the Wilcoxon
+signed-rank test of each pair, corrected by Holm's method (see
+:ref:`post-hoc-tests`). As on the box plot of features, these post-hoc
+tests are not adjusted for the fields in *Adjust for*. *Significance level*
+says which pairs get a bracket (0.05 by default; 1 gives every pair one).
+
 Alpha diversity scatter plot
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

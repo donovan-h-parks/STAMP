@@ -22,6 +22,7 @@ use super::diversity::Normalisation;
 use super::diversity::{AlphaMetric, CommunityTable, Distance, DistanceMatrix, DistanceRun};
 use super::multi_group::MultiGroupTest;
 use super::permanova::{MarginalTest, ModelRun, ModelTests, Term};
+use super::post_hoc::PostHocTest;
 use super::results::{Control, Step};
 use super::two_group::GroupTest;
 use super::StampRng;
@@ -68,6 +69,24 @@ impl DiversityTest {
             self.two_groups().name()
         } else {
             self.multiple_groups().name()
+        }
+    }
+
+    /// The post-hoc test that compares each pair of groups after this test
+    /// of more than two: Dunn's test after the Kruskal-Wallis test,
+    /// Tukey-Kramer after ANOVA and Games-Howell after Welch's ANOVA, each
+    /// the usual companion of its test; for groups matched by subject
+    /// (`matched`, tested by the Friedman test whichever is chosen), the
+    /// Wilcoxon signed-rank test of each pair corrected by Holm's method.
+    /// The alpha diversity plot draws its brackets with it.
+    pub fn post_hoc(self, matched: bool) -> PostHocTest {
+        if matched {
+            return PostHocTest::WilcoxonHolm;
+        }
+        match self {
+            DiversityTest::Rank => PostHocTest::Dunn,
+            DiversityTest::Means => PostHocTest::TukeyKramer,
+            DiversityTest::Welch => PostHocTest::GamesHowell,
         }
     }
 

@@ -6,6 +6,19 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-06): brackets on the alpha diversity plot.**
+Asked: the alpha diversity plot gets the box plot's "Show brackets between
+groups" and "Significance level". Done: `DiversityTest::post_hoc` (Dunn,
+Tukey-Kramer, Games-Howell; Wilcoxon-Holm for matched groups), brackets
+from `alpha_comparisons` in `community_plots.rs`, the two controls in
+plot_config.rs; unit test `alpha_diversity_brackets_compare_pairs_of_groups`,
+GUI checks in `grid_lines_and_options_that_use_the_session`; plots.rst,
+NEW_FEATURES. fmt, clippy (Linux and Windows), workspace tests and Sphinx
+pass, apart from the untracked zz_* scratch tests, which need env vars.
+Committed, not pushed.
+(The zz_*.rs tests in crates/stamp-gui/tests are untracked scratch tests
+of the sluggishness investigation, not to be committed.)
+
 **Idle (2026-12-06): box/dot plots keep a slanted first name inside.**
 Asked: the first group name of the alpha diversity plot was cut off at the
 left edge. Cause: `multi_box.rs` never made room for a 45-degree first

@@ -8060,6 +8060,50 @@ fn grid_lines_and_options_that_use_the_session() {
         "{with_brackets} texts with brackets, {without} without"
     );
 
+    // The alpha diversity plot too: of several groups, a bracket for each
+    // pair the post-hoc test of its diversity test compares.
+    harness.app.set_plot_kind(PlotKind::AlphaDiversity);
+    harness.settle();
+    let without = texts(harness.app.figure()).len();
+    let mut settings = harness.app.plot_settings().clone();
+    assert!(!settings.alpha_box.show_brackets);
+    settings.alpha_box.show_brackets = true;
+    settings.alpha_box.bracket_level = 1.0;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    let with_brackets = texts(harness.app.figure()).len();
+    harness.screenshot("alpha_brackets");
+    // Five groups (three enterotypes, infants and unclassified): ten pairs.
+    assert_eq!(
+        with_brackets,
+        without + 10,
+        "{:?}",
+        texts(harness.app.figure())
+    );
+    // Of two groups, one bracket, with the p-value of the diversity test.
+    harness.app.set_mode(Mode::TwoGroups);
+    harness.app.set_plot_kind(PlotKind::AlphaDiversity);
+    harness.settle();
+    let figure_texts = texts(harness.app.figure());
+    let p_value = figure_texts
+        .iter()
+        .find_map(|t| {
+            let (p, _) = t.strip_prefix("p = ")?.split_once(" (")?;
+            Some(p.to_string())
+        })
+        .expect("the p-value of the test");
+    assert_eq!(
+        figure_texts.iter().filter(|t| t.contains(&p_value)).count(),
+        2,
+        "{figure_texts:?}"
+    );
+    let mut settings = harness.app.plot_settings().clone();
+    settings.alpha_box.show_brackets = false;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert_eq!(texts(harness.app.figure()).len(), figure_texts.len() - 1);
+    harness.app.set_mode(Mode::MultipleGroups);
+
     // Co-occurrence: only the features that pass the filters.
     harness.app.set_p_value_filter(Some(0.01));
     harness.app.set_plot_kind(PlotKind::CoOccurrence);
