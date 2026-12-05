@@ -1,6 +1,6 @@
 //! The tests of features on a real data set, against R: the 158 samples of
 //! glacier-fed streams in `examples/GlacierFedStreams`, every one of their
-//! 1,392 families.
+//! 537 named families.
 //!
 //! The expected values are in `tests/reference/values/glacier.json`,
 //! written by `tests/reference/cases_glacier.R`, which reads the profile and

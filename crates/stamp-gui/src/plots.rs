@@ -475,15 +475,22 @@ impl PlotKind {
 
     /// True if the Highlight controls choose samples for the plot (by
     /// group or by metadata) rather than features: it draws samples and
-    /// cannot highlight features. The map, the rank-abundance curves and
-    /// the rarefaction curves highlight nothing.
+    /// cannot highlight features. Plots that [`PlotKind::marks_nothing`]
+    /// highlight no samples.
     pub fn highlights_samples(self, mode: Mode) -> bool {
-        self.shows_samples(mode)
-            && !self.supports_highlight(mode)
-            && !matches!(
-                self,
-                PlotKind::Map | PlotKind::RankAbundance | PlotKind::Rarefaction
-            )
+        self.shows_samples(mode) && !self.supports_highlight(mode) && !self.marks_nothing(mode)
+    }
+
+    /// True if the plot highlights nothing and marks nothing selected: the
+    /// map, the rank-abundance curves, the rarefaction curves and the
+    /// composition plot of two samples. Its Highlight controls are switched
+    /// off.
+    pub fn marks_nothing(self, mode: Mode) -> bool {
+        match self {
+            PlotKind::Map | PlotKind::RankAbundance | PlotKind::Rarefaction => true,
+            PlotKind::Composition => mode == Mode::TwoSamples,
+            _ => false,
+        }
     }
 
     /// True if the plot shows the selected feature only.

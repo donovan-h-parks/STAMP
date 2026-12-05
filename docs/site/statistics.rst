@@ -511,8 +511,8 @@ Each feature's p-value is in the last column of the results table,
 **Equal spread p-value (Brown-Forsythe)**, uncorrected. Under the
 statistics a summary counts the features whose spread differs (p < 0.05):
 
-   Brown-Forsythe test: the spread differs between the groups for 673 of
-   1392 features (48%; p < 0.05, 5% expected by chance).
+   Brown-Forsythe test: the spread differs between the groups for 272 of
+   537 features (51%; p < 0.05, 5% expected by chance).
 
 By chance alone about 5% of the features would differ. When clearly more
 do (over 10%) and the test is ANOVA, a caution suggests **Welch's ANOVA**

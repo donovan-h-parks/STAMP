@@ -27,14 +27,14 @@ Files
 -----
 
 glacier_streams.spf
-  STAMP profile: 158 metagenomes x 12,446 rows, seven levels Domain, Phylum,
-  Class, Order, Family, Genus, Species (GTDB R232 taxonomy; 78 phyla, 1,392
-  families and 5,015 genera with a name). Values are SingleM estimates of genome coverage;
-  they are NOT counts of reads. Coverage that SingleM could only place at a
-  higher rank is in "unclassified <rank>__<taxon>" rows, as
-  `stamp-cli convert singlem` writes them. 156 rows are zero in every
-  sample (taxa found only in samples left out, see below); they are kept so
-  that analyses give the same results as those of the full data set.
+  STAMP profile: 158 metagenomes x 5,072 rows, seven levels Domain, Phylum,
+  Class, Order, Family, Genus, Species (GlobDB R232 taxonomy, which is GTDB
+  R232 extended with species of genomes outside GTDB; 45 phyla, 537
+  families and 1,475 genera with a name). Values are SingleM estimates of
+  genome coverage in a random subsample of 10 million read pairs of each
+  metagenome; they are NOT counts of reads. Coverage that SingleM could only
+  place at a higher rank is in "unclassified <rank>__<taxon>" rows, as
+  `stamp-cli convert singlem` writes them.
 
 glacier_streams.metadata.tsv
   One row per sample (first column):
@@ -73,9 +73,11 @@ glacier_streams.metadata.tsv
     Run, Run_label      SRA run that was profiled and its sample alias
     Original_run, Original_label
                         the earlier deposit of the same library (see below)
-    Profile_source      Sandpiper (132 samples) or This study (26)
     Run_Gbp             size of the run, in Gbp
-    Total_coverage      sum of the SingleM coverage of the sample
+    Read_pairs_M        read pairs in the run, in millions (10 million of
+                        them were profiled)
+    Total_coverage      sum of the SingleM coverage of the sample (449 to
+                        726)
   Empty cells are measurements that were not made or not recorded.
 
 
@@ -85,13 +87,18 @@ How the data were made
 Each library was deposited twice in the BioProject: an original run and a
 "_new" run holding the same reads after quality control (98.9 to 99.8% of
 the reads of each "_new" run were found in its original). The "_new" runs,
-which are the ones Michoud et al. analysed, were profiled with SingleM
-against GTDB R232 (metapackage S6.5.0.GTDB_r232.metapackage_20260319). The
-profiles of 132 samples were taken from Sandpiper
-(https://sandpiper.qut.edu.au, version 2.1.1); Sandpiper has no profile for
-the other 26, which were made with SingleM 0.21.4 (`singlem pipe` on the
-.sra file). Three runs profiled both ways agree (Bray-Curtis dissimilarity
-0.002).
+which are the ones Michoud et al. analysed (45 to 421 million read pairs,
+2 x 150 bp), were each randomly subsampled to exactly 10 million read
+pairs, so that sequencing depth does not differ between samples, and the
+subsample was profiled with SingleM 0.21.4 (`singlem pipe`) against the
+GlobDB R232 metapackage (GlobDB_r232.metapackage_v4). The pairs were drawn
+uniformly at random from the whole run, with the number in the run
+accession as the seed.
+
+An earlier version of this example (STAMP v3.0.0 development builds before
+December 2026) held profiles of the whole runs against GTDB R232, most of
+them from Sandpiper; deeper sequencing then found more taxa (12,446 rows,
+78 phyla) and coverages of 2,281 to 25,955 per sample.
 
 Measurements are those of Supplementary Table 1 of Michoud et al. where it
 lists the sample, otherwise those of the NCBI BioSample record of the
@@ -131,7 +138,7 @@ Things to keep in mind
 What to try
 -----------
 
-  # Families that differ between the reaches of a stream (37 at q <= 0.05)
+  # Families that differ between the reaches of a stream (19 at q <= 0.05)
   stamp-cli two-groups --profile glacier_streams.spf \
       --metadata glacier_streams.metadata.tsv --profile-level Family \
       --field Reach --group1 Downstream --group2 Upstream \
@@ -150,5 +157,6 @@ Citing
 ------
 
 Please cite Michoud et al. (2025) and Ezzat et al. (2025) for the samples
-and measurements, and SingleM and Sandpiper (Woodcroft et al. 2025, Nature
-Biotechnology) for the profiles.
+and measurements, SingleM (Woodcroft et al. 2025, Nature Biotechnology)
+for the profiles, and GlobDB (Speth et al. 2025, Bioinformatics Advances,
+doi:10.1093/bioadv/vbaf280) for the reference genomes and taxonomy.

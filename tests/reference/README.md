@@ -46,7 +46,7 @@ an undefined value.
 | Script | Writes | Compared in | Covers |
 |--------|--------|-------------|--------|
 | `cases_features.R` | `values/features.json.gz` | `reference_features.rs` | tests of two samples, two groups, paired samples, presence, multiple groups, post-hoc tests, correlation, confidence intervals, effect sizes, corrections, distribution functions, the confidence band of a fitted line (`predict(lm, interval = "confidence")`) |
-| `cases_glacier.R` | `values/glacier.json.gz` | `reference_glacier.rs` | the same tests on all 1,392 families of the 158 glacier-fed stream samples (`examples/GlacierFedStreams`) |
+| `cases_glacier.R` | `values/glacier.json.gz` | `reference_glacier.rs` | the same tests on all 537 named families of the 158 glacier-fed stream samples (`examples/GlacierFedStreams`) |
 | `cases_community.R` | `values/community.json.gz` | `reference_community.rs` | diversity, distances, ordination, PERMANOVA, ANOSIM, PERMDISP, Mantel, blocked permutations, multi-factor PERMANOVA, db-RDA, CCA, rarefaction and the standard error of the rarefied richness (`rarefy(se = TRUE)`), against vegan |
 | `cases_adjusted.R` | `values/adjusted.json.gz` | `reference_adjusted.rs` | tests adjusted for covariates (lm, logistf, coin, ordinal, ppcor), Storey's FDR (qvalue), White's test (Metastats), the bootstrap interval |
 | `cases_python.py` | `values/python.json.gz`, `values/python_plot.json.gz` | `reference_python.rs`, `stamp-plot/tests/reference_plot_statistics.rs` | the studentized range, Tukey-Kramer and Games-Howell, rank tests, ANCOM, CLR and Aitchison distance, clustering, PCoA (SciPy, statsmodels, scikit-bio); box-plot statistics and the notches of boxes (Matplotlib), violin density, quantiles |
@@ -203,8 +203,8 @@ better source, named in the test.
   confirms it.
 * **`ppcor::pcor.test`** returns nonsense for collinear covariates (r = −1
   for +1); `lm` is the reference there. **`ordinal::clm`** fails to converge
-  for a few families of the glacier data (LR 25.35 where `MASS::polr` and
-  STAMP give 87.60); `polr` is the reference for those.
+  for a few families of the glacier data (five of the 400 fits, with code
+  −1); `MASS::polr` is the reference for those.
 * **`qvalue::pi0est`** stops with an obscure error when no p-value reaches
   0.95; STAMP then uses pi_0 = 1.
 * **R's `density()`** is a binned approximation (0.1% of the peak); the

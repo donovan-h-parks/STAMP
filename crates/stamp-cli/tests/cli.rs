@@ -3518,7 +3518,7 @@ fn welch_anova_and_equal_spread() {
     ];
     let output = stamp(&glacier);
     let err = String::from_utf8(output.stderr).unwrap();
-    assert!(err.contains("for 673 of 1392 features (48%"), "{err}");
+    assert!(err.contains("for 272 of 537 features (51%"), "{err}");
     assert!(err.contains("consider --test welch-anova"), "{err}");
 
     // A group of one sample: no feature can be tested.

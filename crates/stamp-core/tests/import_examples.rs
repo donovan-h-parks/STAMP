@@ -340,7 +340,7 @@ fn glacier_fed_streams_example() {
             Unclassified::Retain,
         )
         .unwrap();
-    assert_eq!(profile.profile.num_features(), 1936);
+    assert_eq!(profile.profile.num_features(), 847);
     let analysis = GroupAnalysis {
         test: GroupTest::WilcoxonSignedRank,
         test_type: TestType::TwoSided,
@@ -357,20 +357,20 @@ fn glacier_fed_streams_example() {
         &mut |_, _| true,
     )
     .unwrap();
-    assert_eq!(results.rows.len(), 1936);
+    assert_eq!(results.rows.len(), 847);
     let significant = results
         .rows
         .iter()
         .filter(|r| r.p_value_corrected <= 0.05)
         .count();
-    assert_eq!(significant, 23);
+    assert_eq!(significant, 17);
     // JACQAP01 is more abundant downstream.
     let row = results
         .rows
         .iter()
         .find(|r| r.feature == "JACQAP01")
         .unwrap();
-    assert!(row.p_value_corrected < 1e-3, "{}", row.p_value_corrected);
+    assert!(row.p_value_corrected < 5e-3, "{}", row.p_value_corrected);
     assert!(row.effect_size > 0.0);
 }
 
@@ -388,9 +388,9 @@ fn unclassified_categories_count_in_totals_but_are_not_features() {
     // The share of GL5_DN without a name at each level (from the SingleM
     // profile of the sample), in percent.
     for (level, named, unclassified_share) in [
-        ("Phylum", "Pseudomonadota", 1.10),
-        ("Family", "Azoamicaceae", 7.44),
-        ("Genus", "JACQAP01", 22.63),
+        ("Phylum", "Pseudomonadota", 2.444),
+        ("Family", "Burkholderiaceae_C", 20.411),
+        ("Genus", "JACQAP01", 47.562),
     ] {
         let retained = tree
             .profile(&samples, None, level, Unclassified::Retain)

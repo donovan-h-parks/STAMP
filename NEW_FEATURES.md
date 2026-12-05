@@ -116,7 +116,8 @@ Add an entry here whenever a feature is added that v2 did not have.
   without any files: "Enterotypes" (proportions of phyla and genera in gut
   samples), "Coal seam gas" (sequence counts with a full taxonomy, which
   suits the rarefaction curves) [26], and "Glacier-fed streams": SingleM
-  coverage, domain to species, of 158 sediment metagenomes of glacier-fed
+  coverage against GlobDB, domain to species, of 158 sediment metagenomes,
+  each subsampled to 10 million read pairs, of glacier-fed
   streams in nine mountain ranges (Michoud et al. 2025), an upstream and a
   downstream reach of each stream, with the measurements made at each
   (`examples/GlacierFedStreams`). It opens in the two-group analysis with
@@ -405,7 +406,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   samples of each pair (*Join paired samples*, `--box-pairs`).
   In the glacier-fed stream example the two reaches of a stream differ in
   composition within streams (PERMANOVA p = 0.002) though not when
-  permuted freely (p = 0.23). Command line: `stamp-cli community
+  permuted freely (p = 0.25). Command line: `stamp-cli community
   --pair-field FIELD`, and the community plots of `two-groups` and
   `multi-groups` run with `--pair-field`. `CommunityTest::start_within`,
   `PairwiseRun::within`, `CommunityDesign::Groups::subjects`.
@@ -494,14 +495,18 @@ Add an entry here whenever a feature is added that v2 did not have.
   saved images, in every plot of every analysis; the screen-only rings and
   outlines are gone, except for a selected feature in the plots that draw
   samples (heatmap rows, composition segments, the boxes of a box plot of
-  several features). The map, rank-abundance and rarefaction plots mark
-  nothing selected. The group heatmap outlines highlighted rows and the
+  several features). The map, rank-abundance and rarefaction plots, and
+  the composition plot of two samples, mark nothing selected and switch
+  the Highlight controls off (`PlotKind::marks_nothing`). The group heatmap outlines highlighted rows and the
   co-occurrence heatmap the row and column of each highlighted feature, and
   both take the Highlight controls' *Feature*; a heatmap outlines a
   highlighted sample's whole column; the profile bar plot puts a red dot
   above a highlighted feature's bars instead of reddening its name.
   Clicking an entry of an ordination's legend of colours or shapes from
-  metadata selects the samples drawn so. A GUI test compares, for every
+  metadata selects the samples drawn so. A click on a legend entry whose
+  samples are all selected deselects them, and a marker of the map selects
+  every sample at its place, those of markers beneath it too
+  (`StampApp::click_samples`, `Figure::members_last`). A GUI test compares, for every
   plot and analysis, the figure highlighted by the controls with that of
   the same items selected in the tables.
 - **The Profile table follows the selected feature** (`PROFILE_TABLE`,

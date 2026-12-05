@@ -311,9 +311,11 @@ pub struct Region {
     /// area pointed at: the whole column of a heatmap's sample, whose strip
     /// alone stands for it ([`Figure::outline_last`]).
     pub outline: Option<(f64, f64, f64, f64)>,
-    /// For an entry of a legend: the samples it stands for, which clicking
-    /// it selects ([`Figure::legend_members`]). Empty for a group's entry,
-    /// whose samples are the group's.
+    /// The samples the area stands for, which clicking it selects: those
+    /// of an entry of a legend ([`Figure::legend_members`]; empty for a
+    /// group's entry, whose samples are the group's), or all the samples at
+    /// a map's place ([`Figure::members_last`]). Empty for an area of one
+    /// item.
     pub members: Vec<String>,
 }
 
@@ -573,6 +575,14 @@ impl Figure {
             outline: None,
             members: Vec::new(),
         });
+    }
+
+    /// The samples the area added last stands for, when more than its own
+    /// item (a map's marker, where several samples share a place).
+    pub fn members_last(&mut self, samples: Vec<String>) {
+        if let Some(region) = self.regions.last_mut() {
+            region.members = samples;
+        }
     }
 
     /// Give the entries of a legend drawn since the legend had `first`

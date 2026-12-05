@@ -2843,14 +2843,14 @@ fn glacier_example_loads_with_its_own_settings() {
     );
     let (profile, results) = session.groups.output.as_ref().unwrap();
     assert_eq!(profile.samples_in_group1().len(), 73);
-    // 1,392 named families: the 544 "unclassified" categories are used
+    // 537 named families: the 310 "unclassified" categories are used
     // only for calculating the proportions, STAMP's starting treatment.
-    assert_eq!(results.rows.len(), 1392);
+    assert_eq!(results.rows.len(), 537);
     assert!(results
         .rows
         .iter()
         .all(|r| !r.feature.contains("nclassified")));
-    // Thirty-seven families differ between the reaches at q <= 0.05, the
+    // Nineteen families differ between the reaches at q <= 0.05, the
     // family JACQAP01 most of all.
     let significant: Vec<&str> = results
         .rows
@@ -2858,7 +2858,7 @@ fn glacier_example_loads_with_its_own_settings() {
         .filter(|r| r.p_value_corrected <= 0.05)
         .map(|r| r.feature.as_str())
         .collect();
-    assert_eq!(significant.len(), 37, "{significant:?}");
+    assert_eq!(significant.len(), 19, "{significant:?}");
     assert!(significant.contains(&"JACQAP01") && significant.contains(&"RBC074"));
     harness.screenshot("glacier_two_groups");
 
@@ -2874,7 +2874,7 @@ fn glacier_example_loads_with_its_own_settings() {
         .figure()
         .regions
         .iter()
-        .any(|r| r.tooltip.contains("73 pairs\nHigher in Downstream: 56")));
+        .any(|r| r.tooltip.contains("73 pairs\nHigher in Downstream: 57")));
     harness.screenshot("glacier_box_pairs");
     // Coverage is not counts, so there is nothing to rarefy.
     harness.app.set_plot_kind(PlotKind::Rarefaction);
@@ -2888,7 +2888,7 @@ fn glacier_example_loads_with_its_own_settings() {
     let session = &harness.app.session;
     assert!(session.error(Mode::MultipleGroups).is_none());
     assert_eq!(session.multi.active_groups.len(), 9);
-    assert_eq!(session.feature_counts(Mode::MultipleGroups).0, 1392);
+    assert_eq!(session.feature_counts(Mode::MultipleGroups).0, 537);
     harness.app.set_plot_kind(PlotKind::Map);
     harness.settle();
     assert!(figure_texts(&harness.app)
@@ -6582,9 +6582,9 @@ fn wizard_recommends_welchs_anova_for_unequal_spread() {
     let facts = harness.app.wizard_facts();
     assert_eq!(facts.groups.len(), 9);
     let spread = facts.spread.expect("the spread of the families is checked");
-    assert_eq!((spread.differ, spread.tested), (673, 1392));
+    assert_eq!((spread.differ, spread.tested), (272, 537));
     assert!(spread.is_unequal());
-    assert!(facts.spread_clr.is_some_and(|s| s.tested == 1392));
+    assert!(facts.spread_clr.is_some_and(|s| s.tested == 537));
 
     let wizard = &mut harness.app.wizard;
     for choice in [
@@ -6599,7 +6599,7 @@ fn wizard_recommends_welchs_anova_for_unequal_spread() {
     assert_eq!(recommendation.heading, "Welch's ANOVA with Games-Howell");
     assert!(
         recommendation.why.contains("twofold in size")
-            && recommendation.why.contains("673 of 1392 features (48%"),
+            && recommendation.why.contains("272 of 537 features (51%"),
         "{}",
         recommendation.why
     );
@@ -10308,8 +10308,12 @@ fn clicking_a_group_in_a_legend_selects_its_samples() {
     let mut both = first.clone();
     both.extend(second.iter().cloned());
     assert_eq!(harness.app.selected_samples(), both);
-    // A plain click selects that group alone.
+    // A click on a group whose samples are all selected deselects them;
+    // another selects that group alone.
     let at = legend(&harness, "Enterotype 2");
+    click_at(&mut harness, at);
+    harness.settle();
+    assert_eq!(harness.app.selected_samples(), first);
     click_at(&mut harness, at);
     harness.settle();
     assert_eq!(harness.app.selected_samples(), second);
@@ -10761,6 +10765,7 @@ fn highlighting_is_the_same_however_it_is_chosen() {
     };
     let mut differences = Vec::new();
     let mut unchanged = Vec::new();
+    let mut unmarked = Vec::new();
     for mode in Mode::ALL {
         harness.app.set_mode(mode);
         harness.settle();
@@ -10801,6 +10806,47 @@ fn highlighting_is_the_same_however_it_is_chosen() {
                 }
                 clear_features(&mut harness);
             }
+            if kind.marks_nothing(mode) {
+                // Nothing chosen, selected or highlighted changes the plot,
+                // in the figure or on screen.
+                assert!(!kind.supports_highlight(mode) && !kind.highlights_samples(mode));
+                clear_features(&mut harness);
+                clear_samples(&mut harness);
+                let plain = harness.app.figure().clone();
+                let feature = harness
+                    .app
+                    .feature_table()
+                    .iter()
+                    .map(|r| r.feature.clone())
+                    .find(|f| harness.app.session.selected_feature.as_ref() != Some(f))
+                    .unwrap();
+                harness
+                    .app
+                    .click_feature_row(&feature, None, egui::Modifiers::NONE, &[]);
+                let sample = harness.app.session.metadata.as_ref().unwrap().samples()[0].clone();
+                harness
+                    .app
+                    .click_sample_row(&sample, egui::Modifiers::NONE, &[]);
+                harness.app.set_highlight(Some("Phyla"), "Firmicutes");
+                let group = harness.app.session.group_order()[0].clone();
+                harness.app.set_sample_highlight(SampleHighlight {
+                    by: HighlightBy::Group,
+                    key: Some(group),
+                    value: None,
+                });
+                harness.settle();
+                if harness.app.figure() != &plain {
+                    differences.push(format!("{mode:?} {kind:?}: marked in the figure"));
+                }
+                let image = harness.screenshot("marks_nothing");
+                let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
+                if screen_marked_pixels(&image, plot) > 0 {
+                    differences.push(format!("{mode:?} {kind:?}: marked on screen"));
+                }
+                unmarked.push(format!("{mode:?} {kind:?}"));
+                clear_features(&mut harness);
+                clear_samples(&mut harness);
+            }
             if kind.highlights_samples(mode) {
                 // The plots of a feature's samples need one.
                 if kind.uses_selected_feature(mode) {
@@ -10834,8 +10880,7 @@ fn highlighting_is_the_same_however_it_is_chosen() {
     }
     assert!(differences.is_empty(), "{differences:#?}");
     // Highlighting shows everywhere but where the samples are not drawn:
-    // the box plots draw no points unless asked, and the composition plot
-    // of two samples does not show the first group's.
+    // the box plots draw no points unless asked.
     assert_eq!(
         unchanged,
         [
@@ -10843,9 +10888,19 @@ fn highlighting_is_the_same_however_it_is_chosen() {
             "MultipleGroups AlphaDiversity: samples",
             "TwoGroups Box: samples",
             "TwoGroups AlphaDiversity: samples",
-            "TwoSamples Composition: samples",
         ]
     );
+    // The plots that mark nothing were all tried.
+    for (mode, kind) in [
+        (Mode::TwoSamples, PlotKind::Composition),
+        (Mode::MultipleGroups, PlotKind::Map),
+        (Mode::Correlation, PlotKind::RankAbundance),
+    ] {
+        assert!(
+            unmarked.contains(&format!("{mode:?} {kind:?}")),
+            "{unmarked:?}"
+        );
+    }
 }
 
 /// An entry of an ordination's legend of colours or shapes from metadata
@@ -11032,4 +11087,119 @@ fn wide_tables_show_their_vertical_scroll_bar() {
     harness.settle();
     let (moved, _) = handle(&mut harness, "profile_table_scrolled").expect("a handle in view");
     assert!(moved > top + 20.0, "{top} -> {moved}");
+}
+
+/// A click on a legend's entry selects its samples, and a second click,
+/// with all of them selected, deselects them. A click on a marker of the
+/// map selects every sample at its place, those beneath it too.
+#[test]
+fn legend_entries_and_map_markers_select_all_their_samples() {
+    let mut harness = Harness::new();
+    harness.app.load_profile(
+        "Enterotypes.profile.spf",
+        &example("EnterotypesArumugam/Enterotypes.profile.spf"),
+    );
+    // The first six samples at one place, the others spread out.
+    let metadata: String = example("EnterotypesArumugam/Enterotypes.metadata.tsv")
+        .lines()
+        .enumerate()
+        .map(|(i, line)| match i {
+            0 => format!("{line}\tLatitude\tLongitude\n"),
+            1..=6 => format!("{line}\t-1.5\t37.25\n"),
+            _ => format!(
+                "{line}\t{}\t{}\n",
+                -30.0 + i as f64,
+                -100.0 + 2.0 * i as f64
+            ),
+        })
+        .collect();
+    harness
+        .app
+        .load_metadata("Enterotypes.metadata.tsv", &metadata);
+    harness.app.set_p_value_filter(None);
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    harness.settle();
+    let sorted = |mut v: Vec<String>| {
+        v.sort();
+        v
+    };
+
+    // Legend: select, then deselect; with another group's samples
+    // selected too, only the group clicked is deselected.
+    let groups = harness.app.session.group_order();
+    let (first, second) = (groups[0].clone(), groups[1].clone());
+    let members = |harness: &Harness, group: &str| sorted(harness.app.session.group_members(group));
+    assert!(harness
+        .app
+        .click_group_in_legend(&first, egui::Modifiers::NONE));
+    harness.settle();
+    assert_eq!(
+        sorted(harness.app.selected_samples()),
+        members(&harness, &first)
+    );
+    assert!(harness
+        .app
+        .click_group_in_legend(&first, egui::Modifiers::NONE));
+    harness.settle();
+    assert!(harness.app.selected_samples().is_empty());
+    harness
+        .app
+        .click_group_in_legend(&first, egui::Modifiers::NONE);
+    harness.app.click_group_in_legend(&second, CTRL);
+    harness
+        .app
+        .click_group_in_legend(&first, egui::Modifiers::NONE);
+    harness.settle();
+    assert_eq!(
+        sorted(harness.app.selected_samples()),
+        members(&harness, &second)
+    );
+    harness.app.select_samples(Vec::new());
+    harness.settle();
+
+    // Map: the six samples at one place are selected by a click on its
+    // top marker, and deselected by another.
+    harness.app.set_plot_kind(PlotKind::Map);
+    harness.settle();
+    // Those of the first six that are in the profile.
+    let first_six = harness.app.session.metadata.as_ref().unwrap().samples()[..6].to_vec();
+    let region = harness
+        .app
+        .figure()
+        .regions
+        .iter()
+        .rev()
+        .find(|r| r.members.len() > 1)
+        .expect("a marker of the shared place")
+        .clone();
+    let six = sorted(region.members.clone());
+    assert!(six.iter().all(|s| first_six.contains(s)), "{six:?}");
+    assert!(six.len() >= 4, "{six:?}");
+    let top = region.item;
+    assert!(harness
+        .app
+        .click_sample_in_plot(&top, egui::Modifiers::NONE));
+    harness.settle();
+    assert_eq!(sorted(harness.app.selected_samples()), six);
+    assert!(harness
+        .app
+        .click_sample_in_plot(&top, egui::Modifiers::NONE));
+    harness.settle();
+    assert!(harness.app.selected_samples().is_empty());
+    // A marker of one sample selects that sample alone.
+    let alone = harness
+        .app
+        .figure()
+        .regions
+        .iter()
+        .find(|r| r.members.is_empty() && r.kind == stamp_plot::figure::ItemKind::Sample)
+        .expect("a marker of one sample")
+        .item
+        .clone();
+    harness
+        .app
+        .click_sample_in_plot(&alone, egui::Modifiers::NONE);
+    harness.settle();
+    assert_eq!(harness.app.selected_samples(), std::slice::from_ref(&alone));
 }

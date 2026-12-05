@@ -86,8 +86,9 @@ Beneath the plot are:
   co-occurrence heatmap). In the plots that draw samples (the bar and box plots of a
   feature in a group analysis, the correlation scatter, composition, alpha
   diversity, ordination and heatmap plots) it is *Group* or *Metadata*.
-  The map, the rank-abundance curves and the rarefaction curves highlight
-  nothing, and the boxes are switched off for them. With *Group*, choose a
+  The map, the rank-abundance curves, the rarefaction curves and the
+  composition plot of two samples highlight nothing, and the boxes are
+  switched off for them. With *Group*, choose a
   group of the group field and then one of its samples, or *All samples*;
   with *Metadata*, choose a categorical metadata field (fields of numbers
   are not offered) and then one of its values, and every sample with that
@@ -120,7 +121,9 @@ ordination, correlation or map plot, a sample's bar in the bar plot, a point
 of a box plot, a sample's curve, or the name or colour strip of a sample in
 the composition plot and heatmap) selects it and shows it in the metadata
 table: the table comes to the front, scrolls to the sample's row and
-highlights it. The pointer becomes a hand over a sample that can be
+highlights it. A marker of the map stands for every sample at its place,
+those of the markers beneath it too: clicking it selects them all, or
+deselects them if they are all selected. The pointer becomes a hand over a sample that can be
 clicked; without metadata there is no table to show it in, and only its
 tooltip is shown.
 
@@ -142,7 +145,8 @@ features (named, too, in the volcano, scatter, ANCOM and
 prevalence-abundance plots where they name highlighted features; in the
 prevalence-abundance plot only while its *Highlight selected feature* is
 ticked), samples in the plots that highlight samples. The map, the
-rank-abundance curves and the rarefaction curves mark nothing selected.
+rank-abundance curves, the rarefaction curves and the composition plot of
+two samples mark nothing selected.
 Plots that draw samples but cannot highlight features mark a selected
 feature on screen only, with a red outline: its row of the heatmap, its
 segments of the composition plot, its box in a box plot of several
@@ -152,9 +156,10 @@ are loaded.
 
 Pointing at a group in a plot's legend says how many samples it has;
 clicking it selects all of them in the metadata table, which comes to the front and goes to them; Ctrl+click
-(Cmd+click) adds another group's samples. In an ordination coloured or
+(Cmd+click) adds another group's samples, and clicking a group whose samples
+are all selected deselects them. In an ordination coloured or
 shaped by a metadata field, clicking an entry of its legend selects the
-samples drawn in that colour or shape.
+samples drawn in that colour or shape, in the same way.
 
 .. figure:: images/gui_plot_selector.png
    :width: 70%

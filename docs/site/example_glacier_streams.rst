@@ -16,14 +16,15 @@ of the water.
 The data
 --------
 
-The profiles were made by SingleM against GTDB R232, most of them taken
-from Sandpiper (``https://sandpiper.qut.edu.au``), as described in
-:ref:`singlem-profiles`. The files are in ``examples/GlacierFedStreams`` of
+Each metagenome was randomly subsampled to 10 million read pairs, so that
+sequencing depth is the same for every sample, and profiled by SingleM
+against GlobDB R232, as described in :ref:`singlem-profiles`. The files are
+in ``examples/GlacierFedStreams`` of
 the source repository, with a ``readme.txt`` that says how they were made:
 
 ``glacier_streams.spf``
-   The whole community of each sample, Domain to Species (78 phyla, 1,392
-   families and 5,015 genera with a name).
+   The whole community of each sample, Domain to Species (45 phyla, 537
+   families and 1,475 genera with a name).
 ``glacier_streams.metadata.tsv``
    One row per sample: ``Glacier`` (the same for the two reaches of a
    stream), ``Mountain_range`` (nine), ``Country``, ``Reach`` (Upstream or
@@ -96,16 +97,16 @@ The :ref:`ordination plot <plot-ordination>`, a PCoA of the families, with its c
 
    Samples placed by the Bray-Curtis distances between their families.
 
-They do (PERMANOVA pseudo-F = 6.9, R² = 0.27, p = 0.001), and their dispersions do not
-(PERMDISP p = 0.64), so the ranges differ in where their communities lie,
+They do (PERMANOVA pseudo-F = 6.6, R² = 0.26, p = 0.001), and their dispersions do not
+(PERMDISP p = 0.62), so the ranges differ in where their communities lie,
 not in how variable they are. ``stamp-cli community`` (or the Community
 table in the window) lists these tests with every pair of ranges and the
 diversity of each, without a plot; adjusted for water temperature and
 reach (``--adjust-for Water_temp_C,Reach``), the ranges still account for
-26% of the variation (multi-factor PERMANOVA, p = 0.001), and the families
+25% of the variation (multi-factor PERMANOVA, p = 0.001), and the families
 differ in diversity between the ranges too (Kruskal-Wallis on the Shannon
-index, p = 0.01). The table lists the test of each family
-across the ranges; 806 of the 1,392 named families differ at q <= 0.05
+index, p < 0.001). The table lists the test of each family
+across the ranges; 294 of the 537 named families differ at q <= 0.05
 (coverage that SingleM could not place in a family counts towards the
 total of each sample but is not tested; see :doc:`input_files`).
 
@@ -128,8 +129,8 @@ those that differ between the ranges, on a log colour scale::
    Mean percentage of each phylum in each mountain range.
 
 Most phyla vary little between ranges. Vulcanimicrobiota stands out: a few
-percent of the community in Greenland and the Ecuadorian Andes, a
-thousandth of that in the Himalaya and Tien Shan.
+percent of the community in Greenland and the Ecuadorian Andes, absent from
+every sample of the Himalaya and Tien Shan.
 
 Which bacteria change between the reaches of a stream
 -----------------------------------------------------
@@ -159,12 +160,13 @@ list then offers the paired tests.
 .. figure:: images/glacier_reach_families.png
    :width: 100%
 
-   The 37 families that differ between the reaches at q <= 0.05: mean
+   The 19 families that differ between the reaches at q <= 0.05: mean
    proportion in each reach, and the difference with its 95% confidence
    interval.
 
-Most of the 37 are more abundant downstream; eight (Nanopelagicaceae and
-Burkholderiaceae_D among them) are more abundant beside the glacier. The differences
+Most of the 19 are more abundant downstream; five (Nanopelagicaceae,
+Hymenobacteraceae and Gallionellaceae among them) are more abundant beside
+the glacier. The differences
 are small in absolute terms, a fraction of a percent of the community,
 which is why they are invisible without the pairing.
 
@@ -191,7 +193,7 @@ abundant::
    Three families in the two reaches of each stream, on a log axis with
    zeros drawn below the break. Each line is one stream.
 
-JACQAP01 rises in 56 of the 73 streams (point between the boxes in the
+JACQAP01 rises in 57 of the 73 streams (point between the boxes in the
 window to see the count). RBC074 is absent from many upstream samples and
 present downstream, so much of its change is appearance, not increase.
 Nanopelagicaceae goes the other way. Being more abundant downstream in
@@ -202,8 +204,8 @@ difference of means would be.
 
    The same analysis with ``--transform clr`` (centred log-ratios) or
    ``--test paired-t`` is a useful check that a result does not depend on
-   the test or on the proportions summing to one. JACQAP01 and RBC074 pass
-   all of them; some of the 37 do not.
+   the test or on the proportions summing to one. JACQAP01, RBC074 and
+   Hyphomicrobiaceae pass all of them; most of the 19 do not.
 
 The pairing matters as much for the communities as a whole. The community
 tests follow the design (see :ref:`paired-community-tests`)::
@@ -215,13 +217,15 @@ tests follow the design (see :ref:`paired-community-tests`)::
        --group1 Upstream --group2 Downstream --pair-field Glacier
 
 Shuffled freely, the two reaches do not differ in composition (PERMANOVA
-p = 0.23): two streams differ far more than the two reaches of one. Shuffled
-only within each stream, they do (pseudo-F = 1.67, R² = 0.011, p = 0.002),
+p = 0.25): two streams differ far more than the two reaches of one. Shuffled
+only within each stream, they do (pseudo-F = 1.63, R² = 0.011, p = 0.002),
 and the Shannon index differs between the reaches by the Wilcoxon
-signed-rank test (p = 0.013) where the Mann-Whitney U test of unpaired
-samples sees nothing (p = 0.16). The reach accounts for about 1% of the
+signed-rank test (p = 0.036) where the Mann-Whitney U test of unpaired
+samples sees nothing (p = 0.34). The reach accounts for about 1% of the
 variation among the samples, a small shift, but one that nearly every
-stream shares.
+stream shares. The paired PERMDISP (p = 0.019) says that the spread of the
+communities differs a little between the reaches as well, so part of what
+PERMANOVA sees may be spread rather than a shift.
 
 Which families follow the water chemistry
 -----------------------------------------
@@ -244,8 +248,9 @@ against a numeric field of the metadata; here pH, which ranges from 4 to
    Acidobacteriaceae against the pH of the stream water.
 
 The families most strongly tied to pH are known acidophiles
-(Acidobacteriaceae, Vulcanimicrobiaceae, Beijerinckiaceae; Spearman's rho
-about -0.6), abundant only in the acid streams. These correlations pool all
+(Acidobacteriaceae, Beijerinckiaceae, Bryobacteraceae, Vulcanimicrobiaceae;
+Spearman's rho about -0.5), abundant only in the acid streams; 126 families
+follow pH at q <= 0.05. These correlations pool all
 the mountain ranges, and pH differs between ranges with their bedrock
 (volcanic rock lowers it in Ecuador), so they may describe the ranges as
 much as the streams; ``--where "Mountain_range=European Alps"`` looks
@@ -263,7 +268,7 @@ with the Mantel test above it.
    of the water.
 
 Streams of similar pH have more similar communities (Mantel test, rho =
-0.21, p = 0.001), and the acid streams, few as they are, sit apart at the
+0.20, p = 0.001), and the acid streams, few as they are, sit apart at the
 top of the first panel.
 
 How much does the environment explain?
@@ -288,17 +293,17 @@ streams the water and the glacier account for, each given the others::
    conductivity and glacier coverage explain, coloured by mountain range.
 
 Seven samples lack a measurement and are left out. Together the four
-variables explain 13.9% of the Bray-Curtis variation (adjusted R² = 0.12,
+variables explain 13.4% of the Bray-Curtis variation (adjusted R² = 0.11,
 p = 0.001), and each explains some of it beyond the others, pH the most
-(4.7%). The arrows show the directions: pH and conductivity rise to the left,
+(4.5%). The arrows show the directions: pH and conductivity rise to the left,
 glacier coverage to the right, where the Ecuadorian Andes, Greenland and
-Scandinavian streams lie. The rest, 86%, is not explained by these
+Scandinavian streams lie. The rest, 87%, is not explained by these
 variables, which is usual for communities in the field. The mountain range
-itself (``--constrain Mountain_range``) explains more, 25% (adjusted R² =
-0.21), as it carries the geography and bedrock as well; with the range and
+itself (``--constrain Mountain_range``) explains more, 24% (adjusted R² =
+0.20), as it carries the geography and bedrock as well; with the range and
 the four variables together (``--constrain
 Mountain_range,Water_temp_C,pH,Conductivity_uS_cm,Glacier_coverage``) each
-variable still explains a little beyond the range (1.4 to 2.4%, p <= 0.002),
+variable still explains a little beyond the range (1.4 to 2.3%, p <= 0.002),
 so the water chemistry and the glacier matter within ranges too.
 
 Which families are found together
@@ -321,9 +326,10 @@ correlations::
    The 15 families whose proportions are most strongly correlated
    (Spearman) with those of JACQAP01 across the 158 samples.
 
-Several of JACQAP01's closest partners (Hyphomicrobiaceae, CGMCC-115725,
-UBA2100, Palsa-1400) are themselves among the families that increase
-downstream: they rise and fall together. As above, the correlation is over
+Several of JACQAP01's closest partners (Hyphomicrobiaceae, CAVVIG01,
+Nitrospiraceae) are themselves among the families that increase downstream,
+and Hymenobacteraceae, which decreases, is among the few with a negative
+rho: they rise and fall together. As above, the correlation is over
 all mountain ranges, so look at the size of rho and at single ranges before
 reading much into it (see :ref:`co-occurrence`).
 
@@ -331,5 +337,6 @@ Citing the data
 ---------------
 
 Please cite Michoud et al. (2025) and Ezzat et al. (2025) for the samples
-and their measurements, and Sandpiper and SingleM (Woodcroft et al. 2025,
-*Nature Biotechnology*) for the profiles.
+and their measurements, and SingleM (Woodcroft et al. 2025, *Nature Biotechnology*) and GlobDB
+(Speth et al. 2025, *Bioinformatics Advances*,
+doi:10.1093/bioadv/vbaf280) for the profiles.

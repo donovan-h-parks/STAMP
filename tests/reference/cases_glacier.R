@@ -5,7 +5,7 @@
 #   cd tests/reference && pixi run Rscript cases_glacier.R
 #
 # writes values/glacier.json, which crates/stamp-core/tests/reference_glacier.rs
-# compares STAMP with, for every one of the 1,392 families.
+# compares STAMP with, for every one of the 537 named families.
 source("common.R")
 suppressMessages({library(DescTools); library(exactRankTests); library(rstatix); library(dunn.test); library(PMCMRplus)})
 num <- function(x) as.numeric(unname(x))

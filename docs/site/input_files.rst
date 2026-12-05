@@ -542,8 +542,9 @@ Example data
   cuttings and produced water (An et al. 2013, *Environ. Sci. Technol.*
   47:10708), as counts of sequences with a full taxonomy. Good for the
   diversity, rarefaction and community plots, which need counts.
-* **Glacier-fed streams**: SingleM profiles (GTDB R232, most from
-  Sandpiper) of 158 metagenomes of the sediment of glacier-fed streams in
+* **Glacier-fed streams**: SingleM profiles (GlobDB R232, each metagenome
+  subsampled to 10 million read pairs) of 158 metagenomes of the sediment
+  of glacier-fed streams in
   nine mountain ranges (Michoud et al. 2025, *Nature Microbiology* 10:217),
   Domain to Species, an upstream and a downstream reach of each stream,
   with the measurements made at each reach. Values are coverage, not

@@ -6,6 +6,46 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-05): legend toggles; map selects a whole place.**
+Asked: a legend click selects its group's samples, or deselects them when
+all are selected; a map marker selects every sample at its location (only
+the top one was). Done: `StampApp::click_samples` (legend entries, map
+markers), `Region::members` set on map markers by `Figure::members_last`.
+Tests: `legend_entries_and_map_markers_select_all_their_samples`, map unit
+test, older legend test updated. Docs: main_window.rst; NEW_FEATURES.
+Checks run in a separate target folder: the "Glacier fed example"
+session is replacing the glacier data in this checkout, which fails the
+two glacier reference tests and made the linker crash in `target/`. Not
+committed.
+
+**Idle (2026-12-05): two-sample composition plot highlights nothing.**
+Asked: no highlighting in the Two samples composition plot; Highlight
+controls off; selections have no effect. Done: `PlotKind::marks_nothing`
+(map, rank-abundance, rarefaction, composition in two samples) used by
+`highlights_samples` and `marked_items`; the all-plots test checks that
+these plots are unchanged, in the figure and on screen, by selections and
+the Highlight controls. Docs: main_window.rst; NEW_FEATURES. Not
+committed.
+
+**Idle (2026-12-05): glacier-fed stream example data from GlobDB.**
+Asked: make File > Open example data > Glacier-fed streams use the new
+SingleM profiles against GlobDB R232, each of the 158 runs randomly
+subsampled to exactly 10 M read pairs (made in
+/srv/projects/donovan/stamp/glacier-fed/globdb/, see GLACIER_FED.md there).
+Plan: build glacier_streams.spf and .metadata.tsv from those profiles;
+replace examples/GlacierFedStreams (and its readme); regenerate the R
+reference values that read it (tests/reference cases_glacier.R,
+cases_adjusted.R, cases_community.R); fix tests with numbers from the data;
+update app.rs description, docs pages and figures. Not committed.
+Done: example files and readme; app.rs/build.rs text; import_examples.rs,
+cli.rs and ui.rs numbers (537 families, 19 significant, 272 of 537); R
+values glacier.json.gz and adjusted.json.gz regenerated and their tests
+pass; example_glacier_streams.rst rewritten from reruns of its commands,
+its nine figures redrawn; command_line, statistics, wizard, input_files,
+NEW_FEATURES, tests/reference README updated; fmt, clippy, Sphinx -W pass.
+community.json.gz regenerated too; reference_community and the full
+workspace test suite pass. Not committed.
+
 **Idle (2026-12-05): wide tables' scroll bar; PICRUSt2 test diagnosed.**
 Asked: the vertical scroll bar of a wide table showed only when scrolled
 all the way right. Done: `wide_table.rs` (`show`, `vertical_bar`,
@@ -26,7 +66,8 @@ the six chemerin tables, 20-30% faster alone. The GUI test feeds the first
 300 rows of the contributions (0.73 s -> 0.09 s); `settle` in ui.rs and
 assistant.rs waits up to `SETTLE_LIMIT` (120 s) instead of 2000 rounds.
 Full GUI suite: 3/3 pass in 16-22 s (was failing, 32-38 s); with the whole
-file the test also passes. Not committed.
+file the test also passes. Committed as 2e85b26 with the highlighting
+and scroll bar work, pushed; Windows zips built in dist/.
 
 **Idle (2026-12-05): selection drawn as highlighting, in every plot.**
 Asked (several messages): highlighting by selection and by the Highlight
@@ -42,7 +83,7 @@ dots and outlines. Tests: `features_selected_and_highlighted_are_drawn_alike`,
 `highlighting_is_the_same_however_it_is_chosen` (every mode and plot),
 `clicking_an_ordination_legend_entry_selects_its_samples`,
 `the_co_occurrence_heatmap_outlines_highlighted_features`; older tests
-updated. Docs: main_window.rst; NEW_FEATURES. Not committed.
+updated. Docs: main_window.rst; NEW_FEATURES. Committed in 2e85b26.
 
 **Idle (2026-12-05): selected bars marked with a dot on screen.**
 Asked: the new exe still marked bars as before. The Highlight controls

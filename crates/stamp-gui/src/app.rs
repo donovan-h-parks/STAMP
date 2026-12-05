@@ -91,9 +91,9 @@ const COAL_PROFILE_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/coal.sp
 const COAL_METADATA: &str = include_str!("../../../examples/CoalSeamGas/coal.metadata.tsv");
 /// Sediment metagenomes of glacier-fed streams in nine mountain ranges
 /// (Michoud et al., 2025), an upstream and a downstream reach of each
-/// stream, profiled by SingleM (most taken from Sandpiper): 158 samples,
-/// domain to species, with the measurements made at each reach. Compressed
-/// when the program is built.
+/// stream, each randomly subsampled to 10 million read pairs and profiled
+/// by SingleM against GlobDB R232: 158 samples, domain to species, with the
+/// measurements made at each reach. Compressed when the program is built.
 const GLACIER_PROFILE_GZ: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/glacier_streams.spf.gz"));
 const GLACIER_METADATA_GZ: &[u8] =
@@ -147,8 +147,9 @@ impl Example {
             }
             Example::GlacierFedStreams => {
                 "Sediment of glacier-fed streams in nine mountain ranges (Michoud et al., 2025): \
-                 SingleM coverage, domain to species, in 158 metagenomes, an upstream and a \
-                 downstream reach of each stream, with the measurements made at each"
+                 SingleM coverage against GlobDB, domain to species, in 158 metagenomes \
+                 subsampled to 10 million read pairs, an upstream and a downstream reach of \
+                 each stream, with the measurements made at each"
             }
         }
     }
@@ -4408,10 +4409,26 @@ impl StampApp {
     /// alone, or deselects it if it is selected; with Ctrl (Command on
     /// macOS) it adds or removes it. A sample selected by the click is
     /// shown in the Metadata table, which comes to the front and goes to
-    /// it. False, and nothing changes, if there is no metadata or the
-    /// sample is not in it.
+    /// it. A marker of the map stands for every sample at its place, and
+    /// a click on it is one on all of them ([`StampApp::click_samples`]).
+    /// False, and nothing changes, if there is no metadata or the sample is
+    /// not in it.
     pub fn click_sample_in_plot(&mut self, sample: &str, modifiers: egui::Modifiers) -> bool {
         let known = self.in_metadata(sample);
+        let members = self
+            .figure()
+            .regions
+            .iter()
+            .find(|r| r.kind == ItemKind::Sample && r.item == sample && !r.members.is_empty())
+            .map(|r| r.members.clone());
+        if let (true, Some(members)) = (known, members) {
+            let members = members
+                .into_iter()
+                .filter(|s| self.in_metadata(s))
+                .collect();
+            self.click_samples(members, modifiers);
+            return true;
+        }
         if known {
             // No range of samples in a plot.
             let modifiers = egui::Modifiers {
@@ -4450,16 +4467,32 @@ impl StampApp {
     }
 
     /// A click on an entry of a plot's legend, with the keys `modifiers`
-    /// held: the samples it stands for (a group's, or those of a colour or
-    /// shape of an ordination) are selected in the Metadata table, which
-    /// comes to the front and goes to them, and the plots mark them. With
-    /// Ctrl (Command on macOS) they are added to the samples selected.
-    /// False, and nothing changes, if the entry stands for no samples.
+    /// held, on the samples it stands for (a group's, or those of a colour
+    /// or shape of an ordination), as [`StampApp::click_samples`]. False,
+    /// and nothing changes, if the entry stands for no samples.
     pub fn click_group_in_legend(&mut self, group: &str, modifiers: egui::Modifiers) -> bool {
         let Some(members) = self.legend_entry_samples(group) else {
             return false;
         };
-        let samples = if modifiers.command {
+        self.click_samples(members, modifiers);
+        true
+    }
+
+    /// A click that stands for several samples (an entry of a legend, the
+    /// samples at a place on the map): they are selected in the Metadata
+    /// table, which comes to the front and goes to them, and the plots mark
+    /// them; with Ctrl (Command on macOS) they are added to the samples
+    /// selected. If every one of them is selected already, they are
+    /// deselected instead (those the Highlight controls hold stay).
+    fn click_samples(&mut self, members: Vec<String>, modifiers: egui::Modifiers) {
+        let selected = self.selected_samples();
+        let all = !members.is_empty() && members.iter().all(|m| selected.contains(m));
+        let samples = if all {
+            self.clicked_samples()
+                .into_iter()
+                .filter(|s| !members.contains(s))
+                .collect()
+        } else if modifiers.command {
             let mut samples = self.clicked_samples();
             for member in members {
                 if !samples.contains(&member) {
@@ -4471,9 +4504,10 @@ impl StampApp {
             members
         };
         self.select_samples(samples);
-        self.scroll_to_sample = self.shown_sample.is_some();
-        self.open_frame(Frame::Metadata);
-        true
+        if !all {
+            self.scroll_to_sample = self.shown_sample.is_some();
+            self.open_frame(Frame::Metadata);
+        }
     }
 
     /// The samples an entry of the plot's legend stands for: those the
@@ -4538,9 +4572,11 @@ impl StampApp {
             kind == PlotKind::Box && self.plot_settings.box_features == plots::BoxFeatures::Listed;
         // A plot that highlights features draws those selected as it draws
         // highlighted ones, in the figure; so does one that highlights
-        // samples. The map, rank-abundance and rarefaction curves mark no
-        // samples, as they highlight none.
+        // samples. Those that mark nothing (the map, the rank-abundance and
+        // rarefaction curves, the composition plot of two samples) mark
+        // neither.
         let features = if kind.supports_highlight(self.mode)
+            || kind.marks_nothing(self.mode)
             || (kind.uses_selected_feature(self.mode) && !listed)
         {
             Vec::new()
@@ -4775,7 +4811,7 @@ impl StampApp {
     /// comparison the two reaches of each stream were sampled for. Families, the
     /// samples grouped by reach, downstream against upstream with the
     /// Mann-Whitney U test, and the Benjamini-Hochberg correction for the
-    /// 1,392 named families. Like any data, it starts unpaired: choosing
+    /// 537 named families. Like any data, it starts unpaired: choosing
     /// *Glacier* in "Samples paired by" pairs the two samples of each
     /// stream and turns the test into the Wilcoxon signed-rank test.
     /// Correlations are with pH.

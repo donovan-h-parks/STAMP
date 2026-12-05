@@ -906,6 +906,17 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             let item = &data.samples[mark.members[0]].name;
             // A marker of several samples at one place shows the first.
             figure.sample_region(x - r, y - r, 2.0 * r, 2.0 * r, item, mark.tooltip.clone());
+            // Clicking it selects every sample at the place, those of the
+            // markers beneath it too.
+            let here: Vec<String> = marks
+                .iter()
+                .filter(|other| other.location == mark.location)
+                .flat_map(|other| &other.members)
+                .map(|&i| data.samples[i].name.clone())
+                .collect();
+            if here.len() > 1 {
+                figure.members_last(here);
+            }
         }
     }
     if !items.is_empty() {
@@ -1726,6 +1737,26 @@ mod tests {
             tips.iter()
                 .any(|t| t.starts_with("2 samples at 1.5°S, 37.25°E") && t.contains("s1, s2")),
             "{tips:?}"
+        );
+        // Both markers at the Kenyan site stand for its three samples, so
+        // that a click on the top one selects those beneath it too; the
+        // markers of one sample stand for it alone.
+        let at_site: Vec<&crate::figure::Region> = figure
+            .regions
+            .iter()
+            .filter(|r| r.members.len() == 3)
+            .collect();
+        assert_eq!(at_site.len(), 2, "{:?}", figure.regions);
+        assert_eq!(at_site[0].members, at_site[1].members);
+        assert!(at_site[0].members.contains(&"s1".to_string()));
+        assert!(at_site[0].members.contains(&"s2".to_string()));
+        assert_eq!(
+            figure
+                .regions
+                .iter()
+                .filter(|r| r.members.is_empty())
+                .count(),
+            2
         );
         // Sized by number: the two-sample marker is the largest.
         let circles = markers(&figure);

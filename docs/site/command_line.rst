@@ -289,7 +289,7 @@ test:
 
    stamp-cli multi-groups --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
        --field Mountain_range --profile-level Family > ranges.tsv
-   Brown-Forsythe test: the spread differs between the groups for 673 of 1392 features (48%; p < 0.05, 5% expected by chance).
+   Brown-Forsythe test: the spread differs between the groups for 272 of 537 features (51%; p < 0.05, 5% expected by chance).
    note: ANOVA assumes the groups are equally spread out; consider --test welch-anova (and the games-howell post-hoc test)
 
 ``--adjust-for FIELD,FIELD`` adjusts ``anova`` (a linear model),
@@ -401,16 +401,16 @@ tell that not every test was run. For the
 glacier-fed streams::
 
    Measure               Test       Comparison                    Statistic  Value   R-squared  p-value  p-value (Holm)
-   Bray-Curtis distance  PERMANOVA  All groups                    pseudo-F   6.8499  0.2689     0.001
-   Bray-Curtis distance  ANOSIM     All groups                    R          0.3434             0.001
-   Bray-Curtis distance  PERMDISP   All groups                    F          1.1736             0.643
-   Bray-Curtis distance  PERMANOVA  Caucasus vs Ecuadorian Andes  pseudo-F   8.1069  0.1797     0.001    0.036
+   Bray-Curtis distance  PERMANOVA  All groups                    pseudo-F   6.6244  0.2624     0.001
+   Bray-Curtis distance  ANOSIM     All groups                    R          0.3378             0.001
+   Bray-Curtis distance  PERMDISP   All groups                    F          1.2012             0.623
+   Bray-Curtis distance  PERMANOVA  Caucasus vs Ecuadorian Andes  pseudo-F   7.8997  0.1759     0.001    0.036
    ...
-   Shannon index         Kruskal-Wallis H test  All groups                                      0.010
+   Shannon index         Kruskal-Wallis H test  All groups                                      0.00095
 
 (numbers shortened here; the file holds them in full). The mountain ranges
-differ in composition (PERMANOVA R² = 0.27) without differing in spread
-(PERMDISP p = 0.64).
+differ in composition (PERMANOVA R² = 0.26) without differing in spread
+(PERMDISP p = 0.62).
 
 ``--pair-field FIELD``
    The groups are paired or matched: the field says which samples came
@@ -434,7 +434,7 @@ differ in composition (PERMANOVA R² = 0.27) without differing in spread
    :ref:`multi-factor PERMANOVA <multi-factor-permanova>`), and adjusts the diversity tests. Samples
    with no value for one of the fields are left out. For example,
    ``--adjust-for Water_temp_C,Reach`` gives *Mountain_range, given
-   Water_temp_C, Reach*: pseudo-F = 6.68, R² = 0.26, p = 0.001.
+   Water_temp_C, Reach*: pseudo-F = 6.45, R² = 0.25, p = 0.001.
 ``--distance``, ``--rarefy``, ``--permutations N``, ``--diversity-test``
    As for the plots (below): the distance (default ``bray-curtis``),
    rarefying to the smallest sample, the permutations of each test (default
@@ -635,12 +635,12 @@ glacier-fed streams on the water chemistry and glacier coverage::
        --constrain Water_temp_C,pH,Conductivity_uS_cm,Glacier_coverage > ranges.tsv
    7 samples without a value for every variable left out
    db-RDA of Bray-Curtis distances
-   Water_temp_C + pH + Conductivity_uS_cm + Glacier_coverage explain 13.9% of the variation (adjusted R² = 0.116)
-   Model: pseudo-F = 5.912, p = 1.00e-3 (999 permutations)
-   Water_temp_C given the others: 1.9% of the variation, pseudo-F = 3.303, p = 1.00e-3 (999 permutations)
-   pH given the others: 4.7% of the variation, pseudo-F = 7.906, p = 1.00e-3 (999 permutations)
-   Conductivity_uS_cm given the others: 1.8% of the variation, pseudo-F = 3.134, p = 1.00e-3 (999 permutations)
-   Glacier_coverage given the others: 2.7% of the variation, pseudo-F = 4.662, p = 1.00e-3 (999 permutations)
+   Water_temp_C + pH + Conductivity_uS_cm + Glacier_coverage explain 13.4% of the variation (adjusted R² = 0.111)
+   Model: pseudo-F = 5.660, p = 1.00e-3 (999 permutations)
+   Water_temp_C given the others: 1.9% of the variation, pseudo-F = 3.277, p = 1.00e-3 (999 permutations)
+   pH given the others: 4.5% of the variation, pseudo-F = 7.512, p = 1.00e-3 (999 permutations)
+   Conductivity_uS_cm given the others: 1.8% of the variation, pseudo-F = 2.991, p = 1.00e-3 (999 permutations)
+   Glacier_coverage given the others: 2.7% of the variation, pseudo-F = 4.573, p = 1.00e-3 (999 permutations)
 
 The samples are coloured by group unless asked otherwise; see
 :ref:`ordination-colours`. For example, the mountain ranges (but the
