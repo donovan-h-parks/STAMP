@@ -381,9 +381,10 @@ impl CommunityResults {
 
 /// The value of an alpha diversity measure for each sample of a table.
 pub fn alpha_values(table: &CommunityTable, metric: AlphaMetric) -> Vec<f64> {
-    (0..table.abundances.len())
-        .map(|sample| metric.value(&table.alpha_abundances(sample)))
-        .collect()
+    // Each sample on its own, on as many threads as there are.
+    super::parallel::map(table.abundances.len(), |sample| {
+        metric.value(&table.alpha_abundances(sample))
+    })
 }
 
 /// Why a diversity measure has no values: Chao1 of fractional abundances.

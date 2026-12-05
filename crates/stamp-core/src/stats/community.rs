@@ -4,6 +4,7 @@
 
 use super::correlation::{pearson, ranks, CorrelationMethod};
 use super::diversity::{DistanceMatrix, Ordination};
+use super::parallel::{in_chunks, shuffle, Streams};
 use super::results::{Control, Pace, Step};
 use super::two_sample::random_index;
 use super::StampRng;
@@ -74,7 +75,7 @@ pub enum CommunityTest {
 }
 
 /// A test statistic as a function of the group of each sample.
-type Statistic = Box<dyn Fn(&[usize]) -> f64 + Send>;
+type Statistic = Box<dyn Fn(&[usize]) -> f64 + Send + Sync>;
 
 impl CommunityTest {
     pub const ALL: [CommunityTest; 3] = [
@@ -398,8 +399,9 @@ impl CommunityTest {
             // count. Near zero the tolerance is absolute, as the Mantel
             // test's is: the rounding is that of the sums behind it.
             threshold: observed - 1e-9 * observed.abs().max(1.0),
-            shuffled: groups.to_vec(),
+            groups: groups.to_vec(),
             blocks: None,
+            streams: None,
             as_extreme: 1,
             done: 0,
             permutations,
@@ -411,18 +413,20 @@ impl CommunityTest {
 /// A community test carried out a permutation at a time (from
 /// [`CommunityTest::start`]), so that whatever runs it can show its
 /// progress, attend to other things in between, or give up. The outcome
-/// does not depend on where it pauses: the permutations draw the same
-/// random numbers in the same order.
+/// does not depend on where it pauses, or on the number of threads: each
+/// permutation shuffles the grouping as it is, with its own random numbers.
 pub struct PermutationRun {
     /// The statistic of a grouping; `None` once the outcome is known.
     statistic: Option<Statistic>,
     observed: f64,
     threshold: f64,
-    /// The grouping, shuffled once per permutation.
-    shuffled: Vec<usize>,
+    /// The grouping, which each permutation shuffles.
+    groups: Vec<usize>,
     /// The samples of each block, if the grouping is shuffled only within
     /// blocks.
     blocks: Option<Vec<Vec<usize>>>,
+    /// The random numbers of each permutation, drawn from those given.
+    streams: Option<Streams>,
     /// Groupings with a statistic at least as large, the real one included.
     as_extreme: usize,
     done: usize,
@@ -437,8 +441,9 @@ impl PermutationRun {
             statistic: None,
             observed: result.statistic,
             threshold: 0.0,
-            shuffled: Vec::new(),
+            groups: Vec::new(),
             blocks: None,
+            streams: None,
             as_extreme: 0,
             done: 0,
             permutations: result.permutations,
@@ -447,8 +452,8 @@ impl PermutationRun {
     }
 
     /// Make further permutations, drawing on `rng`, which must be the same
-    /// on every call. `pace` is asked before each, with the number made
-    /// and the number to make.
+    /// on every call. `pace` is asked before each chunk of permutations,
+    /// with the number made and the number to make.
     pub fn advance(&mut self, rng: &mut StampRng, pace: Pace<'_>) -> Step<PermutationTest> {
         if let Some(result) = self.result {
             return Step::Done(result);
@@ -456,31 +461,35 @@ impl PermutationRun {
         let Some(statistic) = &self.statistic else {
             unreachable!("a run without an outcome has a statistic");
         };
-        while self.done < self.permutations {
-            match pace(self.done, self.permutations) {
-                Control::Continue => {}
-                Control::Pause => return Step::Paused,
-                Control::Cancel => return Step::Cancelled,
-            }
-            match &self.blocks {
-                None => {
-                    for i in (1..self.shuffled.len()).rev() {
-                        self.shuffled.swap(i, random_index(rng, i + 1));
-                    }
-                }
+        let streams = &*self.streams.get_or_insert_with(|| Streams::new(rng));
+        let (groups, blocks, threshold) = (&self.groups, &self.blocks, self.threshold);
+        let permutation = |p: usize| {
+            let mut shuffled = groups.clone();
+            let rng = &mut streams.get(p);
+            match blocks {
+                None => shuffle(&mut shuffled, rng),
                 Some(blocks) => {
                     for members in blocks {
                         for i in (1..members.len()).rev() {
-                            self.shuffled
-                                .swap(members[i], members[random_index(rng, i + 1)]);
+                            shuffled.swap(members[i], members[random_index(rng, i + 1)]);
                         }
                     }
                 }
             }
-            if statistic(&self.shuffled) >= self.threshold {
-                self.as_extreme += 1;
-            }
-            self.done += 1;
+            statistic(&shuffled) >= threshold
+        };
+        let as_extreme = &mut self.as_extreme;
+        let made = in_chunks(
+            &mut self.done,
+            self.permutations,
+            pace,
+            permutation,
+            |chunk| *as_extreme += chunk.into_iter().filter(|&reached| reached).count(),
+        );
+        match made {
+            Ok(()) => {}
+            Err(Control::Pause) => return Step::Paused,
+            Err(_) => return Step::Cancelled,
         }
         let result = PermutationTest {
             statistic: self.observed,
@@ -700,9 +709,8 @@ pub struct MantelRun {
     fixed: Vec<f64>,
     observed: f64,
     threshold: f64,
-    order: Vec<usize>,
-    /// The pairs of the permuted first matrix, kept to save allocating.
-    buffer: Vec<f64>,
+    /// The random numbers of each permutation, drawn from those given.
+    streams: Option<Streams>,
     as_extreme: usize,
     done: usize,
     permutations: usize,
@@ -730,8 +738,7 @@ impl MantelRun {
             fixed: Vec::new(),
             observed: result.statistic,
             threshold: 0.0,
-            order: Vec::new(),
-            buffer: Vec::new(),
+            streams: None,
             as_extreme: 0,
             done: 0,
             permutations,
@@ -770,8 +777,7 @@ impl MantelRun {
             fixed,
             observed,
             threshold: observed.abs() - 1e-9,
-            order: identity,
-            buffer: Vec::with_capacity(first.len()),
+            streams: None,
             as_extreme: 1,
             done: 0,
             permutations,
@@ -780,33 +786,36 @@ impl MantelRun {
     }
 
     /// Make further permutations, drawing on `rng`, which must be the same
-    /// on every call. `pace` is asked before each, with the number made
-    /// and the number to make.
+    /// on every call. `pace` is asked before each chunk of permutations,
+    /// with the number made and the number to make.
     pub fn advance(&mut self, rng: &mut StampRng, pace: Pace<'_>) -> Step<PermutationTest> {
         if let Some(result) = self.result {
             return Step::Done(result);
         }
         let n = self.n;
-        while self.done < self.permutations {
-            match pace(self.done, self.permutations) {
-                Control::Continue => {}
-                Control::Pause => return Step::Paused,
-                Control::Cancel => return Step::Cancelled,
-            }
-            for i in (1..n).rev() {
-                self.order.swap(i, random_index(rng, i + 1));
-            }
-            self.buffer.clear();
-            for i in 0..n {
-                for j in i + 1..n {
-                    self.buffer.push(self.x.get(self.order[i], self.order[j]));
-                }
-            }
-            let r = pearson(&self.buffer, &self.fixed).unwrap_or(0.0);
-            if r.abs() >= self.threshold {
-                self.as_extreme += 1;
-            }
-            self.done += 1;
+        let streams = &*self.streams.get_or_insert_with(|| Streams::new(rng));
+        let (x, fixed, threshold) = (&self.x, &self.fixed, self.threshold);
+        let permutation = |p: usize| {
+            let mut order: Vec<usize> = (0..n).collect();
+            shuffle(&mut order, &mut streams.get(p));
+            let permuted: Vec<f64> = (0..n)
+                .flat_map(|i| (i + 1..n).map(move |j| (i, j)))
+                .map(|(i, j)| x.get(order[i], order[j]))
+                .collect();
+            pearson(&permuted, fixed).unwrap_or(0.0).abs() >= threshold
+        };
+        let as_extreme = &mut self.as_extreme;
+        let made = in_chunks(
+            &mut self.done,
+            self.permutations,
+            pace,
+            permutation,
+            |chunk| *as_extreme += chunk.into_iter().filter(|&reached| reached).count(),
+        );
+        match made {
+            Ok(()) => {}
+            Err(Control::Pause) => return Step::Paused,
+            Err(_) => return Step::Cancelled,
         }
         let result = PermutationTest {
             statistic: self.observed,

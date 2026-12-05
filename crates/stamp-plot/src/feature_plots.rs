@@ -391,13 +391,28 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
     };
     let mut left =
         padding + axes::TICK_PAD + axis.label_width() + 4.0 + axes::line_height(fonts().axis_label);
-    // A slanted first group name would reach past the left edge.
-    if let (Labels::Groups, Some((_, width, middle))) = (options.labels, group_names.first()) {
-        let reach = width * group_angle.to_radians().cos();
-        if group_angle > 0.0 {
-            left += (padding - (left + middle - reach)).max(0.0);
-        }
-    }
+    // A slanted name would reach past the left edge: the plot moves over,
+    // keeping its columns.
+    let names: Vec<(f64, f64, f64)> = match (options.labels, sample_angle) {
+        (Labels::Groups, _) if group_angle > 0.0 => group_names
+            .iter()
+            .map(|(_, width, middle)| (left + middle, axes::name_reach(*width, group_angle), 1.0))
+            .collect(),
+        (Labels::Samples, Some(angle)) => sample_labels
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let width = text::width(name, fonts().tick);
+                (
+                    left + column * (i as f64 + 0.5),
+                    axes::name_reach(width, angle),
+                    1.0,
+                )
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    left += axes::room_for_names(padding, names);
     // The p-value goes on a line of its own under the title: the plot is
     // often too narrow for both side by side.
     let p_value = match (options.show_p_value, &data.p_value) {
@@ -835,6 +850,44 @@ mod tests {
             .iter()
             .filter(|s| matches!(s, Shape::Rect { fill: Some(c), .. } if *c == color))
             .count()
+    }
+
+    #[test]
+    fn long_slanted_names_stay_inside_the_figure() {
+        let long = "Glacier-fed stream sediment of the far north";
+        let padding = 0.25 * INCH;
+        let group = |k: usize| Group {
+            name: format!("G{k}"),
+            color: group_color(k),
+            samples: vec![format!("S{k}")],
+            values: vec![1.0 + k as f64],
+        };
+        // The long name first, where it would reach furthest, or second,
+        // where it still reaches past a short first name.
+        for place in [0, 1] {
+            let mut data = data();
+            data.groups = (0..7).map(group).collect();
+            data.groups[place].name = long.to_string();
+            data.groups[place].samples[0] = long.to_string();
+            for (labels, angle) in [
+                (Labels::Groups, None),
+                (Labels::Groups, Some(30.0)),
+                (Labels::Samples, Some(30.0)),
+                (Labels::Samples, Some(60.0)),
+            ] {
+                let options = BarOptions {
+                    labels,
+                    label_angle: angle,
+                    ..BarOptions::default()
+                };
+                let figure = bar_plot(&data, &options);
+                let left = axes::left_of_text(&figure, long);
+                assert!(
+                    left >= padding - 1e-6,
+                    "{place} {labels:?} {angle:?}: {left}"
+                );
+            }
+        }
     }
 
     #[test]

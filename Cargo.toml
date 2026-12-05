@@ -43,6 +43,8 @@ rand = { version = "0.10", default-features = false, features = ["std"] }
 rand_chacha = { version = "0.10", default-features = false }
 rand_distr = "0.6"
 libm = "0.2"
+# Runs the analyses on several cores (pure Rust).
+rayon = "1.11"
 kodama = "0.3"
 # Eigen decompositions for the ordinations (pure Rust).
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }

@@ -4,10 +4,54 @@
 //! cancelled, through a shared [`Progress`]. Work can also be written as a
 //! step that is called again and again until it has a result
 //! ([`Job::spawn_steps`]), the form the resumable analyses take.
+//!
+//! The analyses of a job share their work among the threads of a pool
+//! ([`set_threads`]); the results do not depend on its size.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
+
+use stamp_core::stats::parallel::{thread_pool, with_pool, ThreadPool};
+
+/// The pools jobs share their work among, one for each number of threads
+/// asked for (0: one per core), made when first needed and kept.
+static POOLS: Mutex<Vec<(usize, Arc<ThreadPool>)>> = Mutex::new(Vec::new());
+
+thread_local! {
+    /// The threads asked for by [`set_threads`] on this thread.
+    static THREADS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Share the work of the jobs started from this thread from now on among
+/// `threads` threads (0: one per core). Jobs already running keep the
+/// threads they have. It is the window's thread that starts jobs, so this
+/// is the window's setting (and each test's, each on a thread of its own).
+pub fn set_threads(threads: usize) {
+    THREADS.with(|current| current.set(threads));
+}
+
+/// The pool of `threads` threads.
+fn pool_of(threads: usize) -> Arc<ThreadPool> {
+    let mut pools = POOLS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, pool)) = pools.iter().find(|(asked, _)| *asked == threads) {
+        return Arc::clone(pool);
+    }
+    let pool = Arc::new(thread_pool(threads));
+    pools.push((threads, Arc::clone(&pool)));
+    pool
+}
+
+/// The pool a job started now from this thread shares its work among.
+fn pool() -> Arc<ThreadPool> {
+    pool_of(THREADS.with(Cell::get))
+}
+
+/// The number of threads jobs started now from this thread run with.
+pub fn threads() -> usize {
+    pool().current_num_threads()
+}
 
 /// Shared progress of a running job.
 #[derive(Debug, Default)]
@@ -121,9 +165,11 @@ impl<T: Send + 'static> Job<T> {
         let (sender, receiver) = channel();
         let progress = Arc::new(Progress::default());
         let shared = Arc::clone(&progress);
+        let pool = pool();
         std::thread::spawn(move || {
+            let value = with_pool(&pool, || work(&shared));
             // The receiver is gone if the job was dropped; that is fine.
-            let _ = sender.send(work(&shared));
+            let _ = sender.send(value);
         });
         Job {
             inner: Inner(receiver),
@@ -196,6 +242,19 @@ mod tests {
         });
         job.cancel();
         assert!(wait(&job).is_some());
+    }
+
+    #[test]
+    fn jobs_share_their_work_among_the_threads_chosen() {
+        set_threads(3);
+        assert_eq!(threads(), 3);
+        let job = Job::spawn(|_| stamp_core::stats::parallel::current_threads());
+        assert_eq!(wait(&job), Some(3));
+        set_threads(0);
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        if std::env::var_os("RAYON_NUM_THREADS").is_none() {
+            assert_eq!(threads(), cores);
+        }
     }
 
     #[test]

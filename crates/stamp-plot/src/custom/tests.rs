@@ -587,3 +587,28 @@ fn gallery() {
         std::fs::write(format!("{dir}/{name}.png"), png).unwrap();
     }
 }
+
+#[test]
+fn long_slanted_band_labels_stay_inside_the_figure() {
+    // A long label second, behind a short one, in narrow bands: it reaches
+    // further left than the first.
+    let long = "B glacier-fed stream sediment of the far north";
+    let names = ["A", long, "C", "D", "E", "F", "G", "H"];
+    let values: Vec<Value> = names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| json!({"name": n, "v": i + 1}))
+        .collect();
+    let built = draw(json!({
+        "data": {"values": values},
+        "width": 240,
+        "mark": "bar",
+        "encoding": {
+            "x": {"field": "name", "type": "nominal", "axis": {"labelAngle": -45}},
+            "y": {"field": "v", "type": "quantitative"}
+        }
+    }))
+    .unwrap();
+    let left = crate::axes::left_of_text(&built.figure, long);
+    assert!(left.is_finite() && left >= 8.0 - 1e-6, "{left}");
+}

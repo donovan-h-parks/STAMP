@@ -978,8 +978,10 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     let margin = 0.15 * INCH;
     let strip = 6.0; // group colour strip above the columns
     let strips = (strip + 2.0) * if annotation.is_some() { 2.0 } else { 1.0 };
+    // The colour scale along the bottom: its bar and end values (22 points
+    // up from the margin) and its title above, clear of the column names.
     let legend_height = if options.show_color_scale {
-        0.45 * INCH
+        22.0 + 3.0 + crate::axes::line_height(fonts().axis_label) + 3.0
     } else {
         0.0
     };
@@ -1016,12 +1018,39 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         + strips;
     let right_of_cells = 4.0 + row_label_width + margin;
     let below_cells = 4.0 + column_label_height + legend_height + margin;
+    // The width of a cell when the figure is fitted to its cells.
+    let fitted_cell_w = (options.cell_width * INCH).max(if options.show_values {
+        widest_value + 3.0
+    } else {
+        1.0
+    });
+    // Any later name at an angle, not only the first, can reach past the
+    // left edge. Cells of a set width move over whole; cells that share
+    // the figure's width narrow, which moves them less the further right
+    // they are.
+    if options.label_angle.is_some() {
+        let columns = columns as f64;
+        let fixed_cell = options.fit_to_cells.then_some(fitted_cell_w);
+        let shared =
+            Figure::with_size_inches(options.width, options.height).width - left - right_of_cells;
+        left += crate::axes::room_for_names(
+            margin,
+            column_names.iter().map(|(first, count, name)| {
+                let middle = *first as f64 + *count as f64 / 2.0;
+                let reach = name_extent(name).1;
+                match fixed_cell {
+                    Some(cell) => (left + cell * middle, reach, 1.0),
+                    None => (
+                        left + shared * middle / columns,
+                        reach,
+                        1.0 - middle / columns,
+                    ),
+                }
+            }),
+        );
+    }
     let (cell_w, cell_h, mut figure) = if options.fit_to_cells {
-        let cell_w = (options.cell_width * INCH).max(if options.show_values {
-            widest_value + 3.0
-        } else {
-            1.0
-        });
+        let cell_w = fitted_cell_w;
         let cell_h = (options.cell_height * INCH).max(if options.show_values {
             options.value_font_size * 1.15
         } else {
@@ -1212,7 +1241,17 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         } else {
             margin
         };
-        let (bar_top, bar_w, bar_h) = (figure.height - margin - 22.0, 1.5 * INCH, 8.0);
+        // The scale narrows to fit the figure; where even a short one does
+        // not fit beside the legend (a long group name in a narrow figure),
+        // it goes against the right edge instead of past it.
+        let swatch = if any_zero { 22.0 } else { 0.0 };
+        let right_edge = figure.width - margin;
+        let min_bar = 0.6 * INCH;
+        if right_edge - bar_left - swatch < min_bar {
+            bar_left = (right_edge - swatch - 1.5 * INCH).max(margin);
+        }
+        let bar_w = (right_edge - bar_left - swatch).clamp(0.0, 1.5 * INCH);
+        let (bar_top, bar_h) = (figure.height - margin - 22.0, 8.0);
         if any_zero {
             // What a grey cell is: a swatch for zero before the scale.
             figure.rect(
@@ -1270,16 +1309,22 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             end(high),
             tick_style().align(HAlign::Right, VAlign::Top),
         );
+        let title = if standardised {
+            format!("{} (z-score)", data.value_label)
+        } else if log {
+            format!("{} (log scale)", data.value_label)
+        } else {
+            data.value_label.clone()
+        };
+        // Centred over the bar, but not past the edges of the figure.
+        let half = text::width(&title, fonts().axis_label) / 2.0;
+        let centre = (bar_left + bar_w / 2.0)
+            .min(right_edge - half)
+            .max(margin + half);
         figure.text(
-            bar_left + bar_w / 2.0,
+            centre,
             bar_top - 3.0,
-            if standardised {
-                format!("{} (z-score)", data.value_label)
-            } else if log {
-                format!("{} (log scale)", data.value_label)
-            } else {
-                data.value_label.clone()
-            },
+            title,
             axis_label_style().align(HAlign::Center, VAlign::Bottom),
         );
     }
@@ -1314,6 +1359,70 @@ mod tests {
             value_label: "Proportions (%)".to_string(),
             group_colors: Vec::new(),
             annotation: None,
+        }
+    }
+
+    /// The colour scale stays inside the figure beside a legend widened by
+    /// a long group name, and its title stays clear of the column names.
+    #[test]
+    fn the_colour_scale_stays_inside_the_figure() {
+        let n = 14;
+        let data = Data {
+            features: vec!["x".into(), "y".into(), "z".into()],
+            samples: (0..n).map(|i| format!("S{i}")).collect(),
+            values: vec![
+                (0..n).map(|i| i as f64).collect(),
+                (0..n).map(|i| (n - i) as f64).collect(),
+                (0..n).map(|i| (i % 3) as f64).collect(),
+            ],
+            sample_groups: (0..n).map(|i| i / 2).collect(),
+            groups: (0..n / 2)
+                .map(|g| match g {
+                    1 => "Glacier-fed stream sediment of the far north".to_string(),
+                    _ => format!("G{g}"),
+                })
+                .collect(),
+            value_label: "Proportions (%)".into(),
+            group_colors: Vec::new(),
+            annotation: None,
+        };
+        for width in [3.0, 3.5, 4.0, 6.0] {
+            for grey_zeros in [false, true] {
+                let options = Options {
+                    width,
+                    grey_zeros,
+                    ..Options::default()
+                };
+                let figure = plot(&data, &options);
+                let boxes: Vec<(String, (f64, f64, f64, f64))> = figure
+                    .shapes
+                    .iter()
+                    .filter_map(|s| match s {
+                        Shape::Text { x, y, text, style } => {
+                            Some((text.clone(), crate::axes::text_box(*x, *y, text, style)))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                for (text, (left, _, right, _)) in &boxes {
+                    assert!(
+                        *left >= -1e-6 && *right <= figure.width + 1e-6,
+                        "{width} {grey_zeros}: {text} from {left} to {right} of {}",
+                        figure.width
+                    );
+                }
+                let names_end = boxes
+                    .iter()
+                    .filter(|(text, _)| text.starts_with('S'))
+                    .map(|(_, b)| b.3)
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let title_top = boxes
+                    .iter()
+                    .find(|(text, _)| text == "Proportions (%)")
+                    .map(|(_, b)| b.1)
+                    .unwrap_or_else(|| panic!("{width} {grey_zeros}: {boxes:?}"));
+                assert!(title_top >= names_end, "{width} {grey_zeros}");
+            }
         }
     }
 

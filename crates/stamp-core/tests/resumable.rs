@@ -3,12 +3,17 @@
 //! at a time: whatever runs them pauses between pieces to show progress or
 //! to stop when cancelled. The results must not depend on
 //! where they pause, and the progress they report must only go forwards.
+//!
+//! The runs that share their work among threads take it in chunks that
+//! start at one piece per thread and grow while they are quick; the tests
+//! of pausing run on one thread, so that the chunks are small.
 
 use stamp_core::stats::ancom::{ancom, AncomRun, Detection};
 use stamp_core::stats::community::{mantel, CommunityTest, MantelRun};
 use stamp_core::stats::correlation::CorrelationMethod;
 use stamp_core::stats::diversity::{distances, nmds, pcoa, Distance, DistanceRun, NmdsRun};
 use stamp_core::stats::multi_group::MultiGroupTest;
+use stamp_core::stats::parallel::thread_pool;
 use stamp_core::stats::results::{Control, Pace, Step};
 use stamp_core::stats::rng_from_seed;
 
@@ -93,6 +98,10 @@ fn assert_monotone(reports: &[(usize, usize)]) {
 
 #[test]
 fn distances_are_the_same_wherever_they_pause() {
+    thread_pool(1).install(distances_are_the_same_wherever_they_pause_on_one_thread);
+}
+
+fn distances_are_the_same_wherever_they_pause_on_one_thread() {
     let (samples, _) = table(40, 25);
     for metric in [Distance::BrayCurtis, Distance::Jaccard, Distance::Aitchison] {
         let whole = distances(&samples, metric);
@@ -102,8 +111,8 @@ fn distances_are_the_same_wherever_they_pause() {
         assert_eq!(stepped.result, whole, "{metric:?}");
         assert!(stepped.pauses >= 10);
         assert_monotone(&stepped.reports);
-        // Every row is announced before it is computed.
-        assert_eq!(stepped.reports.last(), Some(&(39, 40)));
+        // Every chunk of rows is announced before it is computed.
+        assert!(stepped.reports.last().unwrap().0 < 40);
     }
 }
 
@@ -137,6 +146,10 @@ fn nmds_is_the_same_wherever_it_pauses() {
 
 #[test]
 fn community_tests_are_the_same_wherever_they_pause() {
+    thread_pool(1).install(community_tests_are_the_same_wherever_they_pause_on_one_thread);
+}
+
+fn community_tests_are_the_same_wherever_they_pause_on_one_thread() {
     let (samples, groups) = table(36, 20);
     let matrix = distances(&samples, Distance::BrayCurtis);
     let ordination = pcoa(&matrix).unwrap();
@@ -152,9 +165,8 @@ fn community_tests_are_the_same_wherever_they_pause() {
         let mut rng = rng_from_seed(5);
         let stepped = stepped(7, &mut |pace| run.advance(&mut rng, pace));
         assert_eq!(stepped.result, whole, "{test:?}");
-        assert!(stepped.pauses >= 20);
+        assert!(stepped.pauses >= 2);
         assert_monotone(&stepped.reports);
-        assert_eq!(stepped.reports.len(), 199 + stepped.pauses);
         // The random numbers left over are the same too, so that tests run
         // one after another give the same results.
         let mut after_whole = rng_from_seed(5);
@@ -168,24 +180,32 @@ fn community_tests_are_the_same_wherever_they_pause() {
 
 #[test]
 fn a_cancelled_run_stops() {
+    thread_pool(1).install(a_cancelled_run_stops_on_one_thread);
+}
+
+fn a_cancelled_run_stops_on_one_thread() {
     let (samples, groups) = table(20, 10);
     let matrix = distances(&samples, Distance::BrayCurtis);
     let mut run = CommunityTest::Permanova.start(&matrix, &groups, 99, None);
     let mut calls = 0;
     let step = run.advance(&mut rng_from_seed(1), &mut |_, _| {
         calls += 1;
-        if calls > 10 {
+        if calls > 2 {
             Control::Cancel
         } else {
             Control::Continue
         }
     });
     assert_eq!(step, Step::Cancelled);
-    assert_eq!(calls, 11);
+    assert_eq!(calls, 3);
 }
 
 #[test]
 fn the_mantel_test_is_the_same_wherever_it_pauses() {
+    thread_pool(1).install(the_mantel_test_is_the_same_wherever_it_pauses_on_one_thread);
+}
+
+fn the_mantel_test_is_the_same_wherever_it_pauses_on_one_thread() {
     let (samples, _) = table(25, 15);
     let matrix = distances(&samples, Distance::BrayCurtis);
     let values: Vec<f64> = (0..25).map(|i| ((i * 37) % 11) as f64).collect();
@@ -201,7 +221,7 @@ fn the_mantel_test_is_the_same_wherever_it_pauses() {
         let mut rng = rng_from_seed(2);
         let stepped = stepped(4, &mut |pace| run.advance(&mut rng, pace));
         assert_eq!(stepped.result, whole, "{method:?}");
-        assert!(stepped.pauses >= 20);
+        assert!(stepped.pauses >= 10);
         assert_monotone(&stepped.reports);
     }
 }
