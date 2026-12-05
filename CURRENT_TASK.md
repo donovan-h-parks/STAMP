@@ -6,6 +6,15 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-06): box/dot plots keep a slanted first name inside.**
+Asked: the first group name of the alpha diversity plot was cut off at the
+left edge. Cause: `multi_box.rs` never made room for a 45-degree first
+category name. Done: `slanted_name_room` widens the left margin in the
+panel and grouped layouts; test
+`a_long_slanted_first_name_stays_inside_the_figure`. fmt, clippy and the
+workspace tests pass (only the untracked zz_* scratch tests fail, wanting
+their env vars). Committed, not pushed.
+
 **Idle (2026-12-05): committed and pushed d8d9d0c; Windows zips built.**
 The three tasks below (legend toggles and map places; two-sample
 composition plot; glacier example from GlobDB) were committed together as
