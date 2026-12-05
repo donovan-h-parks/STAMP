@@ -11276,3 +11276,73 @@ fn legend_entries_and_map_markers_select_all_their_samples() {
     harness.settle();
     assert_eq!(harness.app.selected_samples(), std::slice::from_ref(&alone));
 }
+
+/// A plot a little smaller than the plot area both ways, but larger than
+/// the area less a scroll bar: egui gave it the vertical bar after a
+/// resize, then the horizontal one, in turn, without end, or kept both
+/// although the plot fitted. Neither bar is shown, and the window comes to
+/// rest, however the window was resized on the way.
+#[test]
+fn scroll_bars_settle_when_the_plot_almost_fills_its_area() {
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    harness.app.set_zoom(1.0);
+    harness.settle();
+    let bar = stamp_gui::theme::scroll_style().allocated_width();
+    let figure = harness.app.figure();
+    let (fw, fh) = (figure.width as f32, figure.height as f32);
+    // Size the window so that the plot area is half a bar larger than the
+    // plot each way.
+    let (mut w, mut h) = (1280.0f32, 800.0f32);
+    for _ in 0..8 {
+        let room = harness.app.plot_room();
+        w += fw + bar / 2.0 - room.x;
+        h += fh + bar / 2.0 - room.y;
+        harness.renderer.resize(w, h);
+        let app = &mut harness.app;
+        harness.renderer.run(4, |ui| app.draw(ui));
+    }
+    let room = harness.app.plot_room();
+    assert!(
+        (room.x - fw - bar / 2.0).abs() < 1.0 && (room.y - fh - bar / 2.0).abs() < 1.0,
+        "{room:?} for a plot of {fw} x {fh}"
+    );
+    for frames in 1..10 {
+        for amount in [0.6, 1.0, 3.0] {
+            for (dw, dh) in [(0.0, 1.0), (1.0, 0.0), (1.0, 1.0)] {
+                let app = &mut harness.app;
+                harness
+                    .renderer
+                    .resize(w - dw * amount * bar, h - dh * amount * bar);
+                harness.renderer.run(frames, |ui| app.draw(ui));
+                harness.renderer.resize(w, h);
+                harness.renderer.run(2, |ui| app.draw(ui));
+                let runs = harness.renderer.run_until_still(120, |ui| app.draw(ui));
+                assert!(
+                    runs < 120,
+                    "still redrawing {frames} frames after a resize by {amount} bars ({dw}, {dh})"
+                );
+                // The plot is given the whole area: no bar takes any of it.
+                let (_, area) = harness.app.plot_placement.expect("a plot is drawn");
+                let room = harness.app.plot_room();
+                assert!(
+                    area.width() >= room.x - 1.0 && area.height() >= room.y - 1.0,
+                    "{frames} frames after a resize by {amount} bars ({dw}, {dh}): the plot has \
+                     {area:?} of {room:?}"
+                );
+            }
+        }
+    }
+    // A plot larger than its area still gets both bars.
+    harness.app.set_zoom(2.0);
+    let app = &mut harness.app;
+    harness.renderer.run(4, |ui| app.draw(ui));
+    let (_, area) = harness.app.plot_placement.expect("a plot is drawn");
+    let room = harness.app.plot_room();
+    assert!(
+        area.width() > room.x && area.height() > room.y,
+        "{area:?} in {room:?}"
+    );
+    let app = &mut harness.app;
+    assert!(harness.renderer.run_until_still(120, |ui| app.draw(ui)) < 120);
+}

@@ -5682,20 +5682,23 @@ impl StampApp {
             // off at its edge (W-7).
             Frame::Profile => {
                 padded.show(ui, |ui| {
-                    egui::ScrollArea::both()
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| self.profile_panel(ui));
+                    let room = ui.available_size();
+                    crate::scroll_bars::show_both(ui, "profile", room, None, |ui| {
+                        self.profile_panel(ui)
+                    });
                 });
             }
             Frame::Statistics => {
                 padded.show(ui, |ui| {
                     // "Restore defaults" stays in view below the settings,
                     // as in Configure plot.
-                    let room = (ui.available_height() - 40.0).max(80.0);
-                    egui::ScrollArea::both()
-                        .max_height(room)
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| self.statistics_panel(ui));
+                    let room = egui::vec2(
+                        ui.available_width(),
+                        (ui.available_height() - 40.0).max(80.0),
+                    );
+                    crate::scroll_bars::show_both(ui, "statistics", room, None, |ui| {
+                        self.statistics_panel(ui)
+                    });
                     self.statistics_restore_button(ui);
                 });
             }
@@ -7894,13 +7897,11 @@ impl StampApp {
                 samples: &samples,
                 features: &features,
             };
-            let response = egui::ScrollArea::both()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    let viewport = ui.available_size();
-                    figure_painter::show(ui, figure, zoom, viewport, &marked)
-                })
-                .inner;
+            let size = egui::vec2(figure.width as f32, figure.height as f32) * zoom;
+            let response = crate::scroll_bars::show_both(ui, "plot", space, Some(size), |ui| {
+                let viewport = ui.available_size();
+                figure_painter::show(ui, figure, zoom, viewport, &marked)
+            });
             // A sample can be clicked to show it in the Metadata table, and
             // a group in a legend to select its samples there.
             let clickable = response
@@ -9331,12 +9332,12 @@ impl StampApp {
                             }
                         }
                     });
-                    egui::ScrollArea::both()
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            let space = ui.available_size();
-                            figure_painter::show(ui, &window.figure, 1.0, space, &marked);
-                        });
+                    let size = egui::vec2(window.figure.width as f32, window.figure.height as f32);
+                    let room = ui.available_size();
+                    crate::scroll_bars::show_both(ui, "plot-window", room, Some(size), |ui| {
+                        let space = ui.available_size();
+                        figure_painter::show(ui, &window.figure, 1.0, space, &marked);
+                    });
                 };
                 if embedded {
                     contents(ui);

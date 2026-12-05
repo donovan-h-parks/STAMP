@@ -6,6 +6,23 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-06): scroll bars that kept swapping (another session,
+forked from the sluggishness one).** Asked: scroll bars sometimes appear
+and disappear in an endless loop. Cause: egui decides each bar from the
+last frame, and the bars take room; content that fits the room but not
+the room less a bar both ways got the vertical bar, then the horizontal
+one, in turn, forever (reproduced in the plot area after a resize; both
+bars could also stay although nothing overflowed). Done:
+`scroll_bars::show_both` works out the bars from the whole room and the
+content's size (the figure's, or the last frame's) and draws them;
+egui's own are hidden. Used by the plot area, plot windows, Profile and
+Statistics; `wide_table::vertical_bar` now draws with
+`scroll_bars::bar_along`. `Renderer::resize` added. Tests: unit tests in
+scroll_bars.rs; `scroll_bars_settle_when_the_plot_almost_fills_its_area`
+(fails without the fix). fmt, clippy (Linux and Windows) and the
+workspace tests pass (only the untracked zz_* scratch tests fail).
+Committed and pushed.
+
 **Idle (2026-12-06): brackets on the alpha diversity plot.**
 Asked: the alpha diversity plot gets the box plot's "Show brackets between
 groups" and "Significance level". Done: `DiversityTest::post_hoc` (Dunn,

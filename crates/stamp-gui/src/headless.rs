@@ -109,6 +109,12 @@ impl Renderer {
         most
     }
 
+    /// Make the window `width` by `height` points from the next frame on,
+    /// as dragging its edge does.
+    pub fn resize(&mut self, width: f32, height: f32) {
+        self.size = Vec2::new(width, height);
+    }
+
     /// Put the pointer at a position, in points, for the following frames.
     pub fn move_pointer(&mut self, position: Pos2) {
         self.pointer = Some(position);
