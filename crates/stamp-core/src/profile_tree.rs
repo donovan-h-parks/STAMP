@@ -299,8 +299,8 @@ fn check_hierarchy(lines: &[&str], num_levels: usize) -> Result<()> {
     let mut parents: Vec<HashMap<&str, &str>> = vec![HashMap::new(); num_levels];
     // The header row is included, as in the Python implementation; it is harmless.
     for line in lines {
-        let cells = text::cells(line);
-        let categories = &cells[..num_levels.min(cells.len())];
+        // Only the hierarchy, not the counts after it.
+        let categories: Vec<&str> = line.split('\t').take(num_levels).map(text::strip).collect();
         for r in 1..categories.len() {
             let value = categories[r];
             if is_unclassified(value) {
@@ -334,8 +334,13 @@ fn names_on_several_levels<'a>(lines: &[&'a str], num_levels: usize) -> HashSet<
     let mut level_of: HashMap<&str, usize> = HashMap::new();
     let mut several = HashSet::new();
     for &line in lines.iter().skip(1) {
-        let cells = text::cells(line);
-        for (level, &name) in cells[..num_levels.min(cells.len())].iter().enumerate() {
+        // Only the hierarchy, not the counts after it.
+        for (level, name) in line
+            .split('\t')
+            .take(num_levels)
+            .map(text::strip)
+            .enumerate()
+        {
             if name.is_empty() || is_unclassified(name) {
                 continue;
             }

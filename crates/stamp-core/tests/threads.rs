@@ -333,3 +333,37 @@ fn community_tests_are_the_same_on_any_number_of_threads() {
         )
     });
 }
+
+/// ANCOM shares its features among the threads: through the ANOVA shortcut
+/// (blocks of features) and through the p-value of every pair (one feature
+/// at a time), on the families present in at least 10% of the samples.
+#[test]
+fn ancom_is_the_same_on_any_number_of_threads() {
+    use stamp_core::stats::ancom::{ancom, Detection, DEFAULT_MIN_PREVALENCE};
+    let (tree, metadata) = glacier();
+    let mountains = metadata.groups("Mountain_range").unwrap();
+    let several = tree
+        .multi_group_profile(&mountains, None, None, LEVEL, UNCLASSIFIED)
+        .unwrap();
+    let samples = several.profile.counts_by_sample();
+    let groups: Vec<usize> = several
+        .group_sizes()
+        .iter()
+        .enumerate()
+        .flat_map(|(group, &size)| std::iter::repeat_n(group, size))
+        .collect();
+    for test in [MultiGroupTest::Anova, MultiGroupTest::KruskalWallis] {
+        let result = same_on_any_threads(test.name(), || {
+            ancom(
+                &samples,
+                &groups,
+                test,
+                0.05,
+                Detection::Share70,
+                DEFAULT_MIN_PREVALENCE,
+            )
+            .unwrap()
+        });
+        assert!(result.left_out() > 0 && result.rows.len() > 100, "{test:?}");
+    }
+}

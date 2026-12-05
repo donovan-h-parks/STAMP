@@ -3699,15 +3699,29 @@ fn tier_four_plots() {
         .len();
 
     // ANCOM: a point per feature, clicking one selects it.
+    // Only the features in at least 10% of the samples are tested.
     harness.app.set_plot_kind(PlotKind::Ancom);
     harness.settle();
-    assert_eq!(items_drawn(harness.app.figure()), features);
+    let result = harness
+        .app
+        .session
+        .ancom_outcome(Mode::MultipleGroups)
+        .expect("ANCOM ran for its plot")
+        .clone()
+        .unwrap();
+    assert_eq!(result.features, features);
+    let tested = result.rows.len();
+    assert!(tested > 1 && tested < features, "{tested} of {features}");
+    assert_eq!(items_drawn(harness.app.figure()), tested);
     let summary = figure_texts(&harness.app)
         .into_iter()
         .find(|t| t.starts_with("ANCOM (ANOVA, alpha = 0.05): "))
         .unwrap();
     assert!(
-        summary.ends_with(&format!("of {features} features differ")),
+        summary.ends_with(&format!(
+            "of {tested} features differ; {} in fewer than 10% of samples not tested",
+            features - tested
+        )),
         "{summary}"
     );
     harness.screenshot("ancom");
@@ -3716,16 +3730,8 @@ fn tier_four_plots() {
     // frame and its table: the plot is a view of its results, which follow
     // its settings.
     use stamp_gui::session::AncomSettings;
-    let result = harness
-        .app
-        .session
-        .ancom_outcome(Mode::MultipleGroups)
-        .expect("ANCOM ran for its plot")
-        .clone()
-        .unwrap();
-    assert_eq!(result.rows.len(), features);
     let table = harness.app.ancom_table().expect("the ANCOM table");
-    assert_eq!(table.rows.len(), features);
+    assert_eq!(table.rows.len(), tested);
     assert!(table.headings.iter().any(|h| h == "W"));
     harness.app.session.ancom = AncomSettings {
         test: stamp_core::stats::multi_group::MultiGroupTest::KruskalWallis,
@@ -3749,6 +3755,13 @@ fn tier_four_plots() {
     harness
         .app
         .show_frame(stamp_gui::layout::Frame::Ancom, false);
+    // At 0% every feature is tested.
+    harness.app.session.ancom = AncomSettings {
+        min_prevalence: 0.0,
+        ..AncomSettings::default()
+    };
+    harness.settle();
+    assert_eq!(items_drawn(harness.app.figure()), features);
     harness.app.session.ancom = AncomSettings::default();
     harness.settle();
 
@@ -7629,8 +7642,10 @@ fn a_feature_clicked_in_one_table_is_shown_in_the_others() {
     scrolled(&mut harness);
     assert!(harness.app.ancom_table().is_some());
     assert_eq!(harness.app.tables_to_scroll()[..3], [false; 3]);
+    // The table has gone to the feature selected, in its first row; the
+    // click is on the second (a click on the selected row clears it).
     let ancom = frame_rect(&harness, Frame::Ancom);
-    let row = egui::pos2(ancom.min.x + 40.0, ancom.min.y + 100.0);
+    let row = egui::pos2(ancom.min.x + 40.0, ancom.min.y + 113.0);
     let app = &mut harness.app;
     harness.renderer.click(row, |ui| app.draw(ui));
     let in_ancom_table = selected(&harness).expect("a row was clicked");

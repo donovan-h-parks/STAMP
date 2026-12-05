@@ -38,7 +38,8 @@ Threads
 
 The analyses share their work among the processor's cores: the features of
 the per-feature tests, the permutations of White's test and of the community
-tests, and the rows of the distance matrix. ``--threads N`` (``-t N``), given
+tests, the rows of the distance matrix, and the features of the
+rarefaction curves by number of samples. ``--threads N`` (``-t N``), given
 with any command, uses ``N`` threads instead of one per core; the results are
 the same with any number, so it only changes how long they take and how much
 of the computer they occupy.
@@ -526,8 +527,11 @@ the test applied to the log-ratio of every pair of features; ``--alpha`` its sig
 ``0.7`` (default), ``0.8`` or ``0.9``, the share of the other features a
 feature's W must exceed to be called different, as in ANCOM 2.1, or
 ``empirical``, scikit-bio's cut-off chosen from the values of W (see
-:ref:`ancom`). The message on standard error says how many features differ
-and by which threshold. In the window these are the settings at the top of
+:ref:`ancom`). ``--present-in PERCENT`` is the share of the samples a
+feature must be present in to be tested (default 10, as in ANCOMBC; 0
+tests every feature); the others are left out of the table and the plot.
+The message on standard error says how many features differ, by which
+threshold, and how many were not tested. In the window these are the settings at the top of
 the ANCOM table and in the options of the ANCOM plot, and the table is the
 ANCOM table (see :ref:`ancom-analysis`).
 

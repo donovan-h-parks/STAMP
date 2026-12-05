@@ -2182,7 +2182,7 @@ fn ancom_figure(
     match session.ancom_outcome(mode) {
         Some(Ok(result)) => {
             let names: Vec<String> = profile.features().iter().map(|f| f.name.clone()).collect();
-            if names.len() != result.rows.len() {
+            if names.len() != result.features {
                 return Figure::message(COMPUTING_ANCOM);
             }
             let options = ancom_plot::Options {

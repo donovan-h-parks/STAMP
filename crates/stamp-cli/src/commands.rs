@@ -1184,6 +1184,7 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
                         stamp_core::stats::multi_group::MultiGroupTest::Anova,
                         0.05,
                         stamp_core::stats::ancom::Detection::default(),
+                        stamp_core::stats::ancom::DEFAULT_MIN_PREVALENCE,
                     )?;
                     ancom_figure(&profile.profile, &result, &names, plot)
                 } else {
@@ -1704,6 +1705,7 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
                         stamp_core::stats::multi_group::MultiGroupTest::Anova,
                         0.05,
                         stamp_core::stats::ancom::Detection::default(),
+                        stamp_core::stats::ancom::DEFAULT_MIN_PREVALENCE,
                     )?;
                     ancom_figure(&profile.profile, &result, &profile.group_names, plot)
                 } else {
@@ -3230,6 +3232,7 @@ fn run_ancom(
     test: stamp_core::stats::multi_group::MultiGroupTest,
     alpha: f64,
     detection: stamp_core::stats::ancom::Detection,
+    min_prevalence: f64,
 ) -> CliResult<stamp_core::stats::ancom::AncomResult> {
     if !(alpha > 0.0 && alpha < 1.0) {
         return Err("--alpha must lie between 0 and 1".to_string());
@@ -3241,11 +3244,9 @@ fn run_ancom(
         test,
         alpha,
         detection,
+        min_prevalence,
     )
-    .ok_or_else(|| {
-        "ANCOM needs two groups with samples, a group of more than one sample, and two features"
-            .to_string()
-    })?;
+    .map_err(|refusal| refusal.message())?;
     let task = Task::start("ANCOM");
     match run.advance(&mut |done, total| {
         task.set("ANCOM: log ratios of feature", done, total);
@@ -3299,6 +3300,7 @@ fn ancom(args: AncomArgs) -> CliResult {
         test,
         args.alpha,
         args.detection.into(),
+        args.present_in / 100.0,
     )?;
     let rule = match result.detection.share() {
         Some(share) => format!("W above {share} of the other features"),
@@ -3309,6 +3311,13 @@ fn ancom(args: AncomArgs) -> CliResult {
         result.rejected(),
         result.rows.len()
     );
+    if result.left_out() > 0 {
+        eprintln!(
+            "ANCOM: {} features present in fewer than {}% of the samples were not tested.",
+            result.left_out(),
+            args.present_in
+        );
+    }
     if let Some(path) = &args.plot.plot {
         let figure = match args.plot.plot_type.unwrap_or(PlotTypeArg::Ancom) {
             PlotTypeArg::Ancom => {

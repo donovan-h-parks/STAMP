@@ -104,6 +104,14 @@ better source, named in the test.
   each case and share and checks that STAMP calls the same features
   different. scikit-bio's own empirical cut-off is the choice *Empirical
   (scikit-bio)* and is checked against scikit-bio directly.
+* **ANCOM's prevalence filter**: STAMP tests only the features present in
+  at least a share of the samples, as ANCOMBC's `prv_cut` (a feature is
+  kept when `sum(x != 0) / length(x) >= prv_cut`). ANCOMBC is not in the
+  pixi environment, so `cases_python.py` (suite `ancom_prevalence`)
+  applies that rule, keeps the features that pass and runs scikit-bio's
+  `ancom` on them; `reference_python.rs` checks STAMP's prevalence, the
+  features kept and W, and that a table with fewer than two features left
+  is refused.
 * **scikit-bio's `ancom` cut-off**: when the largest W is between a tenth
   and a quarter of the features, its empirical rule can choose a cut at or
   below zero, and then every feature, even one with W = 0, is called

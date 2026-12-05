@@ -180,30 +180,52 @@ pub fn absence_probability(count: u64, total: u64, depth: u64) -> f64 {
 /// first. The result is exact, the average over every choice of `k`
 /// samples, not an average of random orderings.
 pub fn accumulation(absent: &[Vec<f64>], samples: usize) -> Vec<f64> {
-    let mut expected = vec![0.0; samples + 1];
-    // missed[k]: the probability that a random k of the samples seen so
-    // far all lack the feature. Adding a sample, a random k of the larger
-    // set either leaves it out or contains it.
-    let mut missed = vec![0.0; samples + 1];
-    for feature in absent {
-        if feature.len() != samples {
-            continue;
-        }
-        missed.fill(0.0);
-        missed[0] = 1.0;
-        for (seen, &absence) in feature.iter().enumerate() {
-            let now = (seen + 1) as f64;
-            for k in (1..=seen + 1).rev() {
-                let without = if k <= seen { missed[k] } else { 0.0 };
-                missed[k] =
-                    without * (now - k as f64) / now + absence * missed[k - 1] * k as f64 / now;
+    // Each feature's chance of being missed is worked out on its own (the
+    // slow part: a step per sample and number of samples), the features
+    // shared among the threads a block at a time, a round of blocks at a
+    // time so that what is held stays small. The features are then added
+    // up in their order, so the curve is the same whatever the number of
+    // threads.
+    const BLOCK: usize = 32;
+    let width = samples + 1;
+    let round = BLOCK * 4 * super::parallel::current_threads().max(1);
+    let mut expected = vec![0.0; width];
+    for first in (0..absent.len()).step_by(round) {
+        let features = &absent[first..(first + round).min(absent.len())];
+        let blocks = super::parallel::map(features.len().div_ceil(BLOCK), |block| {
+            let mut found = Vec::new();
+            let mut missed = vec![0.0; width];
+            for feature in features.iter().skip(block * BLOCK).take(BLOCK) {
+                if feature.len() == samples {
+                    missed_by(feature, &mut missed);
+                    found.extend(missed.iter().map(|missed| 1.0 - missed));
+                }
             }
-        }
-        for (total, missed) in expected.iter_mut().zip(&missed) {
-            *total += 1.0 - missed;
+            found
+        });
+        for found in blocks.iter().flat_map(|block| block.chunks_exact(width)) {
+            for (total, found) in expected.iter_mut().zip(found) {
+                *total += found;
+            }
         }
     }
     expected
+}
+
+/// `missed[k]`: the probability that a random `k` of the samples all lack a
+/// feature, with `absence` the probability for each sample. Adding a
+/// sample, a random `k` of the larger set either leaves it out or contains
+/// it.
+fn missed_by(absence: &[f64], missed: &mut [f64]) {
+    missed.fill(0.0);
+    missed[0] = 1.0;
+    for (seen, &absence) in absence.iter().enumerate() {
+        let now = (seen + 1) as f64;
+        for k in (1..=seen + 1).rev() {
+            let without = if k <= seen { missed[k] } else { 0.0 };
+            missed[k] = without * (now - k as f64) / now + absence * missed[k - 1] * k as f64 / now;
+        }
+    }
 }
 
 /// The Chao2 estimate of the number of features in the community a set of
@@ -378,6 +400,41 @@ mod tests {
         assert!(curve.windows(2).all(|p| p[0] <= p[1] + 1e-9));
         // Five of the forty features occur in no sample.
         close(curve[600], 35.0);
+    }
+
+    /// The curve is the sum, feature by feature in order, of each one's
+    /// chance of being found, whatever the number of threads: the same to
+    /// the bit as working through the features one after another.
+    #[test]
+    fn accumulation_does_not_depend_on_the_threads() {
+        use crate::stats::parallel::{thread_pool, with_pool};
+        use std::sync::Arc;
+        let (features, samples) = (300, 40);
+        let absent: Vec<Vec<f64>> = (0..features)
+            .map(|f| {
+                (0..samples)
+                    .map(|s| match (f * 7 + s * 13) % 5 {
+                        0 => 0.0,
+                        1 => 1.0,
+                        k => k as f64 / 7.0,
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut one_by_one = vec![0.0; samples + 1];
+        let mut missed = vec![0.0; samples + 1];
+        for feature in &absent {
+            missed_by(feature, &mut missed);
+            for (total, missed) in one_by_one.iter_mut().zip(&missed) {
+                *total += 1.0 - missed;
+            }
+        }
+        let bits = |curve: Vec<f64>| curve.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        for threads in [1, 2, 3, 8] {
+            let pool = Arc::new(thread_pool(threads));
+            let curve = with_pool(&pool, || accumulation(&absent, samples));
+            assert_eq!(bits(curve), bits(one_by_one.clone()), "{threads} threads");
+        }
     }
 
     #[test]

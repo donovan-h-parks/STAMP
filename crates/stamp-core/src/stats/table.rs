@@ -577,18 +577,26 @@ pub fn ancom_table(profile: &Profile, result: &AncomResult, groups: usize) -> Ta
         "Reject null hypothesis".to_string(),
         AncomResult::effect_name(groups).to_string(),
     ]);
+    // The features tested only; the rest are not in the table, as in
+    // ANCOMBC's.
+    let name = |i: usize| {
+        profile
+            .features()
+            .get(result.rows[i].feature)
+            .map_or("", |f| f.name.as_str())
+    };
     let mut order: Vec<usize> = (0..result.rows.len()).collect();
     order.sort_by(|&a, &b| {
         result.rows[b]
             .w
             .cmp(&result.rows[a].w)
-            .then_with(|| profile.features()[a].name.cmp(&profile.features()[b].name))
+            .then_with(|| name(a).cmp(name(b)))
     });
     let rows = order
         .into_iter()
         .filter_map(|i| {
-            let feature = profile.features().get(i)?;
             let row = &result.rows[i];
+            let feature = profile.features().get(row.feature)?;
             let mut cells = hierarchy(profile, &feature.name);
             cells.push(row.w.to_string());
             cells.push(if row.reject { "True" } else { "False" }.to_string());

@@ -64,17 +64,23 @@ impl Default for Options {
 const DIFFERENT: Color = Color::rgb(215, 95, 75);
 const SAME: Color = Color::rgb(200, 200, 200);
 
-/// The plot of an ANCOM result whose rows belong to `features`, comparing
-/// `groups`.
+/// The plot of an ANCOM result of `features` (those given to ANCOM, of
+/// which it tested some), comparing `groups`.
 pub fn plot(
     result: &AncomResult,
     features: &[String],
     groups: &[String],
     options: &Options,
 ) -> Figure {
-    if result.rows.is_empty() || result.rows.len() != features.len() {
+    if result.rows.is_empty()
+        || result.features != features.len()
+        || result.rows.iter().any(|r| r.feature >= features.len())
+    {
         return Figure::message("No features to show");
     }
+    // The features tested, of which W counts the others.
+    let tested = result.rows.len();
+    let name = |i: usize| &features[result.rows[i].feature];
     let effect_name = AncomResult::effect_name(groups.len());
     let (low, high) = result
         .rows
@@ -94,7 +100,7 @@ pub fn plot(
     } else {
         Ticks::covering(0.0, high.max(1e-6) * 1.05)
     };
-    let most = features.len().saturating_sub(1).max(1) as f64;
+    let most = tested.saturating_sub(1).max(1) as f64;
     let y_ticks = Ticks::covering(0.0, most);
 
     let mut figure = Figure::with_size_inches(options.width, options.height);
@@ -124,11 +130,11 @@ pub fn plot(
 
     let radius = options.marker_size.max(0.0).sqrt() / 2.0;
     // Features called different are drawn last, on top.
-    let mut order: Vec<usize> = (0..features.len()).collect();
+    let mut order: Vec<usize> = (0..tested).collect();
     order.sort_by_key(|&i| result.rows[i].reject);
     // The features called different with the largest W, which are named:
     // the larger difference first among equal ones.
-    let mut top: Vec<usize> = (0..features.len())
+    let mut top: Vec<usize> = (0..tested)
         .filter(|&i| result.rows[i].reject && result.rows[i].clr_effect.is_finite())
         .collect();
     top.sort_by(|&a, &b| {
@@ -145,7 +151,7 @@ pub fn plot(
             continue;
         }
         let (cx, cy) = (x.map(row.clr_effect), y.map(row.w as f64));
-        let highlighted = options.highlighted.contains(&features[i]);
+        let highlighted = options.highlighted.contains(name(i));
         let colour = if row.reject { DIFFERENT } else { SAME };
         let (fill, edge) = if highlighted {
             (colour, Stroke::solid(Color::RED, 2.0))
@@ -161,7 +167,7 @@ pub fn plot(
                 x: cx,
                 y: cy,
                 radius,
-                text: crate::feature_plots::shorten(&features[i], options.truncate_labels),
+                text: crate::feature_plots::shorten(name(i), options.truncate_labels),
                 color: if named_as_highlighted {
                     HIGHLIGHT_LABEL_COLOR
                 } else {
@@ -177,12 +183,12 @@ pub fn plot(
             radius,
             fill: Some(fill),
             edge: Some(edge),
-            item: features[i].clone(),
+            item: name(i).clone(),
             tooltip: format!(
                 "{}\n\nW: {} of {}\n{effect_name}: {:.3}\nDifferent: {}",
-                features[i],
+                name(i),
                 row.w,
-                features.len() - 1,
+                tested - 1,
                 row.clr_effect,
                 if row.reject { "yes" } else { "no" }
             ),
@@ -216,13 +222,20 @@ pub fn plot(
         Some("W"),
         AXES_COLOR,
     );
-    let summary = format!(
+    let mut summary = format!(
         "ANCOM ({}, alpha = {}): {} of {} features differ",
         result.test.name(),
         result.alpha,
         result.rejected(),
-        features.len()
+        tested
     );
+    if result.left_out() > 0 {
+        summary.push_str(&format!(
+            "; {} in fewer than {}% of samples not tested",
+            result.left_out(),
+            (result.min_prevalence * 1e8).round() / 1e6
+        ));
+    }
     figure.text(
         frame.left,
         frame.top - 5.0,
@@ -258,6 +271,7 @@ mod tests {
             MultiGroupTest::Anova,
             0.05,
             Detection::Empirical,
+            0.0,
         )
         .unwrap();
         let features: Vec<String> = ["a", "b", "c", "d"].map(String::from).to_vec();

@@ -9,11 +9,14 @@
 //! abundance really changes differs from most other features; its count of
 //! such differences, W, is high.
 
+use std::ops::Range;
+
 use super::correction::Correction;
 use super::dist::f_sf;
 use super::diversity::centred_log_ratio;
 use super::effect_size::eta_squared;
 use super::multi_group::MultiGroupTest;
+use super::parallel::in_chunks;
 use super::results::{Control, Pace, Step};
 use super::rng_from_seed;
 
@@ -110,6 +113,8 @@ pub const TESTS: [MultiGroupTest; 3] = [
 /// The outcome of ANCOM for one feature.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AncomRow {
+    /// The feature, as an index into those given.
+    pub feature: usize,
     /// Number of other features whose log ratio with this one differs
     /// significantly between the groups.
     pub w: usize,
@@ -125,8 +130,14 @@ pub struct AncomRow {
 /// The outcome of ANCOM for every feature.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AncomResult {
-    /// One row per feature, in the order given.
+    /// One row per feature tested, in the order given.
     pub rows: Vec<AncomRow>,
+    /// The number of features given, of which those in too few samples
+    /// were left out.
+    pub features: usize,
+    /// The share of the samples (from 0 to 1) a feature had to be present
+    /// in to be tested.
+    pub min_prevalence: f64,
     /// The W a feature must reach to be called different, if any feature
     /// can be. For a fixed share it is the smallest whole number above
     /// share x (n - 1).
@@ -139,6 +150,11 @@ pub struct AncomResult {
 }
 
 impl AncomResult {
+    /// Number of features left out, as present in too few samples.
+    pub fn left_out(&self) -> usize {
+        self.features - self.rows.len()
+    }
+
     /// Number of features called different.
     pub fn rejected(&self) -> usize {
         self.rows.iter().filter(|r| r.reject).count()
@@ -166,175 +182,331 @@ impl AncomResult {
     }
 }
 
+/// Why ANCOM was not run.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AncomRefusal {
+    /// Fewer than two groups with samples, no group of more than one
+    /// sample, or not one group for each sample.
+    Groups,
+    /// Fewer than two features left once those in too few samples are left
+    /// out.
+    Features { kept: usize, given: usize },
+    /// Too many features to test every pair of them in reasonable time:
+    /// at most `most` with these samples and this test.
+    TooMany {
+        features: usize,
+        samples: usize,
+        most: usize,
+    },
+}
+
+impl AncomRefusal {
+    /// What the window and the command line say.
+    pub fn message(&self) -> String {
+        match self {
+            AncomRefusal::Groups => {
+                "ANCOM needs two groups with samples and a group of more than one sample"
+                    .to_string()
+            }
+            AncomRefusal::Features { kept, given } if kept < given => format!(
+                "ANCOM needs two features, and {kept} of the {given} are in enough samples \
+                 to be tested: lower the share of samples a feature must be in"
+            ),
+            AncomRefusal::Features { .. } => "ANCOM needs two features".to_string(),
+            AncomRefusal::TooMany {
+                features,
+                samples,
+                most,
+            } => format!(
+                "ANCOM tests the log ratio of every pair of features, and {} features in \
+                 {samples} samples are too many (at most {} with this test). Raise the \
+                 share of samples a feature must be in, or choose a higher level.",
+                thousands(*features),
+                thousands(*most)
+            ),
+        }
+    }
+}
+
+/// A whole number with commas between thousands.
+fn thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+/// The share of samples a feature must be present in to be tested by
+/// default: ANCOMBC's `prv_cut`.
+pub const DEFAULT_MIN_PREVALENCE: f64 = 0.10;
+
+/// How much work ANCOM may take on: the features squared times the
+/// samples, weighted by how slow the test is ([`test_cost`]). About a
+/// minute on eight cores (measured on 540 samples: 8,942 features take 3 s
+/// with ANOVA and 35 s with Welch's ANOVA, 1,999 take 6 s with the
+/// Kruskal-Wallis test), and the memory it needs stays small.
+const MOST_WORK: f64 = 1e12;
+
+/// The time a test of one log ratio takes, per sample, relative to ANOVA
+/// (whose shortcut needs one product per sample).
+fn test_cost(test: MultiGroupTest) -> f64 {
+    match test {
+        MultiGroupTest::Anova => 1.0,
+        // A test of every pair from each side: each feature's p-values
+        // are worked out on their own, so that they need not all be kept.
+        MultiGroupTest::WelchAnova => 8.0,
+        _ => 40.0,
+    }
+}
+
+/// The most features ANCOM tests with `samples` samples and `test`.
+pub fn most_features(samples: usize, test: MultiGroupTest) -> usize {
+    (MOST_WORK / (samples.max(1) as f64 * test_cost(test))).sqrt() as usize
+}
+
+/// The share of samples (from 0 to 1) in which a feature is present (not
+/// zero), as ANCOMBC works it out.
+pub fn prevalence(samples: &[Vec<f64>], feature: usize) -> f64 {
+    let present = samples.iter().filter(|s| s[feature] != 0.0).count();
+    present as f64 / samples.len().max(1) as f64
+}
+
 /// Run ANCOM. `samples[s][f]` is the abundance (count or proportion) of
 /// feature `f` in sample `s`, and `groups[s]` the group of sample `s`,
-/// numbered from zero. Zeros are replaced as for the centred log-ratio
-/// transform ([`centred_log_ratio`]). Each log ratio is compared between
-/// the groups with `test`, the p-values of each feature are adjusted with
-/// the Holm-Bonferroni method, and W counts those below `alpha`; the
-/// cut-off on W is chosen by `detection`.
-///
-/// `None` if there are fewer than two groups with samples, fewer than two
-/// features, or no group has more than one sample.
+/// numbered from zero. Features present (not zero) in less than
+/// `min_prevalence` of the samples (a share from 0 to 1) are left out, as
+/// ANCOMBC's `prv_cut` leaves them out; the rest are tested. Zeros are
+/// replaced as for the centred log-ratio transform ([`centred_log_ratio`]).
+/// Each log ratio is compared between the groups with `test`, the p-values
+/// of each feature are adjusted with the Holm-Bonferroni method, and W
+/// counts those below `alpha`; the cut-off on W is chosen by `detection`.
 pub fn ancom(
     samples: &[Vec<f64>],
     groups: &[usize],
     test: MultiGroupTest,
     alpha: f64,
     detection: Detection,
-) -> Option<AncomResult> {
-    let mut run = AncomRun::new(samples, groups, test, alpha, detection)?;
+    min_prevalence: f64,
+) -> Result<AncomResult, AncomRefusal> {
+    let mut run = AncomRun::new(samples, groups, test, alpha, detection, min_prevalence)?;
     match run.advance(&mut |_, _| Control::Continue) {
-        Step::Done(result) => Some(result),
+        Step::Done(result) => Ok(result),
         Step::Paused | Step::Cancelled => unreachable!("never paused or cancelled"),
     }
 }
 
-/// [`ancom`] carried out a feature at a time (each feature's log ratios with
-/// the others), so that whatever runs it can show its progress, attend to
-/// other things in between, or give up. The outcome does not depend on
-/// where it pauses.
+/// [`ancom`] carried out a few features at a time (each feature's log
+/// ratios with the others), shared among the threads of the current pool,
+/// so that whatever runs it can show its progress, attend to other things
+/// in between, or give up. The outcome does not depend on where it pauses
+/// or on the number of threads.
 #[derive(Debug, Clone)]
 pub struct AncomRun {
-    features: usize,
-    /// Centred log ratios, `clr[sample][feature]`.
-    clr: Vec<Vec<f64>>,
-    /// The samples of each group that has any.
-    members: Vec<Vec<usize>>,
+    /// The number of features given.
+    given: usize,
+    /// The features tested, as indices into those given.
+    kept: Vec<usize>,
+    min_prevalence: f64,
+    /// Each tested feature's centred log ratios, sample by sample, the
+    /// samples of each group together, the groups in order.
+    values: Vec<Vec<f64>>,
+    /// Where each group's samples are in `values`.
+    ranges: Vec<Range<usize>>,
     test: MultiGroupTest,
     alpha: f64,
     detection: Detection,
-    method: Method,
-    /// The next feature to work on.
-    next: usize,
+    /// ANOVA on groups of two or more samples has a shortcut.
+    anova: Option<AnovaSums>,
+    /// W of the features done so far.
+    w: Vec<usize>,
 }
 
-#[derive(Debug, Clone)]
-enum Method {
-    /// ANOVA on groups of two or more samples, which has a shortcut; W of
-    /// the features done so far.
-    Anova(AnovaSums, Vec<usize>),
-    /// Any other test goes through the p-value of every pair: `p[i][j]`,
-    /// filled for `j > i` (and mirrored) row by row.
-    Test(Vec<Vec<f64>>),
-}
+/// Features worked on together by the ANOVA shortcut, which goes through
+/// the other features once for all of them.
+const BLOCK: usize = 16;
 
 impl AncomRun {
-    /// Arguments as for [`ancom`]; `None` in the same cases.
+    /// Arguments as for [`ancom`].
     pub fn new(
         samples: &[Vec<f64>],
         groups: &[usize],
         test: MultiGroupTest,
         alpha: f64,
         detection: Detection,
-    ) -> Option<AncomRun> {
-        let features = samples.first().map_or(0, Vec::len);
+        min_prevalence: f64,
+    ) -> Result<AncomRun, AncomRefusal> {
+        let given = samples.first().map_or(0, Vec::len);
         let group_count = groups.iter().copied().max().map_or(0, |g| g + 1);
         let used = (0..group_count).filter(|g| groups.contains(g)).count();
-        if features < 2 || used < 2 || used == samples.len() || samples.len() != groups.len() {
-            return None;
+        if used < 2 || used == samples.len() || samples.len() != groups.len() {
+            return Err(AncomRefusal::Groups);
         }
-        // The log ratio of two features is the difference of their centred
-        // log ratios: the sample's mean logarithm cancels.
-        let clr: Vec<Vec<f64>> = samples.iter().map(|s| centred_log_ratio(s)).collect();
+        let kept: Vec<usize> = (0..given)
+            .filter(|&f| prevalence(samples, f) >= min_prevalence)
+            .collect();
+        if kept.len() < 2 {
+            return Err(AncomRefusal::Features {
+                kept: kept.len(),
+                given,
+            });
+        }
+        let most = most_features(samples.len(), test);
+        if kept.len() > most {
+            return Err(AncomRefusal::TooMany {
+                features: kept.len(),
+                samples: samples.len(),
+                most,
+            });
+        }
         let members: Vec<Vec<usize>> = (0..group_count)
             .map(|g| (0..samples.len()).filter(|&s| groups[s] == g).collect())
             .filter(|m: &Vec<usize>| !m.is_empty())
             .collect();
+        let mut ranges = Vec::with_capacity(members.len());
+        let mut begin = 0;
+        for m in &members {
+            ranges.push(begin..begin + m.len());
+            begin += m.len();
+        }
+        // The log ratio of two features is the difference of their centred
+        // log ratios: the sample's mean logarithm cancels. They are of the
+        // features tested only, as ANCOMBC leaves the others out first.
+        let order: Vec<usize> = members.iter().flatten().copied().collect();
+        let clr: Vec<Vec<f64>> = super::parallel::map(order.len(), |k| {
+            let sample = &samples[order[k]];
+            centred_log_ratio(&kept.iter().map(|&f| sample[f]).collect::<Vec<f64>>())
+        });
+        let values: Vec<Vec<f64>> = (0..kept.len())
+            .map(|f| clr.iter().map(|sample| sample[f]).collect())
+            .collect();
+        drop(clr);
         // ANOVA is defined with a group of a single sample too (it adds
         // nothing to the variation within groups), and scikit-bio's ancom
         // computes it. The general ANOVA of the tests of features declines
         // such a group, which here made every log ratio "not different":
         // ANCOM found nothing, without saying why.
-        let method = if test == MultiGroupTest::Anova {
-            Method::Anova(
-                AnovaSums::new(&clr, &members, features, alpha),
-                Vec::with_capacity(features),
-            )
-        } else {
-            Method::Test(vec![vec![0.0; features]; features])
-        };
-        Some(AncomRun {
-            features,
-            clr,
-            members,
+        let anova =
+            (test == MultiGroupTest::Anova).then(|| AnovaSums::new(&values, &ranges, alpha));
+        Ok(AncomRun {
+            given,
+            w: Vec::with_capacity(kept.len()),
+            kept,
+            min_prevalence,
+            values,
+            ranges,
             test,
             alpha,
             detection,
-            method,
-            next: 0,
+            anova,
         })
     }
 
-    /// The number of features, each a piece of work.
+    /// The number of features tested, each a piece of work.
     pub fn features(&self) -> usize {
-        self.features
+        self.kept.len()
     }
 
-    /// Work on further features; `pace` is asked before each, with the
-    /// number done and the number of features.
-    #[allow(clippy::needless_range_loop)] // p[i][j] and p[j][i] are set together
-    pub fn advance(&mut self, pace: Pace<'_>) -> Step<AncomResult> {
-        let features = self.features;
-        let mut buffers: Vec<Vec<f64>> = vec![Vec::new(); self.members.len()];
-        let mut f_values = Vec::new();
-        while self.next < features {
-            match pace(self.next, features) {
-                Control::Continue => {}
-                Control::Pause => return Step::Paused,
-                Control::Cancel => return Step::Cancelled,
-            }
-            let i = self.next;
-            match &mut self.method {
-                Method::Anova(sums, w) => w.push(sums.w(i, &mut f_values)),
-                Method::Test(p) => {
-                    for j in i + 1..features {
-                        for (buffer, member) in buffers.iter_mut().zip(&self.members) {
-                            buffer.clear();
-                            // Rounded to ten decimals: samples with the
-                            // same counts of two features have the same
-                            // log ratio, but their differences of centred
-                            // log ratios differ in the last digit, and a
-                            // rank test would not see the tie.
-                            buffer.extend(member.iter().map(|&s| {
-                                ((self.clr[s][i] - self.clr[s][j]) * 1e10).round() / 1e10
-                            }));
-                        }
-                        let slices: Vec<&[f64]> = buffers.iter().map(Vec::as_slice).collect();
-                        let (value, _) = self.test.run(&slices);
-                        p[i][j] = value;
-                        p[j][i] = value;
-                    }
-                }
-            }
-            self.next += 1;
+    /// The features worked on as one piece of work.
+    fn block(&self) -> usize {
+        if self.anova.is_some() {
+            BLOCK
+        } else {
+            1
         }
-        let w = match &mut self.method {
-            Method::Anova(_, w) => std::mem::take(w),
-            Method::Test(p) => w_of_p_values(p, self.alpha),
+    }
+
+    /// Work on further features; `pace` is asked before each piece of
+    /// work, with the number of features done and the number tested.
+    pub fn advance(&mut self, pace: Pace<'_>) -> Step<AncomResult> {
+        let (features, block) = (self.kept.len(), self.block());
+        let mut done = self.w.len().div_ceil(block);
+        let mut w = std::mem::take(&mut self.w);
+        let this = &*self;
+        let work = |piece: usize| -> Vec<usize> {
+            let first = piece * block;
+            let last = (first + block).min(features);
+            match &this.anova {
+                Some(sums) => sums.w(&this.values, &this.ranges, first..last),
+                None => (first..last).map(|i| this.w_by_test(i)).collect(),
+            }
         };
+        let made = in_chunks(
+            &mut done,
+            features.div_ceil(block),
+            &mut |piece, _| pace((piece * block).min(features), features),
+            work,
+            |pieces| w.extend(pieces.into_iter().flatten()),
+        );
+        self.w = w;
+        match made {
+            Ok(()) => {}
+            Err(Control::Pause) => return Step::Paused,
+            Err(_) => return Step::Cancelled,
+        }
+        let w = std::mem::take(&mut self.w);
         Step::Done(self.finish(w))
     }
 
-    /// The outcome from W of every feature.
-    fn finish(&self, w: Vec<usize>) -> AncomResult {
-        let (features, alpha) = (self.features, self.alpha);
-        let (clr, members) = (&self.clr, &self.members);
-        let cutoff = cutoff(&w, self.detection);
+    /// W of feature `i` through the p-value of its log ratio with every
+    /// other feature, after the Holm-Bonferroni adjustment of its p-values.
+    /// They are adjusted together with its comparison with itself (zero),
+    /// as scikit-bio does; that one never counts.
+    fn w_by_test(&self, i: usize) -> usize {
+        let mut buffers: Vec<Vec<f64>> = vec![Vec::new(); self.ranges.len()];
+        let mut p = vec![0.0; self.kept.len()];
+        for j in (0..self.kept.len()).filter(|&j| j != i) {
+            // Always the feature that comes first less the other, so that
+            // a pair is tested alike from either side.
+            let (a, b) = (&self.values[i.min(j)], &self.values[i.max(j)]);
+            for (buffer, range) in buffers.iter_mut().zip(&self.ranges) {
+                buffer.clear();
+                // Rounded to ten decimals: samples with the same counts of
+                // two features have the same log ratio, but their
+                // differences of centred log ratios differ in the last
+                // digit, and a rank test would not see the tie.
+                buffer.extend(
+                    a[range.clone()]
+                        .iter()
+                        .zip(&b[range.clone()])
+                        .map(|(x, y)| ((x - y) * 1e10).round() / 1e10),
+                );
+            }
+            let slices: Vec<&[f64]> = buffers.iter().map(Vec::as_slice).collect();
+            p[j] = self.test.run(&slices).0;
+        }
+        // The Holm-Bonferroni method draws no random numbers.
+        let adjusted = Correction::HolmBonferroni
+            .correct(&p, self.alpha, &mut rng_from_seed(0))
+            .values;
+        adjusted
+            .iter()
+            .enumerate()
+            .filter(|&(j, value)| j != i && *value < self.alpha)
+            .count()
+    }
 
-        let rows = (0..features)
+    /// The outcome from W of every feature tested.
+    fn finish(&self, w: Vec<usize>) -> AncomResult {
+        let cutoff = cutoff(&w, self.detection);
+        let rows = (0..self.kept.len())
             .map(|f| {
-                let values: Vec<Vec<f64>> = members
+                let values: Vec<&[f64]> = self
+                    .ranges
                     .iter()
-                    .map(|m| m.iter().map(|&s| clr[s][f]).collect())
+                    .map(|r| &self.values[f][r.clone()])
                     .collect();
                 let clr_effect = if values.len() == 2 {
-                    mean(&values[0]) - mean(&values[1])
+                    mean(values[0]) - mean(values[1])
                 } else {
-                    let slices: Vec<&[f64]> = values.iter().map(Vec::as_slice).collect();
-                    eta_squared(&slices)
+                    eta_squared(&values)
                 };
                 AncomRow {
+                    feature: self.kept[f],
                     w: w[f],
                     reject: cutoff.is_some_and(|c| w[f] as f64 >= c),
                     clr_effect,
@@ -343,10 +515,12 @@ impl AncomRun {
             .collect();
         AncomResult {
             rows,
+            features: self.given,
+            min_prevalence: self.min_prevalence,
             cutoff,
             detection: self.detection,
             test: self.test,
-            alpha,
+            alpha: self.alpha,
         }
     }
 }
@@ -404,43 +578,17 @@ fn empirical_cutoff(w: &[usize]) -> Option<f64> {
     })
 }
 
-/// W of every feature from the p-values of every pair of features: the
-/// number of other features whose log ratio with it differs between the
-/// groups, after the Holm-Bonferroni adjustment of the feature's p-values.
-/// Each feature's p-values are adjusted together with its comparison with
-/// itself (zero), as scikit-bio does; that one never counts.
-fn w_of_p_values(p: &[Vec<f64>], alpha: f64) -> Vec<usize> {
-    let mut rng = rng_from_seed(0);
-    p.iter()
-        .enumerate()
-        .map(|(i, row)| {
-            let adjusted = Correction::HolmBonferroni
-                .correct(row, alpha, &mut rng)
-                .values;
-            adjusted
-                .iter()
-                .enumerate()
-                .filter(|&(j, value)| j != i && *value < alpha)
-                .count()
-        })
-        .collect()
-}
-
 /// W by one-way ANOVA, as the p-values of every pair give it, but faster.
 /// Every pair has the same degrees of freedom, so a p-value passes the Holm
 /// threshold for its rank exactly when the F statistic exceeds a critical
 /// value that can be found once for each rank; the F statistics come from
 /// sums kept for each feature and group, without the p-values themselves.
-/// Every group must have at least two samples.
 #[derive(Debug, Clone)]
 struct AnovaSums {
     sizes: Vec<f64>,
     total: f64,
     dfn: f64,
     dfd: f64,
-    /// Each feature's values, group after group.
-    values: Vec<Vec<f64>>,
-    ranges: Vec<std::ops::Range<usize>>,
     /// Each feature's sum and sum of squares in each group.
     sums: Vec<Vec<f64>>,
     squares: Vec<Vec<f64>>,
@@ -450,20 +598,10 @@ struct AnovaSums {
 }
 
 impl AnovaSums {
-    fn new(clr: &[Vec<f64>], members: &[Vec<usize>], features: usize, alpha: f64) -> AnovaSums {
-        let sizes: Vec<f64> = members.iter().map(|m| m.len() as f64).collect();
+    fn new(values: &[Vec<f64>], ranges: &[Range<usize>], alpha: f64) -> AnovaSums {
+        let sizes: Vec<f64> = ranges.iter().map(|r| r.len() as f64).collect();
         let total: f64 = sizes.iter().sum();
         let (dfn, dfd) = (sizes.len() as f64 - 1.0, total - sizes.len() as f64);
-        let order: Vec<usize> = members.iter().flatten().copied().collect();
-        let values: Vec<Vec<f64>> = (0..features)
-            .map(|f| order.iter().map(|&s| clr[s][f]).collect())
-            .collect();
-        let mut ranges = Vec::with_capacity(members.len());
-        let mut begin = 0;
-        for m in members {
-            ranges.push(begin..begin + m.len());
-            begin += m.len();
-        }
         let sums: Vec<Vec<f64>> = values
             .iter()
             .map(|v| ranges.iter().map(|r| v[r.clone()].iter().sum()).collect())
@@ -481,81 +619,103 @@ impl AnovaSums {
         // own, zero, first) is alpha / (m - r + 1); the F statistic above
         // which the p-value is smaller, found by bisection on the F
         // distribution.
-        let m = features;
-        let critical: Vec<f64> = (1..=m)
-            .map(|rank| f_above(alpha / (m - rank + 1) as f64, dfn, dfd))
-            .collect();
+        let m = values.len();
+        let critical = super::parallel::map(m, |r| f_above(alpha / (m - r) as f64, dfn, dfd));
         AnovaSums {
             sizes,
             total,
             dfn,
             dfd,
-            values,
-            ranges,
             sums,
             squares,
             critical,
         }
     }
 
-    /// W of feature `i`; `f_values` is room to work in.
-    fn w(&self, i: usize, f_values: &mut Vec<f64>) -> usize {
-        let AnovaSums {
-            sizes,
-            total,
-            dfn,
-            dfd,
-            values,
-            ranges,
-            sums,
-            squares,
-            critical,
-        } = self;
-        let (total, dfn, dfd) = (*total, *dfn, *dfd);
-        f_values.clear();
-        for j in (0..values.len()).filter(|&j| j != i) {
-            let (mut sum, mut square, mut between) = (0.0, 0.0, 0.0);
-            for (g, range) in ranges.iter().enumerate() {
-                let dot: f64 = values[i][range.clone()]
-                    .iter()
-                    .zip(&values[j][range.clone()])
-                    .map(|(a, b)| a * b)
-                    .sum();
-                let group_sum = sums[i][g] - sums[j][g];
-                sum += group_sum;
-                square += squares[i][g] + squares[j][g] - 2.0 * dot;
-                between += group_sum * group_sum / sizes[g];
+    /// W of the features `block`. Each other feature is read once for all
+    /// of them, and the products of four of them with it are summed side by
+    /// side, each sum in the order of the samples, as one at a time would.
+    fn w(&self, values: &[Vec<f64>], ranges: &[Range<usize>], block: Range<usize>) -> Vec<usize> {
+        let mut f_values: Vec<Vec<f64>> = vec![Vec::with_capacity(values.len()); block.len()];
+        let firsts: Vec<usize> = block.clone().step_by(4).collect();
+        let mut dots = vec![[0.0f64; 4]; ranges.len()];
+        for (j, other) in values.iter().enumerate() {
+            for &first in &firsts {
+                let width = (block.end - first).min(4);
+                let rows: [&[f64]; 4] =
+                    std::array::from_fn(|k| values[(first + k).min(block.end - 1)].as_slice());
+                for (g, range) in ranges.iter().enumerate() {
+                    dots[g] = dot4(&rows, other, range.clone());
+                }
+                for (k, i) in (first..first + width).enumerate() {
+                    if i != j {
+                        let f = self.f(i, j, |g| dots[g][k]);
+                        f_values[i - block.start].push(f);
+                    }
+                }
             }
-            let correction = sum * sum / total;
-            let spread = square - correction;
-            let between = between - correction;
-            let within = spread - between;
-            // A log ratio that is the same in every sample tells nothing
-            // (ANOVA gives no p-value there).
-            let f = if spread <= 1e-12 * square.max(f64::MIN_POSITIVE) {
-                f64::NAN
-            } else if within <= 0.0 {
-                f64::INFINITY
-            } else {
-                (between / dfn) / (within / dfd)
-            };
-            f_values.push(f);
         }
-        // Largest F (smallest p-value) first; no value at all last.
-        f_values.sort_by(|a, b| match (a.is_nan(), b.is_nan()) {
-            (false, false) => b.total_cmp(a),
-            (true, true) => std::cmp::Ordering::Equal,
-            (true, false) => std::cmp::Ordering::Greater,
-            (false, true) => std::cmp::Ordering::Less,
-        });
-        // The step-down procedure rejects a run of the smallest p-values;
-        // the feature's own comparison takes rank one.
         f_values
-            .iter()
-            .zip(&critical[1..])
-            .take_while(|(f, c)| **f > **c)
-            .count()
+            .into_iter()
+            .map(|mut f_values| {
+                // Largest F (smallest p-value) first; no value at all last.
+                f_values.sort_by(|a, b| match (a.is_nan(), b.is_nan()) {
+                    (false, false) => b.total_cmp(a),
+                    (true, true) => std::cmp::Ordering::Equal,
+                    (true, false) => std::cmp::Ordering::Greater,
+                    (false, true) => std::cmp::Ordering::Less,
+                });
+                // The step-down procedure rejects a run of the smallest
+                // p-values; the feature's own comparison takes rank one.
+                f_values
+                    .iter()
+                    .zip(&self.critical[1..])
+                    .take_while(|(f, c)| **f > **c)
+                    .count()
+            })
+            .collect()
     }
+
+    /// The F statistic of the log ratio of features `i` and `j`, with
+    /// `dot(g)` the sum of the products of their values in group `g`.
+    fn f(&self, i: usize, j: usize, dot: impl Fn(usize) -> f64) -> f64 {
+        let (mut sum, mut square, mut between) = (0.0, 0.0, 0.0);
+        for (g, size) in self.sizes.iter().enumerate() {
+            let group_sum = self.sums[i][g] - self.sums[j][g];
+            sum += group_sum;
+            square += self.squares[i][g] + self.squares[j][g] - 2.0 * dot(g);
+            between += group_sum * group_sum / size;
+        }
+        let correction = sum * sum / self.total;
+        let spread = square - correction;
+        let between = between - correction;
+        let within = spread - between;
+        // A log ratio that is the same in every sample tells nothing (ANOVA
+        // gives no p-value there).
+        if spread <= 1e-12 * square.max(f64::MIN_POSITIVE) {
+            f64::NAN
+        } else if within <= 0.0 {
+            f64::INFINITY
+        } else {
+            (between / self.dfn) / (within / self.dfd)
+        }
+    }
+}
+
+/// The sums of the products of each of four rows with `other` over the
+/// samples `range`, side by side, each in the order of the samples (and
+/// from -0.0, as `Iterator::sum` starts), so each is the sum one row at a
+/// time would give.
+fn dot4(rows: &[&[f64]; 4], other: &[f64], range: Range<usize>) -> [f64; 4] {
+    let mut sums = [-0.0f64; 4];
+    let other = &other[range.clone()];
+    let rows = rows.map(|row| &row[range.clone()]);
+    for (s, &y) in other.iter().enumerate() {
+        for k in 0..4 {
+            sums[k] += rows[k][s] * y;
+        }
+    }
+    sums
 }
 
 /// The value of an F(dfn, dfd) statistic above which the upper-tail
@@ -635,6 +795,7 @@ mod tests {
             MultiGroupTest::Anova,
             0.05,
             Detection::Empirical,
+            0.0,
         )
         .unwrap();
         assert_eq!(ws(&result), [7, 7, 2, 2, 2, 2, 2, 2]);
@@ -660,6 +821,7 @@ mod tests {
             MultiGroupTest::KruskalWallis,
             0.05,
             Detection::Empirical,
+            0.0,
         )
         .unwrap();
         assert_eq!(ws(&ranks), [0; 8]);
@@ -681,6 +843,7 @@ mod tests {
             MultiGroupTest::Anova,
             0.05,
             Detection::Empirical,
+            0.0,
         )
         .unwrap();
         assert!(result.rows.iter().all(|r| r.clr_effect.is_nan()));
@@ -695,6 +858,7 @@ mod tests {
             MultiGroupTest::Anova,
             0.05,
             Detection::Empirical,
+            0.0,
         )
         .unwrap();
         assert_eq!(ws(&result), [7, 1, 1, 1, 1, 1, 1, 0]);
@@ -738,6 +902,7 @@ mod tests {
             MultiGroupTest::Anova,
             0.05,
             Detection::Share70,
+            0.0,
         )
         .unwrap();
         assert_eq!(result.cutoff, Some(5.0));
@@ -769,6 +934,7 @@ mod tests {
             MultiGroupTest::KruskalWallis,
             0.05,
             Detection::Share70,
+            0.0,
         )
         .unwrap();
         assert_eq!(ranks.rejected(), 0);
@@ -783,6 +949,7 @@ mod tests {
             MultiGroupTest::Anova,
             0.05,
             Detection::Empirical,
+            0.0,
         )
         .unwrap();
         assert_eq!(result.with_detection(Detection::Empirical), empirical);
@@ -811,6 +978,7 @@ mod tests {
             MultiGroupTest::Anova,
             0.05,
             Detection::Empirical,
+            0.0,
         )
         .unwrap();
         assert!(result.rows[0].reject);
@@ -822,67 +990,91 @@ mod tests {
             &[0; 12],
             MultiGroupTest::Anova,
             0.05,
-            Detection::Empirical
+            Detection::Empirical,
+            0.0
         )
-        .is_none());
+        .is_err());
         let single: Vec<Vec<f64>> = table.iter().map(|s| vec![s[0]]).collect();
         assert!(ancom(
             &single,
             &groups(),
             MultiGroupTest::Anova,
             0.05,
-            Detection::Empirical
+            Detection::Empirical,
+            0.0
         )
-        .is_none());
+        .is_err());
         let own: Vec<usize> = (0..12).collect();
         assert!(ancom(
             &table,
             &own,
             MultiGroupTest::Anova,
             0.05,
-            Detection::Empirical
+            Detection::Empirical,
+            0.0
         )
-        .is_none());
+        .is_err());
         assert!(ancom(
             &table,
             &groups()[..5],
             MultiGroupTest::Anova,
             0.05,
-            Detection::Empirical
+            Detection::Empirical,
+            0.0
         )
-        .is_none());
+        .is_err());
+    }
+
+    /// Each feature's centred log ratios, group after group, and where
+    /// each group is.
+    fn layout(clr: &[Vec<f64>], members: &[Vec<usize>]) -> (Vec<Vec<f64>>, Vec<Range<usize>>) {
+        let order: Vec<usize> = members.iter().flatten().copied().collect();
+        let values = (0..clr[0].len())
+            .map(|f| order.iter().map(|&s| clr[s][f]).collect())
+            .collect();
+        let mut ranges = Vec::new();
+        let mut begin = 0;
+        for m in members {
+            ranges.push(begin..begin + m.len());
+            begin += m.len();
+        }
+        (values, ranges)
     }
 
     /// The ANOVA shortcut gives the W of the general path, on data with
     /// zeros, ties and a feature constant in every sample.
-    fn w_by_anova(
-        clr: &[Vec<f64>],
-        members: &[Vec<usize>],
-        features: usize,
-        alpha: f64,
-    ) -> Vec<usize> {
-        let sums = AnovaSums::new(clr, members, features, alpha);
-        let mut room = Vec::new();
-        (0..features).map(|i| sums.w(i, &mut room)).collect()
+    fn w_by_anova(clr: &[Vec<f64>], members: &[Vec<usize>], alpha: f64) -> Vec<usize> {
+        let (values, ranges) = layout(clr, members);
+        let sums = AnovaSums::new(&values, &ranges, alpha);
+        // A block at a time, as a run does, and all at once.
+        let blocks: Vec<usize> = (0..values.len())
+            .step_by(BLOCK)
+            .flat_map(|first| sums.w(&values, &ranges, first..(first + BLOCK).min(values.len())))
+            .collect();
+        assert_eq!(blocks, sums.w(&values, &ranges, 0..values.len()));
+        blocks
     }
 
     /// W through the p-value of every pair, whatever the test.
     fn w_by_test(
         clr: &[Vec<f64>],
         members: &[Vec<usize>],
-        features: usize,
         test: MultiGroupTest,
         alpha: f64,
     ) -> Vec<usize> {
+        let (values, ranges) = layout(clr, members);
+        let features = values.len();
         let mut run = AncomRun {
-            features,
-            clr: clr.to_vec(),
-            members: members.to_vec(),
+            given: features,
+            kept: (0..features).collect(),
+            min_prevalence: 0.0,
+            values,
+            ranges,
             test,
             alpha,
             detection: Detection::default(),
-            method: Method::Test(vec![vec![0.0; features]; features]),
-            next: 0,
+            anova: None,
+            w: Vec::new(),
         };
         match run.advance(&mut |_, _| Control::Continue) {
             Step::Done(result) => result.rows.iter().map(|r| r.w).collect(),
@@ -901,7 +1093,8 @@ mod tests {
         };
         let samples: Vec<Vec<f64>> = (0..30)
             .map(|s| {
-                (0..60)
+                // Not a whole number of blocks, nor of fours.
+                (0..63)
                     .map(|f| {
                         let shift = if f % 5 == 0 && s % 3 == 1 { 6.0 } else { 1.0 };
                         let value = (next() * 40.0 * shift).floor();
@@ -923,8 +1116,8 @@ mod tests {
             .map(|g| (0..30).filter(|&s| groups[s] == g).collect())
             .collect();
         for alpha in [0.05, 0.01, 0.2] {
-            let fast = w_by_anova(&clr, &members, 60, alpha);
-            let general = w_by_test(&clr, &members, 60, MultiGroupTest::Anova, alpha);
+            let fast = w_by_anova(&clr, &members, alpha);
+            let general = w_by_test(&clr, &members, MultiGroupTest::Anova, alpha);
             assert_eq!(fast, general, "alpha {alpha}");
             assert!(fast.iter().any(|&w| w > 0));
         }

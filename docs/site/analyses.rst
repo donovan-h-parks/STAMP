@@ -388,7 +388,7 @@ features differ between the groups, by the ratios between features rather
 than their proportions (see :ref:`ancom`). It is an analysis of its own:
 it has its own test, gives each feature a count (W) and a verdict rather
 than a p-value, and so the test, correction and filters of the Feature statistics
-section do not apply to it, nor do pairing and *Adjust for*. Its three
+section do not apply to it, nor do pairing and *Adjust for*. Its four
 settings are beside its results: at the top of the **ANCOM table**, and in
 *Configure plot* for the ANCOM plot. They are one set of settings, so the
 two places always show the same.
@@ -410,20 +410,29 @@ Different when W is above
    (see :ref:`ancom`). A change of threshold applies at once to the result
    already computed.
 
+Test features in at least
+   The share of the samples compared a feature must be present in to be
+   tested, 10% by default as in ANCOMBC; 0% tests every feature. Features
+   in fewer samples are left out of the table and the plot, and the table
+   says how many.
+
 ANCOM tests every pair of features, which is quick for hundreds of
-features and slow for thousands, so it runs only while its results are
+features and slower for thousands; a profile too large to finish in about
+a minute is refused, with a message saying how many features the test
+allows (see :ref:`ancom`). It runs only while its results are
 looked at: while the ANCOM plot is the plot shown, or the ANCOM table is
 the tab in front. It then runs again whenever something that changes its
-result does: the profile level, the samples or groups compared, or one of
-its test or significance level (the significance level is taken when its
-box is let go, not at every step of a drag). While neither is shown nothing is computed;
+result does: the profile level, the samples or groups compared, its
+test, its significance level or the share of samples a feature must be in
+(the last two are taken when their box is let go, not at every step of a
+drag). While neither is shown nothing is computed;
 a change made meanwhile is taken up when the plot or table is next shown.
 The status bar shows *ANCOM:* with its progress and a **Cancel** button;
 once cancelled, **Run again** beside the settings starts it again. The
 table says how many features are called different, with the cut-off on W.
 
 **ANCOM table** (**View > ANCOM table**, Ctrl+Shift+A)
-lists every feature along the bottom of the window, most different first,
+lists every feature tested along the bottom of the window, most different first,
 with its *W*, whether the null hypothesis is rejected (the feature is
 called different) and its effect size on the CLR scale, as ``stamp-cli
 ancom`` writes it; **Download** saves it as tab-separated text. The

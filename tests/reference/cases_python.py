@@ -626,6 +626,81 @@ def ancom_cases():
                  {"test": test, "table": table, "groups": grouping, "alpha": 0.05}, compute)
 
 
+def ancom_prevalence_cases():
+    """ANCOM of the features present in enough samples. ANCOMBC (`ancom()`
+    and `ancombc2()`) leaves out, before anything else, the taxa whose
+    prevalence is below `prv_cut` (0.10 by default):
+
+        prevalence = apply(feature_table, 1, function(x)
+            sum(x != 0, na.rm = TRUE) / length(x[!is.na(x)]))
+        tax_del = which(prevalence < prv_cut)
+
+    ANCOMBC is not in this environment; the rule is the lines above, and
+    scikit-bio's ancom is then run on the features that are left."""
+    from skbio.stats.composition import ancom, multi_replace
+
+    rng = np.random.default_rng(23)
+
+    def counts(samples, features, zero_share):
+        table = np.round(rng.lognormal(4, 1, (samples, features))) + 1
+        table[rng.uniform(size=table.shape) < zero_share] = 0
+        return table
+
+    rare = counts(20, 14, 0.55)
+    rare[:10, 0] = rare[:10, 0] * 40 + 40
+    rare[:, 1] = 0
+    rare[3, 1] = 12  # in one sample of twenty: 5%
+    rare[:, 2] = 0
+    rare[[1, 7], 2] = 30  # in two: exactly 10%, kept
+    rare[rare.sum(axis=1) == 0, 3] = 1
+    three = counts(18, 10, 0.4)
+    three[:6, 4] = three[:6, 4] * 30 + 30
+    three[:, 9] = 0
+    three[12, 9] = 4
+    # A feature absent from a whole group (a structural zero), and two
+    # features always in the same ratio where present.
+    absent = counts(16, 9, 0.3)
+    absent[8:, 0] = 0
+    absent[:, 5] = absent[:, 4]
+    absent[absent.sum(axis=1) == 0, 6] = 1
+    wild = counts(14, 9, 0.5)
+    wild[:7, 0] = wild[:7, 0] * 30 + 30
+    wild[2, 4] = 1e9
+    wild[10, 0] = 1e8
+    wild[wild.sum(axis=1) == 0, 1] = 1
+    few = counts(8, 5, 0.0)
+    few[:, 1:] = 0
+    few[0, 1] = 3
+    cases = [
+        ("ordinary", "two_groups_at_10_percent", rare, [0] * 10 + [1] * 10, 0.10),
+        # Features in exactly 40% of the samples are kept.
+        ("ordinary", "two_groups_at_40_percent", rare, [0] * 10 + [1] * 10, 0.40),
+        ("ordinary", "three_groups_at_10_percent", three, [0] * 6 + [1] * 6 + [2] * 6, 0.10),
+        ("ordinary", "every_feature_at_0_percent", rare, [0] * 10 + [1] * 10, 0.0),
+        ("too_few", "one_feature_in_enough_samples", few, [0] * 4 + [1] * 4, 0.25),
+        ("violated", "absent_from_a_group", absent, [0] * 8 + [1] * 8, 0.10),
+        ("violated", "absent_from_a_group_at_60_percent", absent, [0] * 8 + [1] * 8, 0.60),
+        ("outlier", "extreme_counts", wild, [0] * 7 + [1] * 7, 0.10),
+    ]
+    for category, name, table, grouping, prv_cut in cases:
+        for test, sig_test in [("anova", "f_oneway"), ("kruskal_wallis", "kruskal")]:
+            def compute():
+                prevalence = (table != 0).sum(axis=0) / table.shape[0]
+                kept = np.flatnonzero(prevalence >= prv_cut)
+                if len(kept) < 2:
+                    raise ValueError(f"{len(kept)} feature(s) at or above prv_cut")
+                part = table[:, kept]
+                replaced = np.atleast_2d(multi_replace(part)) if (part == 0).any() else part
+                result, _ = ancom(replaced, grouping, alpha=0.05, sig_test=sig_test)
+                return {"kept": kept, "prevalence": prevalence, "W": result["W"].to_numpy()}
+
+            case("ancom_prevalence", category, f"{test}_{name}",
+                 f"prevalence = (table != 0).sum(axis=0) / n_samples; kept = prevalence >= {prv_cut} "
+                 f"(ANCOMBC's prv_cut); skbio.stats.composition.ancom(multi_replace(table[:, kept]), "
+                 f"groups, alpha=0.05, sig_test={sig_test!r})",
+                 {"test": test, "table": table, "groups": grouping, "prv_cut": prv_cut}, compute)
+
+
 # ---------------------------------------------------------------------------
 # 7. Centred log ratio and Aitchison distance
 # ---------------------------------------------------------------------------
@@ -906,6 +981,7 @@ if __name__ == "__main__":
         correlation_cases()
         co_occurrence_cases()
         ancom_cases()
+        ancom_prevalence_cases()
         clr_cases()
         cluster_cases()
         pcoa_cases()

@@ -596,6 +596,76 @@ fn ancom_test(name: &str) -> MultiGroupTest {
     }
 }
 
+/// ANCOM of the features present in at least `prv_cut` of the samples, as
+/// ANCOMBC leaves out the others, against scikit-bio's ancom of those
+/// features.
+#[test]
+fn ancom_of_the_features_in_enough_samples() {
+    let mut suite = Suite::load(FILE);
+    suite.each("ancom_prevalence", |suite, case| {
+        let table = case.input_vecs("table");
+        let groups: Vec<usize> = case
+            .input_vec("groups")
+            .iter()
+            .map(|g| *g as usize)
+            .collect();
+        let test = ancom_test(&case.input_text("test"));
+        let cut = case.input("prv_cut");
+        let result = ancom::ancom(&table, &groups, test, 0.05, ancom::Detection::Share70, cut);
+        if !case.ran() {
+            // Fewer than two features in enough samples.
+            suite.holds(
+                case,
+                "too few features in enough samples: STAMP gives no result",
+                matches!(result, Err(ancom::AncomRefusal::Features { .. })),
+            );
+            return;
+        }
+        let Ok(result) = result else {
+            suite.holds(case, "STAMP gives no result", false);
+            return;
+        };
+        let prevalence: Vec<f64> = (0..table[0].len())
+            .map(|f| ancom::prevalence(&table, f))
+            .collect();
+        suite.close_all(
+            case,
+            "prevalence",
+            &prevalence,
+            &case.expected_vec("prevalence"),
+            EXACT,
+        );
+        let kept: Vec<f64> = result.rows.iter().map(|r| r.feature as f64).collect();
+        let expected_kept = case.expected_vec("kept");
+        suite.holds(
+            case,
+            &format!("features tested: STAMP {kept:?}, ANCOMBC's rule {expected_kept:?}"),
+            kept == expected_kept,
+        );
+        suite.holds(
+            case,
+            "the features given are counted",
+            result.features == table[0].len(),
+        );
+        let w: Vec<f64> = result.rows.iter().map(|r| r.w as f64).collect();
+        let expected_w = case.expected_vec("W");
+        suite.holds(
+            case,
+            &format!("W: STAMP {w:?}, scikit-bio {expected_w:?}"),
+            w == expected_w,
+        );
+        // ANCOMBC's detected_0.7 among the features tested.
+        let n = expected_w.len() as f64;
+        let ours: Vec<bool> = result.rows.iter().map(|r| r.reject).collect();
+        let ancombc: Vec<bool> = expected_w.iter().map(|&w| w > 0.7 * (n - 1.0)).collect();
+        suite.holds(
+            case,
+            &format!("detected_0.7: STAMP {ours:?}, ANCOMBC's rule {ancombc:?}"),
+            ours == ancombc,
+        );
+    });
+}
+
 #[test]
 fn ancom_against_scikit_bio() {
     let mut suite = Suite::load(FILE);
@@ -613,17 +683,18 @@ fn ancom_against_scikit_bio() {
             test,
             case.input("alpha"),
             ancom::Detection::Empirical,
+            0.0,
         );
         if !case.ran() {
             // One group, or no group with two samples.
             suite.holds(
                 case,
                 "scikit-bio refuses: STAMP gives no result",
-                result.is_none(),
+                result.is_err(),
             );
             return;
         }
-        let Some(result) = result else {
+        let Ok(result) = result else {
             suite.holds(case, "STAMP gives no result", false);
             return;
         };
@@ -1026,6 +1097,7 @@ fn every_reference_method_is_tested() {
         "spearman",
         "co_occurrence",
         "ancom",
+        "ancom_prevalence",
         "clr_aitchison",
         "cluster",
         "pcoa",

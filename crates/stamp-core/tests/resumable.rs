@@ -228,14 +228,24 @@ fn the_mantel_test_is_the_same_wherever_it_pauses_on_one_thread() {
 
 #[test]
 fn ancom_is_the_same_wherever_it_pauses() {
-    let (samples, groups) = table(24, 30);
-    for test in [MultiGroupTest::Anova, MultiGroupTest::KruskalWallis] {
-        let whole = ancom(&samples, &groups, test, 0.05, Detection::Share70).unwrap();
-        let mut run = AncomRun::new(&samples, &groups, test, 0.05, Detection::Share70).unwrap();
-        assert_eq!(run.features(), 30);
-        let stepped = stepped(3, &mut |pace| run.advance(pace));
+    thread_pool(1).install(ancom_is_the_same_wherever_it_pauses_on_one_thread);
+}
+
+/// On one thread a run takes a piece of work at a time after a pause (the
+/// ANOVA shortcut works on 16 features at once, other tests on one).
+fn ancom_is_the_same_wherever_it_pauses_on_one_thread() {
+    let (samples, groups) = table(24, 70);
+    for (test, pieces) in [
+        (MultiGroupTest::Anova, 5),
+        (MultiGroupTest::KruskalWallis, 70),
+    ] {
+        let whole = ancom(&samples, &groups, test, 0.05, Detection::Share70, 0.0).unwrap();
+        let mut run =
+            AncomRun::new(&samples, &groups, test, 0.05, Detection::Share70, 0.0).unwrap();
+        assert_eq!(run.features(), 70);
+        let stepped = stepped(2, &mut |pace| run.advance(pace));
         assert_eq!(stepped.result, whole, "{test:?}");
-        assert!(stepped.pauses >= 9);
+        assert!(stepped.pauses >= pieces - 1, "{test:?}: {}", stepped.pauses);
         assert_monotone(&stepped.reports);
     }
 }

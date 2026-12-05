@@ -78,6 +78,10 @@ fn parse_ancom_alpha(value: &str) -> Result<f64, String> {
     number_in(value, 0.0001, 0.5, "the significance level of ANCOM")
 }
 
+fn parse_present_in(value: &str) -> Result<f64, String> {
+    number_in(value, 0.0, 100.0, "the percentage of samples")
+}
+
 /// A size (inches, points, dots per inch) or other positive amount:
 /// finite and above zero.
 fn parse_size(value: &str) -> Result<f64, String> {
@@ -899,6 +903,11 @@ pub struct AncomArgs {
     /// `empirical`, above scikit-bio's empirical cut-off (as in QIIME 2)
     #[arg(long, value_enum, default_value_t = DetectionArg::Share70)]
     pub detection: DetectionArg,
+    /// Test only the features present (not zero) in at least this
+    /// percentage of the samples, as ANCOMBC's `prv_cut`; 0 tests every
+    /// feature
+    #[arg(long, value_name = "PERCENT", default_value_t = 10.0, value_parser = parse_present_in)]
+    pub present_in: f64,
     #[command(flatten)]
     pub plot: PlotArgs,
 }

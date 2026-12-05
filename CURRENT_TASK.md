@@ -6,6 +6,39 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-06): faster reading, rarefaction curve on several
+cores (worktree sparse-profiles, on top of 46c12b1 = rust-port).** Asked:
+parse numbers more cheaply when reading (not the multi-threaded reading),
+run the rarefaction curve by number of samples on several cores, then
+discuss ANCOM on large datasets. Done, uncommitted: text::parse_float
+reads whole numbers of up to 15 digits directly; text::strip works on
+bytes; check_hierarchy and names_on_several_levels split only the
+hierarchy columns (read 2.2 s -> 0.84 s on 540 x 46,529);
+rarefaction::accumulation shares blocks of features among threads and
+adds them in order (bit-identical; 612 ms on 1 thread -> 108 ms on 8).
+Tests: whole_numbers_read_as_the_parser_reads_them,
+strip_removes_ascii_whitespace_only,
+accumulation_does_not_depend_on_the_threads. Docs: NEW_FEATURES,
+command_line.rst. fmt, clippy (Linux, Windows), workspace tests (1165)
+and Sphinx pass. Not committed.
+
+**Idle (2026-12-06): ANCOM for large datasets (same worktree, also
+uncommitted).** Asked: keep ANCOM (no ANCOM-BC) with (1) a guard
+refusing datasets too large, (2) ANCOMBC prv_cut prevalence filter,
+default 10%, (3) non-ANOVA p-values one feature at a time (memory O(F)),
+(4) several cores with a blocked ANOVA shortcut. Done: ancom.rs rewritten
+(AncomRefusal, DEFAULT_MIN_PREVALENCE, MOST_WORK 1e12, most_features,
+AncomRow.feature, AncomResult.features/min_prevalence); table, plot, CLI
+--present-in, GUI "Test features in at least"; tests threads.rs,
+resumable.rs, reference_python.rs (suite ancom_prevalence in
+cases_python.py, values regenerated); docs statistics/analyses/
+command_line, NEW_FEATURES, tests/reference/README; mg_ancom.png and
+gui_ancom.png remade (37 of 228 tested genera; at 0% still 48 of 631);
+ui.rs tier_four_plots and linked-table test updated. fmt, clippy (Linux,
+Windows), workspace tests (1167) and Sphinx pass. 1,999 genera x 540
+samples, same results as before: 1 thread ANOVA 1.87->1.16 s, Welch
+9.5->13.5 s, K-W 27->43 s; 8 threads 0.19 / 1.78 / 5.86 s. Not committed.
+
 **Idle (2026-12-06): sparse profiles (branch sparse-profiles, merged
 into rust-port).** Asked: store profiles sparsely (the glacier-fed dataset,
 540 x 46,529 OTUs, is 99.6% zeros), then list the remaining

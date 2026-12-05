@@ -87,7 +87,18 @@ pub fn lines(text: &str) -> Vec<&str> {
 
 /// Remove leading and trailing ASCII whitespace (Python's `str.strip()`).
 pub fn strip(s: &str) -> &str {
-    s.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'))
+    // Byte by byte: these are all one-byte characters, so the cut falls
+    // between characters, and no character need be decoded.
+    let space = |b: &u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'\x0b' | b'\x0c');
+    let bytes = s.as_bytes();
+    let Some(start) = bytes.iter().position(|b| !space(b)) else {
+        return "";
+    };
+    let end = bytes
+        .iter()
+        .rposition(|b| !space(b))
+        .map_or(start, |e| e + 1);
+    &s[start..end]
 }
 
 /// Split a line on tabs and strip every cell.
@@ -99,6 +110,16 @@ pub fn cells(line: &str) -> Vec<&str> {
 /// values that occur in profile files.
 pub fn parse_float(s: &str) -> Option<f64> {
     let s = strip(s);
+    // Most values in a profile are whole counts, most of them 0: up to 15
+    // digits they are read directly, as exactly as the general parser
+    // reads them (every whole number below 2^53 is a float exactly).
+    let bytes = s.as_bytes();
+    if !bytes.is_empty() && bytes.len() <= 15 && bytes.iter().all(u8::is_ascii_digit) {
+        let whole = bytes
+            .iter()
+            .fold(0u64, |n, &digit| n * 10 + u64::from(digit - b'0'));
+        return Some(whole as f64);
+    }
     if s.is_empty() || s.contains('_') {
         return None;
     }
@@ -154,6 +175,46 @@ pub fn format_float(value: f64) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Whole numbers read directly are the numbers the general parser
+    /// reads, to the bit.
+    #[test]
+    fn whole_numbers_read_as_the_parser_reads_them() {
+        for text in [
+            "0",
+            "7",
+            "007",
+            "1234567",
+            "999999999999999",
+            "9999999999999999",
+            "123456789012345678901",
+            " 42\t",
+            "1.5",
+            "1e3",
+            "-0",
+            "-12",
+            "+5",
+        ] {
+            let expected = strip(text).parse::<f64>().ok();
+            assert_eq!(
+                parse_float(text).map(f64::to_bits),
+                expected.map(f64::to_bits),
+                "{text}"
+            );
+        }
+        assert_eq!(parse_float(""), None);
+        assert_eq!(parse_float("1_000"), None);
+        assert_eq!(parse_float("１２"), None); // full-width digits
+    }
+
+    #[test]
+    fn strip_removes_ascii_whitespace_only() {
+        assert_eq!(strip("  a b\t\r\n"), "a b");
+        assert_eq!(strip("\x0b\x0cé\u{a0}"), "é\u{a0}"); // not a no-break space
+        assert_eq!(strip(" \t "), "");
+        assert_eq!(strip(""), "");
+        assert_eq!(strip("x"), "x");
+    }
+
     use super::*;
 
     #[test]

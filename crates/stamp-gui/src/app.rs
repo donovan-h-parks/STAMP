@@ -3095,6 +3095,11 @@ impl StampApp {
         };
         self.session.ancom = crate::session::AncomSettings {
             alpha: saved.ancom.alpha.clamp(0.0001, 0.5),
+            min_prevalence: if saved.ancom.min_prevalence.is_finite() {
+                saved.ancom.min_prevalence.clamp(0.0, 100.0)
+            } else {
+                crate::session::AncomSettings::default().min_prevalence
+            },
             ..saved.ancom
         };
         self.plot_settings = saved.plots.with_finite_limits();
@@ -6682,6 +6687,33 @@ impl StampApp {
         }
         label(
             ui,
+            "Test features in at least:",
+            "Only the features present (not zero) in at least this percentage of the \
+             samples are tested, as ANCOMBC's prv_cut (10% by default) leaves out the rest. \
+             ANCOM tests every pair of features, so rare features make it slow and add \
+             little; 0% tests every feature",
+        );
+        let pending = egui::Id::unique(("ancom-present", place));
+        let mut present = ui
+            .data(|d| d.get_temp::<f64>(pending))
+            .unwrap_or(settings.min_prevalence);
+        let response = ui.add(
+            egui::DragValue::new(&mut present)
+                .speed(0.5)
+                .range(0.0..=100.0)
+                .suffix("% of samples"),
+        );
+        if response.dragged() || response.has_focus() {
+            ui.data_mut(|d| d.insert_temp(pending, present));
+        } else {
+            ui.data_mut(|d| d.remove::<f64>(pending));
+            settings.min_prevalence = present;
+        }
+        if grid {
+            ui.end_row();
+        }
+        label(
+            ui,
             "Significance level:",
             "The level of each of those tests, after the Holm-Bonferroni correction of each \
              feature's tests",
@@ -6761,7 +6793,7 @@ impl StampApp {
             }
             _ => return None,
         };
-        (profile.features().len() == result.rows.len())
+        (profile.features().len() == result.features)
             .then(|| stamp_core::stats::table::ancom_table(profile, result, groups))
     }
 
@@ -9682,7 +9714,7 @@ impl StampApp {
 /// rule it comes from is shown beside it, in the settings.
 pub(crate) fn ancom_summary_line(result: &stamp_core::stats::ancom::AncomResult) -> String {
     let features = result.rows.len();
-    match result.cutoff {
+    let mut line = match result.cutoff {
         // The empirical cut-off need not be a whole number.
         Some(cutoff) => format!(
             "{} of {features} features differ (W of at least {})",
@@ -9690,7 +9722,15 @@ pub(crate) fn ancom_summary_line(result: &stamp_core::stats::ancom::AncomResult)
             cutoff.ceil()
         ),
         None => format!("None of the {features} features differs"),
+    };
+    if result.left_out() > 0 {
+        line.push_str(&format!(
+            "; {} in fewer than {}% of samples not tested",
+            result.left_out(),
+            (result.min_prevalence * 1e8).round() / 1e6
+        ));
     }
+    line
 }
 
 /// [`ancom_summary_line`] with the rule the cut-off comes from, for text

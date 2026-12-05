@@ -293,6 +293,9 @@ pub struct AncomSettings {
     /// test them again. (Sessions and settings saved before it existed get
     /// the default.)
     pub detection: Detection,
+    /// The percentage of samples a feature must be present in to be tested
+    /// (ANCOMBC's `prv_cut`).
+    pub min_prevalence: f64,
 }
 
 impl Default for AncomSettings {
@@ -301,6 +304,7 @@ impl Default for AncomSettings {
             test: MultiGroupTest::Anova,
             alpha: 0.05,
             detection: Detection::default(),
+            min_prevalence: stamp_core::stats::ancom::DEFAULT_MIN_PREVALENCE * 100.0,
         }
     }
 }
@@ -316,7 +320,8 @@ struct AncomSlot {
     /// for, so that the profile is hashed once per analysis, not per frame.
     seen: Option<(u64, AncomSettings)>,
     key: u64,
-    job: Option<Job<Option<Option<AncomResult>>>>,
+    /// Its outcome, or why there is none; `None` once cancelled.
+    job: Option<Job<Option<Result<AncomResult, String>>>>,
     outcome: Option<AncomOutcome>,
 }
 
@@ -2202,7 +2207,13 @@ impl Session {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             // The cut-off on W is not part of the key: it is applied to
             // the outcome as it is (below).
-            (made_of, settings.test, settings.alpha.to_bits()).hash(&mut hasher);
+            (
+                made_of,
+                settings.test,
+                settings.alpha.to_bits(),
+                settings.min_prevalence.to_bits(),
+            )
+                .hash(&mut hasher);
             let key = hasher.finish().max(1);
             if slot.key != key {
                 slot.key = key;
@@ -2223,9 +2234,10 @@ impl Session {
                             settings.test,
                             settings.alpha,
                             settings.detection,
+                            settings.min_prevalence / 100.0,
                         ) {
-                            Some(new) => run = Some(new),
-                            None => return Some(Some(None)),
+                            Ok(new) => run = Some(new),
+                            Err(refusal) => return Some(Some(Err(refusal.message()))),
                         }
                     }
                     let current = run.as_mut()?;
@@ -2238,7 +2250,7 @@ impl Session {
                             Control::Continue
                         }
                     }) {
-                        Step::Done(result) => Some(Some(Some(result))),
+                        Step::Done(result) => Some(Some(Ok(result))),
                         Step::Paused => None,
                         Step::Cancelled => Some(None),
                     }
@@ -2262,8 +2274,8 @@ impl Session {
         let outcome = match job.poll() {
             Err(true) => return true,
             // The cut-off may have been changed while it ran.
-            Ok(Some(Some(result))) => Ok(Arc::new(result.with_detection(detection))),
-            Ok(Some(None)) => Err(ANCOM_UNAVAILABLE.to_string()),
+            Ok(Some(Ok(result))) => Ok(Arc::new(result.with_detection(detection))),
+            Ok(Some(Err(message))) => Err(message),
             Ok(None) => Err(ANCOM_CANCELLED.to_string()),
             Err(false) => Err("ANCOM stopped unexpectedly.".to_string()),
         };

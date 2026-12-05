@@ -11,8 +11,8 @@ Add an entry here whenever a feature is added that v2 did not have.
 
 - **Analyses on several cores** (`crates/stamp-core/src/stats/parallel.rs`,
   `rayon`). The per-feature tests, White's test, the community permutation
-  tests and the distance matrix share their work among the processor's
-  cores; the results are the same with any number of threads (each feature
+  tests, the distance matrix and the rarefaction curves by number of
+  samples share their work among the processor's cores; the results are the same with any number of threads (each feature
   or permutation draws its own stream of random numbers from the seed).
   `--threads N` on the command line, *Threads* in Settings > Preferences;
   one per core by default. See `docs/CHANGES_FROM_PYTHON.md` (131).
@@ -160,7 +160,9 @@ Add an entry here whenever a feature is added that v2 did not have.
   features (46,529 OTUs in 540 samples, 99.6% zeros) takes an eighth of
   the memory (145 MB rather than 1.1 GB at its peak) and is turned into
   each of them 4 to 100 times faster, with the same results to the last
-  digit.
+  digit. Reading such a profile takes 0.8 s rather than 2.2 s: whole
+  counts are read without the general number parser, and the checks of
+  the hierarchy look at its columns only.
 - **Repeatable resampling.** Bootstrap and permutation tests use a seed that
   can be set in the preferences, so results can be reproduced exactly.
 
@@ -325,7 +327,18 @@ Add an entry here whenever a feature is added that v2 did not have.
   for the centred log-ratio transform. On the command line: `stamp-cli
   ancom`, which writes a table of W, the call and the effect on the
   log-ratio scale for every feature (`--test`, `--alpha`, `--detection`,
-  `--group`).
+  `--group`, `--present-in`).
+  - *For large profiles* (2026-12-06): as in ANCOMBC (`prv_cut`), only the
+    features present in at least 10% of the samples are tested by default
+    (**Test features in at least** in the window, `--present-in` on the
+    command line; 0% tests every feature), checked against ANCOMBC's rule
+    in `tests/reference`. ANCOM runs on several cores with the same result
+    on any number of them; with ANOVA it tests a block of features against
+    all the others from sums kept per feature, and the other tests work
+    out each feature's p-values on their own, so memory grows with the
+    features rather than with their square. A profile too large to finish
+    in about a minute (features² × samples, weighted by the test) is
+    refused with a message giving the most features the test allows.
 - **Mantel test** (correlation tab): are the distances between samples'
   communities related to how far apart the samples are in a numeric
   metadata field? The statistic is the Spearman or Pearson correlation

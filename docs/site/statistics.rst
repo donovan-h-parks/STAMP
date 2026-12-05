@@ -1218,12 +1218,33 @@ checked against scikit-bio and against the rule of ANCOM 2.1 and ANCOMBC
 (see ``tests/reference``). Changing the threshold only changes the cut-off,
 so it takes effect at once, without testing the log-ratios again.
 
+**Features in few samples.** A feature found in only a few samples has
+mostly replaced zeros, and its log ratios say little. As in ANCOMBC (its
+``prv_cut``), ANCOM tests only the features present (with a count above
+zero) in at least a share of the samples compared, 10% by default; *n*
+above is the number of features tested. The others are left out of the
+table and the plot, and the summary says how many. The share can be set
+from 0% (every feature is tested) to 100%. The same rule, with the same
+share, is checked against ANCOMBC's definition (see ``tests/reference``).
+
+**Large profiles.** ANCOM tests the log ratio of every pair of features, so
+its work grows with the square of the number of features, times the number
+of samples. With ANOVA, STAMP tests a feature against all the others
+at once from sums kept for each feature, which makes it fast; Welch's ANOVA
+and the Kruskal-Wallis test work through every pair. ANCOM runs on all the
+processor's cores (see :ref:`cli-threads`), with the same result on any
+number of them. A profile too large to finish in about a minute is refused
+with a message saying how many features the chosen test allows (at 540
+samples, about 43,000 with ANOVA, 15,000 with Welch's ANOVA and 6,800 with
+the Kruskal-Wallis test); a higher share of samples, or a higher level of
+the hierarchy, brings it within reach.
+
 ANCOM gives no p-value for a feature, only "different" or "not different".
 It is conservative: features it calls different are reliable, but it may
 miss some real differences, especially with few samples.
 
 In the window, ANCOM has a table and a plot of its own, each with its test,
-significance level and detection threshold (see :ref:`ancom-analysis`); on
+significance level, detection threshold and share of samples (see :ref:`ancom-analysis`); on
 the command line it is ``stamp-cli ancom``. It does not use the test, correction, filters, pairing or *Adjust
 for* of the analysis.
 
@@ -1232,9 +1253,10 @@ for* of the analysis.
 
    ANCOM plot of the coal seam gas genera across the four sample types.
 
-**Example.** In the figure, 48 of 631 genera are called different (red):
-their W is above 70% of the other 630 genera, 441. They sit above the
-dashed cut-off line and also have large effects on the
+**Example.** In the figure (unclassified genera kept as features), 228 of
+the 631 genera are in at least 10% of the samples and are tested; 37 of
+them are called different (red): their W is above 70% of the other 227
+tested genera, 158.9. They sit above the dashed cut-off line and also have large effects on the
 CLR scale (the x-axis). A typical ANCOM plot looks like this: most features
 have a low W, and a separate cloud of features stands out at the top.
 
