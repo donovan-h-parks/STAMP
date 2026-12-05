@@ -3,7 +3,9 @@
 
 use super::ci::SampleCi;
 use super::dist::{normal_cdf, t_cdf, t_isf};
+use super::parallel::{extend_in_chunks, in_chunks, shuffle, Streams};
 use super::presence::{fisher_presence, mcnemar};
+use super::results::Control;
 use super::two_sample::{random_index, SampleTest};
 use super::{sample_variance, StampRng, StatsSettings};
 
@@ -825,37 +827,72 @@ fn white(
         Vec::new()
     };
     let mut pooled: Vec<f64> = Vec::with_capacity(replicates * frequent.len());
+    // Per feature: how many permutations gave a statistic above the
+    // observed one, and how many a magnitude above its magnitude.
     let mut more_extreme = vec![(0usize, 0usize); if pooling { 0 } else { features.len() }];
 
-    // Null distribution of the t statistics under permutation of the samples.
-    let mut order: Vec<usize> = (0..n1 + n2).collect();
-    let mut shuffled = vec![0.0; n1 + n2];
-    let mut permuted_statistic = |row: &[f64], order: &[usize]| {
+    // Null distribution of the t statistics under permutation of the
+    // samples. Each permutation shuffles the samples as they are, with its
+    // own random numbers, so the permutations can be made on any number of
+    // threads; the pooled statistics are sorted and the counts added, which
+    // takes no order.
+    let permutations = Streams::new(rng);
+    let resamples = Streams::new(rng);
+    let permuted_statistic = |row: &[f64], order: &[usize], shuffled: &mut [f64]| {
         for (slot, &source) in shuffled.iter_mut().zip(order) {
             *slot = row[source];
         }
         white_statistic(&shuffled[..n1], &shuffled[n1..]).0
     };
-    for b in 0..replicates {
-        if !progress(b, total_work) {
-            return None;
-        }
-        for i in (1..order.len()).rev() {
-            order.swap(i, random_index(rng, i + 1));
-        }
-        if pooling {
-            for &r in &frequent {
-                pooled.push(permuted_statistic(&rows[r], &order));
-            }
+    let order_of = |b: usize| {
+        let mut order: Vec<usize> = (0..n1 + n2).collect();
+        shuffle(&mut order, &mut permutations.get(b));
+        order
+    };
+    let mut pace = |b: usize, _| {
+        if progress(b, total_work) {
+            Control::Continue
         } else {
-            for (r, row) in rows.iter().enumerate() {
-                let statistic = permuted_statistic(row, &order);
-                let t = observed[r].0;
-                let (one, two) = &mut more_extreme[r];
-                *one += usize::from(statistic > above(t));
-                *two += usize::from(statistic.abs() > above(t.abs()));
-            }
+            Control::Cancel
         }
+    };
+    let mut done = 0;
+    let made = if pooling {
+        // The statistics of the frequent features.
+        let permutation = |b: usize| -> Vec<f64> {
+            let (order, mut shuffled) = (order_of(b), vec![0.0; n1 + n2]);
+            frequent
+                .iter()
+                .map(|&r| permuted_statistic(&rows[r], &order, &mut shuffled))
+                .collect()
+        };
+        in_chunks(&mut done, replicates, &mut pace, permutation, |chunk| {
+            pooled.extend(chunk.into_iter().flatten())
+        })
+    } else {
+        // For every feature, whether the statistic is above the observed
+        // one, and whether its magnitude is.
+        let permutation = |b: usize| -> Vec<(bool, bool)> {
+            let (order, mut shuffled) = (order_of(b), vec![0.0; n1 + n2]);
+            rows.iter()
+                .zip(&observed)
+                .map(|(row, &(t, _, _))| {
+                    let statistic = permuted_statistic(row, &order, &mut shuffled);
+                    (statistic > above(t), statistic.abs() > above(t.abs()))
+                })
+                .collect()
+        };
+        in_chunks(&mut done, replicates, &mut pace, permutation, |chunk| {
+            for found in chunk {
+                for ((one, two), (above1, above2)) in more_extreme.iter_mut().zip(found) {
+                    *one += usize::from(above1);
+                    *two += usize::from(above2);
+                }
+            }
+        })
+    };
+    if made.is_err() {
+        return None;
     }
 
     let mut one_sided = vec![0.0; features.len()];
@@ -883,11 +920,10 @@ fn white(
         }
     }
 
-    let mut out = Vec::with_capacity(features.len());
-    for (r, feature) in features.iter().enumerate() {
-        if !progress(replicates + r, total_work) {
-            return None;
-        }
+    // Each feature's interval, from its own random numbers.
+    let outcome = |r: usize| {
+        let rng = &mut resamples.get(r);
+        let feature = &features[r];
         let (lower, upper) =
             bootstrap_ci(&rows[r][..n1], &rows[r][n1..], coverage, replicates, rng);
         let mut outcome = GroupOutcome {
@@ -935,7 +971,23 @@ fn white(
                 note: WHITE_FISHER,
             };
         }
-        out.push(outcome);
+        outcome
+    };
+    let mut out = Vec::with_capacity(features.len());
+    let tested = extend_in_chunks(
+        &mut out,
+        features.len(),
+        &mut |r, _| {
+            if progress(replicates + r, total_work) {
+                Control::Continue
+            } else {
+                Control::Cancel
+            }
+        },
+        outcome,
+    );
+    if tested.is_err() {
+        return None;
     }
     Some(out)
 }

@@ -5,7 +5,9 @@
 //! command line share it:
 //!
 //! * no filesystem access: parsers take bytes or strings, never paths;
-//! * no threads: callers decide how to schedule work;
+//! * no threads of its own: the long analyses split their work among the
+//!   threads of the current `rayon` pool, which the caller chooses (see
+//!   [`stats::parallel`]), and give the same results with any number;
 //! * no UI or plotting types.
 //!
 //! Results are checked against the reference outputs in `tests/golden`,

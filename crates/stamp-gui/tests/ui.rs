@@ -5097,7 +5097,9 @@ fn a_slow_plot_shows_its_progress_and_can_be_cancelled() {
 
     // So many permutations that the tests of a db-RDA take far longer than
     // the test. The community tests, as slow, run beside it and are
-    // stopped too.
+    // stopped too. On one thread: on many, the permutations of these few
+    // samples are done in a moment.
+    harness.app.set_threads(1);
     let mut settings = harness.app.plot_settings().clone();
     settings.ordination_method = OrdinationMethod::DbRda;
     harness.app.session.community.permutations = 50_000_000;
@@ -5163,6 +5165,7 @@ fn a_slow_plot_shows_its_progress_and_can_be_cancelled() {
     assert!(figure_texts(&harness.app)
         .iter()
         .any(|t| t.starts_with("Model: pseudo-F")));
+    harness.app.set_threads(0);
 }
 
 /// Moving a group changes no statistic: the results of the analysis are
