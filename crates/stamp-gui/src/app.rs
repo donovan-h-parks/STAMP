@@ -8187,9 +8187,17 @@ impl StampApp {
         ui.horizontal_wrapped(|ui| {
             // A group of controls stays together: it starts a new row when
             // the window is too narrow for it, and otherwise follows a
-            // dividing line.
-            let divide = |ui: &mut egui::Ui, room: f32| {
-                if ui.max_rect().right() - ui.cursor().left() < room {
+            // dividing line. The room a group needs is the width it took
+            // when last drawn (its size depends on the font, the zoom of the
+            // interface and the plot), with a guess for the first frame.
+            let divide = |ui: &mut egui::Ui, group: &str, guess: f32| {
+                let width = ui
+                    .ctx()
+                    .data(|d| d.get_temp::<f32>(group_width_id(group)))
+                    .unwrap_or(guess);
+                // The dividing line and the spacing either side of it.
+                let line = 2.0 * ui.spacing().item_spacing.x + 1.0;
+                if ui.max_rect().right() - ui.cursor().left() < width + line {
                     ui.end_row();
                 } else {
                     ui.separator();
@@ -8209,7 +8217,8 @@ impl StampApp {
                 self.session.shown_custom = shown;
                 self.set_plot_kind(kind);
             }
-            divide(ui, 240.0);
+            divide(ui, "zoom", 240.0);
+            let start = ui.cursor();
             ui.label("Zoom:");
             // The zoom as a percentage beside the slider; clicking it lets
             // a value be typed. Under Fit the slider shows the zoom Fit
@@ -8245,69 +8254,76 @@ impl StampApp {
             if reset.on_hover_text("Return to the default zoom").clicked() {
                 self.reset_zoom();
             }
+            remember_width(ui, "zoom", start);
 
-            divide(ui, 560.0);
-            let mut enabled = self.highlight_enabled;
-            ui.checkbox(&mut enabled, "Highlight:").on_hover_text(
-                "Draw in red the features of one category, or ring in red samples of a \
-                 group or with a value of a metadata field, and select them in the tables; \
-                 untick to highlight nothing (the choices are kept)",
-            );
-            self.set_highlight_enabled(enabled);
-            // The boxes are switched off while highlighting is.
-            if !enabled {
-                ui.disable();
-            }
-            if self.plot_kind().highlights_samples(self.mode) && self.session.metadata.is_some() {
-                self.sample_highlight_controls(ui);
-                return;
-            }
-            // Everything from here on is switched off for plots that cannot
-            // highlight features.
-            if !supported {
-                ui.disable();
-            }
-            // The plot highlights features: the first box says so, and
-            // cannot be changed.
-            ui.add_enabled_ui(false, |ui| {
-                choose(
-                    ui,
-                    "highlight-target",
-                    &mut 0,
-                    &[(0, "Feature".to_string())],
-                )
-            });
-            let mut levels: Vec<(Option<String>, String)> = vec![(None, "None".to_string())];
-            levels.extend(headings.iter().map(|h| (Some(h.clone()), h.clone())));
-            // A level above the profile level may have gone.
-            let mut level = self
-                .highlight_level
-                .clone()
-                .filter(|level| headings.contains(level));
-            let level_changed = choose(ui, "highlight-level", &mut level, &levels);
-            let Some(level) = level else {
-                if self.highlight_level.is_some() {
-                    self.set_highlight(None, "");
-                }
-                // The last box is shown, empty, until a level is chosen.
-                ui.add_enabled_ui(false, |ui| {
-                    choose(ui, "highlight-feature", &mut String::new(), &[])
-                });
-                return;
-            };
-            let choices = self.highlight_choices(&level);
-            let mut value = self.highlight_value.clone();
-            if level_changed || !choices.contains(&value) {
-                value = choices.first().cloned().unwrap_or_default();
-            }
-            choose(ui, "highlight-feature", &mut value, &strings(&choices));
-            if self.highlight_level.as_deref() != Some(level.as_str())
-                || self.highlight_value != value
-            {
-                self.set_highlight(Some(&level), &value);
-            }
+            divide(ui, "highlight", 330.0);
+            let start = ui.cursor();
+            self.highlight_controls(ui, &headings, supported);
+            remember_width(ui, "highlight", start);
         });
         ui.add_space(2.0);
+    }
+
+    /// The Highlight checkbox and boxes beneath the plot.
+    fn highlight_controls(&mut self, ui: &mut egui::Ui, headings: &[String], supported: bool) {
+        let mut enabled = self.highlight_enabled;
+        ui.checkbox(&mut enabled, "Highlight:").on_hover_text(
+            "Draw in red the features of one category, or ring in red samples of a \
+             group or with a value of a metadata field, and select them in the tables; \
+             untick to highlight nothing (the choices are kept)",
+        );
+        self.set_highlight_enabled(enabled);
+        // The boxes are switched off while highlighting is.
+        if !enabled {
+            ui.disable();
+        }
+        if self.plot_kind().highlights_samples(self.mode) && self.session.metadata.is_some() {
+            self.sample_highlight_controls(ui);
+            return;
+        }
+        // Everything from here on is switched off for plots that cannot
+        // highlight features.
+        if !supported {
+            ui.disable();
+        }
+        // The plot highlights features: the first box says so, and
+        // cannot be changed.
+        ui.add_enabled_ui(false, |ui| {
+            choose(
+                ui,
+                "highlight-target",
+                &mut 0,
+                &[(0, "Feature".to_string())],
+            )
+        });
+        let mut levels: Vec<(Option<String>, String)> = vec![(None, "None".to_string())];
+        levels.extend(headings.iter().map(|h| (Some(h.clone()), h.clone())));
+        // A level above the profile level may have gone.
+        let mut level = self
+            .highlight_level
+            .clone()
+            .filter(|level| headings.contains(level));
+        let level_changed = choose(ui, "highlight-level", &mut level, &levels);
+        let Some(level) = level else {
+            if self.highlight_level.is_some() {
+                self.set_highlight(None, "");
+            }
+            // The last box is shown, empty, until a level is chosen.
+            ui.add_enabled_ui(false, |ui| {
+                choose(ui, "highlight-feature", &mut String::new(), &[])
+            });
+            return;
+        };
+        let choices = self.highlight_choices(&level);
+        let mut value = self.highlight_value.clone();
+        if level_changed || !choices.contains(&value) {
+            value = choices.first().cloned().unwrap_or_default();
+        }
+        choose(ui, "highlight-feature", &mut value, &strings(&choices));
+        if self.highlight_level.as_deref() != Some(level.as_str()) || self.highlight_value != value
+        {
+            self.set_highlight(Some(&level), &value);
+        }
     }
 
     /// The Highlight boxes of a plot that shows samples: whether samples
@@ -10193,6 +10209,31 @@ fn parse_zoom(text: &str) -> Option<f64> {
         .ok()
         .filter(|percent| percent.is_finite())
         .map(|percent| percent / 100.0)
+}
+
+/// Where the width of a group of controls beneath the plot is kept between
+/// frames.
+fn group_width_id(group: &str) -> egui::Id {
+    egui::Id::unique(("plot-bar-group-width", group))
+}
+
+/// Keeps the width a group of controls beneath the plot took, drawn from
+/// `start` (the cursor before it) to the cursor now, so that the next frame
+/// knows how much room it needs. A group that was itself split across rows
+/// says nothing about its width and is not kept.
+fn remember_width(ui: &egui::Ui, group: &str, start: egui::Rect) {
+    let end = ui.cursor();
+    if end.top() != start.top() {
+        return;
+    }
+    let width = end.left() - start.left();
+    let id = group_width_id(group);
+    let old = ui.ctx().data(|d| d.get_temp::<f32>(id));
+    if old.is_none_or(|old| (old - width).abs() > 0.5) {
+        ui.ctx().data_mut(|d| d.insert_temp(id, width));
+        // The row may now fit, or no longer fit, in a different way.
+        ui.ctx().request_repaint();
+    }
 }
 
 #[cfg(test)]

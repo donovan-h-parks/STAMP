@@ -11539,3 +11539,42 @@ fn hidden_tables_are_not_made() {
     assert!(active > 0);
     assert_eq!(harness.app.results_table().rows.len(), active);
 }
+
+/// The Highlight controls join the row of the zoom as soon as there is room
+/// for them: the room kept for a group of controls beneath the plot is the
+/// width it takes, not a fixed guess (once 560 points, which kept Highlight
+/// on a row of its own beside some 250 points of empty space).
+#[test]
+fn highlight_controls_share_the_zoom_row_when_they_fit() {
+    let mut harness = Harness::enterotypes();
+    let top = |harness: &Harness, text: &str| harness.renderer.text_rects(text)[0].top();
+    // A label and the text of a tick box on one row are a little apart.
+    let apart = |harness: &Harness| top(harness, "Highlight:") > top(harness, "Zoom:") + 10.0;
+    let mut width = 1100.0;
+    harness.renderer.resize(width, 800.0);
+    harness.settle();
+    // Narrow, the plot panel has no room for them beside the zoom.
+    assert!(apart(&harness));
+    // Widen the window a little at a time, as when its edge is dragged.
+    while apart(&harness) {
+        width += 10.0;
+        assert!(width < 3000.0, "Highlight never joined the zoom's row");
+        harness.renderer.resize(width, 800.0);
+        harness.settle();
+    }
+    // Once they share a row, little is left beyond the last Highlight box
+    // (empty, after "None"), up to the right edge of the plot panel, where
+    // the feature table's tab begins.
+    let panel_right = harness.renderer.text_rects("Feature table")[0].left();
+    let row = top(&harness, "Highlight:");
+    let none_right = harness
+        .renderer
+        .text_rects("None")
+        .iter()
+        .find(|r| (r.top() - row).abs() < 10.0)
+        .expect("the level box of Highlight")
+        .right();
+    let spare = panel_right - none_right;
+    assert!(spare < 200.0, "{spare} points to spare at width {width}");
+    harness.screenshot("plot_bar_one_row");
+}
