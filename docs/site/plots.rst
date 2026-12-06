@@ -94,7 +94,8 @@ has it:
   height*, and whichever way is tighter for the square cells of *Cell
   size*, for the *Width* of the map, and for the ordination plot's *Width*
   while *Fixed scale (recommended)* is ticked (their heights follow
-  from their widths, so the whole plot is fitted). Where the figure does not grow in proportion to the setting (a
+  from their widths, so the whole plot is fitted; the ordination plot's
+  *Height* is then greyed out and shows the height the plot has). Where the figure does not grow in proportion to the setting (a
   row height, or a plot with labels of a fixed size), the setting is
   adjusted again over the next few redraws until the plot fits. Resize the
   window or change the zoom, and press it again to fit the new area. While
@@ -205,7 +206,10 @@ otherwise those with the smallest p-values, in their usual order.
    The proportion of each significant subsystem in the two iron mine
    samples.
 
-For groups, *Order* orders the samples within each group: as in
+For groups, *Order* under Groups (``--bar-group-order``) arranges the
+groups: **As in Groups list** (the default; the order of the Groups list
+of the Profile and groups panel), **Alphabetical**, or **Highest median
+first**. *Order* under Samples orders the samples within each group: as in
 the profile, largest or smallest value first, or by name. *Custom axis
 limits* sets the ends of the value axis (bars end at the limits) and *Label
 angle* the angle of the names beneath the bars.
@@ -252,7 +256,7 @@ Styling: horizontal boxes; every sample drawn as a small,
 semi-transparent point spread across its box (very useful when a group of
 two samples stands beside one of a thousand; the points replace the crosses
 for samples beyond the whiskers); the number of samples after each group's
-name; and the order of the groups: as in the analysis, alphabetical,
+name; and the order of the groups: as in the Groups list, alphabetical,
 highest median (of the first feature) first, or by a coarser metadata field
 (each group taking the value most common among its samples, host order for
 host groups, say), with dashed lines between its categories.
@@ -355,6 +359,11 @@ This filter is separate from the filters of the Statistics panel, which
 choose features by their test across all groups: here the rows are pairs of
 groups for the one feature shown. Untick it to see every pair; the command
 line always shows every pair.
+
+*Order* under Sorting puts the pairs in order of their p-values (the
+default), their effect sizes or their names, or **As in Groups list**:
+the pairs of the first group first, each with the groups after it, in the
+order of the Groups list (``--plot-sort-by given``).
 
 Feature tests: all features
 ---------------------------
@@ -754,7 +763,7 @@ evidence that the sample types differ
 in diversity. They may still differ in *which* organisms they contain (see
 the PCoA of the same samples in :doc:`statistics`).
 
-Under *Groups*, *Order* arranges the groups as in the analysis,
+Under *Groups*, *Order* arranges the groups as in the Groups list,
 alphabetically or by their medians, *Show number of samples* writes the
 size of each group beneath its name. Under *Boxes*, *Horizontal boxes* lays
 the boxes on their sides, and boxes can be notched and drawn without their
@@ -1183,7 +1192,14 @@ chosen, orders them by that field instead.
   one to leave that part off the bars. The axis then reaches only as high
   as the tallest bar drawn (40%, say, rather than 100%), so the features
   shown fill the plot.
-* **Order**, under Bars, within each group (the groups stay in their order):
+* **Group order**, under Bars (``--composition-group-order``): **As in
+  Groups list** (the default; the order of the Groups list of the Profile
+  and groups panel), **Alphabetical**, **Composition** (groups whose mean
+  profiles are alike side by side, by an average-linkage clustering of the
+  means) or **Dominant feature** (the highest mean proportion of the most
+  abundant feature first). With a bar for each group it orders the bars;
+  with a bar for each sample, the groups' runs of bars.
+* **Sample order**, under Bars, within each group:
   **Composition** (the default), so that samples with similar profiles
   stand side by side (the leaf order of an average-linkage clustering of
   their proportions); **Sample name**, alphabetically; **Dominant feature**,
@@ -1253,9 +1269,10 @@ share of all its samples, not only of those that have the parent. Cells that are
 scale; on a logarithmic scale, values below the smallest value shown take
 its colour. The rows are the features of highest mean proportion (50 by
 default; *Only active features* restricts them to those that pass the
-filters). Rows and columns can be clustered, or the groups ordered and
-labelled by a coarser metadata field (*Label groups by field*), and the
-values can be written in the cells.
+filters). Rows and columns can be clustered, the groups ordered and
+labelled by a coarser metadata field (*Label groups by field*),
+alphabetically or as in the Groups list, and the values can be written in
+the cells.
 
 .. figure:: images/mg_group_heatmap.png
    :width: 60%
@@ -1454,6 +1471,10 @@ Three views:
   any other. Features at or above a threshold (50 by default) take the
   colour of their group; the rest, shared between groups, are grey.
 
+In the first view, *Panel order* (``--prevalence-group-order``) arranges
+the panels: **As in Groups list** (the default), **Alphabetical**, or
+**Most features first** (the group with the most features present first).
+
 The selected feature, features typed in *Configure plot* and those of the
 highlight control are drawn in red and named; pointing at any point gives
 its numbers. A name stays inside its panel, beside its point where there
@@ -1623,6 +1644,10 @@ only; just one is common to all four sample types (the last column).
 For two or three groups, a **Venn diagram** can be drawn instead. Each
 circle is filled with its group's colour, half see-through, so the areas
 the groups share show as a mix of their colours.
+
+*Group order* (``--shared-group-order``) arranges the groups, the rows of
+the UpSet plot and the circles of the Venn diagram: **As in Groups list**
+(the default), **Alphabetical**, or **Most features first**.
 
 .. figure:: images/tg_shared_venn.png
    :width: 70%

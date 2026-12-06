@@ -1205,7 +1205,7 @@ in ANCOM 2.1 (its ``detected_0.6`` to ``detected_0.9``); a higher share
 calls fewer features different. ANCOM 2.1 reports all four and its authors
 recommend 70%, which is why it is STAMP's default.
 
-The fifth choice, **Empirical (scikit-bio)**, is the rule of scikit-bio's
+The fifth choice, **Empirical**, is the rule of scikit-bio's
 ``ancom`` (and so of QIIME 2's ``composition ancom``): the cut-off is chosen
 from the distribution of W, at a gap between low and high values. STAMP
 follows it, except that the cut-off is never zero or negative: where the

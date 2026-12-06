@@ -208,6 +208,9 @@ pub struct BarOptions {
     pub label_angle: Option<f64>,
     /// The order of the samples within each group.
     pub sample_order: BarOrder,
+    /// The order of the groups ([`GroupOrder::Category`] keeps the order
+    /// given: the bar plot has no categories).
+    pub group_order: GroupOrder,
 }
 
 /// The order of the bars of a group in the bar plot.
@@ -259,6 +262,7 @@ impl Default for BarOptions {
             value_limits: None,
             label_angle: None,
             sample_order: BarOrder::AsGiven,
+            group_order: GroupOrder::AsGiven,
         }
     }
 }
@@ -278,12 +282,17 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
     if data.is_empty() {
         return Figure::message(NOTHING);
     }
-    // The samples of each group in the order asked for.
+    // The groups, and the samples of each, in the order asked for.
     let sorted;
-    let data = if options.sample_order == BarOrder::AsGiven {
+    let data = if options.sample_order == BarOrder::AsGiven
+        && options.group_order == GroupOrder::AsGiven
+    {
         data
     } else {
         let mut copy = data.clone();
+        let order =
+            crate::multi_box::group_order(std::slice::from_ref(data), None, options.group_order);
+        copy.groups = order.iter().map(|&g| data.groups[g].clone()).collect();
         for group in &mut copy.groups {
             let mut order: Vec<usize> = (0..group.values.len().min(group.samples.len())).collect();
             match options.sample_order {
@@ -293,7 +302,8 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
                 BarOrder::Ascending => {
                     order.sort_by(|&a, &b| group.values[a].total_cmp(&group.values[b]))
                 }
-                _ => order.sort_by_key(|&i| group.samples[i].to_lowercase()),
+                BarOrder::Name => order.sort_by_key(|&i| group.samples[i].to_lowercase()),
+                BarOrder::AsGiven => {}
             }
             group.samples = order.iter().map(|&i| group.samples[i].clone()).collect();
             group.values = order.iter().map(|&i| group.values[i]).collect();
@@ -983,6 +993,71 @@ mod tests {
             bar_plot(&data(), &BarOptions::default()).shapes.len(),
             figure.shapes.len() + 3
         );
+    }
+
+    #[test]
+    fn bar_plot_groups_can_be_put_in_order() {
+        // Groups listed Zeta (lower values), then Obese.
+        let mut listed = data();
+        listed.groups[0].name = "Zeta".to_string();
+        let order = |group_order: GroupOrder, sample_order: BarOrder| -> Vec<String> {
+            bar_plot(
+                &listed,
+                &BarOptions {
+                    group_order,
+                    sample_order,
+                    ..BarOptions::default()
+                },
+            )
+            .regions
+            .iter()
+            .map(|r| r.item.clone())
+            .collect()
+        };
+        let given = order(GroupOrder::AsGiven, BarOrder::AsGiven);
+        assert_eq!(given, ["L1", "L2", "L3", "O1", "O2"]);
+        assert_eq!(
+            order(GroupOrder::Alphabetical, BarOrder::AsGiven),
+            ["O1", "O2", "L1", "L2", "L3"]
+        );
+        assert_eq!(
+            order(GroupOrder::Median, BarOrder::AsGiven),
+            ["O1", "O2", "L1", "L2", "L3"]
+        );
+        // With the samples of each group in order too, and keeping their
+        // colours.
+        assert_eq!(
+            order(GroupOrder::Median, BarOrder::Descending),
+            ["O2", "O1", "L3", "L2", "L1"]
+        );
+        let figure = bar_plot(
+            &listed,
+            &BarOptions {
+                group_order: GroupOrder::Median,
+                ..BarOptions::default()
+            },
+        );
+        let first = figure
+            .shapes
+            .iter()
+            .find_map(|s| match s {
+                Shape::Rect {
+                    x, fill: Some(c), ..
+                } if *c == group_color(1) => Some(*x),
+                _ => None,
+            })
+            .unwrap();
+        let lean = figure
+            .shapes
+            .iter()
+            .find_map(|s| match s {
+                Shape::Rect {
+                    x, fill: Some(c), ..
+                } if *c == group_color(0) => Some(*x),
+                _ => None,
+            })
+            .unwrap();
+        assert!(first < lean);
     }
 
     #[test]

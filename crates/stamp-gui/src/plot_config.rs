@@ -607,7 +607,7 @@ impl Rows<'_> {
             "Order:",
             &mut o.group_order,
             &[
-                (BoxGroupOrder::AsGiven, "As in the analysis"),
+                (BoxGroupOrder::AsGiven, "As in Groups list"),
                 (BoxGroupOrder::Alphabetical, "Alphabetical"),
                 (BoxGroupOrder::Median, "Highest median first"),
             ],
@@ -958,7 +958,17 @@ impl Dialog<'_> {
                 FitAxis::Across
             };
             rows.fitted("Width:", width, 2.0..=40.0, axis);
-            rows.fitted_if(!fixed, "Height:", height, 2.0..=40.0, FitAxis::Down);
+            if fixed {
+                // The height the plot has at this width, shown but not
+                // kept: the setting is used again once the scale is free.
+                let mut drawn = match rows.fit {
+                    Some(fit) => (fit.figure.1 / 72.0 * 100.0).round() / 100.0,
+                    None => *height,
+                };
+                rows.fitted_if(false, "Height:", &mut drawn, 0.0..=1000.0, FitAxis::Down);
+            } else {
+                rows.fitted("Height:", height, 2.0..=40.0, FitAxis::Down);
+            }
         });
         method_groups(self);
         self.group("Plots to show", |rows| {
@@ -1414,15 +1424,16 @@ impl Dialog<'_> {
             } else {
                 "Feature labels"
             };
-            rows.choice(
-                "Order:",
-                &mut options.sort_by,
-                &[
-                    (SortBy::PValues, "p-values"),
-                    (SortBy::EffectSizes, "Effect sizes"),
-                    (SortBy::FeatureLabels, labels),
-                ],
-            );
+            let mut orders = vec![
+                (SortBy::PValues, "p-values"),
+                (SortBy::EffectSizes, "Effect sizes"),
+                (SortBy::FeatureLabels, labels),
+            ];
+            // The pairs of groups as the Groups list orders them.
+            if post_hoc {
+                orders.push((SortBy::AsGiven, "As in Groups list"));
+            }
+            rows.choice("Order:", &mut options.sort_by, &orders);
             if !post_hoc {
                 // Those with the largest effects when sorted by effect
                 // size, and otherwise those with the smallest p-values.
@@ -1825,6 +1836,17 @@ fn show_groups(
                 );
             });
             dialog.group(VALUES, |rows| rows.field(field));
+            dialog.group("Groups", |rows| {
+                rows.choice(
+                    "Order:",
+                    &mut o.group_order,
+                    &[
+                        (BoxGroupOrder::AsGiven, "As in Groups list"),
+                        (BoxGroupOrder::Alphabetical, "Alphabetical"),
+                        (BoxGroupOrder::Median, "Highest median first"),
+                    ],
+                );
+            });
             dialog.group("Samples", |rows| {
                 let orders: Vec<(BarOrder, &str)> = BarOrder::ALL
                     .iter()
@@ -1907,7 +1929,7 @@ fn show_groups(
                     "Order:",
                     &mut o.group_order,
                     &[
-                        (BoxGroupOrder::AsGiven, "As in the analysis"),
+                        (BoxGroupOrder::AsGiven, "As in Groups list"),
                         (BoxGroupOrder::Alphabetical, "Alphabetical"),
                         (BoxGroupOrder::Median, "Highest median first"),
                         (BoxGroupOrder::Category, "By a metadata field"),
@@ -1982,6 +2004,17 @@ fn show_groups(
                 let views: Vec<(PrevalenceView, &str)> =
                     PrevalenceView::ALL.iter().map(|&v| (v, v.name())).collect();
                 rows.choice("Show:", &mut o.view, &views);
+                let orders: Vec<(shared_features::GroupOrder, &str)> =
+                    shared_features::GroupOrder::ALL
+                        .iter()
+                        .map(|&order| (order, order.name()))
+                        .collect();
+                rows.choice_if(
+                    o.view == PrevalenceView::Panels,
+                    "Panel order:",
+                    &mut o.group_order,
+                    &orders,
+                );
                 let mut groups: Vec<(Option<String>, &str)> = vec![(None, "Every group")];
                 groups.extend(context.groups.iter().map(|g| (Some(g.clone()), g.as_str())));
                 rows.choice_if(
@@ -2386,6 +2419,11 @@ fn show_groups(
                             (composition::Bars::Groups, "Each group (mean)"),
                         ],
                     );
+                    let orders: Vec<(composition::GroupOrder, &str)> = composition::GroupOrder::ALL
+                        .iter()
+                        .map(|&order| (order, order.name()))
+                        .collect();
+                    rows.choice("Group order:", &mut o.group_order, &orders);
                 }
                 // How the bars of each sample are arranged within their
                 // groups (two samples are each their own group). A
@@ -2413,7 +2451,7 @@ fn show_groups(
                             .iter()
                             .map(|&order| (order, order.name()))
                             .collect();
-                    rows.choice_if(each_sample, "Order:", &mut o.sample_order, &orders);
+                    rows.choice_if(each_sample, "Sample order:", &mut o.sample_order, &orders);
                 }
                 if mode != Mode::TwoSamples
                     && o.sample_order == composition::SampleOrder::MetadataField
@@ -2605,6 +2643,12 @@ fn show_groups(
                         (shared_features::Style::Venn, "Venn (two or three groups)"),
                     ],
                 );
+                let orders: Vec<(shared_features::GroupOrder, &str)> =
+                    shared_features::GroupOrder::ALL
+                        .iter()
+                        .map(|&order| (order, order.name()))
+                        .collect();
+                rows.choice("Group order:", &mut o.group_order, &orders);
                 // Two samples are groups of one sample each.
                 let groups = mode != Mode::TwoSamples;
                 rows.check_if(groups, "Presence filter", &mut o.presence_filter);
@@ -2809,7 +2853,7 @@ fn show_groups(
                         (GroupOrder::Cluster(Linkage::Ward), "Cluster: Ward"),
                         (GroupOrder::Category, "By the field above"),
                         (GroupOrder::Alphabetical, "Alphabetical"),
-                        (GroupOrder::Original, "As in the analysis"),
+                        (GroupOrder::Original, "As in Groups list"),
                     ],
                 );
                 let clustered = matches!(o.column_order, GroupOrder::Cluster(_));

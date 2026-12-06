@@ -889,6 +889,31 @@ Add an entry here whenever a feature is added that v2 did not have.
 
 ## Plots
 
+- **Groups put in order in more plots, "As in Groups list"** (2026-12-06).
+  The choice that keeps the groups in the order of the Groups list of the
+  Profile and groups panel is called **As in Groups list** (it was "As in
+  the analysis") in the box, alpha diversity, distance box and group
+  heatmap plots. The order of the groups can now be chosen in more plots,
+  the Groups list's order staying the default:
+  - composition bar plot, **Group order**: also Alphabetical, Composition
+    (groups with alike mean profiles side by side, average-linkage
+    clustering of the means) and Dominant feature (highest mean proportion
+    of the most abundant feature first); it orders the bars of the groups,
+    or the groups' runs of sample bars (`--composition-group-order`);
+  - bar plot, **Order** under Groups: Alphabetical, Highest median first
+    (`--bar-group-order`);
+  - shared features plot, **Group order** (UpSet rows, Venn circles):
+    Alphabetical, Most features first (`--shared-group-order`);
+  - prevalence-abundance plot, **Panel order** of the one-panel-per-group
+    view: Alphabetical, Most features first (`--prevalence-group-order`);
+  - post-hoc plot, **Order**: As in Groups list, the pairs of groups in
+    that order, beside p-values, effect sizes and names
+    (`--plot-sort-by given`).
+- **The ordination plot shows its height at a fixed scale** (2026-12-06):
+  with *Fixed scale* ticked, *Height* is greyed out and shows the height
+  the plot has at its width, rather than the setting, which is kept for
+  when the scale is free again.
+
 - **Points on top of one another drawn as one** (2026-12-06,
   `crates/stamp-plot/src/merge.rs`). In the volcano, ANCOM, scatter,
   prevalence-abundance, multiple comparison and Mantel test plots, points

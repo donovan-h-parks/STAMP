@@ -71,6 +71,9 @@ pub enum SortBy {
     EffectSizes,
     /// Alphabetical.
     FeatureLabels,
+    /// As the rows are given: the features of the profile, or, in the
+    /// post-hoc plot, the pairs of groups in the order of the Groups list.
+    AsGiven,
 }
 
 /// Where the legend naming the two samples or groups goes.
@@ -303,16 +306,23 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     // With a limit on their number, the features kept are chosen before
     // they are put in order: names say nothing about which matter.
     if let Some(limit) = options.max_features.filter(|&n| n < rows.len()) {
+        let mut kept: Vec<usize> = (0..rows.len()).collect();
         match options.sort_by {
-            SortBy::EffectSizes => rows.sort_by(by_effect),
-            SortBy::PValues | SortBy::FeatureLabels => rows.sort_by(by_p),
+            SortBy::EffectSizes => kept.sort_by(|&a, &b| by_effect(&rows[a], &rows[b])),
+            SortBy::PValues | SortBy::FeatureLabels | SortBy::AsGiven => {
+                kept.sort_by(|&a, &b| by_p(&rows[a], &rows[b]))
+            }
         }
-        rows.truncate(limit.max(1));
+        kept.truncate(limit.max(1));
+        // Back in the order given, for the sorting below.
+        kept.sort_unstable();
+        rows = kept.into_iter().map(|i| rows[i]).collect();
     }
     match options.sort_by {
         SortBy::PValues => rows.sort_by(by_p),
         SortBy::EffectSizes => rows.sort_by(by_effect),
         SortBy::FeatureLabels => rows.sort_by(|a, b| a.feature.cmp(&b.feature)),
+        SortBy::AsGiven => {}
     }
 
     let drawn: Vec<Drawn<'_>> = rows
@@ -985,6 +995,28 @@ mod tests {
         assert_eq!(order(SortBy::PValues), ["Alpha", "Beta", "Gamma"]);
         assert_eq!(order(SortBy::FeatureLabels), ["Alpha", "Beta", "Gamma"]);
         assert_eq!(order(SortBy::EffectSizes)[2], "Gamma");
+        // As given (the post-hoc plot's pairs in the Groups list's order),
+        // also when a limit keeps the smallest p-values.
+        let mut reversed = data();
+        reversed.rows.reverse();
+        let given = |max_features| {
+            plot(
+                &reversed,
+                &Options {
+                    sort_by: SortBy::AsGiven,
+                    max_features,
+                    ..Options::default()
+                },
+            )
+            .regions
+            .iter()
+            .map(|r| r.item.clone())
+            .collect::<Vec<_>>()
+        };
+        // Given as Gamma, Alpha, Beta; Alpha and Beta have the smallest
+        // p-values.
+        assert_eq!(given(None), ["Gamma", "Alpha", "Beta"]);
+        assert_eq!(given(Some(2)), ["Alpha", "Beta"]);
 
         // A limit keeps the smallest p-values, or the largest effects when
         // the rows are in that order, and the plot is shorter for it.

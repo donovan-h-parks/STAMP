@@ -397,6 +397,40 @@ impl SampleOrder {
     }
 }
 
+/// The order of the groups, one after another: of their bars, with a bar
+/// for each sample, or of the bars themselves, with a bar for each group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum GroupOrder {
+    /// As in the Groups list (the order of the analysis's groups).
+    #[default]
+    AsGiven,
+    Alphabetical,
+    /// Groups with similar mean profiles side by side: the leaf order of
+    /// an average-linkage (UPGMA) clustering of their mean proportions.
+    Composition,
+    /// By the mean proportion of the most abundant feature (the lowest in
+    /// the stacks), highest first.
+    DominantFeature,
+}
+
+impl GroupOrder {
+    pub const ALL: [GroupOrder; 4] = [
+        GroupOrder::AsGiven,
+        GroupOrder::Alphabetical,
+        GroupOrder::Composition,
+        GroupOrder::DominantFeature,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            GroupOrder::AsGiven => "As in Groups list",
+            GroupOrder::Alphabetical => "Alphabetical",
+            GroupOrder::Composition => "Composition",
+            GroupOrder::DominantFeature => "Dominant feature",
+        }
+    }
+}
+
 /// What the names beneath the bars name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Labels {
@@ -439,6 +473,8 @@ pub struct Options {
     /// saved with the plot's options.
     #[serde(skip)]
     pub unclassified_color: Color,
+    /// The order of the groups.
+    pub group_order: GroupOrder,
     /// The order of the samples within each group.
     pub sample_order: SampleOrder,
     /// The metadata field of [`SampleOrder::MetadataField`].
@@ -480,6 +516,7 @@ impl Default for Options {
             show_other: true,
             show_unclassified: true,
             unclassified_color: UNCLASSIFIED_COLOR,
+            group_order: GroupOrder::AsGiven,
             sample_order: SampleOrder::Composition,
             sort_field: None,
             labels: Labels::Groups,
@@ -625,12 +662,10 @@ pub const UNCLASSIFIED_COLOR: Color = Color::rgb(216, 216, 216);
 /// Name of the unclassified sequences, at the top of each bar.
 pub const UNCLASSIFIED: &str = "Unclassified";
 
-/// The bars of each sample, group by group (in the order of the groups)
-/// and within a group in `order`.
-fn sample_order(data: &Data, order: SampleOrder) -> Vec<usize> {
-    // The feature most abundant on average, which lies lowest in the stacks:
-    // one of the classified features (those named unclassified are drawn
-    // at the top of the bars), unless there are none.
+/// The feature most abundant on average over the bars of `data`, which
+/// lies lowest in the stacks: one of the classified features (those named
+/// unclassified are drawn at the top of the bars), unless there are none.
+fn dominant_feature(data: &Data) -> Option<usize> {
     let bars = data.samples.len().max(1) as f64;
     let classified: Vec<usize> = (0..data.values.len())
         .filter(|&f| {
@@ -646,16 +681,86 @@ fn sample_order(data: &Data, order: SampleOrder) -> Vec<usize> {
         classified
     };
     let means: Vec<f64> = data.values.iter().map(|row| row.sum() / bars).collect();
-    let dominant = candidates.into_iter().max_by(|&a, &b| {
+    candidates.into_iter().max_by(|&a, &b| {
         means[a]
             .total_cmp(&means[b])
             .then_with(|| data.features[b].cmp(&data.features[a]))
-    });
+    })
+}
+
+/// The proportions of the bars `members` of `data`, as a row of every
+/// feature for each, read row by row as the values are kept (a profile has
+/// tens of thousands of features).
+fn bar_profiles(data: &Data, members: &[usize]) -> Vec<Vec<f64>> {
+    let mut column = vec![usize::MAX; data.samples.len()];
+    for (k, &s) in members.iter().enumerate() {
+        column[s] = k;
+    }
+    let mut profiles = vec![vec![0.0; data.values.len()]; members.len()];
+    for (f, row) in data.values.iter().enumerate() {
+        for (s, value) in row.nonzero() {
+            if let Some(profile) = profiles.get_mut(column[s]) {
+                if value.is_finite() {
+                    profile[f] = value;
+                }
+            }
+        }
+    }
+    profiles
+}
+
+/// The groups that have samples, in `order`: indices into `data.groups`.
+fn group_order(data: &Data, order: GroupOrder) -> Vec<usize> {
     let mut groups: Vec<usize> = data.sample_groups.clone();
     groups.sort_unstable();
     groups.dedup();
+    groups.retain(|&g| g < data.groups.len());
+    match order {
+        GroupOrder::AsGiven => groups,
+        GroupOrder::Alphabetical => {
+            groups.sort_by(|&a, &b| {
+                data.groups[a]
+                    .to_lowercase()
+                    .cmp(&data.groups[b].to_lowercase())
+                    .then_with(|| data.groups[a].cmp(&data.groups[b]))
+                    .then(a.cmp(&b))
+            });
+            groups
+        }
+        GroupOrder::Composition | GroupOrder::DominantFeature => {
+            // One bar per group with samples, in the order of `groups`.
+            let means = data.by_group();
+            match order {
+                GroupOrder::Composition => {
+                    let bars: Vec<usize> = (0..means.samples.len()).collect();
+                    match cluster(&bar_profiles(&means, &bars), Linkage::Average) {
+                        Some(tree) => tree.order.iter().map(|&i| groups[i]).collect(),
+                        None => groups,
+                    }
+                }
+                _ => {
+                    let Some(f) = dominant_feature(data) else {
+                        return groups;
+                    };
+                    let mut bars: Vec<usize> = (0..groups.len()).collect();
+                    bars.sort_by(|&a, &b| {
+                        means.values[f][b]
+                            .total_cmp(&means.values[f][a])
+                            .then(a.cmp(&b))
+                    });
+                    bars.iter().map(|&i| groups[i]).collect()
+                }
+            }
+        }
+    }
+}
+
+/// The bars of each sample, group by group (in `groups`) and within a
+/// group in `order`.
+fn sample_order(data: &Data, groups: &[usize], order: SampleOrder) -> Vec<usize> {
+    let dominant = dominant_feature(data);
     let mut bars = Vec::with_capacity(data.samples.len());
-    for group in groups {
+    for &group in groups {
         let mut members: Vec<usize> = (0..data.samples.len())
             .filter(|&s| data.sample_groups.get(s) == Some(&group))
             .collect();
@@ -703,23 +808,7 @@ fn sample_order(data: &Data, order: SampleOrder) -> Vec<usize> {
                 }
             }
             SampleOrder::Composition => {
-                // Read row by row, as the values are kept: a profile has
-                // tens of thousands of features.
-                let mut column = vec![usize::MAX; data.samples.len()];
-                for (k, &s) in members.iter().enumerate() {
-                    column[s] = k;
-                }
-                let mut profiles = vec![vec![0.0; data.values.len()]; members.len()];
-                for (f, row) in data.values.iter().enumerate() {
-                    for (s, value) in row.nonzero() {
-                        if let Some(profile) = profiles.get_mut(column[s]) {
-                            if value.is_finite() {
-                                profile[f] = value;
-                            }
-                        }
-                    }
-                }
-                if let Some(tree) = cluster(&profiles, Linkage::Average) {
+                if let Some(tree) = cluster(&bar_profiles(data, &members), Linkage::Average) {
                     members = tree.order.iter().map(|&i| members[i]).collect();
                 }
             }
@@ -892,11 +981,20 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
                     "Nothing to plot: no feature passes the filters, or the values do not vary.",
                 );
             }
-            arranged = reordered(source, &sample_order(data, options.sample_order));
+            let groups = group_order(data, options.group_order);
+            arranged = reordered(source, &sample_order(data, &groups, options.sample_order));
             &arranged
         }
         Bars::Groups => {
-            arranged = source.by_group();
+            // The bars of the groups with samples, in the order of their
+            // indices, put in the order asked for.
+            let groups = group_order(data, options.group_order);
+            let means = source.by_group();
+            let bars: Vec<usize> = groups
+                .iter()
+                .filter_map(|g| means.sample_groups.iter().position(|k| k == g))
+                .collect();
+            arranged = reordered(&means, &bars);
             &arranged
         }
     };
@@ -2302,6 +2400,61 @@ mod tests {
         assert_eq!(by_field(["b", "1", "C", "a"]), ["a", "z", "m", "b1"]);
         // Without values for the samples, the file's order.
         assert_eq!(by_field_none(), ["z", "m", "a", "b1"]);
+    }
+
+    /// Three groups, listed C, A, B. "common" is the dominant feature:
+    /// A has most of it (90%), C some (60%), B little (10%), so C is
+    /// closer to A than to B.
+    fn three_groups() -> Data {
+        Data {
+            features: vec!["common".into(), "middling".into()],
+            samples: vec!["c1".into(), "a1".into(), "b1".into(), "c2".into()],
+            values: vec![vec![55.0, 90.0, 10.0, 65.0], vec![45.0, 10.0, 90.0, 35.0]]
+                .into_iter()
+                .map(stamp_core::Counts::from)
+                .collect(),
+            sample_groups: vec![0, 1, 2, 0],
+            groups: vec!["C".into(), "A".into(), "B".into()],
+            group_colors: Vec::new(),
+            sort_keys: Vec::new(),
+            unclassified: Vec::new(),
+            totals: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn groups_can_be_put_in_order() {
+        let order = |bars, group_order| {
+            bar_order(&plot(
+                &three_groups(),
+                &Options {
+                    bars,
+                    group_order,
+                    sample_order: SampleOrder::File,
+                    ..Options::default()
+                },
+            ))
+        };
+        let samples = |group_order| order(Bars::Samples, group_order);
+        assert_eq!(samples(GroupOrder::AsGiven), ["c1", "c2", "a1", "b1"]);
+        assert_eq!(samples(GroupOrder::Alphabetical), ["a1", "b1", "c1", "c2"]);
+        assert_eq!(
+            samples(GroupOrder::DominantFeature),
+            ["a1", "c1", "c2", "b1"]
+        );
+        let clustered = samples(GroupOrder::Composition);
+        let at = |name: &str| clustered.iter().position(|s| s == name).unwrap();
+        assert!(at("a1").abs_diff(at("c1")).min(at("a1").abs_diff(at("c2"))) == 1);
+        assert_eq!(at("c1").abs_diff(at("c2")), 1, "{clustered:?}");
+        assert!(at("b1") == 0 || at("b1") == 3, "{clustered:?}");
+        // A bar for each group: the bars themselves are ordered.
+        let groups = |group_order| order(Bars::Groups, group_order);
+        assert_eq!(groups(GroupOrder::AsGiven), ["C", "A", "B"]);
+        assert_eq!(groups(GroupOrder::Alphabetical), ["A", "B", "C"]);
+        assert_eq!(groups(GroupOrder::DominantFeature), ["A", "C", "B"]);
+        let clustered = groups(GroupOrder::Composition);
+        let at = |name: &str| clustered.iter().position(|s| s == name).unwrap();
+        assert_eq!(at("A").abs_diff(at("C")), 1, "{clustered:?}");
     }
 
     fn by_field_none() -> Vec<String> {

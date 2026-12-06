@@ -1040,6 +1040,7 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
                     log_scale: args.boxes.bar_log,
                     labels: args.boxes.bar_labels.into(),
                     bar_width_percent: args.boxes.bar_width,
+                    group_order: args.boxes.bar_group_order.into(),
                     ..Default::default()
                 },
             ),
@@ -1167,6 +1168,7 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
                     &composition::Options {
                         width: plot.plot_width,
                         height: size(5.0),
+                        group_order: plot.composition_group_order.into(),
                         ..Default::default()
                     },
                 )
@@ -1603,6 +1605,7 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
                     log_scale: args.boxes.bar_log,
                     labels: args.boxes.bar_labels.into(),
                     bar_width_percent: args.boxes.bar_width,
+                    group_order: args.boxes.bar_group_order.into(),
                     ..Default::default()
                 },
             ),
@@ -1686,6 +1689,7 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
                 &composition::Options {
                     width: plot.plot_width,
                     height: plot.plot_height.unwrap_or(5.0),
+                    group_order: plot.composition_group_order.into(),
                     ..Default::default()
                 },
             ),
@@ -2366,6 +2370,7 @@ fn prevalence_figure(
             PrevalenceViewArg::Combined => View::Combined,
             PrevalenceViewArg::Specificity => View::Specificity,
         },
+        group_order: args.prevalence_group_order.into(),
         mean_over: match args.prevalence_mean {
             MeanOverArg::All => MeanOver::AllSamples,
             MeanOverArg::Present => MeanOver::PresentSamples,
@@ -3199,6 +3204,7 @@ fn proportion_figure(
                     SharedStyleArg::Upset => shared_features::Style::UpSet,
                     SharedStyleArg::Venn => shared_features::Style::Venn,
                 },
+                group_order: plot.shared_group_order.into(),
                 presence_filter: !plot.no_presence_filter,
                 min_prevalence: plot.min_prevalence,
                 absence_filter: plot.absent_below.is_some(),
@@ -3374,6 +3380,7 @@ fn error_bar_options(args: &PlotArgs) -> extended_error_bar::Options {
             PlotSortArg::PValues => SortBy::PValues,
             PlotSortArg::EffectSizes => SortBy::EffectSizes,
             PlotSortArg::FeatureLabels => SortBy::FeatureLabels,
+            PlotSortArg::Given => SortBy::AsGiven,
         },
         legend: match args.plot_legend {
             PlotLegendArg::None => Legend::None,

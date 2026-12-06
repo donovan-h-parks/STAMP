@@ -442,6 +442,13 @@ pub struct PlotArgs {
     /// Style of the shared-features plot (Venn: two or three groups)
     #[arg(long, value_enum, default_value_t = SharedStyleArg::Upset)]
     pub shared_style: SharedStyleArg,
+    /// Order of the groups of the shared-features plot (the rows of an
+    /// UpSet plot, the circles of a Venn diagram)
+    #[arg(long, value_enum, default_value_t = SharedGroupOrderArg::Given)]
+    pub shared_group_order: SharedGroupOrderArg,
+    /// Order of the groups of the composition bar plot
+    #[arg(long, value_enum, default_value_t = CompositionGroupOrderArg::Given)]
+    pub composition_group_order: CompositionGroupOrderArg,
     /// For the shared-features plot: a feature is present in a group if found
     /// in at least this percentage of the group's samples
     #[arg(long, default_value_t = 50.0, value_name = "PERCENT", value_parser = parse_percent)]
@@ -623,11 +630,82 @@ impl From<OrdinationArg> for stamp_plot::community_plots::OrdinationMethod {
     }
 }
 
+/// Order of the groups of the bar plot.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum BarGroupOrderArg {
+    /// As in the analysis: the groups sorted by name
+    Given,
+    Alphabetical,
+    /// Highest median first
+    Median,
+}
+
+impl From<BarGroupOrderArg> for stamp_plot::feature_plots::GroupOrder {
+    fn from(order: BarGroupOrderArg) -> Self {
+        use stamp_plot::feature_plots::GroupOrder;
+        match order {
+            BarGroupOrderArg::Given => GroupOrder::AsGiven,
+            BarGroupOrderArg::Alphabetical => GroupOrder::Alphabetical,
+            BarGroupOrderArg::Median => GroupOrder::Median,
+        }
+    }
+}
+
+/// Order of the groups of the composition bar plot.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum CompositionGroupOrderArg {
+    /// As in the analysis: the groups sorted by name
+    Given,
+    Alphabetical,
+    /// Groups with similar mean profiles side by side (UPGMA clustering)
+    Composition,
+    /// Highest mean proportion of the most abundant feature first
+    DominantFeature,
+}
+
+impl From<CompositionGroupOrderArg> for stamp_plot::composition::GroupOrder {
+    fn from(order: CompositionGroupOrderArg) -> Self {
+        use stamp_plot::composition::GroupOrder;
+        match order {
+            CompositionGroupOrderArg::Given => GroupOrder::AsGiven,
+            CompositionGroupOrderArg::Alphabetical => GroupOrder::Alphabetical,
+            CompositionGroupOrderArg::Composition => GroupOrder::Composition,
+            CompositionGroupOrderArg::DominantFeature => GroupOrder::DominantFeature,
+        }
+    }
+}
+
+/// Order of the groups of the shared-features and prevalence-abundance
+/// plots.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum SharedGroupOrderArg {
+    /// As in the analysis: the groups sorted by name
+    Given,
+    Alphabetical,
+    /// The group with the most features present first
+    MostFeatures,
+}
+
+impl From<SharedGroupOrderArg> for stamp_plot::shared_features::GroupOrder {
+    fn from(order: SharedGroupOrderArg) -> Self {
+        use stamp_plot::shared_features::GroupOrder;
+        match order {
+            SharedGroupOrderArg::Given => GroupOrder::AsGiven,
+            SharedGroupOrderArg::Alphabetical => GroupOrder::Alphabetical,
+            SharedGroupOrderArg::MostFeatures => GroupOrder::MostFeatures,
+        }
+    }
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 pub enum PlotSortArg {
     PValues,
     EffectSizes,
     FeatureLabels,
+    /// The features in the order of the profile; in the post-hoc plot, the
+    /// pairs of groups in the order of the analysis (the groups sorted by
+    /// name)
+    Given,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -1339,6 +1417,9 @@ pub struct BoxArgs {
     /// its sample (100: no space between bars)
     #[arg(long, default_value_t = 45.0, value_name = "PERCENT", value_parser = parse_percent)]
     pub bar_width: f64,
+    /// Bar plot: order of the groups
+    #[arg(long, value_enum, default_value_t = BarGroupOrderArg::Given)]
+    pub bar_group_order: BarGroupOrderArg,
 }
 
 /// What the names beneath the bars or columns of a plot name.
@@ -1373,7 +1454,7 @@ pub enum BoxLayoutArg {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
 pub enum GroupOrderArg {
-    /// As in the analysis (--group order, or the order in the metadata)
+    /// As in the analysis: the groups sorted by name
     Given,
     Alphabetical,
     /// Highest median (of the first feature) first
@@ -1390,6 +1471,9 @@ pub struct PrevalenceArgs {
     /// panel, or each feature once at the group where it is most prevalent
     #[arg(long, value_enum, default_value_t = PrevalenceViewArg::Panels)]
     pub prevalence_view: PrevalenceViewArg,
+    /// Prevalence-abundance plot: order of the panels of the groups
+    #[arg(long, value_enum, default_value_t = SharedGroupOrderArg::Given)]
+    pub prevalence_group_order: SharedGroupOrderArg,
     /// Prevalence-abundance plot, combined view: show only this group
     #[arg(long, value_name = "GROUP")]
     pub prevalence_group: Option<String>,

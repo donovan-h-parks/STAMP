@@ -2605,6 +2605,81 @@ fn co_occurrence_correlates_features() {
 }
 
 #[test]
+fn plots_put_their_groups_in_the_order_asked_for() {
+    let directory =
+        std::env::temp_dir().join(format!("stamp-cli-group-order-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    let names = ["Core", "Deep cutting", "Produced water", "Shallow cutting"];
+    // The groups' names (texts starting with them) by where they are drawn:
+    // row by row, then left to right.
+    let order = |svg: &str| -> Vec<&str> {
+        let number = |tag: &str, attribute: &str| -> f64 {
+            let start = tag.find(&format!(" {attribute}=\"")).unwrap() + attribute.len() + 3;
+            let end = start + tag[start..].find('"').unwrap();
+            tag[start..end].parse().unwrap()
+        };
+        let mut found: Vec<(i64, f64, &str)> = names
+            .into_iter()
+            .map(|name| {
+                let at = svg.find(&format!(">{name}")).unwrap();
+                let tag = &svg[svg[..at].rfind("<text").unwrap()..at];
+                (number(tag, "y").round() as i64, number(tag, "x"), name)
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        found.into_iter().map(|(_, _, name)| name).collect()
+    };
+    // The command line's groups are in the metadata's order, here
+    // alphabetical; each plot also has an order that depends on the data.
+    for (plot_type, flag, by_data, expected, extra) in [
+        (
+            "composition",
+            "--composition-group-order",
+            "dominant-feature",
+            ["Core", "Shallow cutting", "Produced water", "Deep cutting"],
+            &[][..],
+        ),
+        (
+            "bar",
+            "--bar-group-order",
+            "median",
+            ["Shallow cutting", "Produced water", "Core", "Deep cutting"],
+            &["--plot-feature", "g__Thauera", "--bar-labels", "groups"][..],
+        ),
+        (
+            "shared-features",
+            "--shared-group-order",
+            "most-features",
+            ["Deep cutting", "Core", "Produced water", "Shallow cutting"],
+            &[][..],
+        ),
+        (
+            "prevalence-abundance",
+            "--prevalence-group-order",
+            "most-features",
+            ["Produced water", "Deep cutting", "Shallow cutting", "Core"],
+            &[][..],
+        ),
+    ] {
+        let mut args = vec!["--plot-type", plot_type];
+        args.extend_from_slice(extra);
+        let svg = svg_plot("multi-groups", &COAL, &args, &directory, plot_type);
+        assert_eq!(order(&svg), names, "{plot_type}, as given");
+        assert_ne!(expected, names);
+        let mut alphabetical = args.clone();
+        alphabetical.extend([flag, "alphabetical"]);
+        let name = format!("{plot_type}-alphabetical");
+        let svg = svg_plot("multi-groups", &COAL, &alphabetical, &directory, &name);
+        assert_eq!(order(&svg), names, "{plot_type}, alphabetical");
+        args.extend([flag, by_data]);
+        let name = format!("{plot_type}-{by_data}");
+        let svg = svg_plot("multi-groups", &COAL, &args, &directory, &name);
+        assert_eq!(order(&svg), expected, "{plot_type}, {by_data}");
+    }
+    fs::remove_dir_all(&directory).unwrap();
+}
+
+#[test]
 fn box_plots_of_several_features_on_a_logarithmic_axis() {
     let directory =
         std::env::temp_dir().join(format!("stamp-cli-multi-box-{}", std::process::id()));

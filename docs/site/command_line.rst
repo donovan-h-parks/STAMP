@@ -569,7 +569,9 @@ features left after the filters.
    Draw pale grid lines across the plot at the numbered ticks of its axes
    (not on the composition bar plot, the heatmaps or the map).
 ``--plot-sort-by``
-   ``p-values``, ``effect-sizes`` or ``feature-labels``.
+   ``p-values``, ``effect-sizes``, ``feature-labels`` or ``given``: the
+   features in the order of the profile, and in the post-hoc plot the
+   pairs of groups in the order of the groups.
 ``--plot-legend``
    Where to put the legend of the extended error bar plot.
 ``--plot-uncorrected-p-values``
@@ -610,6 +612,21 @@ features left after the filters.
    from a group only if found in less than that percentage of its samples,
    and features in between in some group are left out; without it, a
    feature is absent wherever it is not present.
+``--shared-group-order``
+   The order of the groups of the shared-features plot (the rows of an
+   UpSet plot, the circles of a Venn diagram): ``given`` (default),
+   ``alphabetical`` or ``most-features`` (the group with the most features
+   present first).
+``--composition-group-order``
+   The order of the groups of the composition bar plot: ``given``
+   (default), ``alphabetical``, ``composition`` (groups with similar mean
+   profiles side by side, by average-linkage clustering) or
+   ``dominant-feature`` (the highest mean proportion of the most abundant
+   feature first).
+
+On the command line the groups are given sorted by name, so ``given`` is
+their alphabetical order (with capitals before small letters); in the
+window it is the order of the Groups list.
 
 With more than twenty groups the group colours repeat, and the command
 prints a warning.
@@ -754,6 +771,9 @@ axis, with every sample as a point, the groups ordered by their median::
 ``--bar-width PERCENT``
    The width of each bar of the bar plot, as a percentage of its sample's
    column (default 45; 100 leaves no space between bars).
+``--bar-group-order``
+   The order of the groups of the bar plot: ``given`` (default),
+   ``alphabetical`` or ``median`` (highest median first).
 
 .. _cli-prevalence-abundance:
 
@@ -779,6 +799,10 @@ mountain range but the Rwenzori, three of them named::
    feature at the group where it is most prevalent, coloured when its
    prevalence there exceeds that in every other group by at least
    ``--prevalence-specificity`` percentage points, default 50).
+``--prevalence-group-order``
+   The order of the panels of the groups: ``given`` (default),
+   ``alphabetical`` or ``most-features`` (the group with the most features
+   present first).
 ``--prevalence-min-abundance PERCENT``
    Present means above zero and at least this proportion (default 0).
 ``--prevalence-mean``

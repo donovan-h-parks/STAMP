@@ -102,8 +102,8 @@ better source, named in the test.
   or 0.9. ANCOMBC is not in the pixi environment, and its rule is a single
   comparison, so `reference_python.rs` applies it to scikit-bio's W for
   each case and share and checks that STAMP calls the same features
-  different. scikit-bio's own empirical cut-off is the choice *Empirical
-  (scikit-bio)* and is checked against scikit-bio directly.
+  different. scikit-bio's own empirical cut-off is the choice *Empirical*
+  and is checked against scikit-bio directly.
 * **ANCOM's prevalence filter**: STAMP tests only the features present in
   at least a share of the samples, as ANCOMBC's `prv_cut` (a feature is
   kept when `sum(x != 0) / length(x) >= prv_cut`). ANCOMBC is not in the

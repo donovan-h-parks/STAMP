@@ -121,6 +121,35 @@ impl Data {
         }
     }
 
+    /// The data with its groups in `order`.
+    fn in_group_order(&self, order: GroupOrder) -> Data {
+        let mut groups: Vec<usize> = (0..self.groups.len()).collect();
+        match order {
+            GroupOrder::AsGiven => return self.clone(),
+            GroupOrder::Alphabetical => groups.sort_by(|&a, &b| {
+                self.groups[a]
+                    .to_lowercase()
+                    .cmp(&self.groups[b].to_lowercase())
+                    .then_with(|| self.groups[a].cmp(&self.groups[b]))
+                    .then(a.cmp(&b))
+            }),
+            GroupOrder::MostFeatures => {
+                let size = |g: usize| self.presence.iter().filter(|p| p[g]).count();
+                groups.sort_by(|&a, &b| size(b).cmp(&size(a)).then(a.cmp(&b)));
+            }
+        }
+        Data {
+            groups: groups.iter().map(|&g| self.groups[g].clone()).collect(),
+            group_colors: groups.iter().map(|&g| self.color(g)).collect(),
+            presence: self
+                .presence
+                .iter()
+                .map(|row| groups.iter().map(|&g| row[g]).collect())
+                .collect(),
+            ..self.clone()
+        }
+    }
+
     fn color(&self, group: usize) -> Color {
         self.group_colors
             .get(group)
@@ -227,6 +256,34 @@ fn count(set: &[bool]) -> usize {
     set.iter().filter(|b| **b).count()
 }
 
+/// The order of the groups: the rows of an UpSet plot, and the circles of
+/// a Venn diagram.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum GroupOrder {
+    /// As in the Groups list (the order of the analysis's groups).
+    #[default]
+    AsGiven,
+    Alphabetical,
+    /// The group with the most features present first.
+    MostFeatures,
+}
+
+impl GroupOrder {
+    pub const ALL: [GroupOrder; 3] = [
+        GroupOrder::AsGiven,
+        GroupOrder::Alphabetical,
+        GroupOrder::MostFeatures,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            GroupOrder::AsGiven => "As in Groups list",
+            GroupOrder::Alphabetical => "Alphabetical",
+            GroupOrder::MostFeatures => "Most features first",
+        }
+    }
+}
+
 /// How the plot is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Style {
@@ -242,6 +299,8 @@ pub struct Options {
     pub width: f64,
     pub height: f64,
     pub style: Style,
+    /// The order of the groups.
+    pub group_order: GroupOrder,
     /// Count a feature as present in a group only if found in at least
     /// `min_prevalence` percent of the group's samples (otherwise, if
     /// found in any).
@@ -271,6 +330,7 @@ impl Default for Options {
             width: 7.0,
             height: 5.0,
             style: Style::UpSet,
+            group_order: GroupOrder::AsGiven,
             presence_filter: true,
             min_prevalence: 50.0,
             absence_filter: false,
@@ -307,6 +367,13 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     if data.features.is_empty() {
         return Figure::message("No feature is present in any group at this prevalence");
     }
+    let ordered;
+    let data = if options.group_order == GroupOrder::AsGiven {
+        data
+    } else {
+        ordered = data.in_group_order(options.group_order);
+        &ordered
+    };
     match options.style {
         Style::UpSet => upset(data, options),
         Style::Venn if data.groups.len() <= 3 => venn(data, options),
@@ -619,6 +686,58 @@ mod tests {
         assert_eq!(sets[0].0.iter().filter(|b| **b).count(), 1);
         let only_a = sets.iter().find(|s| s.0 == [true, false, false]).unwrap();
         assert_eq!(only_a.1, ["d"]);
+    }
+
+    #[test]
+    fn groups_can_be_put_in_order() {
+        // At 50%: Z (listed first) has a, b and d; B has a and b; C has a
+        // and c.
+        let mut listed = composition();
+        listed.groups = ["Z", "B", "C"].map(String::from).to_vec();
+        let data = Data::from_composition(&listed, at(50.0));
+        // The rows of the UpSet plot, top to bottom, by their labels.
+        let rows = |group_order| {
+            let figure = plot(
+                &data,
+                &Options {
+                    group_order,
+                    ..Options::default()
+                },
+            );
+            let mut labels: Vec<(f64, String)> = figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Text { y, text, .. } if text.ends_with(')') => Some((*y, text.clone())),
+                    _ => None,
+                })
+                .collect();
+            labels.sort_by(|a, b| a.0.total_cmp(&b.0));
+            labels.into_iter().map(|(_, text)| text).collect::<Vec<_>>()
+        };
+        assert_eq!(rows(GroupOrder::AsGiven), ["Z (3)", "B (2)", "C (2)"]);
+        assert_eq!(rows(GroupOrder::Alphabetical), ["B (2)", "C (2)", "Z (3)"]);
+        assert_eq!(rows(GroupOrder::MostFeatures), ["Z (3)", "B (2)", "C (2)"]);
+        listed.groups = ["B", "C", "Z"].map(String::from).to_vec();
+        let data = Data::from_composition(&listed, at(50.0));
+        let rows = |group_order| {
+            let ordered = data.in_group_order(group_order);
+            ordered.groups.clone()
+        };
+        assert_eq!(rows(GroupOrder::MostFeatures), ["B", "C", "Z"]);
+        // The presence and colours go with their groups.
+        let ordered = data.in_group_order(GroupOrder::Alphabetical);
+        assert_eq!(ordered.presence, data.presence);
+        let reversed = Data {
+            groups: ["Z", "C", "B"].map(String::from).to_vec(),
+            ..data.clone()
+        };
+        let sorted = reversed.in_group_order(GroupOrder::Alphabetical);
+        assert_eq!(sorted.groups, ["B", "C", "Z"]);
+        assert_eq!(sorted.group_colors[0], reversed.color(2));
+        for (row, original) in sorted.presence.iter().zip(&reversed.presence) {
+            assert_eq!(row, &vec![original[2], original[1], original[0]]);
+        }
     }
 
     /// Present in at least `percent` of a group's samples, absent otherwise.

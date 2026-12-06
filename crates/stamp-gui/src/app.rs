@@ -6831,13 +6831,8 @@ impl StampApp {
             // The settings are offered while it runs, and after it was
             // cancelled, when "Run again" is beside them.
             let status = self.ancom_status();
-            ui.horizontal_wrapped(|ui| {
-                ui.strong("ANCOM");
-                ui.separator();
-                self.ancom_settings(ui, "table", false);
-                ui.separator();
-                ui.label(status);
-            });
+            ui.horizontal_wrapped(|ui| self.ancom_settings(ui, "table", false));
+            ui.label(status);
             return;
         };
         let summary = self
@@ -6846,11 +6841,9 @@ impl StampApp {
             .and_then(|outcome| outcome.as_ref().ok())
             .map(|result| ancom_summary_line(result))
             .unwrap_or_default();
+        // The settings, then the result on a line of its own.
+        ui.horizontal_wrapped(|ui| self.ancom_settings(ui, "table", false));
         ui.horizontal_wrapped(|ui| {
-            ui.strong("ANCOM");
-            ui.separator();
-            self.ancom_settings(ui, "table", false);
-            ui.separator();
             ui.label(summary);
             ui.separator();
             if ui

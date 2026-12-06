@@ -84,7 +84,7 @@ impl Detection {
             Detection::Share70 => "70% of the other features",
             Detection::Share80 => "80% of the other features",
             Detection::Share90 => "90% of the other features",
-            Detection::Empirical => "Empirical (scikit-bio)",
+            Detection::Empirical => "Empirical",
         }
     }
 

@@ -405,7 +405,7 @@ Different when W is above
    The detection threshold: the share of the other features (60%, 70%,
    80% or 90%) that a feature's W must exceed for it to be called
    different, as in ANCOM 2.1, the method's reference implementation; 70%
-   by default, as its authors recommend. **Empirical (scikit-bio)** chooses
+   by default, as its authors recommend. **Empirical** chooses
    the cut-off from the values of W instead, as scikit-bio and QIIME 2 do
    (see :ref:`ancom`). A change of threshold applies at once to the result
    already computed.

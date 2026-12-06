@@ -29,6 +29,7 @@ use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
 use crate::group_heatmap::format_significant;
 use crate::merge::Dot;
 use crate::multi_box::ValueAxis;
+use crate::shared_features::GroupOrder;
 use crate::text;
 
 /// What is drawn.
@@ -62,6 +63,8 @@ pub struct Options {
     pub width: f64,
     pub height: f64,
     pub view: View,
+    /// The order of the panels of the groups ([`View::Panels`]).
+    pub group_order: GroupOrder,
     /// The samples the mean abundance is taken over.
     pub mean_over: MeanOver,
     /// In the combined view, show only this group.
@@ -93,6 +96,7 @@ impl Default for Options {
             width: 8.0,
             height: 7.0,
             view: View::Panels,
+            group_order: GroupOrder::AsGiven,
             mean_over: MeanOver::AllSamples,
             group: None,
             specificity: 50.0,
@@ -260,6 +264,32 @@ fn describe(feature: &FeatureOccupancy, group: &str, o: &Occupancy) -> String {
 }
 
 /// The panels to draw: their titles and points.
+/// The groups with samples, `groups`, in `order`.
+fn panel_order(data: &Data, mut groups: Vec<usize>, order: GroupOrder) -> Vec<usize> {
+    match order {
+        GroupOrder::AsGiven => {}
+        GroupOrder::Alphabetical => groups.sort_by(|&a, &b| {
+            data.groups[a]
+                .to_lowercase()
+                .cmp(&data.groups[b].to_lowercase())
+                .then_with(|| data.groups[a].cmp(&data.groups[b]))
+                .then(a.cmp(&b))
+        }),
+        GroupOrder::MostFeatures => {
+            let present: Vec<usize> = (0..data.groups.len())
+                .map(|g| {
+                    data.features
+                        .iter()
+                        .filter(|f| f.groups[g].present > 0)
+                        .count()
+                })
+                .collect();
+            groups.sort_by(|&a, &b| present[b].cmp(&present[a]).then(a.cmp(&b)));
+        }
+    }
+    groups
+}
+
 fn panels_of(data: &Data, options: &Options) -> Vec<(Option<String>, Vec<Point>)> {
     let over = options.mean_over;
     let highlighted = |name: &str| data.highlighted.iter().any(|h| h == name);
@@ -285,7 +315,7 @@ fn panels_of(data: &Data, options: &Options) -> Vec<(Option<String>, Vec<Point>)
         .collect();
     let color = |g: usize| data.group_colors.get(g).copied().unwrap_or(Color::BLACK);
     match options.view {
-        View::Panels => groups_with_samples
+        View::Panels => panel_order(data, groups_with_samples, options.group_order)
             .iter()
             .map(|&g| {
                 let samples = data.features[0].groups[g].samples;
@@ -713,6 +743,51 @@ mod tests {
                 )
             })
             .count()
+    }
+
+    #[test]
+    fn panels_can_be_put_in_order() {
+        // The panel titles, row by row and left to right.
+        let titles = |group_order| {
+            let figure = plot(
+                &data(),
+                &Options {
+                    group_order,
+                    ..Options::default()
+                },
+            );
+            let mut found: Vec<(f64, f64, String)> = figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Text { x, y, text, .. } if text.contains("(n=") => {
+                        Some((y.round(), *x, text.clone()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+            found.into_iter().map(|(_, _, t)| t).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            titles(GroupOrder::AsGiven),
+            ["Horse (n=4)", "Tapir (n=2)", "Ape (n=2)"]
+        );
+        assert_eq!(
+            titles(GroupOrder::Alphabetical),
+            ["Ape (n=2)", "Horse (n=4)", "Tapir (n=2)"]
+        );
+        // Ape has one feature, Tapir two, Horse three.
+        let mut reversed = data();
+        reversed.groups = vec!["Horse".into(), "Tapir".into(), "Ape".into()];
+        assert_eq!(
+            panel_order(&reversed, vec![2, 1, 0], GroupOrder::MostFeatures),
+            [0, 1, 2]
+        );
+        assert_eq!(
+            panel_order(&reversed, vec![2, 1, 0], GroupOrder::AsGiven),
+            [2, 1, 0]
+        );
     }
 
     #[test]
