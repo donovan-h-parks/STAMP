@@ -1,0 +1,760 @@
+//! The distance heatmap: the community distance between every pair of
+//! samples (or the mean distance between the samples of every pair of
+//! groups), as a square of coloured cells with the same order along both
+//! sides: by default that of the clustering the sample dendrogram draws,
+//! with the tree in the margins.
+
+use stamp_core::stats::cluster::{cluster_distances, Dendrogram, Linkage};
+use stamp_core::stats::diversity::{Distance, DistanceMatrix};
+use stamp_core::stats::results::format_fixed;
+
+use crate::axes::{
+    fonts, line_height, outside_legend, swatch_legend_at, swatch_legend_size, LegendPosition, INCH,
+    NOTE_SIZE, POINT_LABEL_COLOR,
+};
+use crate::axis::Ticks;
+use crate::community_plots::Community;
+use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
+use crate::group_heatmap::{color_bar, color_bar_height, text_color_on, ZERO_COLOR};
+use crate::heatmap::{dendrogram, ColorMap};
+use crate::text;
+
+/// What each row and column of the heatmap is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum Cells {
+    /// Every sample: each cell the distance between two samples.
+    #[default]
+    Samples,
+    /// Every group: each cell the mean distance between the samples of two
+    /// groups, or, on the diagonal, between two samples of one group.
+    Groups,
+}
+
+/// The order of the rows, which is also that of the columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Order {
+    /// By hierarchical clustering of the distances, drawn as a dendrogram.
+    Cluster(Linkage),
+    /// The groups in their order (the samples of each together, in the
+    /// order given).
+    Groups,
+}
+
+/// Appearance of the plot. Lengths are in inches.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Options {
+    pub width: f64,
+    pub height: f64,
+    pub cells: Cells,
+    pub order: Order,
+    /// Draw the tree of a clustered order above and beside the cells.
+    pub show_dendrogram: bool,
+    /// Space given to each dendrogram.
+    pub dendrogram_size: f64,
+    pub color_map: ColorMap,
+    /// The colour map runs from the largest distance to the smallest.
+    pub reverse_colors: bool,
+    pub show_color_scale: bool,
+    /// The names of the samples or groups beside the rows and beneath the
+    /// columns; left out when the cells are too small for them.
+    pub show_labels: bool,
+    /// Largest size of the names, in points; smaller for small cells.
+    pub label_size: f64,
+    /// Write each cell's distance in it, where it fits.
+    pub show_values: bool,
+    pub digits: usize,
+    pub value_font_size: f64,
+    /// The legend naming the groups' colours.
+    pub show_legend: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            width: 7.0,
+            height: 7.5,
+            cells: Cells::Samples,
+            order: Order::Cluster(Linkage::Average),
+            show_dendrogram: true,
+            dendrogram_size: 1.0,
+            color_map: ColorMap::Viridis,
+            reverse_colors: false,
+            show_color_scale: true,
+            show_labels: true,
+            label_size: NOTE_SIZE,
+            show_values: true,
+            digits: 2,
+            value_font_size: 7.0,
+            show_legend: true,
+        }
+    }
+}
+
+/// The most samples drawn: a cell for every pair.
+pub const MAX_SAMPLES: usize = 1000;
+/// Above this many samples the cells have no tooltips (there would be a
+/// great many of them); the names and strips still do.
+const MOST_CELL_TIPS: usize = 200;
+/// Names smaller than this are not written.
+const SMALLEST_LABEL: f64 = 3.0;
+/// Width of the strips of group colours along the sides, in points.
+const STRIP: f64 = 6.0;
+const GAP: f64 = 3.0;
+/// Colour of a group's diagonal cell when it has a single sample.
+const NO_VALUE: Color = ZERO_COLOR;
+
+/// What the heatmap draws: a name, a colour and a group for each row, and
+/// the value of each cell.
+struct Square {
+    names: Vec<String>,
+    colors: Vec<Color>,
+    /// For the tooltips: the group of each row (samples), if any.
+    groups: Vec<Option<String>>,
+    /// `values[row][column]`, by the order of `names`.
+    values: Vec<Vec<f64>>,
+    /// Whether the rows are samples (whose names can be pointed at).
+    samples: bool,
+}
+
+/// The distance heatmap of a community from the distances between its
+/// samples (as a [`crate::community_plots::CommunityRun`] finds them). Only
+/// the samples, groups and rarefying depth of the community's table are
+/// used.
+pub fn draw_distance_heatmap(
+    community: &Community,
+    distance: Distance,
+    matrix: &DistanceMatrix,
+    options: &Options,
+) -> Figure {
+    let n = community.samples.len();
+    if matrix.size() != n || n < 2 {
+        return Figure::message("A distance heatmap needs at least two samples");
+    }
+    let group_of = |s: usize| {
+        community
+            .sample_groups
+            .get(s)
+            .copied()
+            .filter(|&g| g < community.groups.len())
+    };
+    let mut used: Vec<usize> = (0..n).filter_map(group_of).collect();
+    used.sort_unstable();
+    used.dedup();
+    // With one group, colour tells nothing.
+    let colored = used.len() >= 2;
+    let square = match options.cells {
+        Cells::Samples => {
+            if n > MAX_SAMPLES {
+                return Figure::message(&format!(
+                    "The distance heatmap of samples is limited to {MAX_SAMPLES} samples, \
+                     and there are {n}.\nShow the groups instead, or keep fewer samples \
+                     with a sample filter."
+                ));
+            }
+            Square {
+                names: community.samples.clone(),
+                colors: (0..n)
+                    .map(|s| match group_of(s) {
+                        Some(g) if colored => community.group_color(g),
+                        _ => Color::grey(0.6),
+                    })
+                    .collect(),
+                groups: (0..n)
+                    .map(|s| group_of(s).map(|g| community.groups[g].clone()))
+                    .collect(),
+                values: (0..n)
+                    .map(|i| (0..n).map(|j| matrix.get(i, j)).collect())
+                    .collect(),
+                samples: true,
+            }
+        }
+        Cells::Groups => {
+            if used.len() < 2 {
+                return Figure::message("A distance heatmap of groups needs at least two groups");
+            }
+            let members: Vec<Vec<usize>> = used
+                .iter()
+                .map(|&g| (0..n).filter(|&s| group_of(s) == Some(g)).collect())
+                .collect();
+            let values = group_means(matrix, &members);
+            Square {
+                names: used.iter().map(|&g| community.groups[g].clone()).collect(),
+                colors: used.iter().map(|&g| community.group_color(g)).collect(),
+                groups: vec![None; used.len()],
+                values,
+                samples: false,
+            }
+        }
+    };
+    // The order of the rows and columns, and the tree if clustered.
+    let (order, tree): (Vec<usize>, Option<Dendrogram>) = match options.order {
+        Order::Cluster(linkage) => match cluster_distances(
+            &DistanceMatrix::from_fn(square.names.len(), |i, j| square.values[i][j]),
+            linkage,
+        ) {
+            Some(tree) => (tree.order.clone(), Some(tree)),
+            None => ((0..square.names.len()).collect(), None),
+        },
+        Order::Groups => {
+            let mut order: Vec<usize> = (0..square.names.len()).collect();
+            if square.samples {
+                // By group, in the groups' order; samples of no group last.
+                let rank = |s: usize| group_of(s).unwrap_or(community.groups.len());
+                order.sort_by_key(|&s| (rank(s), s));
+            }
+            (order, None)
+        }
+    };
+    let mut note = format!("{} distance", distance.name());
+    if square.samples {
+        if let (Order::Cluster(linkage), Some(_)) = (options.order, &tree) {
+            note.push_str(&format!(", {} linkage", linkage.name()));
+        }
+    } else {
+        note.push_str(" between groups (mean); within each group on the diagonal");
+    }
+    if let Some(depth) = community.depth_note() {
+        note.push_str(&format!(". {depth}"));
+    }
+    plot_square(
+        &square,
+        &order,
+        tree.as_ref(),
+        &note,
+        distance,
+        options,
+        community,
+        &used,
+        colored,
+    )
+}
+
+/// The mean distance between the samples of every two groups (`members`),
+/// and on the diagonal the mean distance between two samples of a group
+/// (not a number for a group of one sample).
+fn group_means(matrix: &DistanceMatrix, members: &[Vec<usize>]) -> Vec<Vec<f64>> {
+    let g = members.len();
+    let mean = |a: usize, b: usize| -> f64 {
+        let (mut sum, mut count) = (0.0, 0usize);
+        for (x, &s) in members[a].iter().enumerate() {
+            let others: &[usize] = if a == b {
+                &members[b][x + 1..]
+            } else {
+                &members[b]
+            };
+            for &t in others {
+                sum += matrix.get(s, t);
+                count += 1;
+            }
+        }
+        if count == 0 {
+            f64::NAN
+        } else {
+            sum / count as f64
+        }
+    };
+    (0..g)
+        .map(|a| (0..g).map(|b| mean(a, b)).collect())
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn plot_square(
+    square: &Square,
+    order: &[usize],
+    tree: Option<&Dendrogram>,
+    note: &str,
+    distance: Distance,
+    options: &Options,
+    community: &Community,
+    used: &[usize],
+    colored: bool,
+) -> Figure {
+    let n = order.len();
+    let mut figure = Figure::with_size_inches(options.width, options.height);
+    let padding = 0.2 * INCH;
+    let top = padding + line_height(NOTE_SIZE) + 4.0;
+    let dendro = if tree.is_some() && options.show_dendrogram {
+        options.dendrogram_size.max(0.0) * INCH
+    } else {
+        0.0
+    };
+    let strip = if colored { STRIP + 1.0 } else { 0.0 };
+    let scale_room = if options.show_color_scale {
+        color_bar_height() + 8.0
+    } else {
+        0.0
+    };
+    // The cells are square; their size depends on the room the names
+    // leave, and the names' size on that of the cells. The names are sized
+    // for the room that names of the largest size need, which is never too
+    // little.
+    let widest_at = |size: f64| {
+        square
+            .names
+            .iter()
+            .map(|s| text::width(s, size))
+            .fold(0.0, f64::max)
+    };
+    let side_for = |names: f64| {
+        let across = figure.width - 2.0 * padding - dendro - strip - names;
+        let down = figure.height - top - padding - dendro - strip - names - scale_room;
+        across.min(down)
+    };
+    let largest = if options.show_labels {
+        options.label_size
+    } else {
+        0.0
+    };
+    let first = side_for(widest_at(largest) + GAP);
+    let size = largest.min(first / n as f64 * 0.9);
+    let labels = options.show_labels && size >= SMALLEST_LABEL;
+    let names_room = if labels { widest_at(size) + GAP } else { 0.0 };
+    let side = side_for(names_room);
+    if side < INCH {
+        return Figure::message("The figure is too small for the distance heatmap");
+    }
+    let cell = side / n as f64;
+    let left = padding + dendro + strip;
+    let cells_top = top + dendro + strip;
+
+    // The colour of a distance: 0 to the top of the scale.
+    let highest = (0..n)
+        .flat_map(|i| (0..n).map(move |j| (i, j)))
+        .map(|(i, j)| square.values[i][j])
+        .filter(|v| v.is_finite())
+        .fold(0.0, f64::max);
+    let ticks = Ticks::covering(0.0, highest.max(f64::MIN_POSITIVE));
+    let high = ticks.max;
+    // In a hundred steps, which the eye cannot tell apart, so that more
+    // neighbouring cells share a colour and are drawn as one.
+    let color_of = |value: f64| {
+        let fraction = (value / high * 100.0).round() / 100.0;
+        options.color_map.color(if options.reverse_colors {
+            1.0 - fraction
+        } else {
+            fraction
+        })
+    };
+    let tips = !square.samples || n <= MOST_CELL_TIPS;
+    let values_fit = options.show_values && cell >= options.value_font_size * 2.0;
+    let value_style = TextStyle::new(options.value_font_size).align(HAlign::Center, VAlign::Middle);
+    let label = format!("{} distance", distance.name());
+    for (row, &i) in order.iter().enumerate() {
+        let y = cells_top + row as f64 * cell;
+        // Cells of one colour side by side are drawn as one, which keeps
+        // the figure of hundreds of samples small.
+        let mut run: Option<(usize, Color)> = None;
+        let flush = |figure: &mut Figure, from: usize, to: usize, color: Color| {
+            figure.rect(
+                left + from as f64 * cell,
+                y,
+                (to - from) as f64 * cell + 0.3,
+                cell + 0.3,
+                Some(color),
+                None,
+            );
+        };
+        for (column, &j) in order.iter().enumerate() {
+            let value = square.values[i][j];
+            let color = if value.is_finite() {
+                color_of(value)
+            } else {
+                NO_VALUE
+            };
+            match run {
+                Some((_, c)) if c == color => {}
+                Some((from, c)) => {
+                    flush(&mut figure, from, column, c);
+                    run = Some((column, color));
+                }
+                None => run = Some((column, color)),
+            }
+        }
+        if let Some((from, c)) = run {
+            flush(&mut figure, from, n, c);
+        }
+        for (column, &j) in order.iter().enumerate() {
+            let value = square.values[i][j];
+            let x = left + column as f64 * cell;
+            if values_fit {
+                let text = if value.is_finite() {
+                    format_fixed(value, options.digits)
+                } else {
+                    "–".to_string()
+                };
+                if text::width(&text, options.value_font_size) <= cell * 0.95 {
+                    let background = if value.is_finite() {
+                        color_of(value)
+                    } else {
+                        NO_VALUE
+                    };
+                    figure.text(
+                        x + cell / 2.0,
+                        y + cell / 2.0,
+                        text,
+                        value_style.color(text_color_on(background)),
+                    );
+                }
+            }
+            if tips {
+                let (a, b) = (&square.names[i], &square.names[j]);
+                let what = if square.samples {
+                    format!("{a} : {b}")
+                } else if i == j {
+                    format!("Within {a}")
+                } else {
+                    format!("{a} : {b}")
+                };
+                let shown = if value.is_finite() {
+                    format_fixed(value, 4)
+                } else {
+                    "no pair of samples".to_string()
+                };
+                figure.region(x, y, cell, cell, &what, format!("{what}\n{label}: {shown}"));
+            }
+        }
+    }
+    figure.rect(
+        left,
+        cells_top,
+        side,
+        side,
+        None,
+        Some(Stroke::solid(Color::grey(0.5), 0.5)),
+    );
+
+    // The strips of group colours and the names, with the areas that stand
+    // for each sample (or group).
+    let name_style = TextStyle::new(size).color(POINT_LABEL_COLOR);
+    for (p, &i) in order.iter().enumerate() {
+        let along = p as f64 * cell;
+        let name = &square.names[i];
+        let tip = match &square.groups[i] {
+            Some(group) => format!("{name}\nGroup: {group}"),
+            None => name.clone(),
+        };
+        if colored {
+            let color = square.colors[i];
+            figure.rect(
+                left - strip,
+                cells_top + along,
+                STRIP,
+                cell,
+                Some(color),
+                None,
+            );
+            figure.rect(
+                left + along,
+                cells_top - strip,
+                cell,
+                STRIP,
+                Some(color),
+                None,
+            );
+        }
+        if labels {
+            figure.text(
+                left + side + GAP,
+                cells_top + along + cell / 2.0,
+                name.clone(),
+                name_style.align(HAlign::Left, VAlign::Middle),
+            );
+            figure.text(
+                left + along + cell / 2.0,
+                cells_top + side + GAP,
+                name.clone(),
+                name_style
+                    .align(HAlign::Right, VAlign::Middle)
+                    .rotated(90.0),
+            );
+        }
+        // The row's name, and the column's.
+        if square.samples {
+            figure.sample_region(
+                left + side,
+                cells_top + along,
+                names_room,
+                cell,
+                name,
+                tip.clone(),
+            );
+            figure.sample_region(left + along, cells_top + side, cell, names_room, name, tip);
+        } else {
+            figure.region(
+                left + side,
+                cells_top + along,
+                names_room,
+                cell,
+                name,
+                tip.clone(),
+            );
+            figure.region(left + along, cells_top + side, cell, names_room, name, tip);
+        }
+    }
+
+    // The trees above and to the left of the cells.
+    if let (Some(tree), true) = (tree, dendro > 0.0) {
+        let tallest = tree.max_height();
+        let tallest = if tallest > 0.0 { tallest } else { 1.0 };
+        let leaf = |p: usize| (p as f64 + 0.5) * cell;
+        let columns = |p: usize| left + leaf(p);
+        let rows = |p: usize| cells_top + leaf(p);
+        let base_top = cells_top - strip - 2.0;
+        let above = |h: f64| base_top - (h / tallest) * (dendro - 4.0);
+        dendrogram(&mut figure, tree, &columns, &above, true);
+        let base_left = left - strip - 2.0;
+        let beside = |h: f64| base_left - (h / tallest) * (dendro - 4.0);
+        dendrogram(&mut figure, tree, &rows, &beside, false);
+    }
+
+    // The note above, the colour scale beneath, and the legend of the
+    // groups in the corner the trees leave, or beneath.
+    figure.text(
+        padding,
+        padding,
+        note.to_string(),
+        TextStyle::new(NOTE_SIZE.min(fonts().axis_label)).align(HAlign::Left, VAlign::Top),
+    );
+    let bottom = cells_top + side + names_room;
+    if options.show_color_scale {
+        let width = side.min(3.0 * INCH);
+        let color = |fraction: f64| {
+            options.color_map.color(if options.reverse_colors {
+                1.0 - fraction
+            } else {
+                fraction
+            })
+        };
+        let drawn: Vec<(f64, String)> = ticks
+            .positions
+            .iter()
+            .copied()
+            .zip(ticks.labels())
+            .collect();
+        color_bar(
+            &mut figure,
+            left + (side - width) / 2.0,
+            bottom + 8.0,
+            width,
+            &color,
+            (0.0, high),
+            &drawn,
+            &label,
+        );
+    }
+    if colored && options.show_legend && square.samples {
+        let entries: Vec<(String, Color)> = used
+            .iter()
+            .map(|&g| (community.groups[g].clone(), community.group_color(g)))
+            .collect();
+        let (w, h) = swatch_legend_size(&entries);
+        // The corner left of the top tree and above the side one.
+        let corner = dendro + strip - 6.0;
+        if w <= corner && h <= corner {
+            swatch_legend_at(&mut figure, &entries, padding, top + 2.0);
+        } else {
+            let frame = crate::axes::Frame {
+                left,
+                top: cells_top,
+                right: left + side,
+                bottom: bottom + scale_room,
+            };
+            outside_legend(&mut figure, &frame, &entries, None, LegendPosition::Below);
+        }
+    }
+    figure
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::figure::{ItemKind, Shape};
+    use stamp_core::stats::diversity::CommunityTable;
+
+    /// Six samples: S1-S3 alike, S4-S6 alike, the two sets far apart; the
+    /// groups split them unevenly.
+    fn community() -> (Community, DistanceMatrix) {
+        let community = Community {
+            samples: (1..=6).map(|i| format!("S{i}")).collect(),
+            sample_groups: vec![0, 0, 1, 1, 1, 1],
+            groups: vec!["A".to_string(), "B".to_string()],
+            group_colors: Vec::new(),
+            styling: Default::default(),
+            profile_level: String::new(),
+            table: CommunityTable::of_features(Vec::new()),
+        };
+        let position: [f64; 6] = [0.0, 0.1, 0.25, 0.9, 1.0, 1.05];
+        let matrix = DistanceMatrix::from_fn(6, |i, j| (position[i] - position[j]).abs());
+        (community, matrix)
+    }
+
+    fn texts(figure: &Figure) -> Vec<String> {
+        figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn tooltip(figure: &Figure, item: &str) -> String {
+        figure
+            .regions
+            .iter()
+            .find(|r| r.item == item)
+            .map(|r| r.tooltip.clone())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn every_pair_of_samples_has_a_cell_in_the_clustered_order() {
+        let (community, matrix) = community();
+        let figure = draw_distance_heatmap(
+            &community,
+            Distance::BrayCurtis,
+            &matrix,
+            &Options::default(),
+        );
+        assert!(tooltip(&figure, "S1 : S4").ends_with("Bray-Curtis distance: 0.9000"));
+        assert!(tooltip(&figure, "S4 : S1").ends_with("0.9000"));
+        let cells = figure
+            .regions
+            .iter()
+            .filter(|r| r.item.contains(" : "))
+            .count();
+        assert_eq!(cells, 36);
+        // The rows, named down the right, in the order of the tree: S1 and
+        // S2 together, S4 to S6 together.
+        let rows: Vec<String> = figure
+            .regions
+            .iter()
+            .filter(|r| r.kind == ItemKind::Sample)
+            .step_by(2)
+            .map(|r| r.item.clone())
+            .collect();
+        assert_eq!(rows.len(), 6);
+        let at = |s: &str| rows.iter().position(|r| r == s).unwrap();
+        assert_eq!(at("S1").abs_diff(at("S2")), 1, "{rows:?}");
+        let texts = texts(&figure);
+        assert!(texts
+            .iter()
+            .any(|t| t.starts_with("Bray-Curtis distance, Average neighbour")));
+        assert!(texts.iter().any(|t| t == "0.90"), "{texts:?}");
+        for name in ["A", "B", "Bray-Curtis distance"] {
+            assert!(texts.iter().any(|t| t == name), "{name} in {texts:?}");
+        }
+    }
+
+    #[test]
+    fn groups_are_their_mean_distances() {
+        let (community, matrix) = community();
+        let options = Options {
+            cells: Cells::Groups,
+            ..Default::default()
+        };
+        let figure = draw_distance_heatmap(&community, Distance::Jaccard, &matrix, &options);
+        // A: S1, S2; B: S3-S6. Within A: 0.1. Within B: the six pairs of
+        // 0.25, 0.9, 1.0, 1.05: (0.65 + 0.75 + 0.8 + 0.1 + 0.15 + 0.05) / 6.
+        let within_b = (0.65 + 0.75 + 0.8 + 0.1 + 0.15 + 0.05) / 6.0;
+        assert!(tooltip(&figure, "Within A").ends_with(&format_fixed(0.1, 4)));
+        assert!(tooltip(&figure, "Within B").ends_with(&format_fixed(within_b, 4)));
+        let between: f64 = [0.25, 0.9, 1.0, 1.05, 0.15, 0.8, 0.9, 0.95]
+            .iter()
+            .sum::<f64>()
+            / 8.0;
+        assert!(tooltip(&figure, "A : B").ends_with(&format_fixed(between, 4)));
+        assert!(!figure.regions.iter().any(|r| r.kind == ItemKind::Sample));
+        // A group of one sample has no distance within it.
+        let (mut community, matrix) = self::community();
+        community.sample_groups = vec![0, 1, 1, 1, 1, 1];
+        let figure = draw_distance_heatmap(&community, Distance::Jaccard, &matrix, &options);
+        assert!(tooltip(&figure, "Within A").ends_with("no pair of samples"));
+        assert!(texts(&figure).iter().any(|t| t == "–"));
+    }
+
+    #[test]
+    fn samples_by_group_and_without_a_tree() {
+        let (mut community, matrix) = community();
+        community.sample_groups = vec![1, 0, 1, 0, 1, 0];
+        let options = Options {
+            order: Order::Groups,
+            ..Default::default()
+        };
+        let figure = draw_distance_heatmap(&community, Distance::BrayCurtis, &matrix, &options);
+        let rows: Vec<String> = figure
+            .regions
+            .iter()
+            .filter(|r| r.kind == ItemKind::Sample)
+            .step_by(2)
+            .map(|r| r.item.clone())
+            .collect();
+        assert_eq!(rows, ["S2", "S4", "S6", "S1", "S3", "S5"]);
+        assert!(!texts(&figure).iter().any(|t| t.contains("linkage")));
+    }
+
+    #[test]
+    fn large_and_degenerate_cases() {
+        let n = 300;
+        let community = Community {
+            samples: (0..n).map(|i| format!("Sample{i}")).collect(),
+            sample_groups: (0..n).map(|i| i % 3).collect(),
+            groups: ["A", "B", "C"].map(String::from).to_vec(),
+            group_colors: Vec::new(),
+            styling: Default::default(),
+            profile_level: String::new(),
+            table: CommunityTable::of_features(Vec::new()),
+        };
+        let matrix =
+            DistanceMatrix::from_fn(n, |i, j| ((i % 7) as f64 - (j % 7) as f64).abs() / 7.0);
+        let figure = draw_distance_heatmap(
+            &community,
+            Distance::BrayCurtis,
+            &matrix,
+            &Options::default(),
+        );
+        // No names in cells this small, no tooltips for 90,000 cells, but
+        // every sample to point at, and cells of one colour drawn as one.
+        assert!(!texts(&figure).iter().any(|t| t.starts_with("Sample")));
+        assert!(!figure.regions.iter().any(|r| r.item.contains(" : ")));
+        assert_eq!(
+            figure
+                .regions
+                .iter()
+                .filter(|r| r.kind == ItemKind::Sample)
+                .count(),
+            2 * n
+        );
+        let rects = figure
+            .shapes
+            .iter()
+            .filter(|s| matches!(s, Shape::Rect { .. }))
+            .count();
+        assert!(rects < n * n / 4, "{rects}");
+
+        let (mut community, matrix) = self::community();
+        community.samples.truncate(1);
+        assert!(draw_distance_heatmap(
+            &community,
+            Distance::BrayCurtis,
+            &matrix,
+            &Options::default()
+        )
+        .regions
+        .is_empty());
+        let (mut community, matrix) = self::community();
+        community.sample_groups = vec![0; 6];
+        let groups = Options {
+            cells: Cells::Groups,
+            ..Default::default()
+        };
+        assert!(
+            draw_distance_heatmap(&community, Distance::BrayCurtis, &matrix, &groups)
+                .regions
+                .is_empty()
+        );
+    }
+}

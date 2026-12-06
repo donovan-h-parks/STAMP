@@ -3328,6 +3328,54 @@ fn community_plots_for_groups() {
     assert!(shown.contains(&"Core".to_string()) && shown.contains(&"Between groups".to_string()));
     harness.screenshot("distance_box");
 
+    // The samples clustered by the same distances, coloured by group.
+    harness.app.set_plot_kind(PlotKind::Dendrogram);
+    harness.settle();
+    let shown = texts(&harness.app);
+    assert!(
+        shown.contains(&"Euclidean distance".to_string()),
+        "{shown:?}"
+    );
+    assert!(shown.contains(&"Core".to_string()), "{shown:?}");
+    assert!(
+        shown
+            .iter()
+            .any(|t| t.starts_with("Average neighbour (UPGMA) linkage")),
+        "{shown:?}"
+    );
+    harness.screenshot("sample_dendrogram");
+    let mut settings = harness.app.plot_settings().clone();
+    settings.dendrogram.linkage = stamp_core::stats::cluster::Linkage::Ward;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert!(texts(&harness.app)
+        .iter()
+        .any(|t| t.starts_with("Ward linkage")));
+
+    // The same distances as a square of cells, in the tree's order, and
+    // between the groups.
+    harness.app.set_plot_kind(PlotKind::DistanceHeatmap);
+    harness.settle();
+    let shown = texts(&harness.app);
+    assert!(
+        shown
+            .iter()
+            .any(|t| t.starts_with("Euclidean distance, Average neighbour")),
+        "{shown:?}"
+    );
+    harness.screenshot("distance_heatmap");
+    let mut settings = harness.app.plot_settings().clone();
+    settings.distance_heatmap.cells = stamp_plot::distance_heatmap::Cells::Groups;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    let shown = texts(&harness.app);
+    assert!(
+        shown.iter().any(|t| t.contains("between groups (mean)")),
+        "{shown:?}"
+    );
+    assert!(shown.contains(&"Shallow cutting".to_string()), "{shown:?}");
+    harness.screenshot("distance_heatmap_groups");
+
     // The enterotype example holds proportions: usable as they are, but
     // it cannot be rarefied.
     let mut harness = Harness::enterotypes();
@@ -4228,6 +4276,30 @@ fn group_heatmap_summarises_groups() {
     harness.app.session.set_group_field("Environment");
     harness.app.session.invalidate_all();
     harness.app.set_mode(Mode::MultipleGroups);
+    // The heatmap of groups is the heatmap with groups for columns: the
+    // plot list names it Heatmap, and Columns in Configure plot goes from
+    // one to the other.
+    harness.app.set_plot_kind(PlotKind::Heatmap);
+    harness.settle();
+    harness.app.show_plot_config(true);
+    harness.settle();
+    assert_eq!(harness.app.plot_kind(), PlotKind::Heatmap);
+    assert_eq!(harness.renderer.text_rects("Columns:").len(), 1);
+    let mut settings = harness.app.plot_settings().clone();
+    settings.heatmap_columns = stamp_gui::plots::HeatmapColumns::Groups;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert_eq!(harness.app.plot_kind(), PlotKind::GroupHeatmap);
+    assert_eq!(harness.app.plot_kind().listed(), PlotKind::Heatmap);
+    assert_eq!(harness.renderer.text_rects("Statistic:").len(), 1);
+    assert!(!PlotKind::available(Mode::MultipleGroups).contains(&PlotKind::GroupHeatmap));
+    // The correlation analysis has no groups: its heatmap is of samples.
+    harness.app.set_mode(Mode::Correlation);
+    harness.app.set_plot_kind(PlotKind::Heatmap);
+    assert_eq!(harness.app.plot_kind(), PlotKind::Heatmap);
+    harness.app.set_mode(Mode::MultipleGroups);
+    assert_eq!(harness.app.plot_kind(), PlotKind::GroupHeatmap);
+    harness.app.show_plot_config(false);
     harness.app.set_plot_kind(PlotKind::GroupHeatmap);
     harness.settle();
     let shown = figure_texts(&harness.app);

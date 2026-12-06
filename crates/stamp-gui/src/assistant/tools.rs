@@ -871,7 +871,7 @@ fn show_plot(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome, S
         }
         Some(name) => {
             let kind = plot_kind(name)?;
-            if !crate::plots::PlotKind::available(app.mode).contains(&kind) {
+            if !kind.is_offered(app.mode) {
                 return Err(format!(
                     "{} is not offered in the {} analysis; list_plots gives the plots that are, \
                      and set_analysis changes the analysis.",

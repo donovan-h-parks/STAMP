@@ -68,7 +68,7 @@ swatch in the groups section of the window.
    samples of Edwards et al. (two samples, *Red* and *Black*), the
    enterotypes (two and multiple groups) and the coal seam gas samples
    (communities). :doc:`example_glacier_streams` shows the paired box plot,
-   group heatmap, map and co-occurrence on a larger data set of 158
+   heatmap of groups, map and co-occurrence on a larger data set of 158
    samples.
 
 .. _plot-common-settings:
@@ -1142,6 +1142,118 @@ value are not hidden under hundreds with a low one. *Marker size* and
 scattered (it does not). Here *Methanobacterium* is abundant in the samples
 at the top of the PCoA and absent from the cluster on the right.
 
+.. _plot-dendrogram:
+
+Sample dendrogram
+^^^^^^^^^^^^^^^^^
+
+*Two groups, multiple groups, correlation.* The samples clustered by the
+distance between their communities, as a tree: two samples, or clusters
+of samples, are joined where the tree branches, at the distance (along the
+axis) at which they were joined. The distance and the treatment of the
+samples (rarefied or not) are those of the community tests, chosen in the
+Community statistics section of the Statistics panel (``--distance`` and
+``--rarefy`` on the command line); the plot uses the distances the distance
+box plot computes, so switching between the two computes them once.
+
+A strip beside the leaves gives each sample's group colour, and a branch
+whose samples are all of one group is drawn in its colour; branches that
+join samples of different groups are black. In the correlation analysis the
+samples are coloured by the groups of the group field, if one is chosen.
+
+.. figure:: images/mg_dendrogram.png
+   :width: 80%
+
+   The coal seam gas samples clustered by Bray-Curtis distance (average
+   linkage, genera), coloured by sample type. Made with ``--plot-type
+   dendrogram``.
+
+**What to look for.** Groups whose samples sit together in one branch are
+distinct communities; here the shallow cuttings form one branch, while the
+produced water samples are scattered across the tree, joined to the rest
+high up (at distances near 1, sharing almost nothing with them). A sample
+joined to the others at the very top differs from all of them, and may be
+worth checking. Where a group's samples join, rather than which side of a
+branch they are drawn on, is what the tree says: the two halves of any
+branch can be swapped without changing it.
+
+**Linkage**, under *Clustering* in Configure plot (``--dendrogram-linkage``),
+chooses how the distance between two clusters is measured: **Average
+neighbour (UPGMA)** (the default; the mean distance between their samples),
+**Nearest neighbour** (single linkage: the closest pair, which tends to
+chain samples one after another), **Furthest neighbour** (complete linkage:
+the furthest pair, which gives compact clusters), **Centroid** and **Ward**.
+Centroid and Ward linkage are defined for Euclidean distances; for
+Bray-Curtis and Jaccard distances they are computed by the same formulas,
+as SciPy and R's ``hclust`` compute them, and can then join clusters below
+an earlier join. The linkage is written above the tree.
+
+**Samples** puts the samples **down the right side** (the default, with
+their names beside them) or **along the bottom** (``--dendrogram-vertical``),
+the tree growing upwards. The names are left out when the leaves are too
+close together for names of at least 3 points (the note above the tree says
+so; make the figure taller, or wider for samples along the bottom, to bring
+them back). The strip of colours stays, so the tree of hundreds of samples
+still shows how the groups fall. Under *Figure elements*, *Show sample
+names* and *Colour branches of one group* can be unticked; pointing at a
+leaf shows its sample and group.
+
+.. _plot-distance-heatmap:
+
+Distance heatmap
+^^^^^^^^^^^^^^^^
+
+*Two groups, multiple groups, correlation.* The distance between every pair
+of samples, as a square of coloured cells: the same distances as the
+`Sample dendrogram`_ and the distance box plot (the community tests'
+distance and rarefying, computed once for the three). The samples are
+clustered, in rows and columns alike, so that samples with similar
+communities sit together, and the tree of the clustering is drawn above and
+to the left. Strips beside the trees give each sample's group colour, and
+the names are written beside the rows and beneath the columns when there is
+room for them (at least 3 points). Pointing at a cell shows its two samples
+and their distance.
+
+.. figure:: images/mg_distance_heatmap.png
+   :width: 90%
+
+   Bray-Curtis distances between the coal seam gas samples (genera), clustered
+   by average linkage. Made with ``--plot-type distance-heatmap``.
+
+**What to look for.** Dark blocks along the diagonal are sets of samples
+with similar communities; when a block's strip is of one colour, a group is
+a distinct community. Here most shallow cuttings form one dark block, and
+so do some of the deep cuttings, while the produced water samples are far
+from everything, even from each other (pale rows and columns). The heatmap
+shows what the dendrogram leaves out: how close each sample is to every
+other, not only where it joins the tree, so a sample that sits between two
+clusters is easy to spot.
+
+**Cells** (``--distance-heatmap-groups``) can instead be **Every pair of
+groups (mean)**: a cell for each pair of groups, the mean distance between
+their samples, and on the diagonal the mean distance between the samples
+within each group (a dash for a group of one sample). It answers whether
+groups are more alike within than between: a group whose diagonal cell is
+darker than the rest of its row is a coherent community.
+
+.. figure:: images/mg_distance_heatmap_groups.png
+   :width: 70%
+
+   The same distances by sample type: shallow cuttings are the most alike
+   among themselves (0.45), produced water samples hardly more alike than
+   samples of different types (0.88). Made with ``--plot-type
+   distance-heatmap --distance-heatmap-groups``.
+
+**Order**, under *Sorting*, clusters the samples (or groups) with any of the
+linkages of the `Sample dendrogram`_ (``--dendrogram-linkage``), or puts
+them **by group, as in the Groups list** (``--distance-heatmap-by-group``),
+which leaves out the trees. *Show dendrograms* and their size can be set
+when clustered. The values are written in the cells when they fit (*Show
+values in the cells*, with the number of *Digits*), and the colour map can be
+chosen and reversed. The heatmap of samples draws at most 1000 samples;
+above 200, pointing at a cell no longer shows its samples, to keep the
+figure light.
+
 Exploratory plots
 -----------------
 
@@ -1245,12 +1357,80 @@ chosen, orders them by that field instead.
   (the default), to the **Left**, **Above** or **Below** them (centred, in
   as few rows as fit the width), or **None**.
 
+.. _plot-heatmap:
+
+Heatmap
+^^^^^^^
+
+*Two groups, multiple groups, correlation.* Proportions of features (rows)
+as colours, in a column for each sample or for each group. **Columns**, at
+the top of the Values settings in Configure plot, chooses which:
+**Samples** (the default) or **Groups (a summary of each)**
+(``--heatmap-columns`` on the command line). The analyses of correlation have
+only samples. Each choice keeps its own settings, so switching back and forth
+loses nothing.
+
+A column for each sample
+""""""""""""""""""""""""
+
+Samples and features are clustered so that similar
+ones sit together, with the tree of the clustering (dendrogram) along the
+edges. The coloured strip above the samples shows their groups.
+
+.. figure:: images/mg_heatmap.png
+   :width: 90%
+
+   Genera of the enterotype samples, clustered by average linkage.
+
+**What to look for.** Whether samples of a group cluster together (here the
+most of the Enterotype 2 samples, rich in *Prevotella*, form one
+branch), and blocks of
+colour marking features typical of a group. By default all features are
+shown; *Configure plot* can limit it to the active features, change the
+clustering method and the colours.
+*Labels for* (``--heatmap-labels``) names each sample beneath its column
+(the default), each group, or nothing. Group names are written once beneath
+each run of neighbouring samples of the group, so with clustered samples a
+group can be named several times.
+For a correlation, the strip shows the groups of the group field, and with
+the clustering of the samples switched off the samples stand in the order
+of the numeric field, smallest first.
+It draws at most 1000 samples and 1000 features; for more samples,
+:ref:`a column for each group <plot-group-heatmap>` summarises each group.
+
+*Configure plot* also sets:
+
+* **Fit the figure to its cells**: give the width and height of a cell
+  instead of the size of the figure, which then grows with the numbers of
+  samples and features.
+* **Most abundant features**: draw only that many features, those of
+  highest mean value (25 by default; untick it for all). On the command
+  line every feature that passes the filters is drawn.
+* **Standardise each feature (z-scores)**: colour each feature by how far
+  each sample lies from the feature's own mean, in standard deviations.
+  Rare and common features are then equally easy to read, and the
+  clustering groups features that rise and fall together whatever their
+  abundance.
+* **Colour scale**: linear, or logarithmic (log10), which shows differences
+  among rare features that a linear scale leaves the same pale colour.
+  Values below *Smallest value shown* are drawn in its colour; the samples
+  and features are then clustered by the logged values.
+* **Show zeros in grey**: tell features that are absent apart from those
+  that are merely rare.
+* **Values in the cells**: write each value in its cell.
+* **Second colour bar**, under Sort columns: a second strip above the
+  samples, beneath that of the groups, coloured by a metadata field of your
+  choosing. A field of names gets a colour for each name; a field of
+  numbers with more than six different values is coloured along a scale.
+* **Label angle**: the angle of the names beneath the columns.
+
 .. _plot-group-heatmap:
 
-Group heatmap
-^^^^^^^^^^^^^
+A column for each group
+"""""""""""""""""""""""
 
-*Two groups, multiple groups.* One column per **group** instead of per
+*Two groups, multiple groups.* With **Columns: Groups (a summary of each)**
+(``--heatmap-columns groups``), one column per **group** instead of per
 sample, so it stays readable however many samples there are (the heatmap of
 samples stops at 1000). Each cell summarises the feature in the group's
 samples, chosen in *Configure plot*:
@@ -1294,61 +1474,6 @@ written to a table from the command line (``--heatmap-table``).
 
 *Label angle* writes the group names beneath the columns at an angle of
 your choosing instead of upright.
-
-Heatmap
-^^^^^^^
-
-*Two groups, multiple groups, correlation.* Proportions of features (rows)
-in samples (columns), as colours. Samples and features are clustered so that similar
-ones sit together, with the tree of the clustering (dendrogram) along the
-edges. The coloured strip above the samples shows their groups.
-
-.. figure:: images/mg_heatmap.png
-   :width: 90%
-
-   Genera of the enterotype samples, clustered by average linkage.
-
-**What to look for.** Whether samples of a group cluster together (here the
-most of the Enterotype 2 samples, rich in *Prevotella*, form one
-branch), and blocks of
-colour marking features typical of a group. By default all features are
-shown; *Configure plot* can limit it to the active features, change the
-clustering method and the colours.
-*Labels for* (``--heatmap-labels``) names each sample beneath its column
-(the default), each group, or nothing. Group names are written once beneath
-each run of neighbouring samples of the group, so with clustered samples a
-group can be named several times.
-For a correlation, the strip shows the groups of the group field, and with
-the clustering of the samples switched off the samples stand in the order
-of the numeric field, smallest first.
-It draws at most 1000 samples and 1000 features; for more samples, the
-`Group heatmap`_ summarises each group in one column.
-
-*Configure plot* also sets:
-
-* **Fit the figure to its cells**: give the width and height of a cell
-  instead of the size of the figure, which then grows with the numbers of
-  samples and features.
-* **Most abundant features**: draw only that many features, those of
-  highest mean value (25 by default; untick it for all). On the command
-  line every feature that passes the filters is drawn.
-* **Standardise each feature (z-scores)**: colour each feature by how far
-  each sample lies from the feature's own mean, in standard deviations.
-  Rare and common features are then equally easy to read, and the
-  clustering groups features that rise and fall together whatever their
-  abundance.
-* **Colour scale**: linear, or logarithmic (log10), which shows differences
-  among rare features that a linear scale leaves the same pale colour.
-  Values below *Smallest value shown* are drawn in its colour; the samples
-  and features are then clustered by the logged values.
-* **Show zeros in grey**: tell features that are absent apart from those
-  that are merely rare.
-* **Values in the cells**: write each value in its cell.
-* **Second colour bar**, under Sort columns: a second strip above the
-  samples, beneath that of the groups, coloured by a metadata field of your
-  choosing. A field of names gets a colour for each name; a field of
-  numbers with more than six different values is coloured along a scale.
-* **Label angle**: the angle of the names beneath the columns.
 
 .. _plot-map:
 
@@ -1454,7 +1579,7 @@ minimum proportion set in *Configure plot*). This is an occupancy-abundance
 plot. The mean is over all of a group's samples, counting a sample without
 the feature as zero, or (*Mean proportion over*) only over the samples where
 it is present. Features absent from a group are not drawn for it. Only the
-samples of the analysis count, as for the group heatmap, and the features
+samples of the analysis count, as for the heatmap of groups, and the features
 are those of the profile level, with unclassified sequences treated as
 chosen; *Only active features* restricts them to those that pass the
 filters.

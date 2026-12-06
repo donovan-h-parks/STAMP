@@ -2178,6 +2178,8 @@ impl StampApp {
             PlotKind::Custom if self.session.custom_plot().is_none() => {
                 PlotKind::available(self.mode)[0]
             }
+            // Of the samples or of the groups, as its columns are chosen.
+            PlotKind::Heatmap => self.plot_settings.heatmap_kind(self.mode),
             kind => kind,
         }
     }
@@ -2441,7 +2443,23 @@ impl StampApp {
         true
     }
 
+    /// Show the plot `kind`. The heatmap and the heatmap of groups are one
+    /// plot whose columns are chosen ([`PlotSettings::heatmap_columns`]):
+    /// asking for either chooses its columns.
     pub fn set_plot_kind(&mut self, kind: PlotKind) {
+        use crate::plots::HeatmapColumns;
+        let kind = match kind {
+            PlotKind::GroupHeatmap => {
+                self.plot_settings.heatmap_columns = HeatmapColumns::Groups;
+                PlotKind::Heatmap
+            }
+            // The groups stay chosen for the analyses that have them.
+            PlotKind::Heatmap if HeatmapColumns::has_groups(self.mode) => {
+                self.plot_settings.heatmap_columns = HeatmapColumns::Samples;
+                PlotKind::Heatmap
+            }
+            kind => kind,
+        };
         self.plot_kinds[mode_slot(self.mode)] = kind;
         self.view_dirty = true;
     }
@@ -3828,6 +3846,14 @@ impl StampApp {
         self.mode = snapshot.mode;
         self.plot_kinds = snapshot.plot_kinds;
         self.plot_settings = snapshot.plot_settings;
+        // Sessions saved before the heatmaps were one plot can name the
+        // heatmap of groups.
+        for kind in &mut self.plot_kinds {
+            if *kind == PlotKind::GroupHeatmap {
+                *kind = PlotKind::Heatmap;
+                self.plot_settings.heatmap_columns = crate::plots::HeatmapColumns::Groups;
+            }
+        }
         self.session.selected_feature = snapshot.selected_feature;
         // The metadata fields first, since the settings below may name them.
         self.session.restore_added_fields(&snapshot.added_fields);
@@ -8204,7 +8230,8 @@ impl StampApp {
                 }
             };
 
-            let mut kind = self.plot_kind();
+            // The heatmap of groups is listed as the heatmap.
+            let mut kind = self.plot_kind().listed();
             let custom: Vec<String> = self
                 .session
                 .custom_plots
@@ -8215,6 +8242,10 @@ impl StampApp {
             let title = self.plot_name();
             if choose_plot(ui, self.mode, &mut kind, &custom, &mut shown, &title) {
                 self.session.shown_custom = shown;
+                // The heatmap with the columns chosen last.
+                if kind == PlotKind::Heatmap {
+                    kind = self.plot_settings.heatmap_kind(self.mode);
+                }
                 self.set_plot_kind(kind);
             }
             divide(ui, "zoom", 240.0);

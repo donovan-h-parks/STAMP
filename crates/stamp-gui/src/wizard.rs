@@ -3708,7 +3708,7 @@ mod tests {
                 );
                 for (plot, _) in &recommendation.plots {
                     assert!(
-                        PlotKind::available(recommendation.mode).contains(plot),
+                        plot.is_offered(recommendation.mode),
                         "{plot:?} is not a plot of {comparison:?} ({question:?})"
                     );
                 }

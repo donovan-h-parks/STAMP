@@ -6,8 +6,51 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-06): benchmark fixes 2, 5, 6 and idea 1 (bootstrap from
-nonzero values) done and committed, not pushed (main checkout, rust-port).** Asked: (2) run the NMDS starts on several cores
+**Idle (2026-12-07): distance heatmap, and Heatmap + Group heatmap merged
+— done, checks pass (fmt, clippy on both targets, 1,188 tests, Sphinx),
+committed with the sample dendrogram and pushed (rust-port).** Asked ("Both"): a Distance heatmap under Community, and one
+Heatmap with Columns: Samples / Groups. Done:
+`stamp-plot/src/distance_heatmap.rs`; GUI `PlotKind::DistanceHeatmap` +
+config; the merge (plots.rs `HeatmapColumns`, `heatmap_kind`, `listed`,
+`is_offered`; app.rs `plot_kind`/`set_plot_kind`, old sessions' group
+heatmap opens as Heatmap with Columns Groups); mesh painting of long rect
+runs in figure_painter.rs; CLI `distance-heatmap`,
+`--distance-heatmap-groups`, `--distance-heatmap-by-group`,
+`--heatmap-columns` (`group-heatmap` kept, hidden); tests in ui.rs and
+cli.rs; docs (plots.rst merged Heatmap section + Distance heatmap with
+`images/mg_distance_heatmap*.png`, command_line.rst, faq, input_files,
+main_window, glacier example), NEW_FEATURES. A row/column swap of the
+heatmap was not done (both layouts would need redoing).
+
+**Earlier (2026-12-07): sample dendrogram plot done,
+checks pass (fmt, clippy on both targets, 1,183 tests, Sphinx), committed
+and pushed with the distance heatmap.**
+Asked: add a sample dendrogram, and give an opinion on merging Heatmap
+and Group heatmap (axes Feature/Group/Sample) or adding a Distance heatmap
+(answer only; nothing to build until decided). Done: `cluster_distances` in `stamp-core/src/stats/cluster.rs` with
+SciPy cases (`cluster_distance_cases` in `tests/reference/cases_python.py`,
+`values/python.json.gz` regenerated: 8 cases added, none changed;
+`hierarchical_clustering_of_distances` in `reference_python.rs`);
+`stamp-plot/src/dendrogram_plot.rs`; GUI `PlotKind::Dendrogram` ("Sample
+dendrogram", community group, shares the distance box plot's cached
+distances), Configure plot, assistant list; CLI `--plot-type dendrogram`,
+`--dendrogram-linkage`, `--dendrogram-vertical`; docs (plots.rst with
+`images/mg_dendrogram.png`, command_line.rst, main_window.rst),
+NEW_FEATURES, reference README; GUI test in `community_plots_for_groups`
+(screenshot `sample_dendrogram`), CLI test in `cli.rs`; the dendrogram
+counts as a plot that shows samples (Highlight by group or metadata).
+
+**Idle (2026-12-07): example metadata column SO4_ug_l renamed SO4_mg_l
+(glacier-fed project session); done, workspace tests pass (1,177), not
+committed.** Asked by Donovan: the sulphate
+values are mg/l (the major ions in the same BioSample records predict the
+measured conductivity only as mg/l). Changed
+`examples/GlacierFedStreams/glacier_streams.metadata.tsv` (header only,
+copied from the project's `globdb/example/`) and its `readme.txt`. No code
+or reference value uses the column.
+
+**Earlier, idle (2026-12-06): benchmark fixes 2, 5, 6 and idea 1 (bootstrap from
+nonzero values) done, committed (2b681f0) and pushed (main checkout, rust-port).** Asked: (2) run the NMDS starts on several cores
 with the same layout, (5) check a PNG's size before rendering the SVG,
 (6) handle samples with no sequences in --rarefy and CCA; then present
 ideas 1, 3 and 4 of BENCHMARK_2026-12-06.md in detail. Done: NmdsRun runs

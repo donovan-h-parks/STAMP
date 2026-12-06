@@ -787,6 +787,49 @@ def cluster_cases():
              {"items": items}, compute)
 
 
+def cluster_distance_cases():
+    """The sample dendrogram: linkage of a precomputed (Bray-Curtis or
+    Jaccard) distance matrix, as the community distances give it."""
+    rng = np.random.default_rng(21)
+    counts = np.round(rng.lognormal(2, 1.5, (12, 15)))
+    counts[rng.uniform(size=counts.shape) < 0.4] = 0
+    counts[:4, :5] += 40
+    counts[4:8, 5:10] += 40
+    presence = (counts > 0).astype(float)
+    outlier = np.vstack([counts[:8], np.r_[np.zeros(14), 1e6]])
+    sets = [
+        ("ordinary", "bray_curtis_twelve_samples", squareform(pdist(counts, "braycurtis"))),
+        ("ordinary", "jaccard_twelve_samples", squareform(pdist(presence, "jaccard"))),
+        ("too_few", "two_samples", squareform(pdist(counts[:2], "braycurtis"))),
+        ("too_few", "one_sample", np.zeros((1, 1))),
+        ("violated", "every_sample_identical", np.zeros((5, 5))),
+        ("violated", "samples_sharing_nothing", 1.0 - np.eye(5)),
+        ("violated", "not_a_metric", np.array([[0, 1, 5, 2], [1, 0, 1, 6], [5, 1, 0, 1], [2, 6, 1, 0]], float)),
+        ("outlier", "one_sample_of_one_feature", squareform(pdist(outlier, "braycurtis"))),
+    ]
+    linkages = [("average", "average"), ("centroid", "centroid"), ("nearest", "single"), ("furthest", "complete"), ("ward", "ward")]
+    for category, name, distances in sets:
+        def compute():
+            if len(distances) < 2:
+                raise ValueError("one sample: nothing to cluster")
+            condensed = squareform(distances, checks=False)
+            out = {}
+            for ours, theirs in linkages:
+                z = hierarchy.linkage(condensed, theirs)
+                out[f"{ours}_merges"] = z[:, :2].astype(int)
+                out[f"{ours}_heights"] = z[:, 2]
+                out[f"{ours}_leaves"] = hierarchy.leaves_list(z)
+            d = np.sort(condensed)
+            out["tied_distances"] = bool(len(d) > 1 and (np.diff(d) <= 1e-12 * max(d.max(), 1e-300)).any())
+            out["centroid_inversions"] = bool((np.diff(out["centroid_heights"]) < 0).any())
+            return out
+
+        case("cluster_distances", category, name,
+             "z = scipy.cluster.hierarchy.linkage(scipy.spatial.distance.squareform(distances), method) for average, "
+             "centroid, single (nearest), complete (furthest), ward; scipy.cluster.hierarchy.leaves_list(z)",
+             {"distances": distances}, compute)
+
+
 # ---------------------------------------------------------------------------
 # 9. Principal coordinates analysis
 # ---------------------------------------------------------------------------
@@ -984,6 +1027,7 @@ if __name__ == "__main__":
         ancom_prevalence_cases()
         clr_cases()
         cluster_cases()
+        cluster_distance_cases()
         pcoa_cases()
         write_cases("values/python.json", ["scipy", "numpy", "statsmodels", "scikit-bio", "scikit-posthocs"])
     if "plot" in wanted:

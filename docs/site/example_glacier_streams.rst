@@ -110,7 +110,7 @@ across the ranges; 294 of the 537 named families differ at q <= 0.05
 (coverage that SingleM could not place in a family counts towards the
 total of each sample but is not tested; see :doc:`input_files`).
 
-The :ref:`group heatmap <plot-group-heatmap>` summarises each range in one
+The :ref:`heatmap of groups <plot-group-heatmap>` summarises each range in one
 column; here the mean percentage of the twenty most abundant phyla among
 those that differ between the ranges, on a log colour scale::
 
@@ -119,7 +119,8 @@ those that differ between the ranges, on a log colour scale::
        --metadata examples/GlacierFedStreams/glacier_streams.metadata.tsv \
        --field Mountain_range --profile-level Phylum \
        --test kruskal-wallis --correction benjamini-hochberg --significance 0.05 \
-       --plot phyla_by_range.png --plot-type group-heatmap --heatmap-top 20 \
+       --plot phyla_by_range.png --plot-type heatmap --heatmap-columns groups \
+       --heatmap-top 20 \
        --heatmap-scale log10 --heatmap-values \
        --heatmap-value-format significant --heatmap-value-digits 2
 

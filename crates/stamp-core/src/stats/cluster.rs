@@ -1,4 +1,7 @@
-//! Hierarchical clustering, for ordering the rows and columns of a heatmap.
+//! Hierarchical clustering, for ordering the rows and columns of a heatmap
+//! and for the sample dendrogram.
+
+use super::diversity::DistanceMatrix;
 
 /// How the distance between two clusters is measured.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -80,6 +83,36 @@ pub fn cluster(items: &[Vec<f64>], linkage: Linkage) -> Option<Dendrogram> {
             condensed.push(squared_distance(&items[i], &items[j], &nonzero[i], &nonzero[j]).sqrt());
         }
     }
+    Some(from_condensed(condensed, n, linkage))
+}
+
+/// Cluster items given the distance between every pair of them (for
+/// example the Bray-Curtis distances between samples). Returns `None` for
+/// fewer than two items or if a distance is not a number.
+///
+/// The centroid and Ward linkages are defined for Euclidean distances; for
+/// others they are worked out by the same formulas (Lance and Williams'),
+/// as SciPy and R's `hclust` work them out.
+pub fn cluster_distances(distances: &DistanceMatrix, linkage: Linkage) -> Option<Dendrogram> {
+    let n = distances.size();
+    if n < 2 {
+        return None;
+    }
+    let mut condensed = Vec::with_capacity(n * (n - 1) / 2);
+    for i in 0..n {
+        for j in i + 1..n {
+            condensed.push(distances.get(i, j));
+        }
+    }
+    if condensed.iter().any(|d| !d.is_finite()) {
+        return None;
+    }
+    Some(from_condensed(condensed, n, linkage))
+}
+
+/// The clustering of `n` items from the distances between them, row by row
+/// above the diagonal.
+fn from_condensed(mut condensed: Vec<f64>, n: usize, linkage: Linkage) -> Dendrogram {
     let method = match linkage {
         Linkage::Average => kodama::Method::Average,
         Linkage::Centroid => kodama::Method::Centroid,
@@ -110,7 +143,7 @@ pub fn cluster(items: &[Vec<f64>], linkage: Linkage) -> Option<Dendrogram> {
             stack.push(merge.left);
         }
     }
-    Some(Dendrogram { merges, order })
+    Dendrogram { merges, order }
 }
 
 /// The squared Euclidean distance between `a` and `b`, summed in the order
@@ -191,6 +224,21 @@ mod tests {
         assert_eq!(d.max_height(), 24.5);
     }
 
+    /// Clustering the Euclidean distances gives the clustering of the items.
+    #[test]
+    fn clustering_distances_is_clustering_the_items() {
+        let items = items();
+        let distances =
+            DistanceMatrix::from_fn(items.len(), |i, j| (items[i][0] - items[j][0]).abs());
+        for linkage in Linkage::ALL {
+            assert_eq!(
+                cluster_distances(&distances, linkage),
+                cluster(&items, linkage),
+                "{linkage:?}"
+            );
+        }
+    }
+
     /// Summing only where one of the items is not zero gives exactly the
     /// distance summed over every feature, whichever way it is summed.
     #[test]
@@ -242,6 +290,10 @@ mod tests {
 
     #[test]
     fn too_few_items() {
+        let one = DistanceMatrix::from_fn(1, |_, _| 0.0);
+        assert!(cluster_distances(&one, Linkage::Average).is_none());
+        let missing = DistanceMatrix::from_fn(3, |i, j| if i + j == 1 { f64::NAN } else { 1.0 });
+        assert!(cluster_distances(&missing, Linkage::Average).is_none());
         assert!(cluster(&[vec![1.0]], Linkage::Average).is_none());
         assert!(cluster(&[vec![1.0], vec![1.0, 2.0]], Linkage::Average).is_none());
         assert!(cluster(&[vec![1.0], vec![1.0]], Linkage::Ward).is_some());

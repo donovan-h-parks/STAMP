@@ -9,9 +9,10 @@ use stamp_plot::community_plots::{self, Community};
 use stamp_plot::extended_error_bar::{self, SAMPLE1_COLOR, SAMPLE2_COLOR};
 use stamp_plot::p_values::{p_value_text, PValueKind};
 use stamp_plot::{
-    ancom_plot, co_occurrence_plot, composition, correlation_plot, feature_plots, group_heatmap,
-    heatmap, histogram, map_plot, multi_box, ordination_plot, post_hoc, prevalence_plot,
-    rank_abundance, rarefaction, sample_plots, scatter, shared_features, volcano, Color, Figure,
+    ancom_plot, co_occurrence_plot, composition, correlation_plot, dendrogram_plot,
+    distance_heatmap, feature_plots, group_heatmap, heatmap, histogram, map_plot, multi_box,
+    ordination_plot, post_hoc, prevalence_plot, rank_abundance, rarefaction, sample_plots, scatter,
+    shared_features, volcano, Color, Figure,
 };
 
 use crate::session::{Mode, Session};
@@ -362,6 +363,10 @@ pub enum PlotKind {
     AlphaDiversity,
     Ordination,
     DistanceBox,
+    /// The samples clustered by the community distance.
+    Dendrogram,
+    /// The community distance between every pair of samples or groups.
+    DistanceHeatmap,
     CorrelationScatter,
     SharedFeatures,
     RankAbundance,
@@ -397,12 +402,14 @@ impl PlotKind {
             PlotKind::AlphaDiversity => "Alpha diversity plot",
             PlotKind::Ordination => "Ordination plot",
             PlotKind::DistanceBox => "Distance box plot",
+            PlotKind::Dendrogram => "Sample dendrogram",
+            PlotKind::DistanceHeatmap => "Distance heatmap",
             PlotKind::CorrelationScatter => "Correlation scatter plot",
             PlotKind::SharedFeatures => "Shared features plot",
             PlotKind::RankAbundance => "Rank-abundance curves",
             PlotKind::Ancom => "ANCOM plot",
             PlotKind::Mantel => "Mantel test plot",
-            PlotKind::GroupHeatmap => "Group heatmap",
+            PlotKind::GroupHeatmap => "Heatmap of groups",
             PlotKind::CoOccurrence => "Co-occurrence heatmap",
             PlotKind::PrevalenceAbundance => "Prevalence-abundance plot",
             PlotKind::Map => "Map of sample locations",
@@ -423,9 +430,8 @@ impl PlotKind {
                 PlotGroup::AllFeatures
             }
             Bar | Box | PostHoc | CorrelationScatter => PlotGroup::OneFeature,
-            AlphaDiversity | AlphaScatter | Ordination | DistanceBox | Mantel => {
-                PlotGroup::Community
-            }
+            AlphaDiversity | AlphaScatter | Ordination | DistanceBox | Dendrogram
+            | DistanceHeatmap | Mantel => PlotGroup::Community,
             Composition | ProfileBar | Heatmap | GroupHeatmap | PrevalenceAbundance
             | SharedFeatures | SequenceHistogram | Rarefaction | RankAbundance | Map => {
                 PlotGroup::Samples
@@ -477,7 +483,6 @@ impl PlotKind {
                 PlotKind::Box,
                 PlotKind::Scatter,
                 PlotKind::Heatmap,
-                PlotKind::GroupHeatmap,
                 PlotKind::CoOccurrence,
                 PlotKind::PrevalenceAbundance,
                 PlotKind::Rarefaction,
@@ -486,6 +491,8 @@ impl PlotKind {
                 PlotKind::AlphaDiversity,
                 PlotKind::Ordination,
                 PlotKind::DistanceBox,
+                PlotKind::Dendrogram,
+                PlotKind::DistanceHeatmap,
                 PlotKind::Ancom,
                 PlotKind::SharedFeatures,
                 PlotKind::RankAbundance,
@@ -498,6 +505,8 @@ impl PlotKind {
                 PlotKind::AlphaScatter,
                 PlotKind::Mantel,
                 PlotKind::Ordination,
+                PlotKind::Dendrogram,
+                PlotKind::DistanceHeatmap,
                 PlotKind::Composition,
                 PlotKind::Heatmap,
                 PlotKind::Rarefaction,
@@ -509,7 +518,6 @@ impl PlotKind {
                 PlotKind::Composition,
                 PlotKind::Ordination,
                 PlotKind::Heatmap,
-                PlotKind::GroupHeatmap,
                 PlotKind::CoOccurrence,
                 PlotKind::PrevalenceAbundance,
                 PlotKind::Bar,
@@ -520,12 +528,31 @@ impl PlotKind {
                 PlotKind::PValueHistogram,
                 PlotKind::AlphaDiversity,
                 PlotKind::DistanceBox,
+                PlotKind::Dendrogram,
+                PlotKind::DistanceHeatmap,
                 PlotKind::Ancom,
                 PlotKind::SharedFeatures,
                 PlotKind::RankAbundance,
                 PlotKind::Map,
             ],
         }
+    }
+
+    /// The plot as the plot selector lists it: the heatmap of groups is the
+    /// heatmap with groups for columns ([`PlotSettings::heatmap_columns`]).
+    pub fn listed(self) -> PlotKind {
+        match self {
+            PlotKind::GroupHeatmap => PlotKind::Heatmap,
+            kind => kind,
+        }
+    }
+
+    /// True if the plot is offered in `mode`, as one of
+    /// [`PlotKind::available`] or as the heatmap of groups, which is
+    /// offered wherever the heatmap is and there are groups.
+    pub fn is_offered(self, mode: Mode) -> bool {
+        Self::available(mode).contains(&self.listed())
+            && !(self == PlotKind::GroupHeatmap && !HeatmapColumns::has_groups(mode))
     }
 
     /// True if the plot can draw chosen features in red.
@@ -551,7 +578,7 @@ impl PlotKind {
         match self {
             Bar => mode != Mode::TwoSamples,
             Box | CorrelationScatter | Rarefaction | Composition | AlphaDiversity | Ordination
-            | RankAbundance | Map | AlphaScatter | Heatmap => true,
+            | RankAbundance | Map | AlphaScatter | Heatmap | Dendrogram | DistanceHeatmap => true,
             _ => false,
         }
     }
@@ -709,6 +736,8 @@ pub struct PlotSettings {
     pub ordination_show_tests: bool,
     pub ordination_variables: Vec<String>,
     pub distance_box: feature_plots::BoxOptions,
+    pub dendrogram: dendrogram_plot::Options,
+    pub distance_heatmap: distance_heatmap::Options,
     pub mantel: correlation_plot::Options,
     pub shared: shared_features::Options,
     pub rank_abundance: rank_abundance::Options,
@@ -724,6 +753,10 @@ pub struct PlotSettings {
     pub distance_box_show: community_plots::DistanceBoxes,
     /// A metadata field drawn as a second strip above the heatmap.
     pub heatmap_annotation_field: Option<String>,
+    /// Whether the heatmap's columns are the samples or the groups (in the
+    /// analyses with groups); each has its own settings, `heatmap` and
+    /// `group_heatmap`.
+    pub heatmap_columns: HeatmapColumns,
     /// The plots drawn without horizontal grid lines, by their ids (grid
     /// lines are drawn by default; see [`PlotSettings::grid_lines`]).
     pub no_horizontal_grid: std::collections::BTreeSet<String>,
@@ -847,6 +880,16 @@ impl PlotSettings {
             }
     }
 
+    /// The heatmap drawn in `mode`: of the samples, or of the groups when
+    /// they are chosen for the columns and the analysis has groups.
+    pub fn heatmap_kind(&self, mode: Mode) -> PlotKind {
+        if self.heatmap_columns == HeatmapColumns::Groups && HeatmapColumns::has_groups(mode) {
+            PlotKind::GroupHeatmap
+        } else {
+            PlotKind::Heatmap
+        }
+    }
+
     /// True if the plot `kind` colours samples by the abundance of the
     /// selected feature, so that it changes with the selection.
     pub fn colors_by_selected_feature(&self, kind: PlotKind) -> bool {
@@ -860,6 +903,22 @@ impl PlotSettings {
             _ => return false,
         };
         options.color_by == stamp_plot::ordination_style::ColorSource::SelectedFeature
+    }
+}
+
+/// What the columns of the heatmap are: the samples, or the groups (each
+/// a summary of its samples), which [`PlotKind::GroupHeatmap`] draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum HeatmapColumns {
+    #[default]
+    Samples,
+    Groups,
+}
+
+impl HeatmapColumns {
+    /// Whether the analyses of `mode` have groups to be columns.
+    pub fn has_groups(mode: Mode) -> bool {
+        matches!(mode, Mode::TwoGroups | Mode::MultipleGroups)
     }
 }
 
@@ -944,6 +1003,8 @@ impl Default for PlotSettings {
                 height: 6.0,
                 ..Default::default()
             },
+            dendrogram: dendrogram_plot::Options::default(),
+            distance_heatmap: distance_heatmap::Options::default(),
             mantel: correlation_plot::Options {
                 unique_shapes: false,
                 legend: LegendPosition::None,
@@ -957,6 +1018,7 @@ impl Default for PlotSettings {
             co_occurrence_only_active: false,
             distance_box_show: community_plots::DistanceBoxes::Both,
             heatmap_annotation_field: None,
+            heatmap_columns: HeatmapColumns::Samples,
             no_horizontal_grid: std::collections::BTreeSet::new(),
             no_vertical_grid: std::collections::BTreeSet::new(),
             heatmap_only_active: false,
@@ -1117,6 +1179,8 @@ impl PlotSettings {
             PlotKind::SharedFeatures => self.shared = defaults.shared,
             PlotKind::RankAbundance => self.rank_abundance = defaults.rank_abundance,
             PlotKind::Ancom => self.ancom = defaults.ancom,
+            PlotKind::Dendrogram => self.dendrogram = defaults.dendrogram,
+            PlotKind::DistanceHeatmap => self.distance_heatmap = defaults.distance_heatmap,
             PlotKind::AlphaDiversity
             | PlotKind::Ordination
             | PlotKind::DistanceBox
@@ -1901,7 +1965,13 @@ fn community_plot(
     // The slow plots (ordinations, distances) are kept by what they are
     // computed from, so that a change of colours, shapes or sizes does not
     // compute them again, and computed in a job.
-    if matches!(kind, PlotKind::Ordination | PlotKind::DistanceBox) {
+    if matches!(
+        kind,
+        PlotKind::Ordination
+            | PlotKind::DistanceBox
+            | PlotKind::Dendrogram
+            | PlotKind::DistanceHeatmap
+    ) {
         // The permutation tests of db-RDA and CCA; the community tests
         // of PCoA and NMDS are the community analysis's.
         let tests = settings
@@ -1967,10 +2037,15 @@ fn community_plot(
             ),
             None => (samples.clone(), sample_groups.clone(), groups.clone()),
         };
+        // The plots of the distances alone share them.
+        let computed = match kind {
+            PlotKind::Dendrogram | PlotKind::DistanceHeatmap => PlotKind::DistanceBox,
+            _ => kind,
+        };
         let key = OrdinationKey {
             tree: Some(tree.clone()),
             inputs: format!(
-                "{kind:?}|{}|{:?}|{:?}|{}|{distance_key:?}|{run_samples:?}|{run_groups:?}|{job:?}",
+                "{computed:?}|{}|{:?}|{:?}|{}|{distance_key:?}|{run_samples:?}|{run_groups:?}|{job:?}",
                 session.profile_level,
                 session.unclassified,
                 session.community.normalisation,
@@ -2011,6 +2086,24 @@ fn community_plot(
                 }
                 _ => community_plots::draw_constrained(&community, &layout, options),
             },
+            (PlotKind::DistanceHeatmap, Cached::Distances(matrix, depth)) => {
+                community.table.depth = depth;
+                distance_heatmap::draw_distance_heatmap(
+                    &community,
+                    distance,
+                    &matrix,
+                    &settings.distance_heatmap,
+                )
+            }
+            (PlotKind::Dendrogram, Cached::Distances(matrix, depth)) => {
+                community.table.depth = depth;
+                dendrogram_plot::draw_dendrogram(
+                    &community,
+                    distance,
+                    &matrix,
+                    &settings.dendrogram,
+                )
+            }
             (_, Cached::Distances(matrix, depth)) => {
                 community.table.depth = depth;
                 let permdisp = session
@@ -2788,7 +2881,11 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     &[profile.group_name1.clone(), profile.group_name2.clone()],
                     settings,
                 ),
-                PlotKind::AlphaDiversity | PlotKind::Ordination | PlotKind::DistanceBox => {
+                PlotKind::AlphaDiversity
+                | PlotKind::Ordination
+                | PlotKind::DistanceBox
+                | PlotKind::Dendrogram
+                | PlotKind::DistanceHeatmap => {
                     let first = profile.samples_in_group1().len();
                     let samples = &profile.profile.sample_names;
                     community_plot(
@@ -2924,7 +3021,7 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                         Err(message) => Figure::message(&message),
                     }
                 }
-                PlotKind::Ordination => {
+                PlotKind::Ordination | PlotKind::Dendrogram | PlotKind::DistanceHeatmap => {
                     // The samples by the groups of the group field, if any
                     // (their shapes; their colours follow the numeric field
                     // unless something else is chosen).
@@ -3240,25 +3337,27 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     &profile.group_names,
                     settings,
                 ),
-                PlotKind::AlphaDiversity | PlotKind::Ordination | PlotKind::DistanceBox => {
-                    community_plot(
-                        session,
-                        Mode::MultipleGroups,
-                        kind,
-                        &profile.covariates,
-                        &profile.profile.sample_names,
-                        profile
-                            .samples_in_groups()
-                            .iter()
-                            .enumerate()
-                            .flat_map(|(group, members)| std::iter::repeat_n(group, members.len()))
-                            .collect(),
-                        profile.group_names.clone(),
-                        colors.clone(),
-                        &profile.profile,
-                        settings,
-                    )
-                }
+                PlotKind::AlphaDiversity
+                | PlotKind::Ordination
+                | PlotKind::DistanceBox
+                | PlotKind::Dendrogram
+                | PlotKind::DistanceHeatmap => community_plot(
+                    session,
+                    Mode::MultipleGroups,
+                    kind,
+                    &profile.covariates,
+                    &profile.profile.sample_names,
+                    profile
+                        .samples_in_groups()
+                        .iter()
+                        .enumerate()
+                        .flat_map(|(group, members)| std::iter::repeat_n(group, members.len()))
+                        .collect(),
+                    profile.group_names.clone(),
+                    colors.clone(),
+                    &profile.profile,
+                    settings,
+                ),
                 _ => Figure::message("This plot is not available for multiple groups"),
             }
         }
@@ -3353,13 +3452,30 @@ mod tests {
             build_with(&std::sync::Arc::new(crate::jobs::Progress::default()));
             assert_eq!(session.ordinations.computed(), computed + 1);
         }
+        // The dendrogram draws the distances the distance box plot found.
+        let computed = session.ordinations.computed();
+        let settings = PlotSettings::default();
+        let figure = build(
+            &session,
+            Mode::MultipleGroups,
+            PlotKind::Dendrogram,
+            &settings,
+        );
+        assert!(!figure.regions.is_empty(), "{:?}", figure.shapes.first());
+        assert_eq!(session.ordinations.computed(), computed);
     }
 
     #[test]
     fn every_plot_of_every_mode_draws_something() {
         let session = session();
         for mode in Mode::ALL {
-            for &kind in PlotKind::available(mode) {
+            // The heatmap of groups too, which the heatmap's columns choose.
+            let group_heatmap = HeatmapColumns::has_groups(mode).then_some(PlotKind::GroupHeatmap);
+            for kind in PlotKind::available(mode)
+                .iter()
+                .copied()
+                .chain(group_heatmap)
+            {
                 let figure = build(&session, mode, kind, &PlotSettings::default());
                 if kind == PlotKind::Map {
                     // The test metadata has no coordinates; the map is
@@ -3447,6 +3563,8 @@ mod tests {
             (Mode::TwoGroups, PlotKind::Ordination),
             (Mode::TwoGroups, PlotKind::Heatmap),
             (Mode::MultipleGroups, PlotKind::Ordination),
+            (Mode::MultipleGroups, PlotKind::Dendrogram),
+            (Mode::MultipleGroups, PlotKind::DistanceHeatmap),
             (Mode::MultipleGroups, PlotKind::Heatmap),
             (Mode::MultipleGroups, PlotKind::Bar),
             (Mode::MultipleGroups, PlotKind::Box),

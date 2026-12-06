@@ -988,7 +988,10 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
     if let Some(path) = &args.plot.plot {
         use stamp_plot::{composition, feature_plots, heatmap, scatter, volcano};
         let plot = &args.plot;
-        let kind = plot.plot_type.unwrap_or(PlotTypeArg::ExtendedErrorBar);
+        let kind = plot
+            .plot_type
+            .unwrap_or(PlotTypeArg::ExtendedErrorBar)
+            .with_columns(&args.heatmap);
         if args.boxes.box_pairs && kind == PlotTypeArg::AlphaDiversity && !test.is_paired() {
             return Err(
                 "--box-pairs joins the pairs of a paired test: use --test paired-t or \
@@ -1200,7 +1203,11 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
                     )?
                 }
             }
-            PlotTypeArg::AlphaDiversity | PlotTypeArg::Ordination | PlotTypeArg::DistanceBox => {
+            PlotTypeArg::AlphaDiversity
+            | PlotTypeArg::Ordination
+            | PlotTypeArg::DistanceBox
+            | PlotTypeArg::Dendrogram
+            | PlotTypeArg::DistanceHeatmap => {
                 let first = profile.samples_in_group1().len();
                 let samples = &profile.profile.sample_names;
                 community_figure(
@@ -1557,7 +1564,11 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
             .iter()
             .map(|members| members.to_vec())
             .collect();
-        let figure = match plot.plot_type.unwrap_or(PlotTypeArg::Heatmap) {
+        let kind = plot
+            .plot_type
+            .unwrap_or(PlotTypeArg::Heatmap)
+            .with_columns(&args.heatmap);
+        let figure = match kind {
             PlotTypeArg::Heatmap => {
                 let names: Vec<String> = rows.iter().map(|r| r.feature.clone()).collect();
                 heatmap::plot(
@@ -1729,7 +1740,9 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
             }
             kind @ (PlotTypeArg::AlphaDiversity
             | PlotTypeArg::Ordination
-            | PlotTypeArg::DistanceBox) => community_figure(
+            | PlotTypeArg::DistanceBox
+            | PlotTypeArg::Dendrogram
+            | PlotTypeArg::DistanceHeatmap) => community_figure(
                 kind,
                 &profile.covariates,
                 test.is_matched().then(|| matched_subjects(&profile)),
@@ -1915,6 +1928,14 @@ fn correlation(args: CorrelationArgs) -> CliResult {
         // does.
         let method = analysis.method;
         let settings = plot.community.settings(method);
+        if plot.plot_type == Some(PlotTypeArg::Heatmap)
+            && args.heatmap.heatmap_columns == crate::args::HeatmapColumnsArg::Groups
+        {
+            return Err(
+                "--heatmap-columns groups needs groups: the correlation command has none"
+                    .to_string(),
+            );
+        }
         let figure = match plot.plot_type.unwrap_or(PlotTypeArg::CorrelationScatter) {
             PlotTypeArg::CorrelationScatter => {
                 let ranked: Vec<String> = rows.iter().map(|r| r.feature.clone()).collect();
@@ -2068,7 +2089,9 @@ fn correlation(args: CorrelationArgs) -> CliResult {
                     },
                 )
             }
-            PlotTypeArg::Ordination => {
+            kind @ (PlotTypeArg::Ordination
+            | PlotTypeArg::Dendrogram
+            | PlotTypeArg::DistanceHeatmap) => {
                 // Coloured by the numeric field unless asked otherwise; the
                 // groups of --group-field, if any, give the shapes.
                 use stamp_plot::ordination_style::{resolve, ColorSource};
@@ -2090,7 +2113,7 @@ fn correlation(args: CorrelationArgs) -> CliResult {
                     args.group_field.as_deref(),
                 )?;
                 community_figure(
-                    PlotTypeArg::Ordination,
+                    kind,
                     &profile.covariates,
                     None,
                     false,
@@ -2404,8 +2427,8 @@ fn heatmap_options(
         ColumnOrderArg::Original => Order::Original,
         ColumnOrderArg::Category => {
             return Err(
-                "--heatmap-column-order category is for the group heatmap (--plot-type \
-                 group-heatmap)"
+                "--heatmap-column-order category is for the heatmap of groups \
+                 (--heatmap-columns groups)"
                     .to_string(),
             )
         }
@@ -2982,6 +3005,37 @@ fn community_figure(
                             )
                         }
                     }
+                }
+                CommunityOutput::Distances(matrix) if kind == PlotTypeArg::Dendrogram => {
+                    let options = stamp_plot::dendrogram_plot::Options {
+                        width: plot.plot_width,
+                        height: plot.plot_height.unwrap_or(7.0),
+                        linkage: ordination.dendrogram_linkage.into(),
+                        horizontal: !ordination.dendrogram_vertical,
+                        ..Default::default()
+                    };
+                    stamp_plot::dendrogram_plot::draw_dendrogram(
+                        community, distance, &matrix, &options,
+                    )
+                }
+                CommunityOutput::Distances(matrix) if kind == PlotTypeArg::DistanceHeatmap => {
+                    use stamp_plot::distance_heatmap::{self, Cells, Order};
+                    let options = distance_heatmap::Options {
+                        width: plot.plot_width,
+                        height: plot.plot_height.unwrap_or(7.5),
+                        cells: if ordination.distance_heatmap_groups {
+                            Cells::Groups
+                        } else {
+                            Cells::Samples
+                        },
+                        order: if ordination.distance_heatmap_by_group {
+                            Order::Groups
+                        } else {
+                            Order::Cluster(ordination.dendrogram_linkage.into())
+                        },
+                        ..Default::default()
+                    };
+                    distance_heatmap::draw_distance_heatmap(community, distance, &matrix, &options)
                 }
                 CommunityOutput::Distances(matrix) => {
                     if let Some(line) = tests.as_ref().and_then(community_plots::permdisp_line) {

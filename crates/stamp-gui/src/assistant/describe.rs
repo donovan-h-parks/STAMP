@@ -487,7 +487,7 @@ pub fn plot_id(kind: PlotKind) -> String {
 }
 
 /// The plot kinds, for looking one up by id or name.
-pub const ALL_PLOT_KINDS: [PlotKind; 26] = [
+pub const ALL_PLOT_KINDS: [PlotKind; 28] = [
     PlotKind::ExtendedErrorBar,
     PlotKind::Bar,
     PlotKind::Box,
@@ -504,6 +504,8 @@ pub const ALL_PLOT_KINDS: [PlotKind; 26] = [
     PlotKind::AlphaDiversity,
     PlotKind::Ordination,
     PlotKind::DistanceBox,
+    PlotKind::Dendrogram,
+    PlotKind::DistanceHeatmap,
     PlotKind::CorrelationScatter,
     PlotKind::SharedFeatures,
     PlotKind::RankAbundance,
@@ -564,13 +566,17 @@ pub fn option_fields(mode: Mode, kind: PlotKind) -> &'static [&'static str] {
             "ordination_variables",
         ],
         PlotKind::DistanceBox => &["distance_box", "distance_box_show"],
+        PlotKind::Dendrogram => &["dendrogram"],
+        PlotKind::DistanceHeatmap => &["distance_heatmap"],
         PlotKind::Heatmap => &[
             "heatmap",
             "heatmap_only_active",
             "heatmap_sequence_counts",
             "heatmap_annotation_field",
+            "heatmap_columns",
         ],
         PlotKind::GroupHeatmap => &[
+            "heatmap_columns",
             "group_heatmap",
             "group_heatmap_summary",
             "group_heatmap_only_active",

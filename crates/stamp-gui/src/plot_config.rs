@@ -31,7 +31,7 @@ use stamp_plot::shared_features;
 use stamp_plot::volcano;
 
 use crate::app::choose;
-use crate::plots::{BoxFeatures, Grid, PlotKind, PlotSettings};
+use crate::plots::{BoxFeatures, Grid, HeatmapColumns, PlotKind, PlotSettings};
 use crate::session::Mode;
 
 /// The ways a box plot shows the samples of a group.
@@ -814,6 +814,21 @@ impl Rows<'_> {
                 (Field::SequenceCount, "Raw values"),
             ],
         );
+    }
+
+    /// The choice of the heatmap's columns, in the analyses with groups:
+    /// the heatmap of samples and that of groups are one plot.
+    fn heatmap_columns(&mut self, mode: Mode, columns: &mut HeatmapColumns) {
+        if HeatmapColumns::has_groups(mode) {
+            self.choice(
+                "Columns:",
+                columns,
+                &[
+                    (HeatmapColumns::Samples, "Samples"),
+                    (HeatmapColumns::Groups, "Groups (a summary of each)"),
+                ],
+            );
+        }
     }
 
     fn order(&mut self, label: &str, value: &mut Order) {
@@ -2764,11 +2779,92 @@ fn show_groups(
                 rows.font("Titles and p-values:", &mut o.title_font_size);
             });
         }
+        PlotKind::Dendrogram => {
+            let o = &mut settings.dendrogram;
+            dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
+            dialog.group("Clustering", |rows| {
+                let linkages: Vec<(Linkage, &str)> =
+                    Linkage::ALL.iter().map(|&l| (l, l.name())).collect();
+                rows.choice("Linkage:", &mut o.linkage, &linkages);
+                rows.choice(
+                    "Samples:",
+                    &mut o.horizontal,
+                    &[(true, "Down the right side"), (false, "Along the bottom")],
+                );
+            });
+            dialog.group(FIGURE_ELEMENTS, |rows| {
+                rows.check("Show sample names", &mut o.show_labels);
+                rows.check("Colour branches of one group", &mut o.color_branches);
+            });
+            dialog.legend(&mut o.legend);
+            dialog.group(FONT_SIZES, |rows| {
+                rows.when(o.show_labels, |rows| {
+                    rows.font("Sample names:", &mut o.label_size)
+                });
+            });
+            dialog.group(STYLING, |rows| {
+                rows.number("Line width:", &mut o.line_width, 0.05, 0.1..=10.0);
+            });
+        }
+        PlotKind::DistanceHeatmap => {
+            use stamp_plot::distance_heatmap::{Cells, Order as DistanceOrder};
+            let o = &mut settings.distance_heatmap;
+            dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
+            dialog.group(VALUES, |rows| {
+                rows.choice(
+                    "Cells:",
+                    &mut o.cells,
+                    &[
+                        (Cells::Samples, "Every pair of samples"),
+                        (Cells::Groups, "Every pair of groups (mean)"),
+                    ],
+                );
+            });
+            dialog.group(SORTING, |rows| {
+                let mut orders: Vec<(DistanceOrder, String)> = Linkage::ALL
+                    .iter()
+                    .map(|&l| (DistanceOrder::Cluster(l), format!("Cluster: {}", l.name())))
+                    .collect();
+                orders.push((
+                    DistanceOrder::Groups,
+                    "By group, as in Groups list".to_string(),
+                ));
+                let orders: Vec<(DistanceOrder, &str)> =
+                    orders.iter().map(|(o, n)| (*o, n.as_str())).collect();
+                rows.choice("Order:", &mut o.order, &orders);
+                let clustered = matches!(o.order, DistanceOrder::Cluster(_));
+                rows.check_if(clustered, "Show dendrograms", &mut o.show_dendrogram);
+                rows.inches_if(
+                    clustered && o.show_dendrogram,
+                    "Dendrogram size:",
+                    &mut o.dendrogram_size,
+                    0.1..=5.0,
+                );
+            });
+            dialog.group(FIGURE_ELEMENTS, |rows| {
+                rows.check("Show names", &mut o.show_labels);
+                rows.check("Show values in the cells", &mut o.show_values);
+                rows.count_if(o.show_values, "Digits:", &mut o.digits, 0..=6);
+                rows.check("Show legend of groups", &mut o.show_legend);
+            });
+            dialog.group("Colours", |rows| {
+                let maps: Vec<(ColorMap, &str)> =
+                    ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
+                rows.choice("Colour map:", &mut o.color_map, &maps);
+                rows.check("Reverse the colours", &mut o.reverse_colors);
+                rows.check("Show colour bar", &mut o.show_color_scale);
+            });
+            dialog.group(FONT_SIZES, |rows| {
+                rows.font_if(o.show_labels, "Names:", &mut o.label_size);
+                rows.font_if(o.show_values, "Values:", &mut o.value_font_size);
+            });
+        }
         PlotKind::GroupHeatmap => {
             let o = &mut settings.group_heatmap;
             let summary = &mut settings.group_heatmap_summary;
             let only_active = &mut settings.group_heatmap_only_active;
             let field = &mut settings.group_heatmap_category_field;
+            let columns = &mut settings.heatmap_columns;
             dialog.group("Figure size", |rows| {
                 rows.check("Fit the figure to its cells", &mut o.fit_to_cells);
                 let cells = o.fit_to_cells;
@@ -2790,6 +2886,7 @@ fn show_groups(
                 rows.fitted_if(!cells, "Height:", &mut o.height, 2.0..=40.0, FitAxis::Down);
             });
             dialog.group(VALUES, |rows| {
+                rows.heatmap_columns(mode, columns);
                 let statistics: Vec<(GroupStatistic, &str)> = vec![
                     (GroupStatistic::Mean, "Mean proportion (%)"),
                     (GroupStatistic::Median, "Median proportion (%)"),
@@ -3118,6 +3215,7 @@ fn show_groups(
             let counts = &mut settings.heatmap_sequence_counts;
             let only_active = &mut settings.heatmap_only_active;
             let annotation = &mut settings.heatmap_annotation_field;
+            let columns = &mut settings.heatmap_columns;
             dialog.group("Figure size", |rows| {
                 rows.check("Fit the figure to its cells", &mut o.fit_to_cells);
                 let cells = o.fit_to_cells;
@@ -3139,6 +3237,7 @@ fn show_groups(
                 rows.fitted_if(!cells, "Height:", &mut o.height, 2.0..=40.0, FitAxis::Down);
             });
             dialog.group(VALUES, |rows| {
+                rows.heatmap_columns(mode, columns);
                 rows.choice(
                     "Field to plot:",
                     counts,
@@ -3344,7 +3443,13 @@ mod tests {
     fn every_plot_has_settings_and_can_be_reset() {
         let ctx = egui::Context::default();
         for mode in Mode::ALL {
-            for &kind in PlotKind::available(mode) {
+            // The heatmap of groups too, which the heatmap's columns choose.
+            let group_heatmap = HeatmapColumns::has_groups(mode).then_some(PlotKind::GroupHeatmap);
+            for kind in PlotKind::available(mode)
+                .iter()
+                .copied()
+                .chain(group_heatmap)
+            {
                 let mut settings = PlotSettings::default();
                 let mut drawn = false;
                 let mut titles = Vec::new();

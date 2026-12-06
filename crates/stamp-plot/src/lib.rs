@@ -24,6 +24,8 @@ pub mod community_plots;
 pub mod composition;
 pub mod correlation_plot;
 pub mod custom;
+pub mod dendrogram_plot;
+pub mod distance_heatmap;
 pub mod export;
 pub mod extended_error_bar;
 pub mod feature_plots;

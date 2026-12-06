@@ -86,8 +86,9 @@ Can STAMP analyse profiles of coverage, such as SingleM's?
    coverage; :doc:`example_glacier_streams` works through them.
 
 The heatmap says it is limited to 1,000 samples. What can I do?
-   A heatmap of more samples than that cannot show them legibly. Use the
-   **Group heatmap**, which shows each group of samples in one column, or
+   A heatmap of more samples than that cannot show them legibly. Set
+   **Columns** to *Groups* in Configure plot (``--heatmap-columns groups``),
+   which shows each group of samples in one column, or
    keep fewer samples with the *Sample filter* (``--where`` on the command
    line).
 

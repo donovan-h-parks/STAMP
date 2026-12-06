@@ -550,7 +550,7 @@ Example data
   with the measurements made at each reach. Values are coverage, not
   counts. Good for the paired tests of two groups, comparing many groups
   of unequal size, correlations with measurements, the sample filter, the
-  group heatmap, the map and co-occurrence; see
+  heatmap of groups, the map and co-occurrence; see
   :doc:`example_glacier_streams`. It opens in the *Two groups* analysis
   with the downstream reaches compared with the upstream reaches, paired
   by ``Glacier``.

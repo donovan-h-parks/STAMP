@@ -21,7 +21,7 @@ mod reference_support;
 
 use reference_support::{Case, Suite, Tol};
 use stamp_core::stats::ancom;
-use stamp_core::stats::cluster::{cluster, Linkage};
+use stamp_core::stats::cluster::{cluster, cluster_distances, Dendrogram, Linkage};
 use stamp_core::stats::co_occurrence::co_occurrence;
 use stamp_core::stats::correction::Correction;
 use stamp_core::stats::correlation::{correlation_p_value, CorrelationMethod};
@@ -900,94 +900,118 @@ fn hierarchical_clustering() {
     let mut suite = Suite::load(FILE);
     suite.each("cluster", |suite, case| {
         let items = case.input_vecs("items");
-        let n = items.len();
-        for (name, linkage) in [
-            ("average", Linkage::Average),
-            ("centroid", Linkage::Centroid),
-            ("nearest", Linkage::Nearest),
-            ("furthest", Linkage::Furthest),
-            ("ward", Linkage::Ward),
-        ] {
-            let ours = cluster(&items, linkage);
-            if !case.ran() {
-                suite.holds(case, "a single item: no clustering", ours.is_none());
-                continue;
-            }
-            let Some(ours) = ours else {
-                suite.holds(case, &format!("{name}: STAMP gives no clustering"), false);
-                continue;
-            };
-            // Heights: distances of values up to 1e6 summed and squared.
-            let heights: Vec<f64> = ours.merges.iter().map(|m| m.height).collect();
-            let expected = case.expected_vec(&format!("{name}_heights"));
-            let scale = expected.iter().fold(0.0f64, |a, b| a.max(b.abs()));
-            let tol = Tol::new(1e-9, 1e-12 * scale);
-            let open_order = case.expected_flag("tied_distances")
-                || (name == "centroid" && case.expected_flag("centroid_inversions"));
-            let pairs = |merges: &[Vec<f64>]| -> Vec<(usize, usize)> {
-                merges
-                    .iter()
-                    .map(|m| (m[0] as usize, m[1] as usize))
-                    .collect()
-            };
-            let ours_merges: Vec<(usize, usize)> =
-                ours.merges.iter().map(|m| (m.left, m.right)).collect();
-            let theirs = pairs(&case.expected_vecs(&format!("{name}_merges")));
-            if open_order {
-                // Tied distances (or a centroid merge below the one
-                // before): which of two equally close pairs is joined
-                // first is a matter of choice, and the choice can change
-                // the clusters and, except for the nearest neighbour, the
-                // later heights. So: every item is a leaf once, the first
-                // merge is of the closest pair, the heights are SciPy's
-                // when the clusters are (or, for the nearest neighbour,
-                // always: they are the edges of the shortest spanning
-                // tree).
-                let mut order = ours.order.clone();
-                order.sort_unstable();
-                suite.holds(
-                    case,
-                    &format!("{name}: every item is a leaf once"),
-                    order == (0..n).collect::<Vec<_>>(),
-                );
-                let lowest = |h: &[f64]| h.iter().copied().fold(f64::INFINITY, f64::min);
-                suite.close(
-                    case,
-                    &format!("{name}: lowest merge"),
-                    lowest(&heights),
-                    lowest(&expected),
-                    tol,
-                );
-                if name == "nearest" || clusters_of(n, &ours_merges) == clusters_of(n, &theirs) {
-                    let (mut a, mut b) = (heights.clone(), expected.clone());
-                    a.sort_by(f64::total_cmp);
-                    b.sort_by(f64::total_cmp);
-                    suite.close_all(case, &format!("{name}: sorted heights"), &a, &b, tol);
-                }
-                continue;
-            }
-            suite.close_all(case, &format!("{name}: heights"), &heights, &expected, tol);
-            suite.holds(
-                case,
-                &format!("{name}: the same clusters (STAMP {ours_merges:?}, SciPy {theirs:?})"),
-                clusters_of(n, &ours_merges) == clusters_of(n, &theirs),
-            );
-            let leaves: Vec<usize> = case
-                .expected_vec(&format!("{name}_leaves"))
-                .iter()
-                .map(|l| *l as usize)
-                .collect();
-            suite.holds(
-                case,
-                &format!(
-                    "{name}: leaf order (STAMP {:?}, SciPy {leaves:?})",
-                    ours.order
-                ),
-                ours.order == leaves,
-            );
-        }
+        check_clustering(suite, case, items.len(), |linkage| cluster(&items, linkage));
     });
     suite.finish();
+}
+
+/// The sample dendrogram clusters the distances between samples.
+#[test]
+fn hierarchical_clustering_of_distances() {
+    let mut suite = Suite::load(FILE);
+    suite.each("cluster_distances", |suite, case| {
+        let d = case.input_vecs("distances");
+        let distances = DistanceMatrix::from_fn(d.len(), |i, j| d[i][j]);
+        check_clustering(suite, case, d.len(), |linkage| {
+            cluster_distances(&distances, linkage)
+        });
+    });
+    suite.finish();
+}
+
+/// STAMP's clustering of `n` items by each linkage, `ours`, against
+/// SciPy's.
+fn check_clustering(
+    suite: &mut Suite,
+    case: &Case,
+    n: usize,
+    ours: impl Fn(Linkage) -> Option<Dendrogram>,
+) {
+    for (name, linkage) in [
+        ("average", Linkage::Average),
+        ("centroid", Linkage::Centroid),
+        ("nearest", Linkage::Nearest),
+        ("furthest", Linkage::Furthest),
+        ("ward", Linkage::Ward),
+    ] {
+        let ours = ours(linkage);
+        if !case.ran() {
+            suite.holds(case, "a single item: no clustering", ours.is_none());
+            continue;
+        }
+        let Some(ours) = ours else {
+            suite.holds(case, &format!("{name}: STAMP gives no clustering"), false);
+            continue;
+        };
+        // Heights: distances of values up to 1e6 summed and squared.
+        let heights: Vec<f64> = ours.merges.iter().map(|m| m.height).collect();
+        let expected = case.expected_vec(&format!("{name}_heights"));
+        let scale = expected.iter().fold(0.0f64, |a, b| a.max(b.abs()));
+        let tol = Tol::new(1e-9, 1e-12 * scale);
+        let open_order = case.expected_flag("tied_distances")
+            || (name == "centroid" && case.expected_flag("centroid_inversions"));
+        let pairs = |merges: &[Vec<f64>]| -> Vec<(usize, usize)> {
+            merges
+                .iter()
+                .map(|m| (m[0] as usize, m[1] as usize))
+                .collect()
+        };
+        let ours_merges: Vec<(usize, usize)> =
+            ours.merges.iter().map(|m| (m.left, m.right)).collect();
+        let theirs = pairs(&case.expected_vecs(&format!("{name}_merges")));
+        if open_order {
+            // Tied distances (or a centroid merge below the one
+            // before): which of two equally close pairs is joined
+            // first is a matter of choice, and the choice can change
+            // the clusters and, except for the nearest neighbour, the
+            // later heights. So: every item is a leaf once, the first
+            // merge is of the closest pair, the heights are SciPy's
+            // when the clusters are (or, for the nearest neighbour,
+            // always: they are the edges of the shortest spanning
+            // tree).
+            let mut order = ours.order.clone();
+            order.sort_unstable();
+            suite.holds(
+                case,
+                &format!("{name}: every item is a leaf once"),
+                order == (0..n).collect::<Vec<_>>(),
+            );
+            let lowest = |h: &[f64]| h.iter().copied().fold(f64::INFINITY, f64::min);
+            suite.close(
+                case,
+                &format!("{name}: lowest merge"),
+                lowest(&heights),
+                lowest(&expected),
+                tol,
+            );
+            if name == "nearest" || clusters_of(n, &ours_merges) == clusters_of(n, &theirs) {
+                let (mut a, mut b) = (heights.clone(), expected.clone());
+                a.sort_by(f64::total_cmp);
+                b.sort_by(f64::total_cmp);
+                suite.close_all(case, &format!("{name}: sorted heights"), &a, &b, tol);
+            }
+            continue;
+        }
+        suite.close_all(case, &format!("{name}: heights"), &heights, &expected, tol);
+        suite.holds(
+            case,
+            &format!("{name}: the same clusters (STAMP {ours_merges:?}, SciPy {theirs:?})"),
+            clusters_of(n, &ours_merges) == clusters_of(n, &theirs),
+        );
+        let leaves: Vec<usize> = case
+            .expected_vec(&format!("{name}_leaves"))
+            .iter()
+            .map(|l| *l as usize)
+            .collect();
+        suite.holds(
+            case,
+            &format!(
+                "{name}: leaf order (STAMP {:?}, SciPy {leaves:?})",
+                ours.order
+            ),
+            ours.order == leaves,
+        );
+    }
 }
 
 #[test]
@@ -1100,6 +1124,7 @@ fn every_reference_method_is_tested() {
         "ancom_prevalence",
         "clr_aitchison",
         "cluster",
+        "cluster_distances",
         "pcoa",
     ];
     let suite = Suite::load(FILE);

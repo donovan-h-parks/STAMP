@@ -1568,6 +1568,36 @@ fn every_plot_type_can_be_drawn() {
         "distance-box",
     );
     assert!(has(&boxes, "Core") && has(&boxes, "Between groups"));
+    // The samples clustered by the same distances, by Ward linkage.
+    let tree = svg_plot(
+        "multi-groups",
+        &coal,
+        &[
+            "--plot-type",
+            "dendrogram",
+            "--dendrogram-linkage",
+            "ward",
+            "--dendrogram-vertical",
+        ],
+        &directory,
+        "dendrogram",
+    );
+    assert!(has(&tree, "Ward linkage") && has(&tree, "Bray-Curtis distance"));
+    assert!(has(&tree, "573894") && has(&tree, "Produced water"));
+    // The same distances between every pair of groups.
+    let square = svg_plot(
+        "multi-groups",
+        &coal,
+        &[
+            "--plot-type",
+            "distance-heatmap",
+            "--distance-heatmap-groups",
+        ],
+        &directory,
+        "distance-heatmap",
+    );
+    assert!(has(&square, "Core") && has(&square, "Produced water"));
+    assert!(square.contains("between groups (mean)"));
 
     let unwritten = directory.join("rarefaction-fractions.svg");
     assert!(failure(&with(
@@ -1982,6 +2012,22 @@ fn correlation_with_a_numeric_field() {
     let ps: Vec<f64> = table.rows.iter().map(|r| r[p].parse().unwrap()).collect();
     assert!(ps.windows(2).all(|w| w[0] <= w[1]));
 
+    // The samples have no groups to be the heatmap's columns.
+    let grouped = directory.join("grouped.svg");
+    assert!(failure(&with(
+        "correlation",
+        &base,
+        &[
+            "--plot",
+            grouped.to_str().unwrap(),
+            "--plot-type",
+            "heatmap",
+            "--heatmap-columns",
+            "groups"
+        ],
+    ))
+    .contains("--heatmap-columns groups needs groups"));
+
     let pearson = Table::parse(&stdout(&with(
         "correlation",
         &base,
@@ -2362,8 +2408,11 @@ fn group_heatmap_summarises_each_group() {
         &[
             "--unclassified",
             "retain",
+            // The heatmap with groups for columns.
             "--plot-type",
-            "group-heatmap",
+            "heatmap",
+            "--heatmap-columns",
+            "groups",
             "--heatmap-statistic",
             "prevalence",
             "--heatmap-top",
@@ -2455,7 +2504,9 @@ fn group_heatmap_summarises_each_group() {
             "--group2",
             "Enterotype 3",
             "--plot-type",
-            "group-heatmap",
+            "heatmap",
+            "--heatmap-columns",
+            "groups",
             "--heatmap-statistic",
             "median",
         ],

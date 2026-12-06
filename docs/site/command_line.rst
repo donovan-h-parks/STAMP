@@ -547,12 +547,13 @@ features left after the filters.
    ``box``, ``profile-bar``, ``scatter``, ``sequence-histogram``,
    ``p-value-histogram``, ``multiple-comparison``, ``heatmap``,
    ``post-hoc``, ``rarefaction``, ``volcano``, ``composition``,
-   ``alpha-diversity``, ``ordination``, ``distance-box``,
+   ``alpha-diversity``, ``ordination``, ``distance-box``, ``dendrogram``,
    ``correlation-scatter``, ``shared-features``, ``rank-abundance``, ``ancom``,
-   ``mantel``, ``group-heatmap``, ``prevalence-abundance``, ``map``. The
+   ``distance-heatmap``, ``mantel``, ``prevalence-abundance``, ``map``. The
    default is
    the extended error bar plot for two samples or groups and the heatmap
-   for several groups.
+   for several groups. The heatmap has a column for each sample, or with
+   ``--heatmap-columns groups`` :ref:`for each group <cli-group-heatmap>`.
 ``--plot-feature FEATURE``
    The feature of the bar, box and correlation scatter plots (default: the
    most significant). Repeat it for a :ref:`box plot of several features
@@ -714,6 +715,42 @@ abundance of Acidobacteriaceae on a log scale and shaped by reach::
    each group of the ordination plot with the ellipse of their covariance
    (drawn to hold 95% of a normal distribution, as vegan's
    ``ordiellipse(kind = "sd", conf = 0.95)``) or with their convex hull.
+
+The sample dendrogram
+^^^^^^^^^^^^^^^^^^^^^
+
+``--plot-type dendrogram`` (``two-groups``, ``multi-groups`` and
+``correlation``, coloured there by ``--group-field``) clusters the samples by
+``--distance``; see :ref:`plot-dendrogram`. For example, the coal seam gas
+samples by sample type::
+
+   stamp-cli multi-groups --profile coal.spf --metadata coal.metadata.tsv \
+       --field Environment --profile-level Genus \
+       --output types.tsv --plot dendrogram.png --plot-type dendrogram
+
+``--dendrogram-linkage``
+   ``average`` (default, UPGMA), ``nearest``, ``furthest``, ``centroid`` or
+   ``ward``.
+``--dendrogram-vertical``
+   The samples along the bottom, the tree growing upwards, rather than down
+   the right side. With many samples, ``--plot-height`` (or
+   ``--plot-width`` for samples along the bottom) makes room for their
+   names.
+
+The distance heatmap
+^^^^^^^^^^^^^^^^^^^^
+
+``--plot-type distance-heatmap`` (``two-groups``, ``multi-groups`` and
+``correlation``) draws the ``--distance`` between every pair of samples,
+clustered with ``--dendrogram-linkage``; see :ref:`plot-distance-heatmap`.
+At most 1000 samples are drawn.
+
+``--distance-heatmap-groups``
+   A cell for every pair of groups instead: the mean distance between their
+   samples, and on the diagonal the mean distance within each group.
+``--distance-heatmap-by-group``
+   The rows and columns by group, in the order of the groups, rather than
+   clustered; no dendrograms are drawn.
 
 .. _cli-box-plots:
 
@@ -880,22 +917,27 @@ The command line reports how many samples have no coordinates.
 
 .. _cli-group-heatmap:
 
-Group heatmap
-^^^^^^^^^^^^^
+Heatmap of groups
+^^^^^^^^^^^^^^^^^
 
-``--plot-type group-heatmap`` (``two-groups`` and ``multi-groups``) draws
-the :ref:`group heatmap <plot-group-heatmap>`: features against groups, each
-cell a summary of the feature in the group's samples. It summarises the
+``--plot-type heatmap --heatmap-columns groups`` (``two-groups`` and
+``multi-groups``) draws the :ref:`heatmap with a column for each group
+<plot-group-heatmap>`: features against groups, each cell a summary of the
+feature in the group's samples (``--plot-type group-heatmap`` is the same). It summarises the
 features that pass the filters, so filter with care. For example, the
 prevalence of phyla in each country, the countries ordered by their
 mountain range::
 
    stamp-cli multi-groups --profile glacier_streams.spf \
        --metadata glacier_streams.metadata.tsv --profile-level Phylum \
-       --field Country --plot prevalence.png --plot-type group-heatmap \
+       --field Country --plot prevalence.png \
+       --plot-type heatmap --heatmap-columns groups \
        --heatmap-statistic prevalence --heatmap-order-field Mountain_range \
        --heatmap-table prevalence.tsv
 
+``--heatmap-columns {samples,groups}``
+   A column for each sample (default) or for each group. The correlation
+   command has only samples.
 ``--heatmap-statistic``
    ``mean`` (default), ``median``, ``max`` or ``prevalence`` (the percentage
    of the group's samples in which the feature is present).

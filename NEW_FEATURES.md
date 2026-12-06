@@ -1135,7 +1135,8 @@ Add an entry here whenever a feature is added that v2 did not have.
   (Windows testing W-21, 2026-12-03; were 12, 0.45 and grey 179). The
   points of samples on the box, alpha diversity and distance plots are 14
   square points by default (were 6).
-- **Group heatmap**, for two groups and multiple groups: features against
+- **Heatmap of groups**, for two groups and multiple groups: the heatmap
+  with **Columns: Groups (a summary of each)**, features against
   groups rather than samples, each cell the feature's mean, median or
   largest proportion in the group, or its prevalence (the percentage of the
   group's samples in which it is present, optionally above a minimum
@@ -1143,9 +1144,13 @@ Add an entry here whenever a feature is added that v2 did not have.
   the cells, the most abundant features (50 by default), clustering of rows
   and columns, or groups ordered and labelled by a coarser metadata field
   (host species by host order, say). It has no limit on the number of
-  samples, unlike the heatmap of samples. Command line: `--plot-type
-  group-heatmap` with the `--heatmap-*` options, and `--heatmap-table` for
-  the values.
+  samples, unlike the heatmap of samples. It is one plot with the heatmap
+  of samples: *Columns* at the top of the Values settings switches between
+  them, each keeping its own settings, and a session saved when they were
+  separate plots opens on the heatmap of groups. Command line: `--plot-type
+  heatmap --heatmap-columns groups` (`--plot-type group-heatmap` still
+  works) with the `--heatmap-*` options, and `--heatmap-table` for the
+  values.
 - **Co-occurrence heatmap**, for two groups, multiple groups and
   correlation: Spearman or Pearson correlations between every pair of the
   most abundant (or prevalent) features, plus any named, of proportions or
@@ -1257,6 +1262,29 @@ Add an entry here whenever a feature is added that v2 did not have.
   between samples of the same group, group by group, beside the distances
   between samples of different groups. On the command line:
   `--plot-type distance-box`.
+- **Sample dendrogram** (`crates/stamp-plot/src/dendrogram_plot.rs`), for
+  two groups, multiple groups and correlation: the samples clustered by the
+  community distance (average, nearest, furthest, centroid or Ward linkage,
+  as SciPy's `linkage` of the distance matrix, against which it is checked),
+  drawn as a tree down the right side or along the bottom, with a strip of
+  group colours beside the leaves and the branches of a single group in its
+  colour. It shares its distances with the distance box plot; with too many
+  samples to name it keeps the strip and says so. On the command line:
+  `--plot-type dendrogram`, `--dendrogram-linkage`, `--dendrogram-vertical`.
+- **Distance heatmap** (`crates/stamp-plot/src/distance_heatmap.rs`), for
+  two groups, multiple groups and correlation: the community distance
+  between every pair of samples as a square of colours, clustered with any
+  of the dendrogram's linkages (trees above and to the left) or ordered by
+  group, with group strips, names when they fit and the distance in each
+  cell when it fits. *Cells: Every pair of groups (mean)* draws the mean
+  distance between the samples of each pair of groups, and within each
+  group on the diagonal. It shares its distances with the distance box plot
+  and the dendrogram. Up to 1000 samples; cell colours are rounded to 100
+  levels and runs of one colour drawn as one rectangle, and the window
+  paints long runs of cells as one mesh, so a heatmap of 540 samples
+  (about 200,000 cells) stays responsive. On the command line: `--plot-type
+  distance-heatmap`, `--distance-heatmap-groups`,
+  `--distance-heatmap-by-group`.
 - **Composition bar plot**, in all three analysis types: a stacked bar for
   each sample, or the mean of each group, showing the most abundant
   features in their own colours, the rest as "Other" and the unclassified

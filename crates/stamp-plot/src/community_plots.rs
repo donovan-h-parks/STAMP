@@ -252,7 +252,7 @@ impl Community {
     }
 
     /// A note on how the samples were made comparable, if they were rarefied.
-    fn depth_note(&self) -> Option<String> {
+    pub(crate) fn depth_note(&self) -> Option<String> {
         self.table
             .depth
             .map(|depth| rarefied_note(depth, self.table.empty_samples()))

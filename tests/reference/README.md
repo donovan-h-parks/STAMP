@@ -49,7 +49,7 @@ an undefined value.
 | `cases_glacier.R` | `values/glacier.json.gz` | `reference_glacier.rs` | the same tests on all 537 named families of the 158 glacier-fed stream samples (`examples/GlacierFedStreams`) |
 | `cases_community.R` | `values/community.json.gz` | `reference_community.rs` | diversity, distances, ordination, PERMANOVA, ANOSIM, PERMDISP, Mantel, blocked permutations, multi-factor PERMANOVA, db-RDA, CCA, rarefaction and the standard error of the rarefied richness (`rarefy(se = TRUE)`), against vegan |
 | `cases_adjusted.R` | `values/adjusted.json.gz` | `reference_adjusted.rs` | tests adjusted for covariates (lm, logistf, coin, ordinal, ppcor), Storey's FDR (qvalue), White's test (Metastats), the bootstrap interval |
-| `cases_python.py` | `values/python.json.gz`, `values/python_plot.json.gz` | `reference_python.rs`, `stamp-plot/tests/reference_plot_statistics.rs` | the studentized range, Tukey-Kramer and Games-Howell, rank tests, ANCOM, CLR and Aitchison distance, clustering, PCoA (SciPy, statsmodels, scikit-bio); box-plot statistics and the notches of boxes (Matplotlib), violin density, quantiles |
+| `cases_python.py` | `values/python.json.gz`, `values/python_plot.json.gz` | `reference_python.rs`, `stamp-plot/tests/reference_plot_statistics.rs` | the studentized range, Tukey-Kramer and Games-Howell, rank tests, ANCOM, CLR and Aitchison distance, clustering (of vectors, and of distance matrices for the sample dendrogram), PCoA (SciPy, statsmodels, scikit-bio); box-plot statistics and the notches of boxes (Matplotlib), violin density, quantiles |
 | `reference_values.R` | printed | the `#[cfg(test)]` tests beside the code | the first reference values, pasted into the unit tests; they reproduce under R 4.5.3 |
 
 ```bash

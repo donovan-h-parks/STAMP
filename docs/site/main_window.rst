@@ -80,16 +80,18 @@ Beneath the plot are:
 * **Highlight**, three boxes that draw chosen features or samples in red.
   The first says what is highlighted. In the plots of features that can
   (the extended error bar, two-sample bar, profile bar, scatter, volcano,
-  ANCOM, prevalence-abundance, group heatmap and co-occurrence heatmap
+  ANCOM, prevalence-abundance, heatmap of groups and co-occurrence heatmap
   plots) it says *Feature* and cannot be changed: choose a level and a
   name, and every feature under that name is highlighted. Its name is
   drawn in red in the extended error bar and two-sample bar plots, its
   point in red in the scatter, volcano, ANCOM and prevalence-abundance
   plots, a red dot above its bars in the profile bar plot, and a red outline
-  round its row in the group heatmap (its row and its column in the
+  round its row in the heatmap of groups (its row and its column in the
   co-occurrence heatmap). In the plots that draw samples (the bar and box plots of a
   feature in a group analysis, the correlation scatter, composition, alpha
-  diversity, ordination and heatmap plots) it is *Group* or *Metadata*.
+  diversity, ordination and heatmap plots, the sample dendrogram and the
+  distance heatmap) it is
+  *Group* or *Metadata*.
   The map, the rank-abundance curves, the rarefaction curves and the
   composition plot of two samples highlight nothing, and the boxes are
   switched off for them. With *Group*, choose a
@@ -269,8 +271,8 @@ bar at the bottom of the window, with a **Cancel** button:
 * **Plots.** Every plot is drawn in the background, so a plot that takes
   a while (a heatmap or rarefaction curves of tens of thousands of
   features, say) never holds up the window. The ordination plot (PCoA,
-  NMDS, and db-RDA and CCA with their tests) and the distance box plot
-  compute distances, ordinations and permutation tests that take several
+  NMDS, and db-RDA and CCA with their tests), the distance box plot, the
+  sample dendrogram and the distance heatmap compute distances, ordinations and permutation tests that take several
   seconds for hundreds of samples (NMDS, which makes 21 starts, takes a
   minute or more for 1,300 samples). If a plot is still being drawn after
   a moment, the plot shown before is greyed out and a box in the middle of

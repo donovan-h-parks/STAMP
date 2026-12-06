@@ -571,7 +571,10 @@ pub enum PlotTypeArg {
     PValueHistogram,
     /// Three views of the multiple-test correction
     MultipleComparison,
-    /// Features against samples, clustered
+    /// Features against samples, clustered; or, with --heatmap-columns
+    /// groups, against groups (each cell a summary of the feature in the
+    /// group: mean, median, maximum or prevalence; see the --heatmap-*
+    /// options)
     Heatmap,
     /// Every pair of groups for one feature
     PostHoc,
@@ -589,6 +592,13 @@ pub enum PlotTypeArg {
     Ordination,
     /// Distances between samples within and between groups
     DistanceBox,
+    /// The samples clustered by the community distance (--distance), as a
+    /// tree coloured by group; see --dendrogram-linkage
+    Dendrogram,
+    /// The community distance between every pair of samples, or the mean
+    /// distance between groups, as a clustered square of cells; see
+    /// --distance-heatmap-groups
+    DistanceHeatmap,
     /// A feature against the numeric field, with a fitted line (correlation)
     CorrelationScatter,
     /// Features present in each group, and in which groups together
@@ -599,8 +609,9 @@ pub enum PlotTypeArg {
     Ancom,
     /// Community distance against difference in the numeric field (correlation)
     Mantel,
-    /// Features against groups: each cell a summary of the feature in the
-    /// group (mean, median, maximum or prevalence); see the --heatmap-* options
+    /// The heatmap with groups for columns (--plot-type heatmap
+    /// --heatmap-columns groups), under its earlier name
+    #[value(hide = true)]
     GroupHeatmap,
     /// Prevalence against mean proportion of every feature, per group; see the
     /// --prevalence-* options
@@ -1107,40 +1118,46 @@ pub struct OutputArg {
     pub output: Option<PathBuf>,
 }
 
-/// Options of the heatmaps: the group heatmap (`--plot-type group-heatmap`)
-/// and, for the colours and order, the heatmap of samples.
+/// Options of the heatmaps: the heatmap of groups (`--plot-type heatmap
+/// --heatmap-columns groups`) and, for the colours and order, the heatmap of
+/// samples.
 #[derive(Args)]
 pub struct HeatmapArgs {
-    /// Group heatmap: what each cell shows, a summary of the feature's relative
+    /// Heatmap: the columns are the samples, or the groups (each cell a
+    /// summary of the feature in the group's samples; see
+    /// --heatmap-statistic)
+    #[arg(long, value_enum, default_value_t = HeatmapColumnsArg::Samples)]
+    pub heatmap_columns: HeatmapColumnsArg,
+    /// Heatmap of groups: what each cell shows, a summary of the feature's relative
     /// abundance in the group's samples
     #[arg(long, value_enum, default_value_t = GroupStatisticArg::Mean, value_name = "STATISTIC")]
     pub heatmap_statistic: GroupStatisticArg,
-    /// Group heatmap, prevalence: a feature counts as present in a sample when
+    /// Heatmap of groups, prevalence: a feature counts as present in a sample when
     /// its proportion is above zero and at least this percentage
     #[arg(long, default_value_t = 0.0, value_name = "PERCENT", value_parser = parse_percent)]
     pub heatmap_min_abundance: f64,
-    /// Group heatmap: show only this many features, those of highest mean
+    /// Heatmap of groups: show only this many features, those of highest mean
     /// abundance across all samples (0: every feature that passes the filters)
     #[arg(long, default_value_t = 50, value_name = "N")]
     pub heatmap_top: usize,
-    /// Group heatmap: scale of the colours
+    /// Heatmap of groups: scale of the colours
     #[arg(long, value_enum, default_value_t = ScaleArg::Linear)]
     pub heatmap_scale: ScaleArg,
-    /// Group heatmap, log10 scale: smallest value shown; smaller (non-zero)
+    /// Heatmap of groups, log10 scale: smallest value shown; smaller (non-zero)
     /// values take its colour
     #[arg(long, default_value_t = 0.001, value_name = "VALUE", value_parser = parse_size)]
     pub heatmap_log_floor: f64,
-    /// Group heatmap: draw cells whose value is zero in the colour scale's
+    /// Heatmap of groups: draw cells whose value is zero in the colour scale's
     /// lowest colour instead of grey
     #[arg(long)]
     pub heatmap_no_grey_zeros: bool,
-    /// Group heatmap: write each cell's value in it
+    /// Heatmap of groups: write each cell's value in it
     #[arg(long)]
     pub heatmap_values: bool,
-    /// Group heatmap: format of the values written in the cells
+    /// Heatmap of groups: format of the values written in the cells
     #[arg(long, value_enum, default_value_t = NumberFormatArg::Decimals)]
     pub heatmap_value_format: NumberFormatArg,
-    /// Group heatmap: decimals (or significant digits) of the values in the cells
+    /// Heatmap of groups: decimals (or significant digits) of the values in the cells
     #[arg(long, default_value_t = 1, value_name = "N")]
     pub heatmap_value_digits: usize,
     /// Order of the rows (features)
@@ -1151,7 +1168,7 @@ pub struct HeatmapArgs {
     /// otherwise cluster]
     #[arg(long, value_enum)]
     pub heatmap_column_order: Option<ColumnOrderArg>,
-    /// Group heatmap: metadata field whose value (the most common among a
+    /// Heatmap of groups: metadata field whose value (the most common among a
     /// group's samples) is shown as a coloured strip above each group, and
     /// orders the groups with --heatmap-column-order category; for example
     /// Host_order for groups of Host_species
@@ -1170,27 +1187,45 @@ pub struct HeatmapArgs {
     /// Colour scale of the cells
     #[arg(long, value_enum, value_name = "MAP")]
     pub heatmap_color_map: Option<ColorMapArg>,
-    /// Group heatmap: width of each cell, in inches; the figure is sized to fit
+    /// Heatmap of groups: width of each cell, in inches; the figure is sized to fit
     /// its cells unless --heatmap-fixed-size is given
     #[arg(long, default_value_t = 0.22, value_name = "INCHES", value_parser = parse_size)]
     pub heatmap_cell_width: f64,
-    /// Group heatmap: height of each cell, in inches
+    /// Heatmap of groups: height of each cell, in inches
     #[arg(long, default_value_t = 0.16, value_name = "INCHES", value_parser = parse_size)]
     pub heatmap_cell_height: f64,
-    /// Group heatmap: use --plot-width and --plot-height for the figure
+    /// Heatmap of groups: use --plot-width and --plot-height for the figure
     /// instead of fitting it to its cells
     #[arg(long)]
     pub heatmap_fixed_size: bool,
-    /// Group heatmap: also write the value of every cell (features by groups)
+    /// Heatmap of groups: also write the value of every cell (features by groups)
     /// to this tab-separated file
     #[arg(long, value_name = "FILE")]
     pub heatmap_table: Option<PathBuf>,
 }
 
 /// Options of the ordination plot (`--plot-type ordination`): the method,
-/// its explanatory variables, and what colours and shapes the samples.
+/// its explanatory variables, and what colours and shapes the samples; and
+/// of the sample dendrogram (`--plot-type dendrogram`).
 #[derive(Args)]
 pub struct OrdinationArgs {
+    /// Sample dendrogram: how the distance between two clusters of samples
+    /// is measured
+    #[arg(long, value_enum, default_value_t = LinkageArg::Average)]
+    pub dendrogram_linkage: LinkageArg,
+    /// Sample dendrogram: the samples along the bottom, the tree growing
+    /// upwards, rather than down the right side
+    #[arg(long)]
+    pub dendrogram_vertical: bool,
+    /// Distance heatmap: a cell for every pair of groups (the mean distance
+    /// between their samples; within each group on the diagonal) rather
+    /// than every pair of samples
+    #[arg(long)]
+    pub distance_heatmap_groups: bool,
+    /// Distance heatmap: the rows and columns by group, in their order,
+    /// rather than clustered (with --dendrogram-linkage)
+    #[arg(long)]
+    pub distance_heatmap_by_group: bool,
     /// Ordination plot: the method: pcoa (principal coordinates, with
     /// PERMANOVA, ANOSIM and PERMDISP), nmds (non-metric multidimensional
     /// scaling), db-rda (distance-based redundancy analysis) or cca
@@ -1661,7 +1696,7 @@ pub enum RowOrderArg {
 pub enum ColumnOrderArg {
     /// Hierarchical clustering (see --heatmap-linkage)
     Cluster,
-    /// Group heatmap: by --heatmap-order-field, then by name
+    /// Heatmap of groups: by --heatmap-order-field, then by name
     Category,
     Alphabetical,
     /// As in the analysis
@@ -1689,6 +1724,23 @@ impl From<RankingArg> for stamp_core::stats::co_occurrence::FeatureRanking {
         match value {
             RankingArg::MeanAbundance => FeatureRanking::MeanAbundance,
             RankingArg::Prevalence => FeatureRanking::Prevalence,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
+pub enum HeatmapColumnsArg {
+    Samples,
+    Groups,
+}
+
+impl PlotTypeArg {
+    /// The plot drawn: the heatmap with groups for columns is the group
+    /// heatmap.
+    pub fn with_columns(self, heatmap: &HeatmapArgs) -> PlotTypeArg {
+        match (self, heatmap.heatmap_columns) {
+            (PlotTypeArg::Heatmap, HeatmapColumnsArg::Groups) => PlotTypeArg::GroupHeatmap,
+            (kind, _) => kind,
         }
     }
 }
