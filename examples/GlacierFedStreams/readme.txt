@@ -63,11 +63,14 @@ glacier_streams.metadata.tsv
                         stream water
     Chlorophyll_a_ug_g, Bacterial_abundance_cells_g
                         sediment
-    NO3_ug_l, NH4_ug_l, SRP_ug_l, DOC_ug_l, SO4_ug_l, DIN_ug_l
+    NO3_ug_l, NH4_ug_l, SRP_ug_l, DOC_ug_l, DIN_ug_l, SO4_mg_l
                         stream water chemistry (SRP: soluble reactive
                         phosphorus; DOC: dissolved organic carbon, sampled
                         at upstream reaches only; DIN: dissolved inorganic
-                        nitrogen)
+                        nitrogen); sulphate is in mg/l, although Michoud et
+                        al.'s table and the BioSample records label it ug/l
+                        (the major ions in the same records account for the
+                        measured conductivity only when read as mg/l)
     In_Michoud_2025     Yes if the sample is in Supplementary Table 1 of
                         Michoud et al. (149 of the 158)
     Run, Run_label      SRA run that was profiled and its sample alias

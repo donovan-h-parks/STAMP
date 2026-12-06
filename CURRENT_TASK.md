@@ -41,7 +41,7 @@ NEW_FEATURES, reference README; GUI test in `community_plots_for_groups`
 counts as a plot that shows samples (Highlight by group or metadata).
 
 **Idle (2026-12-07): example metadata column SO4_ug_l renamed SO4_mg_l
-(glacier-fed project session); done, workspace tests pass (1,177), not
+(glacier-fed project session); done, workspace tests pass (1,177),
 committed.** Asked by Donovan: the sulphate
 values are mg/l (the major ions in the same BioSample records predict the
 measured conductivity only as mg/l). Changed
