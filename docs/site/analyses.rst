@@ -301,7 +301,8 @@ Distance
 Samples
    *Proportions* uses every sequence; *Rarefy to the smallest sample*
    first draws as many sequences from every sample as the smallest has
-   (needs counts of sequences).
+   (needs counts of sequences; a sample with none stays empty and does not
+   set the depth).
 
 Permutations
    The permutations of each permutation test (999 by default), from 9 to

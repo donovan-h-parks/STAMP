@@ -255,7 +255,17 @@ impl Community {
     fn depth_note(&self) -> Option<String> {
         self.table
             .depth
-            .map(|depth| format!("Samples rarefied to {depth} sequences"))
+            .map(|depth| rarefied_note(depth, self.table.empty_samples()))
+    }
+}
+
+/// The note on samples rarefied to `depth` sequences, of which `empty` had
+/// none, and so were left empty.
+pub fn rarefied_note(depth: u64, empty: usize) -> String {
+    match empty {
+        0 => format!("Samples rarefied to {depth} sequences"),
+        1 => format!("Samples rarefied to {depth} sequences (1 with none left empty)"),
+        n => format!("Samples rarefied to {depth} sequences ({n} with none left empty)"),
     }
 }
 
@@ -915,7 +925,12 @@ pub fn constrained_layout(
             PLOTTED_AXES,
         ),
         ConstrainedMethod::Cca => {
-            constrained::cca(&community.table.dense_abundances(), variables, PLOTTED_AXES)
+            let (model, left_out) = fit_cca(community, variables)?;
+            let tests = tests.map(|(permutations, rng)| model.tests(permutations, rng));
+            return Ok(with_left_out(
+                constrained_result(community, distance, &model.ordination, tests.as_ref(), &[]),
+                &left_out,
+            ));
         }
     }?;
     let tests = tests.map(|(permutations, rng)| model.tests(permutations, rng));
@@ -926,6 +941,62 @@ pub fn constrained_layout(
         tests.as_ref(),
         &[],
     ))
+}
+
+/// CCA of a community's abundances on `variables` (one value for each of
+/// its samples), with the samples it leaves out. CCA weighs each sample by
+/// its total and works on its proportions, so a sample with nothing in any
+/// feature has no place in it (vegan refuses the whole analysis); it is
+/// left out of the fit and its tests, as samples without a value for
+/// every variable are.
+fn fit_cca(
+    community: &Community,
+    variables: &[Variable],
+) -> Result<(ConstrainedModel, Vec<usize>), String> {
+    let abundances = &community.table.abundances;
+    let (kept, left_out): (Vec<usize>, Vec<usize>) =
+        (0..abundances.len()).partition(|&s| abundances[s].sum() > 0.0);
+    let table: Vec<Vec<f64>> = kept.iter().map(|&s| abundances[s].to_vec()).collect();
+    if left_out.is_empty() {
+        return constrained::cca(&table, variables, PLOTTED_AXES).map(|model| (model, left_out));
+    }
+    let variables: Vec<Variable> = variables
+        .iter()
+        .map(|variable| Variable {
+            name: variable.name.clone(),
+            values: match &variable.values {
+                constrained::Values::Numbers(x) => constrained::Values::Numbers(
+                    kept.iter().filter_map(|&s| x.get(s).copied()).collect(),
+                ),
+                constrained::Values::Categories(c) => constrained::Values::Categories(
+                    kept.iter().filter_map(|&s| c.get(s).cloned()).collect(),
+                ),
+            },
+        })
+        .collect();
+    constrained::cca(&table, &variables, PLOTTED_AXES).map(|model| (model, left_out))
+}
+
+/// A layout fitted without the samples `left_out` (indices into all of
+/// them, in order), as one of all the samples: those left out have no
+/// position (`NaN`), which the plot does not draw, and a note says so.
+fn with_left_out(mut layout: Layout, left_out: &[usize]) -> Layout {
+    if left_out.is_empty() {
+        return layout;
+    }
+    let axes = layout.positions.first().map_or(0, Vec::len);
+    for &s in left_out {
+        layout.positions.insert(s, vec![f64::NAN; axes]);
+    }
+    let n = left_out.len();
+    layout.notes.insert(
+        0,
+        format!(
+            "{n} sample{} with nothing in any feature left out",
+            if n == 1 { "" } else { "s" }
+        ),
+    );
+    layout
 }
 
 /// The variables of a model joined for a note: "pH + Temp + Site".
@@ -1392,6 +1463,8 @@ enum Stage {
     Constrained {
         model: Box<ConstrainedModel>,
         run: Option<ConstrainedTestRun>,
+        /// The samples of the community the model leaves out.
+        left_out: Vec<usize>,
     },
     Nmds(DistanceMatrix, NmdsRun),
 }
@@ -1443,12 +1516,12 @@ impl CommunityRun {
                     Control::Pause => return Step::Paused,
                     Control::Cancel => return Step::Cancelled,
                 }
-                match constrained::cca(&community.table.dense_abundances(), variables, PLOTTED_AXES)
-                {
-                    Ok(model) => {
+                match fit_cca(community, variables) {
+                    Ok((model, left_out)) => {
                         self.stage = Some(Stage::Constrained {
                             run: tests.map(|n| model.test_run(n)),
                             model: Box::new(model),
+                            left_out,
                         })
                     }
                     Err(message) => return Step::Done(CommunityOutput::Layout(Err(message))),
@@ -1491,6 +1564,7 @@ impl CommunityRun {
                     self.stage = Some(Stage::Constrained {
                         run: tests.map(|n| model.test_run(n)),
                         model: Box::new(model),
+                        left_out: Vec::new(),
                     })
                 }
                 Err(message) => return Step::Done(CommunityOutput::Layout(Err(message))),
@@ -1511,7 +1585,11 @@ impl CommunityRun {
                 )))
             }
             Stage::DbRda(_) => unreachable!("fitted above"),
-            Stage::Constrained { model, run } => {
+            Stage::Constrained {
+                model,
+                run,
+                left_out,
+            } => {
                 let tests = match run {
                     Some(run) => match run.advance(&mut self.rng, pace) {
                         Step::Done(tests) => Some(tests),
@@ -1523,12 +1601,15 @@ impl CommunityRun {
                 let CommunityJob::Constrained { notes, .. } = &self.job else {
                     unreachable!("a constrained stage comes from a constrained job");
                 };
-                Step::Done(CommunityOutput::Layout(Ok(constrained_result(
-                    community,
-                    distance,
-                    &model.ordination,
-                    tests.as_ref(),
-                    notes,
+                Step::Done(CommunityOutput::Layout(Ok(with_left_out(
+                    constrained_result(
+                        community,
+                        distance,
+                        &model.ordination,
+                        tests.as_ref(),
+                        notes,
+                    ),
+                    left_out,
                 ))))
             }
             Stage::Nmds(matrix, run) => {
@@ -2139,6 +2220,93 @@ mod tests {
             3,
             "{expected:?} in {:?}",
             texts(&figure)
+        );
+    }
+
+    /// CCA weighs samples by their totals, so a sample with nothing in any
+    /// feature is left out of it, its tests and its plot, and a note says
+    /// so; the other samples are placed as without it.
+    #[test]
+    fn cca_leaves_out_empty_samples() {
+        let spf = "Phylum\tGenus\tA1\tA2\tE\tA3\tB1\tB2\tB3\n\
+            P1\ta\t50\t45\t0\t55\t5\t8\t4\n\
+            P1\tb\t30\t35\t0\t25\t10\t12\t9\n\
+            P2\tc\t15\t10\t0\t20\t60\t55\t70\n\
+            P2\td\t4\t0\t0\t6\t20\t25\t15\n";
+        let tree = ProfileTree::read(spf).unwrap();
+        let of = |names: &[&str], groups: Vec<usize>| {
+            Community::from_tree(
+                &tree,
+                &names.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+                "Genus",
+                Unclassified::ProportionsOnly,
+                groups,
+                vec!["A".into(), "B".into()],
+                Normalisation::Proportions,
+                &mut rng_from_seed(1),
+            )
+            .unwrap()
+        };
+        let with = of(
+            &["A1", "A2", "E", "A3", "B1", "B2", "B3"],
+            vec![0, 0, 0, 0, 1, 1, 1],
+        );
+        let without = of(
+            &["A1", "A2", "A3", "B1", "B2", "B3"],
+            vec![0, 0, 0, 1, 1, 1],
+        );
+        let ph = |values: &[f64]| {
+            vec![Variable {
+                name: "pH".to_string(),
+                values: constrained::Values::Numbers(values.to_vec()),
+            }]
+        };
+        let layout = |community: &Community, variables: &[Variable]| {
+            constrained_layout(
+                community,
+                Distance::BrayCurtis,
+                ConstrainedMethod::Cca,
+                variables,
+                Some((99, &mut rng_from_seed(1))),
+            )
+            .unwrap()
+        };
+        let full = layout(&with, &ph(&[5.0, 5.4, 6.0, 4.8, 7.1, 6.8, 7.4]));
+        let fewer = layout(&without, &ph(&[5.0, 5.4, 4.8, 7.1, 6.8, 7.4]));
+        assert_eq!(full.positions.len(), 7);
+        assert!(full.positions[2].iter().all(|x| x.is_nan()));
+        let mut placed = full.positions.clone();
+        placed.remove(2);
+        assert_eq!(placed, fewer.positions);
+        assert_eq!(full.tests, fewer.tests);
+        assert_eq!(
+            full.notes[0],
+            "1 sample with nothing in any feature left out"
+        );
+        assert_eq!(full.notes[1..], fewer.notes[..]);
+        // The plot leaves it out too: it draws the others as without it.
+        let options = Default::default();
+        let drawn = draw_constrained(&with, &full, &options);
+        let texts = texts(&drawn);
+        assert!(texts.iter().any(|t| t.contains("left out")), "{texts:?}");
+        assert!(
+            !texts.iter().any(|t| t.starts_with("Degenerate")),
+            "{texts:?}"
+        );
+        let points = |figure: &Figure| {
+            figure
+                .regions
+                .iter()
+                .filter(|region| region.kind == ItemKind::Sample)
+                .count()
+        };
+        assert!(!drawn
+            .regions
+            .iter()
+            .any(|region| region.kind == ItemKind::Sample && region.item == "E"));
+        assert_eq!(
+            points(&drawn),
+            points(&draw_constrained(&without, &fewer, &options))
         );
     }
 

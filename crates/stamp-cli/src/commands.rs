@@ -461,7 +461,10 @@ fn community(args: CommunityCommandArgs) -> CliResult {
         args.seed,
     )?;
     if let Some(depth) = results.depth {
-        eprintln!("Samples rarefied to {depth} sequences.");
+        eprintln!(
+            "{}.",
+            stamp_plot::community_plots::rarefied_note(depth, results.empty_samples)
+        );
     }
     // Tests the data are not suitable for were not run; the others were,
     // and the table gives the reason in the row of each refused test. The

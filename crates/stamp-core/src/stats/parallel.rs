@@ -173,6 +173,15 @@ pub(crate) fn map<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync + Send
     }
 }
 
+/// `work(item)` for each of `items`, on the threads of the current pool.
+pub(crate) fn for_each_mut<T: Send>(items: Vec<&mut T>, work: impl Fn(&mut T) + Sync + Send) {
+    let compute = || items.into_par_iter().for_each(work);
+    match given_pool() {
+        Some(pool) => pool.install(compute),
+        None => compute(),
+    }
+}
+
 /// [`in_chunks`] for results that are kept in a list: `work(i)` for `i`
 /// from `out.len()` to `total`, appended to `out`.
 pub(crate) fn extend_in_chunks<T: Send>(

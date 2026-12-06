@@ -9788,6 +9788,10 @@ pub(crate) fn community_summary_lines(results: &CommunityResults) -> Vec<String>
             "Paired: permuted and compared within the {subjects} subjects"
         ));
     }
+    // Samples with no sequences cannot be rarefied, and are left empty.
+    if let (Some(depth), empty @ 1..) = (results.depth, results.empty_samples) {
+        lines.push(community_plots::rarefied_note(depth, empty));
+    }
     // The number of permutations is in the control above these lines.
     lines.extend(
         results

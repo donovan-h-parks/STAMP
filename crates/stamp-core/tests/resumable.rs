@@ -118,6 +118,14 @@ fn distances_are_the_same_wherever_they_pause_on_one_thread() {
 
 #[test]
 fn nmds_is_the_same_wherever_it_pauses() {
+    // The starts are shared among the threads; on one thread they are
+    // taken one after another.
+    for threads in [1, 4] {
+        thread_pool(threads).install(nmds_is_the_same_wherever_it_pauses_here);
+    }
+}
+
+fn nmds_is_the_same_wherever_it_pauses_here() {
     let (samples, _) = table(30, 20);
     let matrix = distances(&samples, Distance::BrayCurtis);
     let whole = nmds(&matrix, 2).unwrap();
@@ -126,13 +134,13 @@ fn nmds_is_the_same_wherever_it_pauses() {
     assert_eq!(steps, 21 * NmdsRun::iterations_per_start());
     let stepped = stepped(2, &mut |pace| run.advance(&matrix, pace));
     assert_eq!(stepped.result.unwrap(), whole);
-    assert!(stepped.pauses >= 5);
+    assert!(stepped.pauses >= 3);
     assert_monotone(&stepped.reports);
-    // More than one start was made: each starts at its share of the steps.
+    // More than one start was made: each counts its share of the steps.
     assert!(stepped
         .reports
         .iter()
-        .any(|&(done, _)| done == 20 * NmdsRun::iterations_per_start()));
+        .any(|&(done, _)| done >= 20 * NmdsRun::iterations_per_start() && done < steps));
     // It says when it has finished, however few iterations it took.
     assert_eq!(stepped.reports.last(), Some(&(steps, steps)));
     // Too few samples: no layout, as from the function.

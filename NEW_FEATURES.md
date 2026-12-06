@@ -11,11 +11,18 @@ Add an entry here whenever a feature is added that v2 did not have.
 
 - **Analyses on several cores** (`crates/stamp-core/src/stats/parallel.rs`,
   `rayon`). The per-feature tests, White's test, the community permutation
-  tests, the distance matrix and the rarefaction curves by number of
-  samples share their work among the processor's cores; the results are the same with any number of threads (each feature
+  tests, the distance matrix, the starts of NMDS and the rarefaction curves
+  by number of samples share their work among the processor's cores; the results are the same with any number of threads (each feature
   or permutation draws its own stream of random numbers from the seed).
   `--threads N` on the command line, *Threads* in Settings > Preferences;
   one per core by default. See `docs/CHANGES_FROM_PYTHON.md` (131).
+- **Bootstrap intervals drawn from the values that are not zero**
+  (`crates/stamp-core/src/stats/two_group.rs`, `Resample`). The bootstrap
+  interval of the Mann-Whitney, Wilcoxon, presence and White's tests draws
+  how many of each bootstrap sample's draws land on a value that is not zero,
+  then which, which gives exactly the same distribution with far fewer random
+  numbers: 46,529 OTUs in 260 samples, Mann-Whitney 65 s to 4 s on one core.
+  See `docs/CHANGES_FROM_PYTHON.md` (132).
 - **Movable frames** (`crates/stamp-gui/src/layout.rs`, `egui_tiles`).
   Profile and groups, Statistics (v2's Properties), the Feature table, the
   Metadata table, the Results table, Configure plot and the Assistant are
@@ -348,7 +355,11 @@ Add an entry here whenever a feature is added that v2 did not have.
   Bray-Curtis, Jaccard or Aitchison distance, in two dimensions, with
   Kruskal's stress. It keeps the best of the PCoA layout and 20 random
   starts (as vegan's `metaMDS`), each run until its stress no longer
-  falls, from a fixed seed, so it is the same every time.
+  falls, from a fixed seed, so it is the same every time. The starts run
+  on several cores, each given up only against the starts before it and
+  settled in order afterwards, so the layout is the one made by running them
+  one after another (2026-12-06: 540 samples, 19 s on one core, 7 s on
+  four).
 - **Correlation with a numeric metadata field**, as a fourth kind of
   analysis beside multiple groups, two groups and two samples. Every
   feature's proportion is correlated with a number known for each sample
@@ -619,6 +630,9 @@ Add an entry here whenever a feature is added that v2 did not have.
   sample as they are, or every sample rarefied (randomly subsampled,
   seeded; an exact draw without replacement, made feature by feature, so
   samples of millions of sequences take milliseconds) to the depth of the smallest sample, which the plot then states.
+  A sample without sequences does not set the depth (which would rarefy
+  every sample to nothing) and stays empty, as in proportions; the note on
+  the depth says how many there are.
   Rarefying needs counts of sequences, as does Chao1; a profile of
   fractional values is refused with a message. Unclassified features are
   treated as the "Unclassified" setting says, as everywhere else.
@@ -1309,6 +1323,9 @@ Add an entry here whenever a feature is added that v2 did not have.
   tests of the model and of each field given the others, which match
   vegan's `capscale`/`cca` and `anova(..., by = "margin")`. Command line:
   `--plot-type ordination --ordination db-rda|cca --constrain FIELDS`.
+  Samples with nothing in any feature are left out of a CCA, with a note
+  (vegan refuses it), as samples without a value for every field are; an
+  ordination plot leaves out samples without a position.
 - **Group names beneath the bar plot and the heatmap.** "Labels for:" in
   Configure plot names each sample (as in v2), each group (once beneath its
   bars, or beneath each run of its columns in the heatmap), or nothing, as

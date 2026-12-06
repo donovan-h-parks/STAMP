@@ -562,6 +562,26 @@ pub fn plot_ordination(
     if positions.len() != data.samples.len() {
         return Figure::message("Degenerate plot: the ordination does not match the samples");
     }
+    // Samples the ordination left out (a CCA leaves out samples with
+    // nothing in any feature) have no position, and are not drawn.
+    let placed = |s: usize| positions[s].iter().all(|x| x.is_finite());
+    if !(0..positions.len()).all(placed) {
+        let kept: Vec<usize> = (0..positions.len()).filter(|&s| placed(s)).collect();
+        let data = Data {
+            samples: kept.iter().map(|&s| data.samples[s].clone()).collect(),
+            ..data.clone()
+        };
+        let positions: Vec<Vec<f64>> = kept.iter().map(|&s| positions[s].clone()).collect();
+        return plot_ordination(
+            &data,
+            &positions,
+            variance_fractions,
+            axes,
+            notes,
+            biplot,
+            options,
+        );
+    }
     let components = variance_fractions.len().min(axes.len());
     if components < 2 {
         return Figure::message("Degenerate plot: the samples vary along a single direction.");

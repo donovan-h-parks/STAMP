@@ -56,6 +56,17 @@ pub fn to_png(figure: &Figure, dpi: f64) -> Result<Vec<u8>, ExportError> {
     if !(dpi.is_finite() && dpi > 0.0) {
         return Err(ExportError(format!("Invalid resolution: {dpi} dpi.")));
     }
+    let scale = dpi / 72.0;
+    let width = (figure.width * scale).round().max(1.0);
+    let height = (figure.height * scale).round().max(1.0);
+    // Guard against images too large to allocate, before the figure is
+    // written as SVG and read back, which for a figure that large takes
+    // far more memory than the figure itself.
+    if width * height > 400e6 {
+        return Err(ExportError(format!(
+            "The image would be {width} by {height} pixels, which is too large. Use a lower resolution or a vector format."
+        )));
+    }
     let mut options = usvg::Options::default();
     options
         .fontdb_mut()
@@ -73,15 +84,6 @@ pub fn to_png(figure: &Figure, dpi: f64) -> Result<Vec<u8>, ExportError> {
     let tree = usvg::Tree::from_str(&to_svg(figure), &options)
         .map_err(|e| ExportError(format!("Could not render the plot: {e}")))?;
 
-    let scale = dpi / 72.0;
-    let width = (figure.width * scale).round().max(1.0);
-    let height = (figure.height * scale).round().max(1.0);
-    // Guard against images too large to allocate.
-    if width * height > 400e6 {
-        return Err(ExportError(format!(
-            "The image would be {width} by {height} pixels, which is too large. Use a lower resolution or a vector format."
-        )));
-    }
     let mut pixmap = tiny_skia::Pixmap::new(width as u32, height as u32)
         .ok_or_else(|| ExportError("Could not allocate the image.".to_string()))?;
     // The SVG is sized in points, which the renderer converts to its own

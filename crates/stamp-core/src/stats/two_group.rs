@@ -8,6 +8,7 @@ use super::presence::{fisher_presence, mcnemar};
 use super::results::Control;
 use super::two_sample::{random_index, SampleTest};
 use super::{sample_variance, StampRng, StatsSettings};
+use rand_distr::{Binomial, Distribution};
 
 /// Result of a two-group test on one feature. The effect size is the
 /// difference between the mean proportions of the groups, in percent, and the
@@ -705,15 +706,9 @@ pub fn wilcoxon_signed_rank(
     }
     let (lower, upper) = signed_rank_tails(prop1, prop2);
     let differences: Vec<f64> = prop1.iter().zip(prop2).map(|(a, b)| a - b).collect();
-    let n = differences.len();
-    let mut distribution: Vec<f64> = (0..replicates.max(1))
-        .map(|_| {
-            (0..n)
-                .map(|_| differences[random_index(rng, n)])
-                .sum::<f64>()
-                / n as f64
-        })
-        .collect();
+    // The pairs are drawn with replacement.
+    let pairs = Resample::new(&differences);
+    let mut distribution: Vec<f64> = (0..replicates.max(1)).map(|_| pairs.mean(rng)).collect();
     distribution.sort_by(f64::total_cmp);
     let count = distribution.len();
     let tail = 0.5 * (1.0 - coverage);
@@ -742,7 +737,56 @@ fn white_statistic(prop1: &[f64], prop2: &[f64]) -> (f64, f64, &'static str) {
     }
 }
 
-/// Bootstrap confidence interval for the difference in mean proportion.
+/// Values to draw bootstrap samples from: the mean of as many values as
+/// there are, drawn at random with replacement.
+///
+/// Only the values that are not zero add anything to the sum, and most
+/// values of a large profile are zero, so the draws are made from them
+/// alone: each of the n draws lands on one of the k values that are not
+/// zero with probability k / n, and is then equally likely to be any of
+/// them, so the number of draws that land on them is binomial (n, k / n),
+/// and those draws are drawn from them. The sum, and so the mean, has
+/// exactly the distribution of drawing from every value (the zeros added
+/// nothing to the sum, even in floating point), with about k draws in
+/// place of n.
+struct Resample {
+    n: usize,
+    nonzero: Vec<f64>,
+    /// How many of the n draws land on a value that is not zero (none for
+    /// no values).
+    landing: Option<Binomial>,
+}
+
+impl Resample {
+    fn new(values: &[f64]) -> Resample {
+        let nonzero: Vec<f64> = values.iter().copied().filter(|&v| v != 0.0).collect();
+        let n = values.len();
+        let landing = (n > 0)
+            .then(|| Binomial::new(n as u64, nonzero.len() as f64 / n as f64).ok())
+            .flatten();
+        Resample {
+            n,
+            nonzero,
+            landing,
+        }
+    }
+
+    /// The mean of one bootstrap sample.
+    fn mean(&self, rng: &mut StampRng) -> f64 {
+        let draws = self
+            .landing
+            .as_ref()
+            .map_or(0, |landing| landing.sample(rng)) as usize;
+        let k = self.nonzero.len();
+        (0..draws)
+            .map(|_| self.nonzero[random_index(rng, k)])
+            .sum::<f64>()
+            / self.n as f64
+    }
+}
+
+/// Bootstrap confidence interval for the difference in mean proportion:
+/// the samples of each group drawn with replacement ([`Resample`]).
 fn bootstrap_ci(
     prop1: &[f64],
     prop2: &[f64],
@@ -750,14 +794,9 @@ fn bootstrap_ci(
     replicates: usize,
     rng: &mut StampRng,
 ) -> (f64, f64) {
-    let resampled_mean = |values: &[f64], rng: &mut StampRng| {
-        (0..values.len())
-            .map(|_| values[random_index(rng, values.len())])
-            .sum::<f64>()
-            / values.len() as f64
-    };
+    let (first, second) = (Resample::new(prop1), Resample::new(prop2));
     let mut distribution: Vec<f64> = (0..replicates)
-        .map(|_| resampled_mean(prop1, rng) - resampled_mean(prop2, rng))
+        .map(|_| first.mean(rng) - second.mean(rng))
         .collect();
     distribution.sort_by(f64::total_cmp);
 
@@ -924,6 +963,31 @@ fn white(
     let outcome = |r: usize| {
         let rng = &mut resamples.get(r);
         let feature = &features[r];
+        // Sparse features are tested on their pooled counts instead, with
+        // the interval of those counts. Nothing else draws on the feature's
+        // random numbers, so the bootstrap, whose interval they would not
+        // use, is not made.
+        let (seq1, seq2) = (sum(feature.seq1), sum(feature.seq2));
+        if seq1 < n1 as f64 && seq2 < n2 as f64 {
+            let (parent1, parent2) = (sum(feature.parent1), sum(feature.parent2));
+            let fisher = SampleTest::Fisher.run(seq1, seq2, parent1, parent2, settings, rng);
+            let ci = SampleCi::DiffBetweenPropAsymptoticCc.run(
+                seq1,
+                seq2,
+                parent1,
+                parent2,
+                coverage,
+                settings.pseudocount,
+            );
+            return GroupOutcome {
+                one_sided: fisher.one_sided,
+                two_sided: fisher.two_sided,
+                lower_ci: ci.lower,
+                upper_ci: ci.upper,
+                effect_size: ci.effect_size,
+                note: WHITE_FISHER,
+            };
+        }
         let (lower, upper) =
             bootstrap_ci(&rows[r][..n1], &rows[r][n1..], coverage, replicates, rng);
         let mut outcome = GroupOutcome {
@@ -947,29 +1011,6 @@ fn white(
         if rows[r].iter().all(|&value| value == rows[r][0]) {
             outcome.one_sided = 0.5;
             outcome.two_sided = 1.0;
-        }
-
-        // Sparse features are tested on their pooled counts instead.
-        let (seq1, seq2) = (sum(feature.seq1), sum(feature.seq2));
-        if seq1 < n1 as f64 && seq2 < n2 as f64 {
-            let (parent1, parent2) = (sum(feature.parent1), sum(feature.parent2));
-            let fisher = SampleTest::Fisher.run(seq1, seq2, parent1, parent2, settings, rng);
-            let ci = SampleCi::DiffBetweenPropAsymptoticCc.run(
-                seq1,
-                seq2,
-                parent1,
-                parent2,
-                coverage,
-                settings.pseudocount,
-            );
-            outcome = GroupOutcome {
-                one_sided: fisher.one_sided,
-                two_sided: fisher.two_sided,
-                lower_ci: ci.lower,
-                upper_ci: ci.upper,
-                effect_size: ci.effect_size,
-                note: WHITE_FISHER,
-            };
         }
         outcome
     };
@@ -995,6 +1036,110 @@ fn white(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Draws whose share of `count` should be `probability`: within five
+    /// standard errors of it.
+    fn assert_share(count: usize, draws: usize, probability: f64, what: &str) {
+        let share = count as f64 / draws as f64;
+        let error = (probability * (1.0 - probability) / draws as f64).sqrt();
+        assert!(
+            (share - probability).abs() <= 5.0 * error + 1e-12,
+            "{what}: {share} drawn, {probability} expected"
+        );
+    }
+
+    /// The number of draws that land on a value that is not zero is
+    /// binomial: the sampler gives each count its binomial probability,
+    /// for the small and large expected counts of its two algorithms and
+    /// the certain cases.
+    #[test]
+    fn the_binomial_draws_have_their_probabilities() {
+        let mut rng = crate::stats::rng_from_seed(3);
+        let draws = 200_000;
+        for (n, p) in [
+            (158u64, 1.0 / 158.0),
+            (102, 0.03),
+            (260, 0.3),
+            (5, 0.4),
+            (40, 0.95),
+        ] {
+            let binomial = Binomial::new(n, p).unwrap();
+            let mut counts = vec![0usize; n as usize + 1];
+            for _ in 0..draws {
+                counts[binomial.sample(&mut rng) as usize] += 1;
+            }
+            let ln_choose = |k: u64| {
+                libm::lgamma((n + 1) as f64)
+                    - libm::lgamma((k + 1) as f64)
+                    - libm::lgamma((n - k + 1) as f64)
+            };
+            for (k, &count) in counts.iter().enumerate() {
+                let k = k as u64;
+                let probability =
+                    (ln_choose(k) + k as f64 * p.ln() + (n - k) as f64 * (1.0 - p).ln()).exp();
+                assert_share(
+                    count,
+                    draws,
+                    probability,
+                    &format!("n = {n}, p = {p}, k = {k}"),
+                );
+            }
+        }
+        for (p, certain) in [(0.0, 0), (1.0, 7)] {
+            let binomial = Binomial::new(7, p).unwrap();
+            assert!((0..100).all(|_| binomial.sample(&mut rng) == certain));
+        }
+    }
+
+    /// Drawing only the values that are not zero gives the mean of a
+    /// bootstrap sample its exact distribution: that of drawing from every
+    /// value, found here by going through every bootstrap sample.
+    #[test]
+    fn bootstrap_means_drawn_from_the_values_that_are_not_zero_are_exact() {
+        let mut rng = crate::stats::rng_from_seed(5);
+        let draws = 200_000;
+        for values in [
+            vec![0.0, 0.0, 0.5, 0.0, 0.2],
+            vec![0.0, 0.0, 0.0, 0.0, 0.7],
+            vec![0.1, 0.4, 0.2, 0.3],
+            vec![0.0, -0.25, 0.0, 0.5, 0.0, 0.0],
+            vec![0.0, 0.0, 0.0],
+        ] {
+            let n = values.len();
+            // Every bootstrap sample, as n indices, is equally likely.
+            let key = |mean: f64| (mean * 1e9).round() as i64;
+            let mut exact: std::collections::BTreeMap<i64, f64> = Default::default();
+            let samples = n.pow(n as u32);
+            for code in 0..samples {
+                let (mut rest, mut sum) = (code, 0.0);
+                for _ in 0..n {
+                    sum += values[rest % n];
+                    rest /= n;
+                }
+                *exact.entry(key(sum / n as f64)).or_default() += 1.0 / samples as f64;
+            }
+            let resample = Resample::new(&values);
+            let mut drawn: std::collections::BTreeMap<i64, usize> = Default::default();
+            for _ in 0..draws {
+                *drawn.entry(key(resample.mean(&mut rng))).or_default() += 1;
+            }
+            for mean in drawn.keys() {
+                assert!(
+                    exact.contains_key(mean),
+                    "{values:?}: impossible mean {mean}"
+                );
+            }
+            for (mean, &probability) in &exact {
+                let count = drawn.get(mean).copied().unwrap_or(0);
+                assert_share(
+                    count,
+                    draws,
+                    probability,
+                    &format!("{values:?}, mean {mean}"),
+                );
+            }
+        }
+    }
     use crate::stats::rng_from_seed;
 
     fn close(actual: f64, expected: f64) {

@@ -125,6 +125,16 @@ derived from the seed, so the results are the same on any computer and with
 any number of threads (Settings > Preferences > Threads, or ``--threads`` on
 the command line).
 
+The bootstrap interval of the difference in mean proportions (*DP:
+bootstrap*, used by the Mann-Whitney, Wilcoxon, McNemar, presence and
+White's tests) is the percentile interval of 1,000 bootstrap samples, each
+group's samples (or the pairs) drawn with replacement. Only the values that
+are not zero add to a mean, and most values of a large profile are zero, so
+STAMP draws how many of a bootstrap sample's draws land on a value that is
+not zero (a binomial draw) and then which of those values they are. This
+gives each bootstrap mean exactly the distribution of drawing from every
+value, with far fewer random numbers.
+
 A resampling p-value can only be as fine as the number of replicates
 allows. With 999 permutations, the community tests cannot report a p-value
 below 0.001, and a p-value of 0.001 then means "0.001 or less"; the
@@ -836,7 +846,11 @@ offer two ways of dealing with this (in *Configure plot*):
   the number of sequences of the smallest one. Needed for counting
   features (observed features, Chao1) fairly, since otherwise deeper
   samples look richer. It discards data, so a sample far smaller than the
-  others is better removed than allowed to set the depth for all. The
+  others is better removed than allowed to set the depth for all. A sample
+  with no sequences at all has nothing to draw: it does not set the depth,
+  and stays empty, as it is in proportions; the note on the depth says how
+  many there are (*Samples rarefied to 296 sequences (3 with none left
+  empty)*). The
   sequences are drawn without replacement, as if one at a time, but
   computed feature by feature (how many of the sequences still to draw
   come from each feature, a hypergeometric draw), so samples of millions
@@ -1113,7 +1127,11 @@ CCA
    Canonical correspondence analysis (ter Braak 1986) regresses the
    chi-square residuals of the abundances, weighting each sample by its
    total, as vegan's ``cca`` does. It suits features that rise and fall
-   along a gradient; rare features have a large influence.
+   along a gradient; rare features have a large influence. A sample with
+   nothing in any feature has no weight and no proportions, so it is left
+   out of the CCA, its tests and its plot, as samples without a value for
+   every variable are, and a note above the plot says how many were (vegan
+   refuses the whole analysis).
 
 R²
    The share of the total variation (for CCA, the *inertia*) that the
@@ -1294,7 +1312,11 @@ layouts, takes each as far as it goes (until a step lowers the stress by
 less than a part in a million), and keeps the layout of lowest stress. A
 random start that is clearly settling above the best so far is given up
 early, and the starts end as soon as one reaches a stress of 0.0001, which
-counts as a perfect layout. The random layouts are drawn from a fixed seed,
+counts as a perfect layout. The starts run on several cores at once; a start
+is given up only against the starts before it, so with more cores some
+starts run a little longer before they are settled where they would have
+stopped had the starts been made one after another, and the layout is the
+same with any number of cores. The random layouts are drawn from a fixed seed,
 so the same data always give the same plot; the axes are turned to the
 principal axes of the layout, the first spreading the samples most. On the
 command line, ``--nmds-starts N`` sets the number of random starts (``0``

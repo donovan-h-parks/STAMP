@@ -38,8 +38,8 @@ Threads
 
 The analyses share their work among the processor's cores: the features of
 the per-feature tests, the permutations of White's test and of the community
-tests, the rows of the distance matrix, and the features of the
-rarefaction curves by number of samples. ``--threads N`` (``-t N``), given
+tests, the rows of the distance matrix, the starts of NMDS, and the features
+of the rarefaction curves by number of samples. ``--threads N`` (``-t N``), given
 with any command, uses ``N`` threads instead of one per core; the results are
 the same with any number, so it only changes how long they take and how much
 of the computer they occupy.

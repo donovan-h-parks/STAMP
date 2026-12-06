@@ -6,29 +6,36 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-06): group order "As in Groups list" (main checkout,
-rust-port), committed and pushed with the ANCOM table tweaks.** Earlier work (faster reading, rarefaction on
-several cores, ANCOM for large profiles) is committed as 137f86c and
-pushed; the ANCOM table tweaks (no "ANCOM" label, summary on its own line,
-"Empirical") are uncommitted here. Asked: rename the group order choice
-"As in the analysis" to "As in Groups list" (box, alpha diversity,
-distance box, group heatmap) and add a group order with sensible choices
-to the composition bar plot, bar plot, shared features plot,
-prevalence-abundance plot (panels) and post-hoc plot. Also asked: the
-ordination plot's Height greyed out at a fixed scale, showing the drawn
-height. Done: composition::GroupOrder (as given, alphabetical,
-composition, dominant feature), BarOptions.group_order (multi_box
-GroupOrder: given, alphabetical, median), shared_features::GroupOrder
-(given, alphabetical, most features; also prevalence panel order),
-SortBy::AsGiven for the post-hoc plot; CLI --composition-group-order,
---bar-group-order, --shared-group-order, --prevalence-group-order,
---plot-sort-by given; plot_config controls; ordination Height shows
-fit.figure height when fixed. Tests in each plot module and
-cli.rs plots_put_their_groups_in_the_order_asked_for. Docs: plots.rst,
-command_line.rst, NEW_FEATURES. fmt, clippy (Linux, Windows), workspace
-tests (1172) and Sphinx pass. A benchmark of every method and plot runs
-in session local_fd3dd65c (report BENCHMARK_2026-12-06.md, not to be
-committed).
+**Idle (2026-12-06): benchmark fixes 2, 5, 6 and idea 1 (bootstrap from
+nonzero values) done and committed, not pushed (main checkout, rust-port).** Asked: (2) run the NMDS starts on several cores
+with the same layout, (5) check a PNG's size before rendering the SVG,
+(6) handle samples with no sequences in --rarefy and CCA; then present
+ideas 1, 3 and 4 of BENCHMARK_2026-12-06.md in detail. Done: NmdsRun runs
+up to one start per thread, each given up against settled earlier starts,
+settled in order (diversity.rs NmdsStart/settle/layout_at,
+parallel::for_each_mut; byte-identical SVG at 1 and 4 threads, 18.8 s ->
+6.9 s); export::to_png checks the size first (1.45 GB -> 150 MB); rarefy
+depth is the smallest non-empty sample, CommunityTable::empty_samples,
+community_plots::rarefied_note, CommunityResults.empty_samples; CCA leaves
+out empty samples (fit_cca, with_left_out, NaN positions skipped by
+plot_ordination). Tests added; docs statistics/analyses/command_line,
+NEW_FEATURES. fmt (my files), clippy Linux and Windows, workspace tests (1174 pass; the
+one failure, highlight_controls_share_the_zoom_row_when_they_fit, is the
+other session's unfinished test) and Sphinx pass. Ideas 1, 3, 4 presented
+to the user. Another session (Highlight controls
+layout spacing) has its own uncommitted edits in app.rs and ui.rs; my
+app.rs change is only community_summary_lines. Previous task (group order
+"As in Groups list") was committed and pushed as 2d32efc.
+Idea 1 (asked 2026-12-06): two_group.rs Resample (binomial count of draws
+landing on nonzero values, then draws among them), used by bootstrap_ci and
+the paired bootstrap; White skips the bootstrap of sparse features (its
+result was discarded). Tests the_binomial_draws_have_their_probabilities,
+bootstrap_means_drawn_from_the_values_that_are_not_zero_are_exact; stamp-core
+tests pass; glacier: only CI columns change, as much as a seed change;
+Mann-Whitney OTU 65 -> 4.1 s. Docs: statistics.rst, CHANGES #132,
+NEW_FEATURES. fmt, clippy (Linux, Windows), workspace tests (1177, 0
+failed) and Sphinx pass. Committed ("NMDS starts on several cores;
+bootstrap from nonzero values; ..."), not pushed.
 
 **Idle (2026-12-06): sparse profiles (branch sparse-profiles, merged
 into rust-port).** Asked: store profiles sparsely (the glacier-fed dataset,

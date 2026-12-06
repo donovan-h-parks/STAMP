@@ -4,7 +4,7 @@
 
 use rand::RngExt;
 
-use super::parallel::in_chunks;
+use super::parallel::{current_threads, for_each_mut, in_chunks};
 use super::pca::symmetric_eigen;
 use super::rarefaction::{chao1, whole_counts};
 use super::results::{Control, Pace, Step};
@@ -86,7 +86,8 @@ pub enum Normalisation {
     /// features, which affects the measures that count features.
     Proportions,
     /// Draw the same number of sequences from every sample at random, as
-    /// many as the smallest sample has. Needs counts of sequences.
+    /// many as the smallest sample has (of those with any: a sample
+    /// without sequences stays empty). Needs counts of sequences.
     Rarefy,
 }
 
@@ -188,9 +189,14 @@ impl CommunityTable {
                     let features: u64 = column.iter().sum();
                     column.push(total.saturating_sub(features));
                 }
+                // The depth of the smallest sample with any sequences: one
+                // with none has nothing to draw, and stays empty, as it is
+                // in proportions, rather than taking every other sample
+                // down to nothing with it.
                 let depth = columns
                     .iter()
                     .map(|column| column.iter().sum::<u64>())
+                    .filter(|&total| total > 0)
                     .min()
                     .unwrap_or(0);
                 let mut abundances = Vec::with_capacity(samples);
@@ -227,6 +233,14 @@ impl CommunityTable {
     /// (`[sample][feature]`), for what needs them all.
     pub fn dense_abundances(&self) -> Vec<Vec<f64>> {
         self.abundances.iter().map(Counts::to_vec).collect()
+    }
+
+    /// The number of samples with nothing in them: nothing in any feature,
+    /// and nothing set aside.
+    pub fn empty_samples(&self) -> usize {
+        (0..self.abundances.len())
+            .filter(|&s| self.abundances[s].sum() <= 0.0 && self.set_aside_of(s) <= 0.0)
+            .count()
     }
 
     /// What of a sample is set aside (zero for a table without any).
@@ -784,7 +798,30 @@ pub struct NmdsRun {
 
 #[derive(Debug, Clone)]
 struct NmdsState {
+    /// What every start shares.
+    shared: NmdsShared,
+    /// The PCoA layout, until the first start takes it.
+    pcoa: Option<Vec<f64>>,
+    /// Draws the random starts, in order of the starts.
+    rng: StampRng,
+    /// How many starts have been settled, in order: their stopping point
+    /// worked out as if they had been run one after another.
+    settled: usize,
+    /// The next start to begin.
+    begun: usize,
+    /// The starts begun and not yet settled, in order, the first being
+    /// start `settled`.
+    under_way: Vec<NmdsStart>,
+    /// The layout of lowest stress among the settled starts, and its
+    /// stress.
+    best: Option<(Vec<f64>, f64)>,
+}
+
+/// What the starts of an NMDS share.
+#[derive(Debug, Clone)]
+struct NmdsShared {
     n: usize,
+    dims: usize,
     /// Where each pair's samples start in the layout, in the order of
     /// their given distance, in four bytes each, as the pairs are visited
     /// many times.
@@ -792,8 +829,38 @@ struct NmdsState {
     /// Blocks of pairs of equal given distance, each given by where it
     /// ends.
     block_ends: Vec<usize>,
+    /// The sum of squares the disparities are scaled to.
+    target: f64,
+}
+
+/// Why a start stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NmdsStop {
+    /// For a reason of its own: its stress no longer falls, is zero, or
+    /// it has taken the most iterations.
+    Finished,
+    /// Given up as unable to beat a stress already reached by an earlier
+    /// start.
+    Hopeless,
+}
+
+/// One start of an NMDS: a descent from its starting layout.
+#[derive(Debug, Clone)]
+struct NmdsStart {
+    /// The layout it started from, kept in case it has to be taken again
+    /// to an earlier iteration.
+    initial: Vec<f64>,
     /// The layout, one sample after another.
     layout: Vec<f64>,
+    /// Working space, while it runs.
+    work: Option<NmdsWork>,
+    /// Its stress at each iteration so far.
+    stresses: Vec<f64>,
+    stopped: Option<NmdsStop>,
+}
+
+#[derive(Debug, Clone)]
+struct NmdsWork {
     /// The layout distances in pair order.
     d: Vec<f64>,
     /// The pools of the monotone regression, kept between iterations to
@@ -801,16 +868,173 @@ struct NmdsState {
     pools: Vec<Pool>,
     moved: Vec<f64>,
     weights: Vec<f64>,
-    target: f64,
-    previous: f64,
-    /// Iterations of the current start.
-    iteration: usize,
-    /// The current start: 0 for the PCoA layout, then the random ones.
-    start: usize,
-    /// Draws the random starts.
-    rng: StampRng,
-    /// The layout of lowest stress so far, and its stress.
-    best: Option<(Vec<f64>, f64)>,
+}
+
+/// Whether a start whose stress has gone from `previous` to `current` at
+/// `iteration` should be given up, `lowest` being the lowest stress
+/// reached by the starts before it: when it is above that and its last
+/// fall in stress, kept up for every iteration it has left, would not take
+/// it below, as the falls only slow down as a start settles.
+fn nmds_hopeless(iteration: usize, previous: f64, current: f64, lowest: Option<f64>) -> bool {
+    lowest.is_some_and(|lowest| {
+        iteration >= NMDS_SETTLING
+            && (previous - current) * ((NMDS_ITERATIONS - iteration) as f64) < current - lowest
+    })
+}
+
+impl NmdsStart {
+    fn new(shared: &NmdsShared, initial: Vec<f64>) -> NmdsStart {
+        NmdsStart {
+            layout: initial.clone(),
+            initial,
+            work: Some(NmdsWork {
+                d: vec![0.0; shared.pairs.len()],
+                pools: vec![
+                    Pool {
+                        sum: 0.0,
+                        weight: 0.0,
+                        end: 0,
+                    };
+                    shared.block_ends.len()
+                ],
+                moved: vec![0.0; shared.n * shared.dims],
+                weights: vec![0.0; shared.n],
+            }),
+            stresses: Vec::new(),
+            stopped: None,
+        }
+    }
+
+    /// The iteration it is at.
+    fn iteration(&self) -> usize {
+        self.stresses.len()
+    }
+
+    /// Up to `iterations` more iterations, stopping early if it finishes
+    /// or is hopeless against `lowest`, a stress that some earlier start
+    /// reaches. It can be given up later than if it had been run after
+    /// all the starts before it, against the lowest of their stresses,
+    /// but not sooner, since the lowest of them is no higher than any one.
+    fn run(&mut self, shared: &NmdsShared, lowest: Option<f64>, iterations: usize) {
+        for _ in 0..iterations {
+            if self.stopped.is_some() {
+                break;
+            }
+            self.iterate(shared, lowest);
+        }
+        if self.stopped.is_some() {
+            self.work = None;
+        }
+    }
+
+    /// One iteration: the stress of the layout, and unless the start stops
+    /// there, the next layout.
+    fn iterate(&mut self, shared: &NmdsShared, lowest: Option<f64>) {
+        let NmdsShared {
+            n,
+            dims,
+            pairs,
+            block_ends,
+            target,
+        } = shared;
+        let (n, dims) = (*n, *dims);
+        let Some(NmdsWork {
+            d,
+            pools,
+            moved,
+            weights,
+        }) = self.work.as_mut()
+        else {
+            return;
+        };
+        let layout = &mut self.layout;
+        let iteration = self.stresses.len();
+        let previous = self.stresses.last().copied().unwrap_or(f64::INFINITY);
+        // Distances in the layout, and the sum of their squares; the
+        // passes over the pairs are compiled separately for two
+        // dimensions, the usual case, to save the loops over the axes.
+        let total = if dims == 2 {
+            layout_distances(layout, pairs, d, 2)
+        } else {
+            layout_distances(layout, pairs, d, dims)
+        };
+        let pool_count = monotone_fit(d, block_ends, pools);
+        let pools = &pools[..pool_count];
+        // Kruskal's stress against the fit (the disparities), the sum of
+        // squares of the disparities and, for the Guttman transform below,
+        // X <- B X / n with B[i][j] = -f/d for i != j (zero where d is
+        // zero) and each row of B summing to zero: row i of B X is the sum
+        // over j of (f/d)(X_i - X_j). Taken pair by pair, without forming
+        // B, and before the disparities are scaled.
+        let (raw, sum_sq) = if dims == 2 {
+            guttman_sums(layout, pairs, d, pools, moved, weights, 2)
+        } else {
+            guttman_sums(layout, pairs, d, pools, moved, weights, dims)
+        };
+        let current = if total > 0.0 {
+            (raw / total).sqrt()
+        } else {
+            0.0
+        };
+        self.stresses.push(current);
+        // Disparities are scaled to a fixed total below, so the layout
+        // cannot shrink to nothing; that needs some.
+        if iteration == NMDS_ITERATIONS
+            || current < NMDS_ZERO_STRESS
+            || previous - current < NMDS_CONVERGED * previous
+            || sum_sq <= 0.0
+        {
+            self.stopped = Some(NmdsStop::Finished);
+            return;
+        }
+        if nmds_hopeless(iteration, previous, current, lowest) {
+            self.stopped = Some(NmdsStop::Hopeless);
+            return;
+        }
+        let scale = (target / sum_sq).sqrt() / n as f64;
+        for ((point, shift), weight) in layout
+            .chunks_exact_mut(dims)
+            .zip(moved.chunks_exact(dims))
+            .zip(weights.iter())
+        {
+            for (x, m) in point.iter_mut().zip(shift) {
+                *x = scale * (weight * *x + m);
+            }
+        }
+    }
+
+    /// Where the start stops when run after the starts before it, whose
+    /// lowest stress is `lowest`: the iteration, and its stress. It has
+    /// stopped by then, at that iteration or a later one.
+    fn settle(&self, lowest: Option<f64>) -> (usize, f64) {
+        let last = self.stresses.len() - 1;
+        for (iteration, &current) in self.stresses.iter().enumerate() {
+            let previous = match iteration {
+                0 => f64::INFINITY,
+                _ => self.stresses[iteration - 1],
+            };
+            if (iteration == last && self.stopped == Some(NmdsStop::Finished))
+                || nmds_hopeless(iteration, previous, current, lowest)
+            {
+                return (iteration, current);
+            }
+        }
+        // Given up against a stress no lower than `lowest`, so hopeless
+        // against `lowest` too, at the latest where it stopped.
+        unreachable!("a start stops where it settles or later");
+    }
+
+    /// The layout at `iteration`, which is no later than where it stopped.
+    fn layout_at(&self, shared: &NmdsShared, iteration: usize) -> Vec<f64> {
+        if iteration + 1 == self.stresses.len() {
+            return self.layout.clone();
+        }
+        let mut again = NmdsStart::new(shared, self.initial.clone());
+        while again.iteration() < iteration {
+            again.iterate(shared, None);
+        }
+        again.layout
+    }
 }
 
 impl NmdsRun {
@@ -839,14 +1063,24 @@ impl NmdsRun {
     pub fn steps(&self) -> usize {
         (self.random_starts + 1) * NMDS_ITERATIONS
     }
+}
 
+impl NmdsRun {
     /// Carry the layout further, from `distances`, which must be the same
-    /// on every call. `pace` is asked before each iteration, with the
+    /// on every call. `pace` is asked between pieces of work, with the
     /// number of steps done (the iterations each start could have taken,
     /// for the starts before, and the iterations of this one) and the most
     /// there can be ([`NmdsRun::steps`]); before the first, the starting
     /// layout is found by PCoA in one piece. The result is `None` for fewer
     /// than three samples or if all distances are zero.
+    ///
+    /// The starts are shared among the threads of the current pool, as
+    /// many at a time as there are threads. A start can be given up only
+    /// against the starts before it, which may not have finished, so each
+    /// start runs until it finishes or is hopeless against the starts
+    /// before it that have; then, in order, each is settled at the point
+    /// where it would have stopped had the starts been run one after
+    /// another. The layout is the same whatever the number of threads.
     pub fn advance(&mut self, distances: &DistanceMatrix, pace: Pace<'_>) -> Step<Option<Nmds>> {
         let dims = self.dimensions;
         let steps = self.steps();
@@ -864,81 +1098,32 @@ impl NmdsRun {
         let Some(state) = self.state.as_mut() else {
             return Step::Done(None);
         };
-        let NmdsState {
-            n,
-            pairs,
-            block_ends,
-            layout,
-            d,
-            pools,
-            moved,
-            weights,
-            target,
-            previous,
-            iteration,
-            start,
-            rng,
-            best,
-        } = state;
-        let n = *n;
+        let threads = current_threads().max(1);
+        // Iterations of each start between asking `pace`: about two million
+        // pairs' worth, so that a pause or cancel is noticed soon.
+        let iterations = (2_000_000 / state.shared.pairs.len().max(1)).max(1);
         loop {
-            match pace(*start * NMDS_ITERATIONS + *iteration, steps) {
-                Control::Continue => {}
-                Control::Pause => return Step::Paused,
-                Control::Cancel => return Step::Cancelled,
-            }
-            // Distances in the layout, and the sum of their squares; the
-            // passes over the pairs are compiled separately for two
-            // dimensions, the usual case, to save the loops over the axes.
-            let total = if dims == 2 {
-                layout_distances(layout, pairs, d, 2)
-            } else {
-                layout_distances(layout, pairs, d, dims)
-            };
-            let pool_count = monotone_fit(d, block_ends, pools);
-            let pools = &pools[..pool_count];
-            // Kruskal's stress against the fit (the disparities), the sum
-            // of squares of the disparities and, for the Guttman transform
-            // below, X <- B X / n with B[i][j] = -f/d for i != j (zero
-            // where d is zero) and each row of B summing to zero: row i of
-            // B X is the sum over j of (f/d)(X_i - X_j). Taken pair by
-            // pair, without forming B, and before the disparities are
-            // scaled.
-            let (raw, sum_sq) = if dims == 2 {
-                guttman_sums(layout, pairs, d, pools, moved, weights, 2)
-            } else {
-                guttman_sums(layout, pairs, d, pools, moved, weights, dims)
-            };
-            let current = if total > 0.0 {
-                (raw / total).sqrt()
-            } else {
-                0.0
-            };
-            // A start is given up once it is above the best so far and
-            // its last fall in stress, kept up for every iteration it has
-            // left, would not take it below: the falls only slow down as
-            // a start settles.
-            let hopeless = best.as_ref().is_some_and(|(_, lowest)| {
-                *iteration >= NMDS_SETTLING
-                    && (*previous - current) * ((NMDS_ITERATIONS - *iteration) as f64)
-                        < current - lowest
-            });
-            let finished = *iteration == NMDS_ITERATIONS
-                || current < NMDS_ZERO_STRESS
-                || *previous - current < NMDS_CONVERGED * *previous
-                || hopeless;
-            // Disparities are scaled to a fixed total below, so the layout
-            // cannot shrink to nothing; that needs some.
-            if finished || sum_sq <= 0.0 {
+            // Settle the starts that have stopped, in order.
+            while state
+                .under_way
+                .first()
+                .is_some_and(|start| start.stopped.is_some())
+            {
+                let start = state.under_way.remove(0);
+                let lowest = state.best.as_ref().map(|(_, stress)| *stress);
+                let (iteration, stress) = start.settle(lowest);
                 // The first start of lowest stress is kept.
-                if best.as_ref().is_none_or(|(_, stress)| current < *stress) {
-                    *best = Some((layout.clone(), current));
+                if lowest.is_none_or(|lowest| stress < lowest) {
+                    state.best = Some((start.layout_at(&state.shared, iteration), stress));
                 }
-                let lowest = best.as_ref().map_or(f64::INFINITY, |(_, stress)| *stress);
-                *start += 1;
-                if *start > self.random_starts || lowest < NMDS_ZERO_STRESS {
-                    let Some((layout, stress)) = best.take() else {
-                        unreachable!("a start has just been kept");
+                state.settled += 1;
+                let lowest = state
+                    .best
+                    .as_ref()
+                    .map_or(f64::INFINITY, |(_, stress)| *stress);
+                if state.settled > self.random_starts || lowest < NMDS_ZERO_STRESS {
+                    let Some((layout, stress)) = state.best.take() else {
+                        unreachable!("a start has just been settled");
                     };
                     let positions = layout.chunks_exact(dims).map(<[f64]>::to_vec).collect();
                     pace(steps, steps);
@@ -947,28 +1132,43 @@ impl NmdsRun {
                         stress,
                     }));
                 }
-                // The next start: every coordinate uniform between -1 and
-                // 1, as monoMDS's random starts; their scale is set by the
-                // first iteration.
-                for x in layout.iter_mut() {
-                    *x = 2.0 * rng.random::<f64>() - 1.0;
-                }
-                *iteration = 0;
-                *previous = f64::INFINITY;
-                continue;
             }
-            *iteration += 1;
-            *previous = current;
-            let scale = (*target / sum_sq).sqrt() / n as f64;
-            for ((point, shift), weight) in layout
-                .chunks_exact_mut(dims)
-                .zip(moved.chunks_exact(dims))
-                .zip(weights.iter())
+            // Begin starts while threads are free.
+            while state.begun <= self.random_starts
+                && state
+                    .under_way
+                    .iter()
+                    .filter(|start| start.stopped.is_none())
+                    .count()
+                    < threads
             {
-                for (x, m) in point.iter_mut().zip(shift) {
-                    *x = scale * (weight * *x + m);
-                }
+                let initial = match state.pcoa.take() {
+                    Some(layout) => layout,
+                    // Every coordinate uniform between -1 and 1, as
+                    // monoMDS's random starts; their scale is set by the
+                    // first iteration.
+                    None => (0..state.shared.n * dims)
+                        .map(|_| 2.0 * state.rng.random::<f64>() - 1.0)
+                        .collect(),
+                };
+                state.under_way.push(NmdsStart::new(&state.shared, initial));
+                state.begun += 1;
             }
+            let done = state.settled * NMDS_ITERATIONS
+                + state.under_way.first().map_or(0, NmdsStart::iteration);
+            match pace(done, steps) {
+                Control::Continue => {}
+                Control::Pause => return Step::Paused,
+                Control::Cancel => return Step::Cancelled,
+            }
+            let lowest = state.best.as_ref().map(|(_, stress)| *stress);
+            let shared = &state.shared;
+            let running: Vec<&mut NmdsStart> = state
+                .under_way
+                .iter_mut()
+                .filter(|start| start.stopped.is_none())
+                .collect();
+            for_each_mut(running, |start| start.run(shared, lowest, iterations));
         }
     }
 }
@@ -1015,32 +1215,22 @@ fn nmds_start(distances: &DistanceMatrix, dimensions: usize) -> Option<NmdsState
         .iter()
         .map(|&(i, j)| [(i * dimensions) as u32, (j * dimensions) as u32])
         .collect();
-    let pair_count = pairs.len();
     Some(NmdsState {
-        n,
-        pairs,
-        pools: vec![
-            Pool {
-                sum: 0.0,
-                weight: 0.0,
-                end: 0,
-            };
-            block_ends.len()
-        ],
-        block_ends,
-        layout: positions.iter().flatten().copied().collect(),
-        d: vec![0.0; pair_count],
-        moved: vec![0.0; n * dimensions],
-        weights: vec![0.0; n],
-        target: (n * (n - 1) / 2) as f64,
-        previous: f64::INFINITY,
-        iteration: 0,
-        start: 0,
+        shared: NmdsShared {
+            n,
+            dims: dimensions,
+            pairs,
+            block_ends,
+            target: (n * (n - 1) / 2) as f64,
+        },
+        pcoa: Some(positions.iter().flatten().copied().collect()),
         rng: super::rng_from_seed(NMDS_SEED),
+        settled: 0,
+        begun: 0,
+        under_way: Vec::new(),
         best: None,
     })
 }
-
 /// The distances between the pairs of samples of a layout (`dims`
 /// coordinates per sample; `pairs` holds where each pair's samples start),
 /// into `d`, returning the sum of their squares.
@@ -1653,6 +1843,30 @@ pub(crate) mod tests {
             CommunityTable::new(&profile, Normalisation::Rarefy, &mut rng),
             Err(NEEDS_COUNTS)
         );
+
+        // A sample without sequences cannot be rarefied: the others are
+        // rarefied to the smallest of them, and it stays empty, as it is
+        // in proportions, rather than taking them all down to nothing.
+        let with_empty = ProfileTree::read("F\tS1\tS2\tS3\nx\t10\t0\t3\ny\t20\t0\t4\n").unwrap();
+        let profile = with_empty
+            .profile(&["S1", "S2", "S3"], None, "F", Unclassified::Retain)
+            .unwrap();
+        let rarefied = CommunityTable::new(&profile, Normalisation::Rarefy, &mut rng).unwrap();
+        assert_eq!(rarefied.depth, Some(7));
+        assert_eq!(rarefied.abundances[0].sum(), 7.0);
+        assert_eq!(rarefied.abundances[1].sum(), 0.0);
+        assert_eq!(rarefied.abundances[2], [3.0, 4.0]);
+        assert_eq!(rarefied.empty_samples(), 1);
+        let proportions =
+            CommunityTable::new(&profile, Normalisation::Proportions, &mut rng).unwrap();
+        assert_eq!(proportions.empty_samples(), 1);
+        // With every sample empty there is nothing to draw.
+        let all_empty = ProfileTree::read("F\tS1\tS2\nx\t0\t0\n").unwrap();
+        let profile = all_empty
+            .profile(&["S1", "S2"], None, "F", Unclassified::Retain)
+            .unwrap();
+        let rarefied = CommunityTable::new(&profile, Normalisation::Rarefy, &mut rng).unwrap();
+        assert_eq!((rarefied.depth, rarefied.empty_samples()), (Some(0), 2));
     }
 
     fn euclidean(points: &[[f64; 2]]) -> DistanceMatrix {
@@ -2127,6 +2341,40 @@ pub(crate) mod tests {
         }
         let cross: f64 = best.positions.iter().map(|p| p[0] * p[1]).sum();
         assert!(cross.abs() < 1e-9, "{cross}");
+    }
+
+    /// The starts are shared among threads, each given up only against the
+    /// starts before it that have finished, and settled in order
+    /// afterwards, so the layout is the one found by running them one after
+    /// another, whatever the number of threads.
+    #[test]
+    fn nmds_is_the_same_on_any_number_of_threads() {
+        use crate::stats::parallel::thread_pool;
+        for matrix in [
+            distances(&random_community(15, 10, 23), Distance::BrayCurtis),
+            distances(&random_community(60, 40, 7), Distance::BrayCurtis),
+            distances(&table(), Distance::BrayCurtis),
+        ] {
+            let one = thread_pool(1).install(|| nmds(&matrix, 2)).unwrap();
+            for threads in [2, 3, 8] {
+                let many = thread_pool(threads).install(|| nmds(&matrix, 2));
+                assert_eq!(many.as_ref(), Some(&one), "{threads} threads");
+            }
+            let three = thread_pool(4).install(|| nmds(&matrix, 3));
+            assert_eq!(thread_pool(1).install(|| nmds(&matrix, 3)), three);
+        }
+        // A start that ran on past where it settles gives the layout of
+        // that earlier iteration, by taking it again from its start.
+        let matrix = distances(&random_community(30, 20, 3), Distance::BrayCurtis);
+        let state = nmds_start(&matrix, 2).unwrap();
+        let initial = state.pcoa.clone().unwrap();
+        let mut long = NmdsStart::new(&state.shared, initial.clone());
+        long.run(&state.shared, None, 40);
+        let mut short = NmdsStart::new(&state.shared, initial);
+        short.run(&state.shared, None, 12);
+        assert!(long.iteration() > 13 && long.stopped.is_none());
+        assert_eq!(long.layout_at(&state.shared, 12), short.layout);
+        assert_eq!(long.stresses[..12], short.stresses[..]);
     }
 
     #[test]

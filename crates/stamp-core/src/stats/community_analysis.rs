@@ -281,6 +281,9 @@ pub struct CommunityResults {
     pub samples: usize,
     /// The depth the samples were rarefied to, if they were.
     pub depth: Option<u64>,
+    /// The number of samples with nothing in them (which rarefying leaves
+    /// empty).
+    pub empty_samples: usize,
     /// The groups compared, those with samples (empty for a numeric field).
     pub groups: Vec<String>,
     /// The distances between the samples.
@@ -642,6 +645,7 @@ pub struct CommunityAnalysisRun {
     settings: CommunitySettings,
     depth: Option<u64>,
     samples: usize,
+    empty_samples: usize,
     rng: StampRng,
     diversity: Vec<DiversityResult>,
     alpha: Vec<Vec<f64>>,
@@ -693,6 +697,7 @@ impl CommunityAnalysisRun {
             covariates,
             depth: table.depth,
             samples: table.abundances.len(),
+            empty_samples: table.empty_samples(),
             rng,
             diversity,
             alpha,
@@ -872,6 +877,7 @@ impl CommunityAnalysisRun {
             field: self.design.field().to_string(),
             samples: self.samples,
             depth: self.depth,
+            empty_samples: self.empty_samples,
             groups: self.groups.clone(),
             distances,
             tests: self.tests.clone(),
