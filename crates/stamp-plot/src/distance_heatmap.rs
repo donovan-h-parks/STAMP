@@ -16,7 +16,7 @@ use crate::axis::Ticks;
 use crate::community_plots::Community;
 use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
 use crate::group_heatmap::{color_bar, color_bar_height, text_color_on, ZERO_COLOR};
-use crate::heatmap::{dendrogram, ColorMap};
+use crate::heatmap::{column_name_extent, column_name_style, dendrogram, ColorMap};
 use crate::text;
 
 /// What each row and column of the heatmap is.
@@ -69,6 +69,9 @@ pub struct Options {
     pub show_labels: bool,
     /// Largest size of the names, in points; smaller for small cells.
     pub label_size: f64,
+    /// Angle of the names beneath the columns, in degrees from level (0)
+    /// to upright (90); `None` writes them upright.
+    pub label_angle: Option<f64>,
     /// Write each cell's distance in it, where it fits.
     pub show_values: bool,
     pub digits: usize,
@@ -93,6 +96,7 @@ impl Default for Options {
             show_color_scale: true,
             show_labels: true,
             label_size: NOTE_SIZE,
+            label_angle: None,
             show_values: true,
             digits: 2,
             value_font_size: 7.0,
@@ -307,9 +311,20 @@ fn plot_square(
             .map(|s| text::width(s, size))
             .fold(0.0, f64::max)
     };
-    let side_for = |names: f64| {
-        let across = figure.width - 2.0 * padding - dendro - strip - names;
-        let down = figure.height - top - padding - dendro - strip - names - scale_room;
+    // The names beneath the columns: the room they take below the cells,
+    // and how far each reaches left of the middle of its column.
+    let column_names_at = |size: f64| {
+        square
+            .names
+            .iter()
+            .map(|s| column_name_extent(s, size, options.label_angle))
+            .fold((0.0, 0.0), |a: (f64, f64), b| (a.0.max(b.0), a.1.max(b.1)))
+    };
+    // `names` beside the rows, `beneath` below the columns and `before`
+    // further room left of the cells.
+    let side_for = |names: f64, beneath: f64, before: f64| {
+        let across = figure.width - 2.0 * padding - dendro - strip - names - before;
+        let down = figure.height - top - padding - dendro - strip - beneath - scale_room;
         across.min(down)
     };
     let largest = if options.show_labels {
@@ -317,16 +332,43 @@ fn plot_square(
     } else {
         0.0
     };
-    let first = side_for(widest_at(largest) + GAP);
+    let first = side_for(
+        widest_at(largest) + GAP,
+        column_names_at(largest).0 + GAP,
+        0.0,
+    );
     let size = largest.min(first / n as f64 * 0.9);
     let labels = options.show_labels && size >= SMALLEST_LABEL;
-    let names_room = if labels { widest_at(size) + GAP } else { 0.0 };
-    let side = side_for(names_room);
+    let (names_room, beneath_room) = if labels {
+        (widest_at(size) + GAP, column_names_at(size).0 + GAP)
+    } else {
+        (0.0, 0.0)
+    };
+    // Names slanted beneath the first columns can reach past the left
+    // edge: the cells move over.
+    let before = if labels {
+        let start = padding + dendro + strip;
+        let side = side_for(names_room, beneath_room, 0.0);
+        crate::axes::room_for_names(
+            padding,
+            order.iter().enumerate().map(|(p, &i)| {
+                let at = (p as f64 + 0.5) / n as f64;
+                (
+                    start + side * at,
+                    column_name_extent(&square.names[i], size, options.label_angle).1,
+                    1.0 - at,
+                )
+            }),
+        )
+    } else {
+        0.0
+    };
+    let side = side_for(names_room, beneath_room, before);
     if side < INCH {
         return Figure::message("The figure is too small for the distance heatmap");
     }
     let cell = side / n as f64;
-    let left = padding + dendro + strip;
+    let left = padding + dendro + strip + before;
     let cells_top = top + dendro + strip;
 
     // The colour of a distance: from the bottom of the scale to its top.
@@ -496,9 +538,7 @@ fn plot_square(
                 left + along + cell / 2.0,
                 cells_top + side + GAP,
                 name.clone(),
-                name_style
-                    .align(HAlign::Right, VAlign::Middle)
-                    .rotated(90.0),
+                column_name_style(size, options.label_angle).color(POINT_LABEL_COLOR),
             );
         }
         // The row's name, and the column's.
@@ -511,7 +551,14 @@ fn plot_square(
                 name,
                 tip.clone(),
             );
-            figure.sample_region(left + along, cells_top + side, cell, names_room, name, tip);
+            figure.sample_region(
+                left + along,
+                cells_top + side,
+                cell,
+                beneath_room,
+                name,
+                tip,
+            );
         } else {
             figure.region(
                 left + side,
@@ -521,7 +568,14 @@ fn plot_square(
                 name,
                 tip.clone(),
             );
-            figure.region(left + along, cells_top + side, cell, names_room, name, tip);
+            figure.region(
+                left + along,
+                cells_top + side,
+                cell,
+                beneath_room,
+                name,
+                tip,
+            );
         }
     }
 
@@ -548,7 +602,7 @@ fn plot_square(
         note.to_string(),
         TextStyle::new(NOTE_SIZE.min(fonts().axis_label)).align(HAlign::Left, VAlign::Top),
     );
-    let bottom = cells_top + side + names_room;
+    let bottom = cells_top + side + beneath_room;
     if options.show_color_scale {
         let width = side.min(3.0 * INCH);
         let color = |fraction: f64| {
@@ -639,6 +693,60 @@ mod tests {
             .find(|r| r.item == item)
             .map(|r| r.tooltip.clone())
             .unwrap_or_default()
+    }
+
+    /// The names beneath the columns are upright unless an angle is
+    /// chosen, and stay inside the figure at any angle; the names beside
+    /// the rows stay level.
+    #[test]
+    fn names_beneath_the_columns_take_the_angle_chosen() {
+        // The angle of each name written, and where its text starts.
+        fn written(figure: &Figure, name: &str) -> Vec<(f64, f64)> {
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Text { x, text, style, .. } if text == name => {
+                        let slanted = style.rotation > 0.0 && style.rotation < 90.0;
+                        let reach = if slanted {
+                            text::width(text, style.size) * style.rotation.to_radians().cos()
+                        } else {
+                            0.0
+                        };
+                        Some((style.rotation, x - reach))
+                    }
+                    _ => None,
+                })
+                .collect()
+        }
+        let (mut community, matrix) = community();
+        let long = "A sample with a long name";
+        community.samples[0] = long.to_string();
+        let at = |angle: Option<f64>| {
+            draw_distance_heatmap(
+                &community,
+                Distance::BrayCurtis,
+                &matrix,
+                &Options {
+                    label_angle: angle,
+                    // No tree to the left, where a slanted name could reach.
+                    show_dendrogram: false,
+                    ..Options::default()
+                },
+            )
+        };
+        let mut upright = written(&at(None), "S2");
+        upright.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(upright.iter().map(|w| w.0).collect::<Vec<_>>(), [0.0, 90.0]);
+        for angle in [0.0, 30.0, 60.0, 90.0] {
+            let figure = at(Some(angle));
+            let mut angles: Vec<f64> = written(&figure, "S2").iter().map(|w| w.0).collect();
+            angles.sort_by(f64::total_cmp);
+            assert_eq!(angles, [0.0, angle]);
+            for (_, start) in written(&figure, long) {
+                assert!(start >= 0.2 * INCH - 1e-6, "{angle}: {start}");
+            }
+        }
     }
 
     #[test]

@@ -578,6 +578,10 @@ impl Rows<'_> {
     fn boxes(&mut self, o: &mut BoxOptions, pairs: Option<bool>) {
         self.choice("Plot style:", &mut o.style, &BOX_STYLES);
         self.check("Horizontal boxes", &mut o.horizontal);
+        // Names beside boxes on their sides are always level.
+        self.when(!o.horizontal, |rows| {
+            rows.angle(&mut o.label_angle, "automatic")
+        });
         // A swarm is every sample as a point already.
         self.check_if(
             o.style != BoxStyle::Swarm,
@@ -2827,6 +2831,10 @@ fn show_groups(
             });
             dialog.group(FIGURE_ELEMENTS, |rows| {
                 rows.check("Show sample names", &mut o.show_labels);
+                // Names down the right side are always level.
+                rows.when(o.show_labels && !o.horizontal, |rows| {
+                    rows.angle(&mut o.label_angle, "upright")
+                });
                 rows.check("Colour branches of one group", &mut o.color_branches);
             });
             dialog.legend(&mut o.legend);
@@ -2876,6 +2884,9 @@ fn show_groups(
             });
             dialog.group(FIGURE_ELEMENTS, |rows| {
                 rows.check("Show names", &mut o.show_labels);
+                rows.when(o.show_labels, |rows| {
+                    rows.angle(&mut o.label_angle, "upright")
+                });
                 rows.check("Show values in the cells", &mut o.show_values);
                 rows.count_if(o.show_values, "Digits:", &mut o.digits, 0..=6);
                 rows.check("Show legend of groups", &mut o.show_legend);
@@ -3437,6 +3448,10 @@ mod tests {
         for grid in [Grid::Horizontal, Grid::Vertical] {
             assert!(has(Mode::TwoGroups, PlotKind::Volcano, grid));
             assert!(!has(Mode::TwoGroups, PlotKind::Composition, grid));
+            // Its only numbers are those of the colour scale.
+            assert!(!has(Mode::MultipleGroups, PlotKind::DistanceHeatmap, grid));
+            // The dendrogram has an axis of distances.
+            assert!(has(Mode::MultipleGroups, PlotKind::Dendrogram, grid));
             // An UpSet plot or a Venn diagram, drawn without grid lines.
             assert!(!has(Mode::MultipleGroups, PlotKind::SharedFeatures, grid));
         }

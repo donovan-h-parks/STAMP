@@ -124,8 +124,10 @@ has it:
 * **Log10 axis** (or *Log10 x-axis*, *Log10 y-axis*), under Axes: zeros, which have no logarithm, are drawn
   on a line labelled 0 below a break in the axis, or left out, as each plot
   says.
-* **Label angle**: tick it to write the names beneath bars or columns at an
-  angle of your choosing, from 0 (level) to 90 degrees (upright).
+* **Label angle**: tick it to write the names beneath bars, boxes or
+  columns at an angle of your choosing, from 0 (level) to 90 degrees
+  (upright). Plots whose bars or boxes lie on their sides write the names
+  level beside them.
 * **Only active features**: leave out the features that fail the
   filters.
 * **Name highlighted features** and a number of features to name (volcano,
@@ -277,7 +279,9 @@ feature to the list or removes it, and switches the plot to the list. Several fe
 * **one panel per feature** (small multiples), the groups along the axis of
   each, with the same value axis in every panel or each its own.
 
-Styling: horizontal boxes; every sample drawn as a small,
+Styling: horizontal boxes; the *Label angle* of the names beneath the boxes
+(unticked, they are level where they fit and at 45 degrees where they do
+not); every sample drawn as a small,
 semi-transparent point spread across its box (very useful when a group of
 two samples stands beside one of a thousand; the points replace the crosses
 for samples beyond the whiskers); the number of samples after each group's
@@ -793,7 +797,8 @@ the PCoA of the same samples in :doc:`statistics`).
 Under *Groups*, *Order* arranges the groups as in the Groups list,
 alphabetically or by their medians, *Show number of samples* writes the
 size of each group beneath its name. Under *Boxes*, *Horizontal boxes* lays
-the boxes on their sides, and boxes can be notched and drawn without their
+the boxes on their sides, *Label angle* sets the angle of the names beneath
+them, and boxes can be notched and drawn without their
 outliers, as for the `Box plot`_.
 
 Under *Significance*, *Show brackets between groups* draws a bracket, with
@@ -855,7 +860,8 @@ PERMDISP tests.
 group and between groups** (the default), only those **within each group**,
 or only those **between groups**. The groups can be ordered and counted,
 and their samples drawn as boxes, violins or swarms, with every distance as
-a point, as for the `Alpha diversity plot`_. Untick *Show p-value* to
+a point and the names beneath the boxes at a chosen *Label angle*, as for
+the `Alpha diversity plot`_. Untick *Show p-value* to
 leave out the p-value of PERMDISP.
 
 Mantel test plot
@@ -1233,8 +1239,10 @@ close together for names of at least 3 points (the note above the tree says
 so; make the figure taller, or wider for samples along the bottom, to bring
 them back). The strip of colours stays, so the tree of hundreds of samples
 still shows how the groups fall. Under *Figure elements*, *Show sample
-names* and *Colour branches of one group* can be unticked; pointing at a
-leaf shows its sample and group.
+names* and *Colour branches of one group* can be unticked, and with the
+samples along the bottom *Label angle* writes their names at an angle
+(unticked, they are upright); pointing at a leaf shows its sample and
+group.
 
 .. _plot-distance-heatmap:
 
@@ -1286,9 +1294,10 @@ darker than the rest of its row is a coherent community.
 linkages of the `Sample dendrogram`_ (``--dendrogram-linkage``), or puts
 them **by group, as in the Groups list** (``--distance-heatmap-by-group``),
 which leaves out the trees. *Show dendrograms* and their size can be set
-when clustered. The values are written in the cells when they fit (*Show
-values in the cells*, with the number of *Digits*), and the colour map can be
-chosen and reversed. The heatmap of samples draws at most 1000 samples;
+when clustered. *Label angle*, under *Figure elements*, writes the names
+beneath the columns at an angle (unticked, they are upright). The values
+are written in the cells when they fit (*Show values in the cells*, with
+the number of *Digits*), and the colour map can be chosen and reversed. The heatmap of samples draws at most 1000 samples;
 above 200, pointing at a cell no longer shows its samples, to keep the
 figure light.
 

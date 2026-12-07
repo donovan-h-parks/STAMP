@@ -14,6 +14,7 @@ use crate::axes::{
 use crate::axis::{LinearScale, Ticks};
 use crate::community_plots::Community;
 use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
+use crate::heatmap::{column_name_extent, column_name_style};
 use crate::text;
 
 /// Appearance of the plot. Lengths are in inches.
@@ -35,6 +36,10 @@ pub struct Options {
     /// Largest size of the names of the samples, in points; smaller when
     /// the leaves are close together.
     pub label_size: f64,
+    /// Angle of the names beneath the leaves when the samples are along the
+    /// bottom, in degrees from level (0) to upright (90); `None` writes
+    /// them upright. Names down the right side are always level.
+    pub label_angle: Option<f64>,
     pub line_width: f64,
     pub legend: LegendPosition,
 }
@@ -49,6 +54,7 @@ impl Default for Options {
             color_branches: true,
             show_labels: true,
             label_size: 8.0,
+            label_angle: None,
             line_width: 0.75,
             legend: LegendPosition::Best,
         }
@@ -123,10 +129,12 @@ fn plot_tree(
     // depends on the room the names leave; the names' room on their size.
     // The size is found for the room that names of the largest size need,
     // which is never too little.
+    // Down the right side the leaves share the height; along the bottom,
+    // the width right of the axis of distances.
     let along = if options.horizontal {
         figure.height - top - padding - x_axis_room()
     } else {
-        figure.height - top - padding
+        figure.width - 2.0 * padding - y_axis_width(&ticks, true)
     };
     let spacing = along / n as f64;
     let size = if options.show_labels {
@@ -138,14 +146,27 @@ fn plot_tree(
     if options.show_labels && !labels {
         note.push_str(". Too many samples to name in a figure of this size");
     }
-    let widest = if labels {
+    // The room the names take: their width beside the leaves, or beneath
+    // them the height they take at their angle.
+    let angle = if options.horizontal {
+        None
+    } else {
+        options.label_angle
+    };
+    let widest = if !labels {
+        0.0
+    } else if options.horizontal {
         community
             .samples
             .iter()
             .map(|s| text::width(s, size))
             .fold(0.0, f64::max)
     } else {
-        0.0
+        community
+            .samples
+            .iter()
+            .map(|s| column_name_extent(s, size, angle).0)
+            .fold(0.0, f64::max)
     };
     let beside = GAP + STRIP + if labels { GAP + widest } else { 0.0 };
 
@@ -157,10 +178,29 @@ fn plot_tree(
             bottom: figure.height - padding - x_axis_room(),
         }
     } else {
+        let left = padding + y_axis_width(&ticks, true);
+        let right = figure.width - padding;
+        // Slanted names beneath the first leaves can reach past the left
+        // edge: the tree moves over.
+        let before = if labels {
+            crate::axes::room_for_names(
+                padding,
+                tree.order.iter().enumerate().map(|(p, &sample)| {
+                    let at = (p as f64 + 0.5) / n as f64;
+                    (
+                        left + (right - left) * at,
+                        column_name_extent(&community.samples[sample], size, angle).1,
+                        1.0 - at,
+                    )
+                }),
+            )
+        } else {
+            0.0
+        };
         Frame {
-            left: padding + y_axis_width(&ticks, true),
+            left: left + before,
             top,
-            right: figure.width - padding,
+            right,
             bottom: figure.height - padding - beside,
         }
     };
@@ -273,9 +313,7 @@ fn plot_tree(
                     centre,
                     y + STRIP + GAP,
                     name.clone(),
-                    label_style
-                        .align(HAlign::Right, VAlign::Middle)
-                        .rotated(90.0),
+                    column_name_style(size, angle).color(label_style.color),
                 );
             }
             figure.sample_region(centre - step / 2.0, y, step, beside - GAP, name, tooltip);
@@ -392,6 +430,55 @@ mod tests {
         }
     }
 
+    /// With the samples along the bottom their names are upright unless an
+    /// angle is chosen, and stay inside the figure; down the right side
+    /// they are level whatever the angle.
+    #[test]
+    fn names_beneath_the_leaves_take_the_angle_chosen() {
+        // The angle of each name written, and where its text starts.
+        fn written(figure: &Figure, name: &str) -> Vec<(f64, f64)> {
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Text { x, text, style, .. } if text == name => {
+                        let slanted = style.rotation > 0.0 && style.rotation < 90.0;
+                        let reach = if slanted {
+                            text::width(text, style.size) * style.rotation.to_radians().cos()
+                        } else {
+                            0.0
+                        };
+                        Some((style.rotation, x - reach))
+                    }
+                    _ => None,
+                })
+                .collect()
+        }
+        let (mut community, matrix) = community();
+        let long = "A sample with a long name";
+        community.samples[0] = long.to_string();
+        let at = |horizontal: bool, angle: Option<f64>| {
+            draw_dendrogram(
+                &community,
+                Distance::BrayCurtis,
+                &matrix,
+                &Options {
+                    horizontal,
+                    label_angle: angle,
+                    ..Options::default()
+                },
+            )
+        };
+        assert_eq!(written(&at(false, None), "S2")[0].0, 90.0);
+        for angle in [0.0, 30.0, 60.0, 90.0] {
+            let figure = at(false, Some(angle));
+            assert_eq!(written(&figure, "S2")[0].0, angle);
+            let (_, start) = written(&figure, long)[0];
+            assert!(start >= 0.2 * INCH - 1e-6, "{angle}: {start}");
+            assert_eq!(written(&at(true, Some(angle)), "S2")[0].0, 0.0);
+        }
+    }
+
     #[test]
     fn branches_take_the_colour_of_a_group_they_hold_alone() {
         let (community, matrix) = community();
@@ -433,6 +520,41 @@ mod tests {
             .any(|t| t.contains("Too many samples to name")));
         // Every sample is still there, to point at.
         assert_eq!(leaves(&figure).len(), n);
+    }
+
+    /// Along the bottom, the leaves share the width of the figure, which
+    /// sets the size of their names (it was the height, so a wide, short
+    /// figure left them out and a narrow, tall one wrote them over each
+    /// other).
+    #[test]
+    fn names_along_the_bottom_are_sized_by_the_width() {
+        let n = 80;
+        let community = Community {
+            samples: (0..n).map(|i| format!("Sample{i}")).collect(),
+            sample_groups: (0..n).map(|i| i % 2).collect(),
+            groups: vec!["A".to_string(), "B".to_string()],
+            group_colors: Vec::new(),
+            styling: Default::default(),
+            profile_level: String::new(),
+            table: CommunityTable::of_features(Vec::new()),
+        };
+        let matrix =
+            DistanceMatrix::from_fn(n, |i, j| ((i % 7) as f64 - (j % 7) as f64).abs() + 0.5);
+        let named = |width: f64, height: f64| {
+            let options = Options {
+                horizontal: false,
+                width,
+                height,
+                ..Options::default()
+            };
+            let figure = draw_dendrogram(&community, Distance::Jaccard, &matrix, &options);
+            texts(&figure)
+                .iter()
+                .filter(|t| t.starts_with("Sample"))
+                .count()
+        };
+        assert_eq!(named(14.0, 4.0), n);
+        assert_eq!(named(3.0, 14.0), 0);
     }
 
     #[test]

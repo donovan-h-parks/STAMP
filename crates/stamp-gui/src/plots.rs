@@ -863,6 +863,7 @@ impl PlotSettings {
             kind,
             PlotKind::Heatmap
                 | PlotKind::GroupHeatmap
+                | PlotKind::DistanceHeatmap
                 | PlotKind::CoOccurrence
                 | PlotKind::Map
                 | PlotKind::Composition

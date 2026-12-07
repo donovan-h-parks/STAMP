@@ -426,28 +426,33 @@ fn drawn_values(feature: &FeatureData) -> Vec<f64> {
 
 pub(crate) use crate::p_values::p_value_text as p_text;
 
-/// How category labels fit along an axis with slots of width `slot`:
-/// level if the widest fits, otherwise at 45 degrees; and the depth they
-/// take below the axis.
-fn category_labels(widest: f64, slot: f64) -> (LabelRotation, f64) {
+/// How category labels go along an axis with slots of width `slot`: at
+/// the `angle` chosen (degrees from level), or else level if the widest
+/// fits and at 45 degrees if not; and the depth they take below the axis.
+fn category_labels(widest: f64, slot: f64, angle: Option<f64>) -> (LabelRotation, f64) {
     let line = line_height(fonts().tick);
-    if widest <= slot * 0.95 {
-        (LabelRotation::Horizontal, TICK_PAD + line)
-    } else {
-        (
-            LabelRotation::Diagonal,
-            TICK_PAD + (widest + line) * std::f64::consts::FRAC_1_SQRT_2,
-        )
-    }
+    let rotation = match angle.filter(|a| a.is_finite()) {
+        Some(angle) => LabelRotation::at(angle),
+        None if widest <= slot * 0.95 => LabelRotation::Horizontal,
+        None => LabelRotation::Diagonal,
+    };
+    (rotation, TICK_PAD + rotation.depth(widest, line))
 }
 
 /// Room to add left of a plot so that none of the category names in its
-/// first slots, written at 45 degrees and ending at their ticks, starts
+/// first slots, written at `angle` degrees and ending at their ticks, starts
 /// further left than `padding`. The plot starts at `left` and is `width`
 /// wide, split into `slots` equal slots with a tick in the middle of each;
 /// room taken for the names narrows the slots and moves the ticks less
 /// the further right they are.
-fn slanted_name_room(names: &[String], left: f64, width: f64, slots: usize, padding: f64) -> f64 {
+fn slanted_name_room(
+    names: &[String],
+    angle: f64,
+    left: f64,
+    width: f64,
+    slots: usize,
+    padding: f64,
+) -> f64 {
     let slots = slots.max(1) as f64;
     crate::axes::room_for_names(
         padding,
@@ -455,7 +460,7 @@ fn slanted_name_room(names: &[String], left: f64, width: f64, slots: usize, padd
             let at = (i as f64 + 0.5) / slots;
             (
                 left + width * at,
-                crate::axes::name_reach(text::width(name, fonts().tick), 45.0),
+                crate::axes::name_reach(text::width(name, fonts().tick), angle),
                 1.0 - at,
             )
         }),
@@ -558,12 +563,17 @@ fn panels(
             (figure.width - 3.0 * padding - rooms.iter().sum::<f64>() - gap * (columns - 1) as f64)
                 / columns as f64
         };
-        let (turn, depth) = category_labels(group_width, width_of(&rooms) / order.len() as f64);
+        let (turn, depth) = category_labels(
+            group_width,
+            width_of(&rooms) / order.len() as f64,
+            options.label_angle,
+        );
         // A slanted group name would reach past the left edge. The
         // narrower panels this leaves keep the names slanted.
-        if turn == LabelRotation::Diagonal {
+        if turn.is_slanted() {
             rooms[0] += slanted_name_room(
                 labels,
+                turn.degrees(),
                 padding + rooms[0],
                 width_of(&rooms) * columns as f64,
                 order.len() * columns,
@@ -882,10 +892,18 @@ fn grouped(
         let (turn, depth) = category_labels(
             widest(&names, sizes.tick),
             (right - left) / features.len() as f64,
+            options.label_angle,
         );
         // A slanted feature name would reach past the left edge.
-        if turn == LabelRotation::Diagonal {
-            left += slanted_name_room(&names, left, right - left, features.len(), padding);
+        if turn.is_slanted() {
+            left += slanted_name_room(
+                &names,
+                turn.degrees(),
+                left,
+                right - left,
+                features.len(),
+                padding,
+            );
         }
         let top = padding
             + if has_p { p_size * 1.5 } else { 0.0 }
@@ -998,7 +1016,7 @@ fn grouped(
             AXES_COLOR,
         );
     } else {
-        let (rotation, _) = category_labels(widest(&names, sizes.tick), slot);
+        let (rotation, _) = category_labels(widest(&names, sizes.tick), slot, options.label_angle);
         x_axis(&mut figure, &frame, &ticks, None, rotation, AXES_COLOR);
         y_axis(
             &mut figure,
@@ -2761,6 +2779,59 @@ mod tests {
                 assert!((left - padding).abs() < 1e-6, "{left}");
             }
         }
+    }
+
+    /// The names beneath the boxes are at the angle chosen, whether or
+    /// not they would fit level, and stay inside the figure; boxes on their
+    /// sides keep their names level beside them.
+    #[test]
+    fn names_beneath_the_boxes_take_the_angle_chosen() {
+        let long = "Glacier-fed stream sediment of the far north";
+        let mut one = feature("Equivita", 1.0);
+        one.groups[0].name = long.to_string();
+        let short = one.groups[1].name.clone();
+        let written = |options: &BoxOptions, name: &str| -> (f64, f64, f64) {
+            let figure = plot(std::slice::from_ref(&one), None, options);
+            figure
+                .shapes
+                .iter()
+                .find_map(|s| match s {
+                    Shape::Text {
+                        x, y, text, style, ..
+                    } if text.starts_with(name) => {
+                        let cos = style.rotation.to_radians().cos();
+                        let start = if style.rotation > 0.0 && style.rotation < 90.0 {
+                            x - text::width(text, style.size) * cos
+                        } else {
+                            *x
+                        };
+                        Some((style.rotation, start, *y))
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let at = |angle: Option<f64>| BoxOptions {
+            label_angle: angle,
+            ..BoxOptions::default()
+        };
+        // Automatic: the long name does not fit level, so both are slanted.
+        assert_eq!(written(&at(None), &short).0, 45.0);
+        for angle in [0.0, 20.0, 60.0, 90.0] {
+            let (rotation, start, _) = written(&at(Some(angle)), long);
+            assert_eq!(rotation, angle);
+            assert_eq!(written(&at(Some(angle)), &short).0, angle);
+            assert!(start >= 0.25 * INCH - 1e-6, "{angle}: {start}");
+        }
+        // Steeper names take more room below the boxes.
+        let tick_y = |angle: f64| written(&at(Some(angle)), &short).2;
+        assert!(tick_y(60.0) < tick_y(20.0));
+        // Lying down, the names are level beside the boxes.
+        let lying = BoxOptions {
+            horizontal: true,
+            ..at(Some(60.0))
+        };
+        assert_eq!(written(&lying, &short).0, 0.0);
     }
 
     #[test]

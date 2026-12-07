@@ -390,13 +390,60 @@ pub(crate) fn left_of_text(figure: &crate::figure::Figure, prefix: &str) -> f64 
 }
 
 /// How x tick labels are turned.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LabelRotation {
     Horizontal,
     /// Reading upwards, ending at the tick.
     Vertical,
     /// At 45 degrees, ending at the tick.
     Diagonal,
+    /// At this many degrees from level (between 0 and 90), ending at the
+    /// tick.
+    Angle(f64),
+}
+
+impl LabelRotation {
+    /// Labels at `angle` degrees from level: level at 0 or less, upright
+    /// at 90 or more.
+    pub fn at(angle: f64) -> LabelRotation {
+        if !angle.is_finite() || angle <= 0.0 {
+            LabelRotation::Horizontal
+        } else if angle >= 90.0 {
+            LabelRotation::Vertical
+        } else {
+            LabelRotation::Angle(angle)
+        }
+    }
+
+    /// The angle from level, in degrees.
+    pub fn degrees(self) -> f64 {
+        match self {
+            LabelRotation::Horizontal => 0.0,
+            LabelRotation::Vertical => 90.0,
+            LabelRotation::Diagonal => 45.0,
+            LabelRotation::Angle(angle) => angle,
+        }
+    }
+
+    /// Whether the labels are slanted, and so reach to the left of their
+    /// ticks.
+    pub fn is_slanted(self) -> bool {
+        let angle = self.degrees();
+        angle > 0.0 && angle < 90.0
+    }
+
+    /// How far below the ticks' room the longest of labels `widest` wide
+    /// reaches, for a line of text `line` high.
+    pub fn depth(self, widest: f64, line: f64) -> f64 {
+        match self {
+            LabelRotation::Horizontal => line,
+            LabelRotation::Vertical => widest,
+            slanted => {
+                let (sin, cos) = slanted.degrees().to_radians().sin_cos();
+                widest * sin + line * cos
+            }
+        }
+    }
 }
 
 /// Bottom axis: line, ticks pointing into the plot, tick labels and an
@@ -451,7 +498,7 @@ pub fn x_axis(
                 );
                 deepest = deepest.max(width);
             }
-            LabelRotation::Diagonal => {
+            LabelRotation::Diagonal | LabelRotation::Angle(_) => {
                 figure.line(
                     &[(*x, frame.bottom), (*x, frame.bottom - TICK_LENGTH)],
                     stroke,
@@ -460,9 +507,11 @@ pub fn x_axis(
                     *x,
                     below,
                     tick_label.clone(),
-                    style.align(HAlign::Right, VAlign::Top).rotated(45.0),
+                    style
+                        .align(HAlign::Right, VAlign::Top)
+                        .rotated(rotation.degrees()),
                 );
-                deepest = deepest.max((width + line_height) * std::f64::consts::FRAC_1_SQRT_2);
+                deepest = deepest.max(rotation.depth(width, line_height));
             }
         }
     }

@@ -668,6 +668,11 @@ pub struct BoxOptions {
     pub show_counts: bool,
     /// Boxes lying along a horizontal value axis.
     pub horizontal: bool,
+    /// Angle of the names beneath the boxes, in degrees from level (0) to
+    /// upright (90); `None` writes them level where they fit and at 45
+    /// degrees where they do not. Boxes on their sides have their names
+    /// level beside them.
+    pub label_angle: Option<f64>,
     /// Layout of several features.
     pub layout: BoxLayout,
     /// With one panel per feature, the same value axis in every panel.
@@ -711,6 +716,7 @@ impl Default for BoxOptions {
             marker_size: 14.0,
             show_counts: false,
             horizontal: false,
+            label_angle: None,
             layout: BoxLayout::Grouped,
             shared_axis: true,
             group_order: GroupOrder::AsGiven,

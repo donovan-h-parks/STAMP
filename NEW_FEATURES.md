@@ -996,8 +996,9 @@ Add an entry here whenever a feature is added that v2 did not have.
   - **Custom axis limits** for the volcano, scatter and correlation scatter
     plots and the value axis of the bar and box plots; **logarithmic axes**
     for the scatter, correlation scatter and profile bar plots.
-  - **Label angle** for the bar, profile bar, heatmap and group heatmap
-    plots; **Only active features** for the volcano, scatter and
+  - **Label angle** for the bar, profile bar, heatmap, group heatmap,
+    box (features, alpha diversity, distances), distance heatmap and sample
+    dendrogram plots (`LabelRotation::Angle` in `stamp-plot/src/axes.rs`); **Only active features** for the volcano, scatter and
     co-occurrence plots; **feature names** beside the points of the
     volcano, scatter and ANCOM plots (highlighted features, and the first
     few by significance, difference or W; `--volcano-label-top`).

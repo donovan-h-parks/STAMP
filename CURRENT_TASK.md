@@ -6,6 +6,18 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-08, main checkout, rust-port, forked session): Label angle
+for the box plots (features, alpha diversity, distance box), the distance
+heatmap and the sample dendrogram; the dendrogram sizes names along the
+bottom from the figure's width; the distance heatmap lost its grid-line
+checkboxes — done, committed and pushed.** `LabelRotation::Angle` (axes.rs);
+`label_angle` in `BoxOptions`, `distance_heatmap::Options`,
+`dendrogram_plot::Options`; GUI controls; tests
+`names_beneath_the_*_take_the_angle_chosen`,
+`names_along_the_bottom_are_sized_by_the_width`. No CLI option. Committed
+from a clean worktree, as other sessions' uncommitted work shares the same
+files.
+
 **Idle (2026-12-08, main checkout, rust-port, forked session):
 colour scale range — Full (distance heatmap: 0 to the measure's bound, 1
 for Bray-Curtis) / Smallest to largest / custom limits — done and
