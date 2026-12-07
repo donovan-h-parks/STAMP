@@ -912,6 +912,98 @@ fn group_colours_can_be_changed() {
     );
 }
 
+/// The Palette list of the Groups section colours the groups, shows
+/// Custom once a group's colour is chosen by hand, and is part of Undo and
+/// of saved sessions.
+#[test]
+fn group_palette_can_be_chosen() {
+    use stamp_plot::axes::GroupPalette;
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    let shown_beside = |harness: &Harness, label: egui::Rect| -> Vec<String> {
+        harness
+            .renderer
+            .texts()
+            .iter()
+            .filter(|(_, at)| {
+                (at.center().y - label.center().y).abs() < 4.0 && at.left() > label.right()
+            })
+            .map(|(text, _)| text.clone())
+            .collect()
+    };
+    let label = harness.renderer.text_rects("Palette:")[0];
+    let standard = GroupPalette::Standard.label();
+    assert!(shown_beside(&harness, label).contains(&standard));
+    let combo = *harness
+        .renderer
+        .text_rects(&standard)
+        .iter()
+        .find(|r| (r.center().y - label.center().y).abs() < 4.0)
+        .unwrap();
+    click_at(&mut harness, combo.center());
+    let vivid = *harness
+        .renderer
+        .text_rects(&GroupPalette::Vivid.label())
+        .iter()
+        .find(|r| r.top() > combo.bottom() && (r.left() - combo.left()).abs() < 20.0)
+        .expect("Vivid is offered");
+    click_at(&mut harness, vivid.center());
+    harness.settle();
+    assert_eq!(
+        harness.app.session.group_palette(),
+        Some(GroupPalette::Vivid)
+    );
+    let first = GroupPalette::Vivid.color(0);
+    assert!(
+        harness
+            .app
+            .figure()
+            .shapes
+            .iter()
+            .any(|s| matches!(s, stamp_plot::Shape::Rect { fill: Some(c), .. } if *c == first)),
+        "the plot did not take the palette's colours"
+    );
+
+    // More than the time within which changes count as one Undo step.
+    fn wait(harness: &mut Harness) {
+        let app = &mut harness.app;
+        harness.renderer.run(60, |ui| app.draw(ui));
+        harness.settle();
+    }
+    wait(&mut harness);
+    let pink = stamp_plot::Color::rgb(255, 0, 200);
+    harness.app.session.set_group_color("Enterotype 1", pink);
+    wait(&mut harness);
+    let label = harness.renderer.text_rects("Palette:")[0];
+    assert!(shown_beside(&harness, label).contains(&"Custom".to_string()));
+    harness.screenshot("group_palette_custom");
+
+    // Saved and opened again: the palette and the colour chosen.
+    let bytes = harness.app.session_bytes().unwrap();
+    let mut other = Harness::new();
+    other.app.load_session(&other.renderer.ctx, &bytes).unwrap();
+    other.settle();
+    assert_eq!(other.app.session.group_palette(), None);
+    assert_eq!(
+        other.app.session.underlying_group_palette(),
+        GroupPalette::Vivid
+    );
+    assert_eq!(other.app.session.group_color("Enterotype 1"), pink);
+
+    assert!(harness.app.undo());
+    wait(&mut harness);
+    assert_eq!(
+        harness.app.session.group_palette(),
+        Some(GroupPalette::Vivid)
+    );
+    assert!(harness.app.undo());
+    wait(&mut harness);
+    assert_eq!(
+        harness.app.session.group_palette(),
+        Some(GroupPalette::Standard)
+    );
+}
+
 #[test]
 fn results_table_holds_what_would_be_downloaded() {
     let mut harness = Harness::enterotypes();
@@ -7466,8 +7558,18 @@ fn groups_are_put_in_order_by_dragging() {
     assert_eq!(harness.app.session.group_order(), alphabetical);
 
     // Drag the handle of the first group to below the third.
-    let handle = egui::pos2(29.0, 285.0);
-    let below_third = egui::pos2(29.0, 343.0);
+    let row = |harness: &Harness, group: &str| {
+        harness
+            .renderer
+            .texts()
+            .iter()
+            .find(|(text, at)| text.starts_with(&format!("{group} (")) && at.left() < 300.0)
+            .map(|(_, at)| at.center().y)
+            .expect("the group is listed")
+    };
+    let (first, third) = (row(&harness, "Enterotype 1"), row(&harness, "Enterotype 3"));
+    let handle = egui::pos2(29.0, first);
+    let below_third = egui::pos2(29.0, third + (third - first) / 4.0);
     let button = |pos, pressed| egui::Event::PointerButton {
         pos,
         button: egui::PointerButton::Primary,

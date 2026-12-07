@@ -1266,6 +1266,8 @@ These plots show the samples as they are. No test lies behind them, so the
 choice of test, the correction and the community settings do not change
 them (some can be limited to the features that pass the filters).
 
+.. _composition-palettes:
+
 Composition bar plot
 ^^^^^^^^^^^^^^^^^^^^
 

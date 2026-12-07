@@ -1090,6 +1090,13 @@ Add an entry here whenever a feature is added that v2 did not have.
   stronger colours (Tableau 10 without its grey, and a yellow), so up to
   twenty groups are distinct; beyond twenty the colours repeat (with a
   warning on the command line) [60].
+- **Group palettes** (`crates/stamp-plot/src/axes.rs`, `GroupPalette`;
+  Palette in the Groups section). The colours of the groups come from
+  Standard (the twenty above) or one of the composition bar plot's lists of
+  colours for features (Classic, Classic muted, Paired, Pastel, Vivid,
+  Colour-blind safe); choosing a group's colour by hand shows the palette as
+  Custom, and choosing a palette again sets the chosen colours aside. Kept
+  in sessions and by Undo.
 
 - **Box plot of several features, on a logarithmic axis.** The box plot
   (two groups, multiple groups) can show several features at once: side by

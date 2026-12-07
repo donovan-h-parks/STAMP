@@ -1761,6 +1761,7 @@ struct AssistantSnapshot {
     /// The field and values of the Sample filter, if one is set.
     sample_filter: Option<(String, Vec<String>)>,
     group_colors: std::collections::HashMap<String, stamp_plot::Color>,
+    group_palette: stamp_plot::axes::GroupPalette,
     group_order: Vec<String>,
     other_samples_color: stamp_plot::Color,
     switched_off: Vec<String>,
@@ -1790,6 +1791,7 @@ impl AssistantSnapshot {
             && self.ancom == other.ancom
             && self.sample_filter == other.sample_filter
             && self.group_colors == other.group_colors
+            && self.group_palette == other.group_palette
             && self.group_order == other.group_order
             && self.other_samples_color == other.other_samples_color
             && self.switched_off == other.switched_off
@@ -2056,6 +2058,10 @@ struct SessionState {
     analysis: AnalysisSettings,
     unclassified: stamp_core::Unclassified,
     group_colors: std::collections::HashMap<String, stamp_plot::Color>,
+    /// The palette of the group colours (absent from sessions saved before
+    /// there was a choice).
+    #[serde(default)]
+    group_palette: stamp_plot::axes::GroupPalette,
     group_order: Vec<String>,
     switched_off: Vec<String>,
     sample_filter: Option<(String, Vec<String>)>,
@@ -3246,6 +3252,7 @@ impl StampApp {
             analysis: AnalysisSettings::of(&self.session),
             unclassified: self.session.unclassified,
             group_colors: self.session.chosen_group_colors(),
+            group_palette: self.session.underlying_group_palette(),
             group_order: self.session.chosen_group_order(),
             switched_off: self.session.switched_off_samples(),
             sample_filter: self.session.sample_filter(),
@@ -3349,6 +3356,7 @@ impl StampApp {
             ancom: self.session.ancom,
             sample_filter: state.sample_filter,
             group_colors: state.group_colors,
+            group_palette: state.group_palette,
             group_order: state.group_order,
             other_samples_color: self.session.other_samples_color,
             switched_off: state.switched_off,
@@ -3763,6 +3771,7 @@ impl StampApp {
             ancom: self.session.ancom,
             sample_filter: self.session.sample_filter(),
             group_colors: self.session.chosen_group_colors(),
+            group_palette: self.session.underlying_group_palette(),
             group_order: self.session.chosen_group_order(),
             other_samples_color: self.session.other_samples_color,
             switched_off: self.session.switched_off_samples(),
@@ -3922,6 +3931,7 @@ impl StampApp {
             self.select_dialog = None;
         }
         self.filters = snapshot.filters;
+        self.session.restore_group_palette(snapshot.group_palette);
         self.session.set_chosen_group_colors(snapshot.group_colors);
         self.session.set_group_order(snapshot.group_order);
         self.session.other_samples_color = snapshot.other_samples_color;
@@ -6397,6 +6407,35 @@ impl StampApp {
         }
     }
 
+    /// The palette the groups take their colours from. Once a group's
+    /// colour is chosen by hand it shows Custom, which cannot be chosen
+    /// from the list itself.
+    fn group_palette_row(&mut self, ui: &mut egui::Ui) {
+        use stamp_plot::axes::GroupPalette;
+        let mut options: Vec<(Option<GroupPalette>, String)> = GroupPalette::ALL
+            .iter()
+            .map(|p| (Some(*p), p.label()))
+            .collect();
+        options.push((None, "Custom".to_string()));
+        let mut current = self.session.group_palette();
+        let custom = current.is_none();
+        ui.horizontal(|ui| {
+            ui.label("Palette:");
+            if choose_allowed(
+                ui,
+                "group-palette",
+                &mut current,
+                &options,
+                |p| p.is_some() || custom,
+                "Click the colour of a group to choose it",
+            ) {
+                if let Some(palette) = current {
+                    self.session.set_group_palette(palette);
+                }
+            }
+        });
+    }
+
     fn groups_section(&mut self, ui: &mut egui::Ui) {
         let Some(metadata) = &self.session.metadata else {
             ui.label("Use File > Load metadata to define groups of samples.");
@@ -6410,6 +6449,9 @@ impl StampApp {
                 self.session.set_group_field(&field);
             }
         });
+        if self.session.group_field.is_some() {
+            self.group_palette_row(ui);
+        }
         self.sample_filter_section(ui);
         let Some(groups) = self.session.grouping() else {
             return;

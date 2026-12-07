@@ -40,7 +40,7 @@ click a tab to bring it to the front.
   analysis keeps it chosen: the analysis says the group has no samples
   switched on, and ticking it again brings the comparison back. Click a
   group's colour to change it; the colour is
-  used in every plot. The groups are listed alphabetically; to put them in
+  used in every plot, and **Palette** then shows *Custom*. The groups are listed alphabetically; to put them in
   another order (*low*, *medium*, *high*, say), drag a group by the handle
   of six dots at the left of its row and let it go where the line shows.
   Tables, legends and plots then list the groups in that order, each with
@@ -52,6 +52,17 @@ click a tab to bring it to the front.
   another group field starts alphabetically again. **Metadata table**,
   beneath the groups, opens the table of every sample with its metadata
   and brings it to the front.
+* **Palette**, beneath the group field, chooses the colours of the groups:
+  *Standard*, STAMP's twenty group colours, or one of the lists of colours
+  the composition bar plot offers for features (*Classic*, *Classic muted*,
+  *Paired*, *Pastel*, *Vivid*, *Colour-blind safe*; see
+  :ref:`composition bar plot <composition-palettes>`), each listed with its
+  number of colours. The groups take the colours in alphabetical order,
+  whatever order they are listed in, and start again from the first after
+  the last. Once a group's colour has been chosen by hand the palette shows
+  *Custom*, which cannot be chosen from the list; choosing a palette again
+  colours every group from it and sets aside the colours chosen. The
+  palette is kept when another group field is chosen.
 * **Sample filter** chooses the samples of every analysis by a metadata
   field: pick a field, then untick the values whose samples should be left
   out (each value is listed with its number of samples; *All* and *None*
@@ -440,7 +451,8 @@ puts STAMP back as it was when the session was saved:
   *Adjust for*), the tests and their settings, the filters, and the
   community and ANCOM settings;
 * the plot shown for each kind of analysis and every option of *Configure
-  plot*; the selected feature; group colours and the order of the groups;
+  plot*; the selected feature; the group palette, group colours and the
+  order of the groups;
 * the arrangement of the panels, which are shown and which tab is in front;
   the colour scheme, the zoom and the other preferences; how each table is
   sorted and searched.
@@ -489,7 +501,7 @@ The Edit menu
   and the treatment of unclassified features, the samples or groups
   compared, the test and its settings, the filters and the features
   selected by hand, the Sample filter, the settings of ANCOM, the plot and
-  its options, group colours, and samples switched off. **Redo**
+  its options, the group palette and colours, and samples switched off. **Redo**
   (Ctrl+Shift+Z or Ctrl+Y) makes the change again. Up to 50 changes are
   kept; changes made within a moment of each other (a number being typed
   or dragged) are undone together. Selecting a feature and moving panels

@@ -196,6 +196,71 @@ pub fn group_color(index: usize) -> Color {
     GROUP_COLORS[index % GROUP_COLORS.len()]
 }
 
+/// The colours of the groups, chosen in the Groups section of the window:
+/// STAMP's own list ([`GROUP_COLORS`]) or one of the lists of colours the
+/// composition bar plot offers for features. A group takes the colour at
+/// its place among the groups in alphabetical order, from the start again
+/// after the last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum GroupPalette {
+    #[default]
+    Standard,
+    Classic,
+    ClassicMuted,
+    Paired,
+    Pastel,
+    Vivid,
+    ColourBlindSafe,
+}
+
+impl GroupPalette {
+    /// In the order they are offered.
+    pub const ALL: [GroupPalette; 7] = [
+        GroupPalette::Standard,
+        GroupPalette::Classic,
+        GroupPalette::ClassicMuted,
+        GroupPalette::Paired,
+        GroupPalette::Pastel,
+        GroupPalette::Vivid,
+        GroupPalette::ColourBlindSafe,
+    ];
+
+    /// The palette of features with the same colours, if any.
+    fn feature_palette(self) -> Option<crate::composition::Palette> {
+        use crate::composition::Palette;
+        match self {
+            GroupPalette::Standard => None,
+            GroupPalette::Classic => Some(Palette::Classic),
+            GroupPalette::ClassicMuted => Some(Palette::ClassicMuted),
+            GroupPalette::Paired => Some(Palette::Paired),
+            GroupPalette::Pastel => Some(Palette::Pastel),
+            GroupPalette::Vivid => Some(Palette::Vivid),
+            GroupPalette::ColourBlindSafe => Some(Palette::ColourBlindSafe),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        self.feature_palette().map_or("Standard", |p| p.name())
+    }
+
+    /// The name with the number of colours: "Standard (20 colours)".
+    pub fn label(self) -> String {
+        format!("{} ({} colours)", self.name(), self.colors().len())
+    }
+
+    pub fn colors(self) -> &'static [Color] {
+        self.feature_palette()
+            .and_then(|p| p.colors())
+            .unwrap_or(&GROUP_COLORS)
+    }
+
+    /// The colour of the group at `index` (its place in alphabetical order).
+    pub fn color(self, index: usize) -> Color {
+        let colors = self.colors();
+        colors[index % colors.len()]
+    }
+}
+
 /// A note for a plot whose groups (or categories) outnumber the palette,
 /// so that some share a colour; `None` if every one has its own.
 pub fn repeated_colors_note(count: usize) -> Option<String> {

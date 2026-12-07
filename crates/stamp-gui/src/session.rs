@@ -242,6 +242,8 @@ pub struct Session {
     pub shown_custom: usize,
     /// Colours the user has chosen for groups, by group name.
     group_colors: std::collections::HashMap<String, stamp_plot::Color>,
+    /// The palette the other groups take their colours from.
+    group_palette: stamp_plot::axes::GroupPalette,
     /// The order the user has put the groups of the group field in; empty
     /// for alphabetical order. Groups it does not name follow the others.
     group_order: Vec<String>,
@@ -585,6 +587,7 @@ impl Default for Session {
             custom_plots: Vec::new(),
             shown_custom: 0,
             group_colors: std::collections::HashMap::new(),
+            group_palette: Default::default(),
             group_order: Vec::new(),
             grouping_cache: Default::default(),
             other_samples_color: stamp_plot::Color::rgb(127, 127, 127),
@@ -634,6 +637,7 @@ impl Session {
             custom_plots: self.custom_plots.clone(),
             shown_custom: self.shown_custom,
             group_colors: self.group_colors.clone(),
+            group_palette: self.group_palette,
             group_order: self.group_order.clone(),
             grouping_cache: Default::default(),
             other_samples_color: self.other_samples_color,
@@ -759,7 +763,7 @@ impl Session {
         let mut colors: Vec<(&String, &stamp_plot::Color)> = self.group_colors.iter().collect();
         colors.sort_by(|a, b| a.0.cmp(b.0));
         format!(
-            "{}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{:?}",
+            "{}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{:?}",
             self.generation,
             self.community,
             self.seed,
@@ -769,6 +773,7 @@ impl Session {
             self.group_field,
             self.errors,
             colors,
+            self.group_palette,
             self.other_samples_color,
             self.samples.filter,
             self.groups.filter,
@@ -806,11 +811,11 @@ impl Session {
         if let Some(color) = self.group_colors.get(group) {
             return *color;
         }
-        stamp_plot::axes::group_color(position)
+        self.group_palette.color(position)
     }
 
     /// Colour of a group: the one the user chose, or else one from the
-    /// palette by the group's position among all groups of the field.
+    /// group palette by the group's position among all groups of the field.
     pub fn group_color(&self, group: &str) -> stamp_plot::Color {
         if let Some(color) = self.group_colors.get(group) {
             return *color;
@@ -823,7 +828,38 @@ impl Session {
         let position = self
             .grouping()
             .and_then(|groups| groups.alphabetical_position(group));
-        position.map_or(stamp_plot::Color::BLACK, stamp_plot::axes::group_color)
+        position.map_or(stamp_plot::Color::BLACK, |p| self.group_palette.color(p))
+    }
+
+    /// The palette of the groups as the Groups section shows it: `None`
+    /// ("Custom") once a colour has been chosen for a group.
+    pub fn group_palette(&self) -> Option<stamp_plot::axes::GroupPalette> {
+        self.group_colors.is_empty().then_some(self.group_palette)
+    }
+
+    /// The palette the groups without a colour of their own take theirs
+    /// from, whether or not colours have been chosen.
+    pub fn underlying_group_palette(&self) -> stamp_plot::axes::GroupPalette {
+        self.group_palette
+    }
+
+    /// Colour every group from `palette`, setting aside the colours chosen
+    /// for groups.
+    pub fn set_group_palette(&mut self, palette: stamp_plot::axes::GroupPalette) {
+        if palette != self.group_palette || !self.group_colors.is_empty() {
+            self.group_palette = palette;
+            self.group_colors.clear();
+            self.generation += 1;
+        }
+    }
+
+    /// Put back a palette returned by
+    /// [`Session::underlying_group_palette`], leaving the chosen colours.
+    pub fn restore_group_palette(&mut self, palette: stamp_plot::axes::GroupPalette) {
+        if palette != self.group_palette {
+            self.group_palette = palette;
+            self.generation += 1;
+        }
     }
 
     /// Choose the colour of a group.
@@ -2918,6 +2954,38 @@ mod tests {
         session.load_profile("test.spf", SPF).unwrap();
         session.load_metadata("test.tsv", META).unwrap();
         session
+    }
+
+    /// Groups take their colours from the chosen palette; choosing a
+    /// colour for a group makes the palette Custom, and choosing a palette
+    /// again sets aside the colours chosen. A new group field keeps the
+    /// palette.
+    #[test]
+    fn groups_are_coloured_from_the_palette() {
+        use stamp_plot::axes::GroupPalette;
+        let mut session = loaded();
+        session.set_group_field("Group");
+        assert_eq!(session.group_palette(), Some(GroupPalette::Standard));
+        assert_eq!(session.group_color("B"), GroupPalette::Standard.color(1));
+        session.set_group_palette(GroupPalette::Vivid);
+        assert_eq!(session.group_palette(), Some(GroupPalette::Vivid));
+        for (k, group) in ["A", "B", "C"].iter().enumerate() {
+            assert_eq!(session.group_color(group), GroupPalette::Vivid.color(k));
+        }
+        let pink = stamp_plot::Color::rgb(255, 0, 200);
+        session.set_group_color("A", pink);
+        assert_eq!(session.group_palette(), None);
+        assert_eq!(session.underlying_group_palette(), GroupPalette::Vivid);
+        assert_eq!(session.group_color("A"), pink);
+        assert_eq!(session.group_color("C"), GroupPalette::Vivid.color(2));
+        // The same palette again: its own colours back.
+        let before = session.plot_fingerprint();
+        session.set_group_palette(GroupPalette::Vivid);
+        assert_eq!(session.group_palette(), Some(GroupPalette::Vivid));
+        assert_eq!(session.group_color("A"), GroupPalette::Vivid.color(0));
+        assert_ne!(session.plot_fingerprint(), before);
+        session.set_group_field("Site");
+        assert_eq!(session.group_palette(), Some(GroupPalette::Vivid));
     }
 
     /// The grouping, kept between calls, follows every change to the

@@ -6,7 +6,22 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-08, main checkout, rust-port): composition bar plot
+**Idle (2026-12-08, main checkout, rust-port): group palette — done,
+checks pass (fmt, clippy on both targets, 1,196 tests, Sphinx); not
+committed.**
+Asked: a Palette option in the Groups section for the colours of the
+groups; changing a group's colour switches it to Custom. Done:
+`GroupPalette` (`stamp-plot/src/axes.rs`: Standard = GROUP_COLORS, plus the
+composition feature palettes Classic..Colour-blind safe); session
+`group_palette` (`group_palette()` is None = Custom while any colour is
+chosen; `set_group_palette` clears chosen colours; kept on a new group
+field), in undo snapshot and SessionState (`#[serde(default)]`); GUI
+`group_palette_row` in app.rs; tests `groups_are_coloured_from_the_palette`,
+ui `group_palette_can_be_chosen`; main_window.rst, plots.rst anchor,
+NEW_FEATURES. ui `groups_are_put_in_order_by_dragging` now finds the
+rows by their text (the Palette row moved them down).
+
+**Earlier, idle (2026-12-08, main checkout, rust-port): composition bar plot
 legend order and group sizes — done, checks pass (fmt, clippy on both
 targets, 1,194 tests, Sphinx), committed and pushed; Windows zip rebuilt.** Asked: (1) with Horizontal bars, reverse the
 legend (most abundant at the top, Unclassified at the bottom); (2) a setting
