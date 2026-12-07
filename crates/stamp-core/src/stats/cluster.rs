@@ -46,7 +46,13 @@ pub struct Merge {
     pub height: f64,
 }
 
-/// A clustering of `n` items.
+/// A clustering of `n` items, ladderized: of the two clusters each merge
+/// joins, the one with fewer items is `left` (the first in the order of
+/// the leaves), the one joined first when they have as many. So the
+/// smaller branches come first at every fork and the larger ones follow,
+/// down to the right of a tree with its leaves along the bottom (or down
+/// to the bottom of one with its leaves down the side). This is SciPy's
+/// `dendrogram(..., count_sort="ascending")`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dendrogram {
     pub merges: Vec<Merge>,
@@ -121,13 +127,21 @@ fn from_condensed(mut condensed: Vec<f64>, n: usize, linkage: Linkage) -> Dendro
         Linkage::Ward => kodama::Method::Ward,
     };
     let result = kodama::linkage(&mut condensed, n, method);
+    // Ladderized: the smaller of the two clusters of each merge on the
+    // left (see `Dendrogram`).
+    let mut size: Vec<usize> = vec![1; n];
     let merges: Vec<Merge> = result
         .steps()
         .iter()
-        .map(|s| Merge {
-            left: s.cluster1,
-            right: s.cluster2,
-            height: s.dissimilarity,
+        .map(|s| {
+            let (a, b) = (s.cluster1, s.cluster2);
+            size.push(size[a] + size[b]);
+            let (left, right) = if size[a] > size[b] { (b, a) } else { (a, b) };
+            Merge {
+                left,
+                right,
+                height: s.dissimilarity,
+            }
         })
         .collect();
 
@@ -214,6 +228,29 @@ mod tests {
     }
 
     // scipy.cluster.hierarchy.linkage(pdist(x), 'average') for the same data.
+    /// At every fork the branch with fewer leaves comes first, so the
+    /// order of the leaves walks down the ladder: here the pairs (0, 2) and
+    /// (1, 3) join, then the item 4 joins them last, and comes first.
+    #[test]
+    fn trees_are_ladderized() {
+        let d = cluster(&items(), Linkage::Average).unwrap();
+        let mut size = vec![1usize; 5];
+        for merge in &d.merges {
+            assert!(size[merge.left] <= size[merge.right], "{merge:?}");
+            size.push(size[merge.left] + size[merge.right]);
+        }
+        assert_eq!(d.order[0], 4);
+        assert_eq!(d.order.len(), 5);
+        // A chain of items each further from the rest: a ladder, the
+        // newest item first, all the way down.
+        let chain: Vec<Vec<f64>> = [0.0, 1.0, 3.0, 7.0, 15.0, 31.0]
+            .iter()
+            .map(|&x| vec![x])
+            .collect();
+        let d = cluster(&chain, Linkage::Average).unwrap();
+        assert_eq!(d.order, [5, 4, 3, 2, 0, 1]);
+    }
+
     #[test]
     fn average_linkage_heights_match_scipy() {
         let d = cluster(&items(), Linkage::Average).unwrap();

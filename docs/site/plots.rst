@@ -1182,6 +1182,17 @@ worth checking. Where a group's samples join, rather than which side of a
 branch they are drawn on, is what the tree says: the two halves of any
 branch can be swapped without changing it.
 
+.. _ladderized-trees:
+
+Every tree STAMP draws, or uses to order samples, features or groups (the
+sample dendrogram, the heatmaps, the distance heatmap, the co-occurrence
+heatmap and the composition bar plot's clustered order), is **ladderized**:
+at each branch the half with fewer leaves comes first (at the top, or on
+the left with the leaves along the bottom), and of two halves with as many
+the one joined first. The tree then steps down from its smallest branches
+to its largest, and the same data always give the same picture. This is
+SciPy's ``dendrogram(..., count_sort="ascending")``.
+
 **Linkage**, under *Clustering* in Configure plot (``--dendrogram-linkage``),
 chooses how the distance between two clusters is measured: **Average
 neighbour (UPGMA)** (the default; the mean distance between their samples),
@@ -1387,7 +1398,7 @@ A column for each sample
 
 Samples and features are clustered so that similar
 ones sit together, with the tree of the clustering (dendrogram) along the
-edges. The coloured strip above the samples shows their groups.
+edges, ladderized (see :ref:`ladderized trees <ladderized-trees>`). The coloured strip above the samples shows their groups.
 
 .. figure:: images/mg_heatmap.png
    :width: 90%

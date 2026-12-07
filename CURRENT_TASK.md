@@ -6,6 +6,20 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-08, main checkout, rust-port, forked session):
+ladderized trees — done, checks pass (fmt, clippy on both targets, all
+tests, Sphinx); not committed.** Asked: every hierarchical tree shown or used for
+layout ladderized. Done: `from_condensed` (stamp-core `stats/cluster.rs`)
+puts the smaller cluster of each merge on the left (ties: as joined), =
+SciPy `dendrogram(count_sort="ascending")`; test `trees_are_ladderized`;
+`tests/reference/cases_python.py` leaves now count_sort ascending,
+`values/python.json.gz` regenerated (`pixi run python cases_python.py
+core`; only leaves changed); docs figures regenerated where the command
+reproduces the committed figure exactly (mg_dendrogram, mg_distance_heatmap,
+mg_group_heatmap [--unclassified retain], glacier_group_heatmap,
+co_occurrence [--unclassified retain]); mg_heatmap and mg_composition not
+reproducible, left; plots.rst `ladderized-trees`; CHANGES 135. Not committed; the legend and label-angle work share the checkout.
+
 **Idle (2026-12-08, main checkout, rust-port): group palette — done,
 checks pass (fmt, clippy on both targets, 1,196 tests, Sphinx); not
 committed.**

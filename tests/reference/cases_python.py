@@ -771,7 +771,9 @@ def cluster_cases():
                 z = hierarchy.linkage(pdist(items), theirs)
                 out[f"{ours}_merges"] = z[:, :2].astype(int)
                 out[f"{ours}_heights"] = z[:, 2]
-                out[f"{ours}_leaves"] = hierarchy.leaves_list(z)
+                # Ladderized, as STAMP draws every tree: the child with
+                # fewer leaves first, the first-joined when they tie.
+                out[f"{ours}_leaves"] = hierarchy.dendrogram(z, no_plot=True, count_sort="ascending")["leaves"]
             # Whether two distances between items, or two merge heights, are
             # the same: the order of merging is then a matter of choice.
             d = np.sort(pdist(items))
@@ -783,7 +785,7 @@ def cluster_cases():
 
         case("cluster", category, name,
              "z = scipy.cluster.hierarchy.linkage(scipy.spatial.distance.pdist(items), method) for average, centroid, "
-             "single (nearest), complete (furthest), ward; scipy.cluster.hierarchy.leaves_list(z)",
+             "single (nearest), complete (furthest), ward; leaves of scipy.cluster.hierarchy.dendrogram(z, count_sort='ascending')",
              {"items": items}, compute)
 
 
@@ -818,7 +820,9 @@ def cluster_distance_cases():
                 z = hierarchy.linkage(condensed, theirs)
                 out[f"{ours}_merges"] = z[:, :2].astype(int)
                 out[f"{ours}_heights"] = z[:, 2]
-                out[f"{ours}_leaves"] = hierarchy.leaves_list(z)
+                # Ladderized, as STAMP draws every tree: the child with
+                # fewer leaves first, the first-joined when they tie.
+                out[f"{ours}_leaves"] = hierarchy.dendrogram(z, no_plot=True, count_sort="ascending")["leaves"]
             d = np.sort(condensed)
             out["tied_distances"] = bool(len(d) > 1 and (np.diff(d) <= 1e-12 * max(d.max(), 1e-300)).any())
             out["centroid_inversions"] = bool((np.diff(out["centroid_heights"]) < 0).any())
@@ -826,7 +830,7 @@ def cluster_distance_cases():
 
         case("cluster_distances", category, name,
              "z = scipy.cluster.hierarchy.linkage(scipy.spatial.distance.squareform(distances), method) for average, "
-             "centroid, single (nearest), complete (furthest), ward; scipy.cluster.hierarchy.leaves_list(z)",
+             "centroid, single (nearest), complete (furthest), ward; leaves of scipy.cluster.hierarchy.dendrogram(z, count_sort='ascending')",
              {"distances": distances}, compute)
 
 
