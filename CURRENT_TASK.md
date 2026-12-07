@@ -6,7 +6,15 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-08, main checkout, rust-port): drop-down lists of names
+**Idle (2026-12-08, main checkout, rust-port): fitted lines on top of
+the points — done, checks pass (fmt, clippy on both targets, 1,191 tests,
+Sphinx), committed and pushed.** Asked: best-fit lines (as in the Mantel plot) drawn over all
+sample points. Done: `correlation_plot.rs` keeps the
+line's pieces and draws them after the points (band still beneath), which
+covers the correlation scatter, the Mantel plot and the co-occurrence
+scatter; test `the_line_lies_on_top_of_the_points`; plots.rst sentence.
+
+**Earlier, idle (2026-12-08, main checkout, rust-port): drop-down lists of names
 in alphabetical order — done, checks pass (fmt, clippy on both targets,
 1,190 tests, Sphinx), committed and pushed.** Asked: the Correlation "Numeric field" list, and
 every combo box, alphabetical. Done: `name_order` /

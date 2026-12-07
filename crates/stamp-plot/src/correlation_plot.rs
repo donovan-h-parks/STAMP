@@ -231,9 +231,11 @@ fn plot_points(data: &Data, options: &Options, pairs: bool) -> Figure {
         frame.y_scale(y_axis_.min, y_axis_.max),
     );
 
-    // The line first, so that the points lie on top of it. It is fitted to
-    // the values themselves, whatever the scales of the axes, on which it
-    // is then a curve.
+    // The band first, so that the points lie on top of it, and the line
+    // after the points (`line_pieces`), so that it lies on top of them. It
+    // is fitted to the values themselves, whatever the scales of the axes,
+    // on which it is then a curve.
+    let mut line_pieces: Vec<Vec<(f64, f64)>> = Vec::new();
     let xs: Vec<f64> = points.iter().map(|p| p.value).collect();
     let ys: Vec<f64> = points.iter().map(|p| p.percent).collect();
     let fitted = FittedLine::fit(&xs, &ys);
@@ -319,7 +321,7 @@ fn plot_points(data: &Data, options: &Options, pairs: bool) -> Figure {
                     Some([a, b]) => {
                         if piece.last() != Some(&a) {
                             if piece.len() >= 2 {
-                                figure.line(&piece, Stroke::solid(LINE, 1.5));
+                                line_pieces.push(std::mem::take(&mut piece));
                             }
                             piece = vec![a];
                         }
@@ -327,14 +329,14 @@ fn plot_points(data: &Data, options: &Options, pairs: bool) -> Figure {
                     }
                     None => {
                         if piece.len() >= 2 {
-                            figure.line(&piece, Stroke::solid(LINE, 1.5));
+                            line_pieces.push(std::mem::take(&mut piece));
                         }
                         piece.clear();
                     }
                 }
             }
             if piece.len() >= 2 {
-                figure.line(&piece, Stroke::solid(LINE, 1.5));
+                line_pieces.push(piece);
             }
         }
     }
@@ -413,6 +415,9 @@ fn plot_points(data: &Data, options: &Options, pairs: bool) -> Figure {
     }
     // Pairs on top of one another are drawn as one.
     crate::merge::draw(&mut figure, &pair_markers, "pairs of samples");
+    for piece in &line_pieces {
+        figure.line(piece, Stroke::solid(LINE, 1.5));
+    }
 
     x_axis(
         &mut figure,
@@ -599,6 +604,36 @@ mod tests {
         let texts = self::texts(&bare);
         assert!(!texts.iter().any(|t| t.starts_with("rho")));
         assert!(!texts.contains(&"Shallow".to_string()));
+    }
+
+    /// The fitted line is drawn on top of every point, of samples and of
+    /// pairs of samples (the Mantel plot), and its band beneath them.
+    #[test]
+    fn the_line_lies_on_top_of_the_points() {
+        let options = Options {
+            show_band: true,
+            unique_shapes: false,
+            ..Options::default()
+        };
+        let mut pairs = data();
+        for point in &mut pairs.points {
+            point.group = None;
+        }
+        for figure in [plot(&data(), &options), plot_pairs(&pairs, &options)] {
+            let at = |wanted: &dyn Fn(&Shape) -> bool| -> Vec<usize> {
+                (0..figure.shapes.len())
+                    .filter(|&i| wanted(&figure.shapes[i]))
+                    .collect()
+            };
+            let circles = at(&|s| matches!(s, Shape::Circle { .. }));
+            let line = at(&|s| matches!(s, Shape::Line { stroke, .. } if stroke.color == LINE));
+            let band = at(&|s| matches!(s, Shape::Area { .. }));
+            assert_eq!(circles.len(), 5);
+            assert_eq!(line.len(), 1);
+            assert_eq!(band.len(), 1);
+            assert!(line[0] > *circles.last().unwrap(), "{line:?} {circles:?}");
+            assert!(band[0] < circles[0], "{band:?} {circles:?}");
+        }
     }
 
     /// The confidence band is a shaded area about the line, narrowest at

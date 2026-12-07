@@ -328,7 +328,9 @@ Correlation scatter plot
 *Correlation.* One point per sample: the number from the metadata along the
 bottom, the feature's proportion up the side, with the least-squares line
 and the correlation, its p-value and the number of samples. Points are
-coloured by the groups of the group field.
+coloured by the groups of the group field. The line is drawn on top of the
+points, so that a dense cloud does not hide it (as in the Mantel and
+co-occurrence scatter plots, which draw it the same way).
 
 **What to look for.** Whether the trend is carried by all samples or by one
 or two at the end of the range; whether the relationship is a line or a
