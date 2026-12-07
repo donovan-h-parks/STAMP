@@ -51,8 +51,10 @@ Add an entry here whenever a feature is added that v2 did not have.
   Code runs inside STAMP**, in the assistant panel on the right of the
   window (opened from the Assistant menu): a terminal built on
   `alacritty_terminal` (ConPTY on Windows) drawn with egui
-  (`assistant/terminal.rs`), with keys, paste, Ctrl+C, mouse selection,
-  a scroll bar, and the mouse wheel scrolling the scrollback or, for
+  (`assistant/terminal.rs`), with keys, paste, Ctrl+C, mouse selection
+  (the text selected when the button is let go is kept for Copy, since
+  the program's redrawing clears the highlight; 2026-12-08), a right-click
+  menu of Copy and Paste (2026-12-08), a scroll bar, and the mouse wheel scrolling the scrollback or, for
   Claude Code's full-screen view, sent to it as mouse reports; the
   computer's own terminal remains available. Its dialog has "Don't show
   this again" (Preferences turns it back on). The tools include

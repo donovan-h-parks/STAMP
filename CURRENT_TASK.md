@@ -18,6 +18,16 @@ checkboxes — done, committed and pushed.** `LabelRotation::Angle` (axes.rs);
 from a clean worktree, as other sessions' uncommitted work shares the same
 files.
 
+**Idle (2026-12-08, forked session, main checkout, rust-port): Assistant
+terminal copy/paste — done, checks pass (fmt, clippy on both targets,
+1,215 tests, Sphinx), committed alone (only these files and hunks) and
+pushed.** Asked: a right-click menu (Copy, Paste)
+and keeping the selected text when the mouse is released. Done:
+`assistant/terminal.rs` (`kept`, `text_to_copy`, `context_menu`, selection
+by the left button only), `headless.rs` (`copied`, `pastes_asked`,
+`right_click`, `drag`), tests `a_selection_written_over_can_still_be_copied`
+and `tests/terminal.rs` (unix), assistant.rst, NEW_FEATURES.
+
 **Idle (2026-12-08, main checkout, rust-port, forked session):
 colour scale range — Full (distance heatmap: 0 to the measure's bound, 1
 for Bray-Curtis) / Smallest to largest / custom limits — done and

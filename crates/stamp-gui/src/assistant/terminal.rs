@@ -169,6 +169,11 @@ pub struct Terminal {
     focused: bool,
     /// Scrolling not yet a whole line, in lines.
     scrolled: f32,
+    /// The text selected when the mouse button was let go. The program
+    /// clears a selection by writing over its lines (Claude Code redraws
+    /// its lower lines while it works), and Copy then takes this instead;
+    /// clicking, selecting again, typing or copying sets it aside.
+    kept: Option<String>,
 }
 
 /// Numbers the terminals, for their ids.
@@ -244,6 +249,7 @@ impl Terminal {
             )),
             focused: false,
             scrolled: 0.0,
+            kept: None,
         })
     }
 
@@ -355,6 +361,7 @@ impl Terminal {
             ui.ctx().copy_text(text);
         }
         self.mouse(ui, &response, rect);
+        self.context_menu(ui, &response);
         self.scroll_bar(ui, bar);
         if response.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
@@ -402,19 +409,57 @@ impl Terminal {
                 }
             }
         }
+        // Selecting is the left button's; the right one opens the menu.
+        let left = egui::PointerButton::Primary;
         let offset = term.grid().display_offset();
         if let Some(pos) = response.interact_pointer_pos() {
             let (point, side) = self.point_at(rect, pos, offset);
-            if response.drag_started() {
+            if response.drag_started_by(left) {
                 term.selection = Some(Selection::new(SelectionType::Simple, point, side));
-            } else if response.dragged() {
+                self.kept = None;
+            } else if response.dragged_by(left) {
                 if let Some(selection) = &mut term.selection {
                     selection.update(point, side);
                 }
             }
         }
+        if response.drag_stopped_by(left) {
+            self.kept = term.selection_to_string().filter(|text| !text.is_empty());
+        }
         if response.clicked() {
             term.selection = None;
+            self.kept = None;
+        }
+    }
+
+    /// The menu of a right click: Copy (what is selected, see
+    /// [`text_to_copy`]) and Paste.
+    fn context_menu(&mut self, ui: &egui::Ui, response: &egui::Response) {
+        let selected = text_to_copy(&self.term.lock(), self.kept.as_deref());
+        let (mut copy, mut paste) = (false, false);
+        response.context_menu(|ui| {
+            copy = ui
+                .add_enabled(selected.is_some(), egui::Button::new("Copy"))
+                .on_disabled_hover_text("Select text by dragging over it first")
+                .clicked();
+            paste = ui.button("Paste").clicked();
+            if copy || paste {
+                ui.close();
+            }
+        });
+        if copy {
+            if let Some(text) = selected {
+                ui.ctx().copy_text(text);
+                self.term.lock().selection = None;
+                self.kept = None;
+            }
+        }
+        if paste {
+            // The text comes as a paste in the next frame's input, which
+            // the terminal takes when it has the keyboard.
+            response.request_focus();
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
         }
     }
 
@@ -492,13 +537,14 @@ impl Terminal {
             match event {
                 egui::Event::Text(text) => input.extend_from_slice(text.as_bytes()),
                 egui::Event::Paste(text) => input.extend(paste_bytes(&text, mode)),
-                egui::Event::Copy => match term.selection_to_string() {
-                    Some(text) if !text.is_empty() => {
+                egui::Event::Copy => match text_to_copy(&term, self.kept.as_deref()) {
+                    Some(text) => {
                         ui.ctx().copy_text(text);
                         term.selection = None;
+                        self.kept = None;
                     }
                     // Ctrl+C with nothing selected interrupts the program.
-                    _ => input.push(0x03),
+                    None => input.push(0x03),
                 },
                 egui::Event::Cut => input.push(0x18),
                 egui::Event::Key {
@@ -515,7 +561,12 @@ impl Terminal {
             }
         }
         if !input.is_empty() {
-            // Typing brings the screen back from the scrollback.
+            // Typing brings the screen back from the scrollback, and sets
+            // aside the text kept from a selection the program has since
+            // cleared, so that Ctrl+C interrupts again.
+            if term.selection.is_none() {
+                self.kept = None;
+            }
             term.scroll_display(Scroll::Bottom);
             drop(term);
             self.write(input);
@@ -645,6 +696,16 @@ impl Terminal {
             }
         }
     }
+}
+
+/// The text Copy takes: what is selected, or else, when the program has
+/// cleared the selection by writing over it, the text that was selected
+/// when the mouse button was let go (`kept`). `None` when there is
+/// neither, and Ctrl+C then interrupts the program.
+pub fn text_to_copy<T>(term: &Term<T>, kept: Option<&str>) -> Option<String> {
+    term.selection_to_string()
+        .filter(|text| !text.is_empty())
+        .or_else(|| kept.filter(|text| !text.is_empty()).map(str::to_string))
 }
 
 /// What the mouse wheel sends to the program for `lines` (upwards
@@ -944,6 +1005,44 @@ fn cell_colors(
 mod tests {
     use super::*;
     use egui::{Key, Modifiers};
+
+    /// Text selected with the mouse can be copied after the program has
+    /// written over it (Claude Code redraws its lower lines while it
+    /// works, and the terminal then drops the selection): Copy takes the
+    /// text kept when the mouse button was let go. Without a selection or
+    /// kept text there is nothing to copy, and Ctrl+C interrupts.
+    #[test]
+    fn a_selection_written_over_can_still_be_copied() {
+        use alacritty_terminal::event::VoidListener;
+        use alacritty_terminal::vte::ansi::Processor;
+        let size = Size {
+            columns: 40,
+            lines: 5,
+        };
+        let mut term = Term::new(Config::default(), &size, VoidListener);
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut term, b"Hello from Claude\r\nThinking...");
+        let mut selection = Selection::new(
+            SelectionType::Simple,
+            Point::new(Line(0), Column(0)),
+            Side::Left,
+        );
+        selection.update(Point::new(Line(0), Column(9)), Side::Right);
+        term.selection = Some(selection);
+        assert_eq!(text_to_copy(&term, None).as_deref(), Some("Hello from"));
+        // The mouse button is let go: the text is kept.
+        let kept = text_to_copy(&term, None);
+
+        // The program moves up a line and clears it to redraw it.
+        parser.advance(&mut term, b"\x1b[1A\r\x1b[2KHello again");
+        assert!(term.selection.is_none(), "the terminal drops the selection");
+        assert_eq!(text_to_copy(&term, None), None);
+        assert_eq!(
+            text_to_copy(&term, kept.as_deref()).as_deref(),
+            Some("Hello from")
+        );
+        assert_eq!(text_to_copy(&term, Some("")), None);
+    }
 
     fn keys(key: Key, modifiers: Modifiers) -> Option<Vec<u8>> {
         key_bytes(key, modifiers, TermMode::empty())

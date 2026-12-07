@@ -105,7 +105,11 @@ All of them reach the same STAMP session.
   elsewhere in the window to use those again.
 - **Ctrl+C** copies selected text (drag over it with the mouse); with nothing
   selected it interrupts Claude Code, as in any terminal. **Ctrl+V** pastes.
-  **Shift+Enter** starts a new line without sending.
+  **Right-click** for a menu of **Copy** and **Paste**. Claude Code redraws
+  its lower lines while it works, which can clear the highlight of a
+  selection there; the text selected when you let go of the mouse button
+  is kept, and Ctrl+C or Copy still copies it, until you click, select
+  again or type. **Shift+Enter** starts a new line without sending.
 - Scroll with the mouse wheel to see earlier output, or drag the scroll bar
   on the right. When Claude Code uses its full-screen view it scrolls its
   own conversation with the wheel (and *Ctrl+End* returns to the bottom);

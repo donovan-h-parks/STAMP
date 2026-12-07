@@ -54,6 +54,10 @@ pub struct Renderer {
     repaint_delay: std::time::Duration,
     /// The keys held (Ctrl, Shift, ...) in the frames run.
     modifiers: egui::Modifiers,
+    /// Text put on the clipboard, in order, as a window would put it.
+    copied: Vec<String>,
+    /// How many times a paste from the clipboard was asked for.
+    pastes_asked: usize,
 }
 
 impl Renderer {
@@ -74,7 +78,21 @@ impl Renderer {
             texts: Vec::new(),
             repaint_delay: std::time::Duration::MAX,
             modifiers: egui::Modifiers::NONE,
+            copied: Vec::new(),
+            pastes_asked: 0,
         }
+    }
+
+    /// The text put on the clipboard so far, oldest first.
+    pub fn copied(&self) -> &[String] {
+        &self.copied
+    }
+
+    /// How many times a paste from the clipboard has been asked for
+    /// (`ViewportCommand::RequestPaste`); a window would then deliver the
+    /// clipboard's text as a paste.
+    pub fn pastes_asked(&self) -> usize {
+        self.pastes_asked
     }
 
     /// Run frames of `ui` only as a window would without input: each one
@@ -150,6 +168,18 @@ impl Renderer {
     ) -> Vec<epaint::ClippedPrimitive> {
         let input = self.input(events);
         let mut output = self.ctx.run_ui(input, |root| ui(root));
+        for command in &output.platform_output.commands {
+            if let egui::OutputCommand::CopyText(text) = command {
+                self.copied.push(text.clone());
+            }
+        }
+        if let Some(viewport) = output.viewport_output.get(&egui::ViewportId::ROOT) {
+            self.pastes_asked += viewport
+                .commands
+                .iter()
+                .filter(|c| matches!(c, egui::ViewportCommand::RequestPaste))
+                .count();
+        }
         self.repaint_delay = output
             .viewport_output
             .get(&egui::ViewportId::ROOT)
@@ -235,6 +265,41 @@ impl Renderer {
             vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)],
             &mut ui,
         );
+    }
+
+    /// Click the secondary (right) button at a position, as for a menu.
+    pub fn right_click(&mut self, position: Pos2, mut ui: impl FnMut(&mut egui::Ui)) {
+        self.move_pointer(position);
+        let modifiers = self.modifiers;
+        let button = |pressed| egui::Event::PointerButton {
+            pos: position,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers,
+        };
+        self.frame(vec![button(true)], &mut ui);
+        self.frame(vec![button(false)], &mut ui);
+        self.frame(Vec::new(), &mut ui);
+    }
+
+    /// Drag with the primary button from one position to another, in
+    /// steps, a frame each, letting go at the end.
+    pub fn drag(&mut self, from: Pos2, to: Pos2, mut ui: impl FnMut(&mut egui::Ui)) {
+        let modifiers = self.modifiers;
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        self.move_pointer(from);
+        self.frame(vec![button(from, true)], &mut ui);
+        for step in 1..=8 {
+            self.move_pointer(from + (to - from) * (step as f32 / 8.0));
+            self.frame(Vec::new(), &mut ui);
+        }
+        self.frame(vec![button(to, false)], &mut ui);
+        self.frame(Vec::new(), &mut ui);
     }
 
     /// Press and release the primary button at a position, a frame each,
