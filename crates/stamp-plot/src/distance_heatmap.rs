@@ -19,6 +19,41 @@ use crate::group_heatmap::{color_bar, color_bar_height, text_color_on, ZERO_COLO
 use crate::heatmap::{column_name_extent, column_name_style, dendrogram, ColorMap};
 use crate::text;
 
+/// Where the colour bar goes: above or below the plot, level, or left or
+/// right of it, upright with its label running beside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum ScalePosition {
+    Above,
+    #[default]
+    Below,
+    Left,
+    Right,
+}
+
+impl ScalePosition {
+    pub const ALL: [ScalePosition; 4] = [
+        ScalePosition::Above,
+        ScalePosition::Below,
+        ScalePosition::Left,
+        ScalePosition::Right,
+    ];
+
+    /// The names of the legend positions outside the plot.
+    pub fn name(self) -> &'static str {
+        match self {
+            ScalePosition::Above => LegendPosition::Above.name(),
+            ScalePosition::Below => LegendPosition::Below.name(),
+            ScalePosition::Left => LegendPosition::Left.name(),
+            ScalePosition::Right => LegendPosition::Right.name(),
+        }
+    }
+
+    /// Whether the bar is upright, beside the plot.
+    pub fn is_upright(self) -> bool {
+        matches!(self, ScalePosition::Left | ScalePosition::Right)
+    }
+}
+
 /// What each row and column of the heatmap is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Cells {
@@ -64,6 +99,10 @@ pub struct Options {
     /// distances beyond them take the colour of the nearer end.
     pub color_limits: Option<(f64, f64)>,
     pub show_color_scale: bool,
+    pub color_scale_position: ScalePosition,
+    /// The note above the plot naming the distance and the order.
+    pub show_notes: bool,
+    pub note_font_size: f64,
     /// The names of the samples or groups beside the rows and beneath the
     /// columns; left out when the cells are too small for them.
     pub show_labels: bool,
@@ -94,6 +133,9 @@ impl Default for Options {
             color_range: ColorRange::Full,
             color_limits: None,
             show_color_scale: true,
+            color_scale_position: ScalePosition::Below,
+            show_notes: true,
+            note_font_size: NOTE_SIZE,
             show_labels: true,
             label_size: NOTE_SIZE,
             label_angle: None,
@@ -288,88 +330,18 @@ fn plot_square(
     let n = order.len();
     let mut figure = Figure::with_size_inches(options.width, options.height);
     let padding = 0.2 * INCH;
-    let top = padding + line_height(NOTE_SIZE) + 4.0;
+    // The note, then a colour bar above the plot.
+    let notes_end = if options.show_notes {
+        padding + line_height(options.note_font_size) + 4.0
+    } else {
+        padding
+    };
     let dendro = if tree.is_some() && options.show_dendrogram {
         options.dendrogram_size.max(0.0) * INCH
     } else {
         0.0
     };
     let strip = if colored { STRIP + 1.0 } else { 0.0 };
-    let scale_room = if options.show_color_scale {
-        color_bar_height() + 8.0
-    } else {
-        0.0
-    };
-    // The cells are square; their size depends on the room the names
-    // leave, and the names' size on that of the cells. The names are sized
-    // for the room that names of the largest size need, which is never too
-    // little.
-    let widest_at = |size: f64| {
-        square
-            .names
-            .iter()
-            .map(|s| text::width(s, size))
-            .fold(0.0, f64::max)
-    };
-    // The names beneath the columns: the room they take below the cells,
-    // and how far each reaches left of the middle of its column.
-    let column_names_at = |size: f64| {
-        square
-            .names
-            .iter()
-            .map(|s| column_name_extent(s, size, options.label_angle))
-            .fold((0.0, 0.0), |a: (f64, f64), b| (a.0.max(b.0), a.1.max(b.1)))
-    };
-    // `names` beside the rows, `beneath` below the columns and `before`
-    // further room left of the cells.
-    let side_for = |names: f64, beneath: f64, before: f64| {
-        let across = figure.width - 2.0 * padding - dendro - strip - names - before;
-        let down = figure.height - top - padding - dendro - strip - beneath - scale_room;
-        across.min(down)
-    };
-    let largest = if options.show_labels {
-        options.label_size
-    } else {
-        0.0
-    };
-    let first = side_for(
-        widest_at(largest) + GAP,
-        column_names_at(largest).0 + GAP,
-        0.0,
-    );
-    let size = largest.min(first / n as f64 * 0.9);
-    let labels = options.show_labels && size >= SMALLEST_LABEL;
-    let (names_room, beneath_room) = if labels {
-        (widest_at(size) + GAP, column_names_at(size).0 + GAP)
-    } else {
-        (0.0, 0.0)
-    };
-    // Names slanted beneath the first columns can reach past the left
-    // edge: the cells move over.
-    let before = if labels {
-        let start = padding + dendro + strip;
-        let side = side_for(names_room, beneath_room, 0.0);
-        crate::axes::room_for_names(
-            padding,
-            order.iter().enumerate().map(|(p, &i)| {
-                let at = (p as f64 + 0.5) / n as f64;
-                (
-                    start + side * at,
-                    column_name_extent(&square.names[i], size, options.label_angle).1,
-                    1.0 - at,
-                )
-            }),
-        )
-    } else {
-        0.0
-    };
-    let side = side_for(names_room, beneath_room, before);
-    if side < INCH {
-        return Figure::message("The figure is too small for the distance heatmap");
-    }
-    let cell = side / n as f64;
-    let left = padding + dendro + strip + before;
-    let cells_top = top + dendro + strip;
 
     // The colour of a distance: from the bottom of the scale to its top.
     // A sample's distance to itself, always 0, is not counted among the
@@ -399,6 +371,122 @@ fn plot_square(
     } else {
         Ticks::inside(low, high)
     };
+    let scale_ticks: Vec<(f64, String)> = ticks
+        .positions
+        .iter()
+        .copied()
+        .zip(ticks.labels())
+        .collect();
+
+    // The room the colour bar takes: above or below the plot, a band
+    // across; beside it, a column.
+    let position = options.color_scale_position;
+    let shown = |p: ScalePosition| options.show_color_scale && position == p;
+    let band = color_bar_height() + 8.0;
+    let column = upright_bar_width(&scale_ticks) + 10.0;
+    let (scale_above, scale_room) = (
+        if shown(ScalePosition::Above) {
+            band
+        } else {
+            0.0
+        },
+        if shown(ScalePosition::Below) {
+            band
+        } else {
+            0.0
+        },
+    );
+    let (scale_left, scale_right) = (
+        if shown(ScalePosition::Left) {
+            column
+        } else {
+            0.0
+        },
+        if shown(ScalePosition::Right) {
+            column
+        } else {
+            0.0
+        },
+    );
+    let top = notes_end + scale_above;
+    // The cells are square; their size depends on the room the names
+    // leave, and the names' size on that of the cells. The names are sized
+    // for the room that names of the largest size need, which is never too
+    // little.
+    let widest_at = |size: f64| {
+        square
+            .names
+            .iter()
+            .map(|s| text::width(s, size))
+            .fold(0.0, f64::max)
+    };
+    // The names beneath the columns: the room they take below the cells,
+    // and how far each reaches left of the middle of its column.
+    let column_names_at = |size: f64| {
+        square
+            .names
+            .iter()
+            .map(|s| column_name_extent(s, size, options.label_angle))
+            .fold((0.0, 0.0), |a: (f64, f64), b| (a.0.max(b.0), a.1.max(b.1)))
+    };
+    // `names` beside the rows, `beneath` below the columns and `before`
+    // further room left of the cells.
+    let side_for = |names: f64, beneath: f64, before: f64| {
+        let across = figure.width
+            - 2.0 * padding
+            - scale_left
+            - dendro
+            - strip
+            - names
+            - before
+            - scale_right;
+        let down = figure.height - top - padding - dendro - strip - beneath - scale_room;
+        across.min(down)
+    };
+    let largest = if options.show_labels {
+        options.label_size
+    } else {
+        0.0
+    };
+    let first = side_for(
+        widest_at(largest) + GAP,
+        column_names_at(largest).0 + GAP,
+        0.0,
+    );
+    let size = largest.min(first / n as f64 * 0.9);
+    let labels = options.show_labels && size >= SMALLEST_LABEL;
+    let (names_room, beneath_room) = if labels {
+        (widest_at(size) + GAP, column_names_at(size).0 + GAP)
+    } else {
+        (0.0, 0.0)
+    };
+    // Names slanted beneath the first columns can reach past the left
+    // edge: the cells move over.
+    let before = if labels {
+        let start = padding + scale_left + dendro + strip;
+        let side = side_for(names_room, beneath_room, 0.0);
+        crate::axes::room_for_names(
+            padding,
+            order.iter().enumerate().map(|(p, &i)| {
+                let at = (p as f64 + 0.5) / n as f64;
+                (
+                    start + side * at,
+                    column_name_extent(&square.names[i], size, options.label_angle).1,
+                    1.0 - at,
+                )
+            }),
+        )
+    } else {
+        0.0
+    };
+    let side = side_for(names_room, beneath_room, before);
+    if side < INCH {
+        return Figure::message("The figure is too small for the distance heatmap");
+    }
+    let cell = side / n as f64;
+    let left = padding + scale_left + dendro + strip + before;
+    let cells_top = top + dendro + strip;
+
     // In a hundred steps, which the eye cannot tell apart, so that more
     // neighbouring cells share a colour and are drawn as one.
     let color_of = |value: f64| {
@@ -594,17 +682,18 @@ fn plot_square(
         dendrogram(&mut figure, tree, &rows, &beside, false);
     }
 
-    // The note above, the colour scale beneath, and the legend of the
-    // groups in the corner the trees leave, or beneath.
-    figure.text(
-        padding,
-        padding,
-        note.to_string(),
-        TextStyle::new(NOTE_SIZE.min(fonts().axis_label)).align(HAlign::Left, VAlign::Top),
-    );
+    // The note above, the colour bar where it was asked for, and the
+    // legend of the groups in the corner the trees leave, or beneath.
+    if options.show_notes {
+        figure.text(
+            padding,
+            padding,
+            note.to_string(),
+            TextStyle::new(options.note_font_size).align(HAlign::Left, VAlign::Top),
+        );
+    }
     let bottom = cells_top + side + beneath_room;
     if options.show_color_scale {
-        let width = side.min(3.0 * INCH);
         let color = |fraction: f64| {
             options.color_map.color(if options.reverse_colors {
                 1.0 - fraction
@@ -612,22 +701,43 @@ fn plot_square(
                 fraction
             })
         };
-        let drawn: Vec<(f64, String)> = ticks
-            .positions
-            .iter()
-            .copied()
-            .zip(ticks.labels())
-            .collect();
-        color_bar(
-            &mut figure,
-            left + (side - width) / 2.0,
-            bottom + 8.0,
-            width,
-            &color,
-            (low, high),
-            &drawn,
-            &label,
-        );
+        let length = side.min(3.0 * INCH);
+        match position {
+            ScalePosition::Above | ScalePosition::Below => {
+                let y = if position == ScalePosition::Above {
+                    notes_end
+                } else {
+                    bottom + 8.0
+                };
+                color_bar(
+                    &mut figure,
+                    left + (side - length) / 2.0,
+                    y,
+                    length,
+                    &color,
+                    (low, high),
+                    &scale_ticks,
+                    &label,
+                );
+            }
+            ScalePosition::Left | ScalePosition::Right => {
+                let x = if position == ScalePosition::Left {
+                    padding
+                } else {
+                    left + side + names_room + 10.0
+                };
+                upright_bar(
+                    &mut figure,
+                    (x, cells_top + (side - length) / 2.0),
+                    length,
+                    position == ScalePosition::Left,
+                    &color,
+                    (low, high),
+                    &scale_ticks,
+                    &label,
+                );
+            }
+        }
     }
     if colored && options.show_legend && square.samples {
         let entries: Vec<(String, Color)> = used
@@ -650,6 +760,97 @@ fn plot_square(
         }
     }
     figure
+}
+
+/// Width of the bar of [`upright_bar`], its ticks and their labels.
+const UPRIGHT_BAR: f64 = 8.0;
+
+/// Width taken by [`upright_bar`] with these ticks: the label, the bar,
+/// the ticks and their labels.
+fn upright_bar_width(ticks: &[(f64, String)]) -> f64 {
+    let widest = ticks
+        .iter()
+        .map(|(_, t)| text::width(t, fonts().tick))
+        .fold(0.0, f64::max);
+    line_height(fonts().axis_label) + 6.0 + UPRIGHT_BAR + 3.5 + widest
+}
+
+/// An upright colour scale with its top-left corner at `(x, y)`,
+/// `length` tall: `color` from `low` (bottom) to `high`, ticks at the
+/// given values with their labels away from the plot, and the label
+/// running up beside them, furthest from the plot. `on_left` puts the
+/// bar on the plot's left, so that the bar is nearest the plot on
+/// either side.
+#[allow(clippy::too_many_arguments)]
+fn upright_bar(
+    figure: &mut Figure,
+    (x, y): (f64, f64),
+    length: f64,
+    on_left: bool,
+    color: &dyn Fn(f64) -> Color,
+    (low, high): (f64, f64),
+    ticks: &[(f64, String)],
+    label: &str,
+) {
+    let width = upright_bar_width(ticks);
+    // Left of the plot: label, tick labels, bar; right of it: bar, tick
+    // labels, label.
+    let bar_left = if on_left { x + width - UPRIGHT_BAR } else { x };
+    let steps = 80;
+    for i in 0..steps {
+        let fraction = (i as f64 + 0.5) / steps as f64;
+        figure.rect(
+            bar_left,
+            y + length * (1.0 - (i + 1) as f64 / steps as f64),
+            UPRIGHT_BAR,
+            length / steps as f64 + 0.3,
+            Some(color(fraction)),
+            None,
+        );
+    }
+    figure.rect(
+        bar_left,
+        y,
+        UPRIGHT_BAR,
+        length,
+        None,
+        Some(Stroke::solid(Color::BLACK, 0.5)),
+    );
+    let span = if high > low { high - low } else { 1.0 };
+    for (value, text) in ticks {
+        let at = y + length * (1.0 - (value - low) / span);
+        let (tick_from, tick_to, text_x, align) = if on_left {
+            (bar_left, bar_left - 2.5, bar_left - 3.5, HAlign::Right)
+        } else {
+            let right = bar_left + UPRIGHT_BAR;
+            (right, right + 2.5, right + 3.5, HAlign::Left)
+        };
+        figure.line(
+            &[(tick_from, at), (tick_to, at)],
+            Stroke::solid(Color::BLACK, 0.5),
+        );
+        figure.text(
+            text_x,
+            at,
+            text.clone(),
+            crate::axes::tick_style().align(align, VAlign::Middle),
+        );
+    }
+    // Written upwards, at the outer edge: on the left its tops face the
+    // edge of the figure, on the right its feet do.
+    let (label_x, v_align) = if on_left {
+        (x, VAlign::Top)
+    } else {
+        (x + width, VAlign::Bottom)
+    };
+    figure.text(
+        label_x,
+        y + length / 2.0,
+        label.to_string(),
+        crate::axes::axis_label_style()
+            .align(HAlign::Center, v_align)
+            .rotated(90.0),
+    );
 }
 
 #[cfg(test)]
@@ -971,5 +1172,111 @@ mod tests {
                 .regions
                 .is_empty()
         );
+    }
+
+    /// The note above the plot can be hidden, giving its room to the cells,
+    /// and its size chosen.
+    #[test]
+    fn the_note_above_the_plot_can_be_hidden() {
+        let (community, matrix) = community();
+        let at = |show_notes: bool, note_font_size: f64| {
+            draw_distance_heatmap(
+                &community,
+                Distance::BrayCurtis,
+                &matrix,
+                &Options {
+                    show_notes,
+                    note_font_size,
+                    ..Options::default()
+                },
+            )
+        };
+        let note = |figure: &Figure| {
+            figure.shapes.iter().find_map(|s| match s {
+                Shape::Text { text, style, .. } if text.contains("linkage") => Some(style.size),
+                _ => None,
+            })
+        };
+        let top = |figure: &Figure| {
+            figure
+                .regions
+                .iter()
+                .filter(|r| r.item.contains(" : "))
+                .map(|r| r.y)
+                .fold(f64::INFINITY, f64::min)
+        };
+        let (shown, hidden) = (at(true, NOTE_SIZE), at(false, NOTE_SIZE));
+        assert_eq!(note(&shown), Some(NOTE_SIZE));
+        assert_eq!(note(&hidden), None);
+        assert!(top(&hidden) < top(&shown));
+        assert_eq!(note(&at(true, 11.0)), Some(11.0));
+    }
+
+    /// The colour bar goes above, below, left or right of the cells; beside
+    /// them it is upright, with its label written upwards along it, and the
+    /// figure keeps its size.
+    #[test]
+    fn the_colour_bar_goes_on_any_side() {
+        let (community, matrix) = community();
+        let label = "Bray-Curtis distance";
+        for position in ScalePosition::ALL {
+            let figure = draw_distance_heatmap(
+                &community,
+                Distance::BrayCurtis,
+                &matrix,
+                &Options {
+                    color_scale_position: position,
+                    ..Options::default()
+                },
+            );
+            assert_eq!((figure.width, figure.height), (7.0 * INCH, 7.5 * INCH));
+            let cells: Vec<&crate::figure::Region> = figure
+                .regions
+                .iter()
+                .filter(|r| r.item.contains(" : "))
+                .collect();
+            let left = cells.iter().map(|r| r.x).fold(f64::INFINITY, f64::min);
+            let right = cells.iter().map(|r| r.x + r.width).fold(0.0, f64::max);
+            let top = cells.iter().map(|r| r.y).fold(f64::INFINITY, f64::min);
+            let bottom = cells.iter().map(|r| r.y + r.height).fold(0.0, f64::max);
+            let (x, y, rotation) = figure
+                .shapes
+                .iter()
+                .find_map(|s| match s {
+                    Shape::Text { x, y, text, style } if text == label => {
+                        Some((*x, *y, style.rotation))
+                    }
+                    _ => None,
+                })
+                .expect("the colour bar's label");
+            assert_eq!(rotation, if position.is_upright() { 90.0 } else { 0.0 });
+            match position {
+                ScalePosition::Above => assert!(y < top),
+                ScalePosition::Below => assert!(y > bottom),
+                ScalePosition::Left => assert!(x < left && y > top && y < bottom),
+                ScalePosition::Right => assert!(x > right && y > top && y < bottom),
+            }
+            // The bar, outlined in black, runs along its side: across, or
+            // upright.
+            let (width, height) = figure
+                .shapes
+                .iter()
+                .find_map(|s| match s {
+                    Shape::Rect {
+                        width,
+                        height,
+                        fill: None,
+                        stroke: Some(stroke),
+                        ..
+                    } if stroke.color == Color::BLACK => Some((*width, *height)),
+                    _ => None,
+                })
+                .expect("the colour bar");
+            if position.is_upright() {
+                assert!(height > 5.0 * width, "{position:?}");
+            } else {
+                assert!(width > 5.0 * height, "{position:?}");
+            }
+        }
     }
 }

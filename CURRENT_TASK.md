@@ -70,9 +70,25 @@ co-occurrence matrix (`color_range`, `color_limits`); ordination and map
 command_line.rst, CHANGES 136, NEW_FEATURES. Committed alone (only these
 hunks; the staged tree passed fmt, clippy, tests and Sphinx on its own).
 
+**Idle (2026-12-08, main checkout, rust-port, forked session): distance
+heatmap — "Notes above the plot" and the colour bar above, below, left or
+right — done, checks pass (fmt, clippy on both targets, 1,227 tests,
+Sphinx; the ordination ui test that failed once earlier passed in the full
+run); committed and pushed, and the Windows zip rebuilt from it.** Done: `distance_heatmap::Options` `show_notes`,
+`note_font_size`, `color_scale_position: ScalePosition` (Above, Below
+[default], Left, Right; names = the legend positions'); upright bar
+`upright_bar`/`upright_bar_width` (label written upwards on the outer
+side); colour-scale values computed before the layout; Configure plot
+(Colours: "Colour bar position:"; Font sizes: "Notes above the plot");
+tests `the_note_above_the_plot_can_be_hidden`,
+`the_colour_bar_goes_on_any_side`, ui
+`distance_heatmap_notes_and_colour_bar_side`; plots.rst, NEW_FEATURES.
+Other sessions' edits share these files (distance_heatmap.rs,
+plot_config.rs, ui.rs).
+
 **Idle (2026-12-08, main checkout, rust-port, forked session):
 ladderized trees — done, checks pass (fmt, clippy on both targets, all
-tests, Sphinx); not committed.** Asked: every hierarchical tree shown or used for
+tests, Sphinx); committed (80cc150) and pushed.** Asked: every hierarchical tree shown or used for
 layout ladderized. Done: `from_condensed` (stamp-core `stats/cluster.rs`)
 puts the smaller cluster of each merge on the left (ties: as joined), =
 SciPy `dendrogram(count_sort="ascending")`; test `trees_are_ladderized`;
@@ -98,6 +114,15 @@ NEW_FEATURES. Other sessions are editing
 dendrogram_plot.rs, multi_box.rs, distance_heatmap.rs, feature_plots.rs and
 the wizard in this checkout at the same time (label angles); build with a
 private CARGO_TARGET_DIR.
+
+**Idle (2026-12-08, main checkout, rust-port, forked session): analysis
+wizard — the PCoA recommendation also lists the Sample dendrogram and the
+Distance heatmap under "Plots to look at" — done, committed as 74b0aa0
+(wizard.rs and wizard.rst only) and pushed.** Changed
+`crates/stamp-gui/src/wizard.rs` (plots of the community recommendation;
+the wizard test checks all four) and `docs/site/wizard.rst`. Wizard tests,
+fmt and clippy pass; the full checks were not run, because the legend work
+below is unfinished in the same checkout.
 
 **Earlier, idle (2026-12-08, main checkout, rust-port): legend positions named
 in/outside the plot, every position on every plot with a legend position —

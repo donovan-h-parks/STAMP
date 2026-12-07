@@ -1320,7 +1320,12 @@ which leaves out the trees. *Show dendrograms* and their size can be set
 when clustered. *Label angle*, under *Figure elements*, writes the names
 beneath the columns at an angle (unticked, they are upright). The values
 are written in the cells when they fit (*Show values in the cells*, with
-the number of *Digits*), and the colour map can be chosen and reversed. The heatmap of samples draws at most 1000 samples;
+the number of *Digits*), and the colour map can be chosen and reversed.
+**Colour bar position** puts the colour bar *Above plot* or *Below plot*
+(the default), across, or *Left of plot* or *Right of plot*, upright,
+with its label running up beside it; the cells shrink to make room for
+it. **Notes above the plot**, under *Font sizes*, shows or hides the note
+naming the distance and the order, and sets its size. The heatmap of samples draws at most 1000 samples;
 above 200, pointing at a cell no longer shows its samples, to keep the
 figure light.
 

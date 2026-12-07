@@ -11953,3 +11953,33 @@ fn dendrogram_has_one_grid_switch() {
     assert!(shown("Show grid lines:"));
     assert!(!shown("Show horizontal grid lines:") && !shown("Show vertical grid lines:"));
 }
+
+/// The side of the distance heatmap's colour bar and its note above the
+/// plot, as set in Configure plot (beneath the panel's fold here), change
+/// the plot.
+#[test]
+fn distance_heatmap_notes_and_colour_bar_side() {
+    use stamp_plot::distance_heatmap::ScalePosition;
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::DistanceHeatmap);
+    harness.settle();
+    let rotated_label = |harness: &Harness| {
+        harness.app.figure().shapes.iter().any(|s| {
+            matches!(s, stamp_plot::Shape::Text { text, style, .. }
+                if text.ends_with(" distance") && style.rotation == 90.0)
+        })
+    };
+    assert!(!rotated_label(&harness));
+    let mut settings = harness.app.plot_settings().clone();
+    settings.distance_heatmap.color_scale_position = ScalePosition::Right;
+    settings.distance_heatmap.show_notes = false;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert!(rotated_label(&harness));
+    assert!(!harness.app.figure().shapes.iter().any(|s| matches!(
+        s,
+        stamp_plot::Shape::Text { text, .. } if text.contains("linkage")
+    )));
+    harness.screenshot("distance_heatmap_bar_right");
+}

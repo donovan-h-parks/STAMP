@@ -1346,7 +1346,10 @@ Add an entry here whenever a feature is added that v2 did not have.
   paints long runs of cells as one mesh, so a heatmap of 540 samples
   (about 200,000 cells) stays responsive. On the command line: `--plot-type
   distance-heatmap`, `--distance-heatmap-groups`,
-  `--distance-heatmap-by-group`.
+  `--distance-heatmap-by-group`. The colour bar goes above, below, left or
+  right of the plot (upright beside it, its label running up along it),
+  and *Notes above the plot* sizes or hides the note, as on the ordination
+  plot (2026-12-08; `ScalePosition`, `upright_bar`).
 - **Composition bar plot**, in all three analysis types: a stacked bar for
   each sample, or the mean of each group, showing the most abundant
   features in their own colours, the rest as "Other" and the unclassified

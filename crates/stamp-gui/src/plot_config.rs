@@ -2833,7 +2833,7 @@ fn show_groups(
             });
         }
         PlotKind::DistanceHeatmap => {
-            use stamp_plot::distance_heatmap::{Cells, Order as DistanceOrder};
+            use stamp_plot::distance_heatmap::{Cells, Order as DistanceOrder, ScalePosition};
             let o = &mut settings.distance_heatmap;
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
             dialog.group(VALUES, |rows| {
@@ -2889,8 +2889,21 @@ fn show_groups(
                     (0.0, 1.0),
                 );
                 rows.check("Show colour bar", &mut o.show_color_scale);
+                let places: Vec<(ScalePosition, &str)> =
+                    ScalePosition::ALL.iter().map(|&p| (p, p.name())).collect();
+                rows.choice_if(
+                    o.show_color_scale,
+                    "Colour bar position:",
+                    &mut o.color_scale_position,
+                    &places,
+                );
             });
             dialog.group(FONT_SIZES, |rows| {
+                rows.font_check(
+                    "Notes above the plot",
+                    &mut o.show_notes,
+                    &mut o.note_font_size,
+                );
                 rows.font_if(o.show_labels, "Names:", &mut o.label_size);
                 rows.font_if(o.show_values, "Values:", &mut o.value_font_size);
             });
