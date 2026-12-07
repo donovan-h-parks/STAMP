@@ -903,6 +903,15 @@ Add an entry here whenever a feature is added that v2 did not have.
 
 ## Plots
 
+- **Colour scales that follow the data or limits set by hand**
+  (2026-12-08). The distance heatmap, the heatmap, the heatmap of groups
+  and the co-occurrence heatmap have a **Colour scale range**: the full
+  range of the values (the default; for the distance heatmap, 0 to the
+  largest distance the measure can take, 1 for Bray-Curtis) or **from the
+  smallest to the largest value drawn** (`--color-range data`). **Custom
+  colour limits** set both ends by hand on these plots and on the numeric
+  colours of the ordination plot and the map (`--color-limits MIN,MAX`).
+  See `docs/CHANGES_FROM_PYTHON.md` (136).
 - **Groups put in order in more plots, "As in Groups list"** (2026-12-06).
   The choice that keeps the groups in the order of the Groups list of the
   Profile and groups panel is called **As in Groups list** (it was "As in

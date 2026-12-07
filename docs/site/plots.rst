@@ -143,6 +143,28 @@ has it:
   would cover something), or **Above** or **Below** the plot. Above or below, the legend is centred on the plot and laid out in
   as few rows as keep it within the plot's width, and the figure grows to
   hold it.
+* **Colour scale range**, on plots that colour cells by a number (the
+  distance heatmap, the heatmap, the heatmap of groups and the
+  co-occurrence heatmap), where the colour bar starts and ends
+  (``--color-range``):
+
+  - the **full range** (the default): for the distance heatmap, from 0 to
+    the largest distance the measure can take (1 for Bray-Curtis and
+    Jaccard, √2 for Euclidean distances between proportions; Aitchison
+    distances have no upper bound, so the scale runs to a round number
+    above the largest distance); for the heatmaps, from zero (*From
+    zero*; centred on zero for z-scores); for the co-occurrence heatmap,
+    from −1 to 1;
+  - **Smallest to largest**: from the smallest to the largest value drawn,
+    so that small differences among similar values get distinct colours.
+    Compare plots of different data only on the full range, where a colour
+    means the same value in each.
+
+  On a logarithmic colour scale the bar always runs from the smallest to
+  the largest value. **Custom colour limits** (``--color-limits MIN,MAX``)
+  set both ends by hand, also on a logarithmic scale and for the
+  continuous colours of the ordination plot and the map; values beyond
+  them take the colour of the nearer end.
 * **Truncate feature names to** and **Truncate group/sample names to**:
   shorten long names to a number of characters (a name is cut only if it
   is more than three characters longer, and ends in "..."). Plots that

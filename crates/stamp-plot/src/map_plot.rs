@@ -438,6 +438,9 @@ pub struct Options {
     pub shape_by: Option<String>,
     pub color_map: ColorMap,
     pub color_scale: ColorScale,
+    /// Ends of the colour scale set by hand; otherwise it runs from the
+    /// smallest value to the largest.
+    pub color_limits: Option<(f64, f64)>,
     pub draw_order: DrawOrder,
     /// Opacity of the markers, from 0 (invisible) to 1.
     pub opacity: f64,
@@ -473,6 +476,7 @@ impl Default for Options {
             shape_by: None,
             color_map: ColorMap::Viridis,
             color_scale: ColorScale::Linear,
+            color_limits: None,
             draw_order: DrawOrder::HighOnTop,
             opacity: 1.0,
             ocean: true,
@@ -1218,7 +1222,7 @@ fn marks(
         .collect();
     if let SampleColors::Values { label, .. } = &styling.color {
         let present: Vec<f64> = site_values.iter().flatten().copied().collect();
-        let scale = ValueScale::new(&present, options.color_scale);
+        let scale = ValueScale::new(&present, options.color_scale, options.color_limits);
         let label = if options.aggregate && members.iter().any(|m| m.len() > 1) {
             format!(
                 "{label}, {} at site",

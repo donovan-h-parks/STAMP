@@ -4,8 +4,8 @@ use stamp_core::stats::cluster::{cluster, Dendrogram, Linkage};
 use stamp_core::{GroupProfile, MultiGroupProfile, Profile};
 
 use crate::axes::{
-    axis_label_style, fonts, group_color, legend, tick_style, Frame, LegendPosition, INCH,
-    NOTE_SIZE,
+    axis_label_style, color_scale_ends, fonts, group_color, legend, tick_style, ColorRange, Frame,
+    LegendPosition, INCH, NOTE_SIZE,
 };
 pub use crate::composition::Labels;
 use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
@@ -577,6 +577,14 @@ pub struct Options {
     pub color_map: ColorMap,
     /// Show the scale that relates colours to values.
     pub show_color_scale: bool,
+    /// How far the colour scale reaches: from zero (on a logarithmic scale
+    /// from the smallest value; for z-scores as far below zero as above),
+    /// or from the smallest value drawn to the largest.
+    pub color_range: ColorRange,
+    /// Ends of the colour scale set by hand (in the values' own units, or
+    /// z-scores), overriding `color_range`; values beyond them take the
+    /// colour of the nearer end.
+    pub color_limits: Option<(f64, f64)>,
     /// Where the legend naming the groups goes, within the whole figure.
     pub legend: LegendPosition,
     /// Mark clusters of features with a coloured strip beside the feature
@@ -635,6 +643,8 @@ impl Default for Options {
             column_dendrogram_height: 1.5,
             color_map: ColorMap::Blues,
             show_color_scale: true,
+            color_range: ColorRange::Full,
+            color_limits: None,
             legend: LegendPosition::LowerLeft,
             show_row_clusters: true,
             row_cluster_threshold: 0.75,
@@ -856,7 +866,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             }
         })
         .collect();
-    let (mut low, mut high) = original
+    let data_range = original
         .iter()
         .flatten()
         .zip(scaled.iter().flatten())
@@ -864,21 +874,30 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), (_, &s)| {
             (lo.min(s), hi.max(s))
         });
-    if standardised {
+    let full = if standardised {
         // Centred on the mean of each feature.
-        let furthest = low.abs().max(high.abs());
+        let furthest = data_range.0.abs().max(data_range.1.abs());
         // Every feature constant: every z-score is 0, the middle of the
         // scale.
         let furthest = if furthest > 0.0 { furthest } else { 1.0 };
-        (low, high) = (-furthest, furthest);
+        (-furthest, furthest)
     } else if options.grey_zeros && !log {
         // Apart from the zeros, the scale still starts at zero.
-        low = low.min(0.0);
-    }
-    if !low.is_finite() || !high.is_finite() {
-        (low, high) = (0.0, 1.0);
-    }
-    let span = if high > low { high - low } else { 1.0 };
+        (data_range.0.min(0.0), data_range.1)
+    } else {
+        data_range
+    };
+    // Limits set by hand are values; on a logarithmic scale, their
+    // logarithms.
+    let limits = options.color_limits.map(|(a, b)| {
+        if log {
+            (a.max(floor).log10(), b.max(floor).log10())
+        } else {
+            (a, b)
+        }
+    });
+    let (low, high) = color_scale_ends(options.color_range, limits, full, data_range);
+    let span = high - low;
     let any_zero = original.iter().flatten().any(|&v| is_zero(v));
 
     // Rows and columns are clustered by what is drawn, and put in order
@@ -1989,5 +2008,36 @@ mod tests {
         let (left, low) = swatch_x(LegendPosition::LowerLeft);
         let (right, high) = swatch_x(LegendPosition::UpperRight);
         assert!(left < 100.0 && right > 300.0 && low > 300.0 && high < 100.0);
+    }
+
+    /// The colour scale runs from zero (beside grey zeros), from the
+    /// smallest value or between limits set by hand.
+    #[test]
+    fn the_colour_scale_runs_from_zero_the_data_or_the_limits() {
+        let ends = |options: &Options| {
+            let shown = texts(&plot(&data(), options));
+            (
+                shown.contains(&"0.00".to_string()),
+                shown.contains(&"1.00".to_string()),
+            )
+        };
+        let grey = Options {
+            grey_zeros: true,
+            ..Options::default()
+        };
+        assert_eq!(ends(&grey), (true, false));
+        let data_range = Options {
+            color_range: ColorRange::Data,
+            ..grey.clone()
+        };
+        assert_eq!(ends(&data_range), (false, true));
+        let limited = Options {
+            color_limits: Some((2.0, 5.0)),
+            ..grey.clone()
+        };
+        let shown = texts(&plot(&data(), &limited));
+        assert!(shown.contains(&"2.00".to_string()), "{shown:?}");
+        assert!(shown.contains(&"5.00".to_string()), "{shown:?}");
+        assert!(!shown.contains(&"9.50".to_string()), "{shown:?}");
     }
 }

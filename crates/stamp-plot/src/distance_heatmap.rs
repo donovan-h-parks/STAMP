@@ -9,8 +9,8 @@ use stamp_core::stats::diversity::{Distance, DistanceMatrix};
 use stamp_core::stats::results::format_fixed;
 
 use crate::axes::{
-    fonts, line_height, outside_legend, swatch_legend_at, swatch_legend_size, LegendPosition, INCH,
-    NOTE_SIZE, POINT_LABEL_COLOR,
+    color_scale_ends, fonts, line_height, outside_legend, swatch_legend_at, swatch_legend_size,
+    ColorRange, LegendPosition, INCH, NOTE_SIZE, POINT_LABEL_COLOR,
 };
 use crate::axis::Ticks;
 use crate::community_plots::Community;
@@ -55,6 +55,14 @@ pub struct Options {
     pub color_map: ColorMap,
     /// The colour map runs from the largest distance to the smallest.
     pub reverse_colors: bool,
+    /// How far the colour scale reaches: from 0 to the largest the
+    /// distance can be (to the largest distance drawn, rounded up, for the
+    /// Aitchison distance), or from the smallest distance between two
+    /// samples to the largest.
+    pub color_range: ColorRange,
+    /// Ends of the colour scale set by hand, overriding `color_range`;
+    /// distances beyond them take the colour of the nearer end.
+    pub color_limits: Option<(f64, f64)>,
     pub show_color_scale: bool,
     /// The names of the samples or groups beside the rows and beneath the
     /// columns; left out when the cells are too small for them.
@@ -80,6 +88,8 @@ impl Default for Options {
             dendrogram_size: 1.0,
             color_map: ColorMap::Viridis,
             reverse_colors: false,
+            color_range: ColorRange::Full,
+            color_limits: None,
             show_color_scale: true,
             show_labels: true,
             label_size: NOTE_SIZE,
@@ -319,18 +329,39 @@ fn plot_square(
     let left = padding + dendro + strip;
     let cells_top = top + dendro + strip;
 
-    // The colour of a distance: 0 to the top of the scale.
-    let highest = (0..n)
+    // The colour of a distance: from the bottom of the scale to its top.
+    // A sample's distance to itself, always 0, is not counted among the
+    // distances drawn.
+    let drawn: Vec<f64> = (0..n)
         .flat_map(|i| (0..n).map(move |j| (i, j)))
+        .filter(|&(i, j)| i != j || !square.samples)
         .map(|(i, j)| square.values[i][j])
         .filter(|v| v.is_finite())
-        .fold(0.0, f64::max);
-    let ticks = Ticks::covering(0.0, highest.max(f64::MIN_POSITIVE));
-    let high = ticks.max;
+        .collect();
+    let lowest = drawn.iter().copied().fold(f64::INFINITY, f64::min);
+    let highest = drawn.iter().copied().fold(0.0, f64::max);
+    let bound = distance.upper_bound();
+    let rounded_up = Ticks::covering(0.0, highest.max(f64::MIN_POSITIVE)).max;
+    let full = (0.0, bound.map_or(rounded_up, |b| b.max(highest)));
+    let (low, high) = color_scale_ends(
+        options.color_range,
+        options.color_limits,
+        full,
+        (lowest, highest),
+    );
+    let ticks = if options.color_limits.is_none()
+        && options.color_range == ColorRange::Full
+        && bound.is_none()
+    {
+        Ticks::covering(0.0, high)
+    } else {
+        Ticks::inside(low, high)
+    };
     // In a hundred steps, which the eye cannot tell apart, so that more
     // neighbouring cells share a colour and are drawn as one.
     let color_of = |value: f64| {
-        let fraction = (value / high * 100.0).round() / 100.0;
+        let fraction = ((value - low) / (high - low)).clamp(0.0, 1.0);
+        let fraction = (fraction * 100.0).round() / 100.0;
         options.color_map.color(if options.reverse_colors {
             1.0 - fraction
         } else {
@@ -539,7 +570,7 @@ fn plot_square(
             bottom + 8.0,
             width,
             &color,
-            (0.0, high),
+            (low, high),
             &drawn,
             &label,
         );
@@ -647,6 +678,82 @@ mod tests {
         for name in ["A", "B", "Bray-Curtis distance"] {
             assert!(texts.iter().any(|t| t == name), "{name} in {texts:?}");
         }
+    }
+
+    /// The colour scale of a bounded distance runs to its bound (Bray-Curtis
+    /// to 1, however far apart the samples are), of the Aitchison distance
+    /// to the largest distance rounded up; or from the smallest distance
+    /// between two samples to the largest; or between limits set by hand.
+    #[test]
+    fn the_colour_scale_reaches_the_bound_the_data_or_the_limits() {
+        let (community, matrix) = community();
+        // Half as far apart: the largest distance is 0.525.
+        let matrix = DistanceMatrix::from_fn(6, |i, j| matrix.get(i, j) / 2.0);
+        let draw = |distance: Distance, color_range: ColorRange, color_limits| {
+            draw_distance_heatmap(
+                &community,
+                distance,
+                &matrix,
+                &Options {
+                    color_range,
+                    color_limits,
+                    show_values: false,
+                    ..Options::default()
+                },
+            )
+        };
+        // The cell of the two samples furthest apart, S1 and S6.
+        let fill_of = |figure: &Figure| {
+            // Neighbouring cells of one colour are drawn as one rectangle:
+            // the last filled one under the middle of the cell.
+            let region = figure.regions.iter().find(|r| r.item == "S1 : S6").unwrap();
+            let (cx, cy) = (
+                region.x + region.width / 2.0,
+                region.y + region.height / 2.0,
+            );
+            figure
+                .shapes
+                .iter()
+                .rev()
+                .find_map(|s| match s {
+                    Shape::Rect {
+                        x,
+                        y,
+                        width,
+                        height,
+                        fill: Some(c),
+                        ..
+                    } if *x <= cx && cx <= x + width && *y <= cy && cy <= y + height => Some(*c),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let viridis = |f: f64| ColorMap::Viridis.color(f);
+
+        let full = draw(Distance::BrayCurtis, ColorRange::Full, None);
+        assert!(
+            texts(&full).iter().any(|t| t == "1.0"),
+            "{:?}",
+            texts(&full)
+        );
+        assert_eq!(fill_of(&full), viridis(0.53));
+
+        let data = draw(Distance::BrayCurtis, ColorRange::Data, None);
+        assert!(!texts(&data).iter().any(|t| t == "1.0"));
+        assert_eq!(fill_of(&data), viridis(1.0));
+        // The closest pair, S1 and S2 (0.05 apart), is the bottom.
+        let tip = |figure: &Figure, item: &str| tooltip(figure, item);
+        assert!(tip(&data, "S1 : S2").ends_with("0.0500"));
+
+        // The Aitchison distance has no bound: 0 to 0.6.
+        let aitchison = draw(Distance::Aitchison, ColorRange::Full, None);
+        assert!(texts(&aitchison).iter().any(|t| t == "0.6"));
+        assert!(!texts(&aitchison).iter().any(|t| t == "1.0"));
+
+        // Limits by hand win; distances beyond them take the end colours.
+        let limited = draw(Distance::BrayCurtis, ColorRange::Full, Some((0.0, 0.25)));
+        assert_eq!(fill_of(&limited), viridis(1.0));
+        assert!(texts(&limited).iter().any(|t| t == "0.25"));
     }
 
     #[test]

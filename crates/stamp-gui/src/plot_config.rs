@@ -9,7 +9,7 @@ use stamp_core::stats::correlation::CorrelationMethod;
 use stamp_core::stats::diversity::AlphaMetric;
 use stamp_core::stats::group_summary::GroupStatistic;
 use stamp_core::stats::prevalence::MeanOver;
-use stamp_plot::axes::LegendPosition;
+use stamp_plot::axes::{ColorRange, LegendPosition};
 use stamp_plot::co_occurrence_plot::View;
 use stamp_plot::community_plots::{DistanceBoxes, OrdinationMethod};
 use stamp_plot::composition;
@@ -687,6 +687,27 @@ impl Rows<'_> {
         self.ui.end_row();
     }
 
+    /// How far a continuous colour scale reaches: its full range (`full`
+    /// names it for the plot) or the range of the values drawn (`data`),
+    /// unless limits are set by hand (starting from `default`). `choose`
+    /// is false where the two would be the same.
+    fn color_range(
+        &mut self,
+        choose: bool,
+        (range, limits): (&mut ColorRange, &mut Option<(f64, f64)>),
+        full: &str,
+        data: &str,
+        default: (f64, f64),
+    ) {
+        self.choice_if(
+            choose && limits.is_none(),
+            "Colour scale range:",
+            range,
+            &[(ColorRange::Full, full), (ColorRange::Data, data)],
+        );
+        self.limits("Custom colour limits:", limits, default);
+    }
+
     /// Shortening of long feature names.
     fn truncate(&mut self, value: &mut Option<usize>) {
         self.truncate_as("Truncate feature names to:", value);
@@ -1117,6 +1138,7 @@ impl Dialog<'_> {
                 shape_by: &mut o.shape_by,
                 color_map: &mut o.color_map,
                 color_scale: &mut o.color_scale,
+                color_limits: &mut o.color_limits,
                 draw_order: &mut o.draw_order,
             },
             "Groups",
@@ -1198,6 +1220,9 @@ impl Dialog<'_> {
             let scales: Vec<(ColorScale, &str)> =
                 ColorScale::ALL.iter().map(|&s| (s, s.name())).collect();
             rows.choice_if(scale, "Colour scale:", o.color_scale, &scales);
+            rows.when(scale, |rows| {
+                rows.limits("Custom colour limits:", o.color_limits, (0.0, 1.0))
+            });
             let orders: Vec<(DrawOrder, &str)> =
                 DrawOrder::ALL.iter().map(|&d| (d, d.name())).collect();
             rows.choice_if(scale, "Drawing order:", o.draw_order, &orders);
@@ -1379,6 +1404,7 @@ impl Dialog<'_> {
                 shape_by: &mut o.shape_by,
                 color_map: &mut o.color_map,
                 color_scale: &mut o.color_scale,
+                color_limits: &mut o.color_limits,
                 draw_order: &mut o.draw_order,
             },
             "None (circles)",
@@ -1731,6 +1757,7 @@ struct Styles<'a> {
     shape_by: &'a mut Option<String>,
     color_map: &'a mut ColorMap,
     color_scale: &'a mut stamp_plot::ordination_style::ColorScale,
+    color_limits: &'a mut Option<(f64, f64)>,
     draw_order: &'a mut stamp_plot::ordination_style::DrawOrder,
 }
 
@@ -2858,6 +2885,13 @@ fn show_groups(
                     ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
                 rows.choice("Colour map:", &mut o.color_map, &maps);
                 rows.check("Reverse the colours", &mut o.reverse_colors);
+                rows.color_range(
+                    true,
+                    (&mut o.color_range, &mut o.color_limits),
+                    "Full range of the distance",
+                    "Smallest to largest distance",
+                    (0.0, 1.0),
+                );
                 rows.check("Show colour bar", &mut o.show_color_scale);
             });
             dialog.group(FONT_SIZES, |rows| {
@@ -2999,6 +3033,13 @@ fn show_groups(
                 let maps: Vec<(ColorMap, &str)> =
                     ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
                 rows.choice("Colour map:", &mut o.color_map, &maps);
+                rows.color_range(
+                    o.scale == Scale::Linear,
+                    (&mut o.color_range, &mut o.color_limits),
+                    "From zero",
+                    "Smallest to largest value",
+                    (0.0, 100.0),
+                );
                 rows.check("Show zeros in grey", &mut o.grey_zeros);
                 rows.check("Show colour bar", &mut o.show_color_scale);
             });
@@ -3202,6 +3243,15 @@ fn show_groups(
                         ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
                     rows.choice("Colour map:", &mut o.color_map, &maps);
                     rows.check("Reverse colours (red for positive)", &mut o.reverse_colors);
+                    rows.when(co.view == View::Matrix, |rows| {
+                        rows.color_range(
+                            true,
+                            (&mut o.color_range, &mut o.color_limits),
+                            "-1 to 1",
+                            "Smallest to largest coefficient",
+                            (-1.0, 1.0),
+                        )
+                    });
                     rows.check_if(
                         co.view == View::Matrix,
                         "Show colour bar",
@@ -3326,6 +3376,18 @@ fn show_groups(
                 let maps: Vec<(ColorMap, &str)> =
                     ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
                 rows.choice("Colour map:", &mut o.color_map, &maps);
+                let log = plain && o.scale == Scale::Log10;
+                rows.color_range(
+                    !log,
+                    (&mut o.color_range, &mut o.color_limits),
+                    if plain {
+                        "From zero"
+                    } else {
+                        "Centred on zero"
+                    },
+                    "Smallest to largest value",
+                    if plain { (0.0, 100.0) } else { (-3.0, 3.0) },
+                );
                 rows.check_if(plain, "Show zeros in grey", &mut o.grey_zeros);
                 rows.check("Show colour bar", &mut o.show_color_scale);
             });

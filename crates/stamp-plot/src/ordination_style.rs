@@ -508,8 +508,14 @@ pub(crate) struct ValueScale {
 }
 
 impl ValueScale {
-    /// The scale for the values `present`.
-    pub(crate) fn new(present: &[f64], scale: ColorScale) -> ValueScale {
+    /// The scale for the values `present`: from the smallest to the
+    /// largest, or between `limits` set by hand (values beyond them take
+    /// the colour of the nearer end).
+    pub(crate) fn new(
+        present: &[f64],
+        scale: ColorScale,
+        limits: Option<(f64, f64)>,
+    ) -> ValueScale {
         let smallest_positive = present
             .iter()
             .copied()
@@ -532,6 +538,15 @@ impl ValueScale {
             .iter()
             .map(|&v| scale.transform(v))
             .fold(f64::NEG_INFINITY, f64::max);
+        if let Some((a, b)) = limits.filter(|(a, b)| a.is_finite() && b.is_finite()) {
+            let (a, b) = (scale.transform(a), scale.transform(b));
+            (scale.low, scale.high) = crate::axes::color_scale_ends(
+                crate::axes::ColorRange::Full,
+                Some((a, b)),
+                (a, b),
+                (a, b),
+            );
+        }
         scale
     }
 
@@ -547,7 +562,7 @@ impl ValueScale {
     pub(crate) fn fraction(&self, v: f64) -> f64 {
         let span = self.high - self.low;
         if span > 0.0 {
-            (self.transform(v) - self.low) / span
+            ((self.transform(v) - self.low) / span).clamp(0.0, 1.0)
         } else {
             0.5
         }
@@ -835,5 +850,25 @@ mod tests {
         assert!(resolve(&ColorSource::Field("Nothing".to_string()), None).is_err());
         assert!(resolve(&ColorSource::Feature("zz".to_string()), None).is_err());
         assert!(resolve(&ColorSource::Group, Some("Nothing")).is_err());
+    }
+
+    /// Limits set by hand replace the range of the values, and values
+    /// beyond them take the colour of the nearer end.
+    #[test]
+    fn a_value_scale_follows_the_data_or_the_limits() {
+        let values = [2.0, 4.0, 6.0];
+        let scale = ValueScale::new(&values, ColorScale::Linear, None);
+        assert_eq!(scale.fraction(2.0), 0.0);
+        assert_eq!(scale.fraction(4.0), 0.5);
+        assert_eq!(scale.fraction(6.0), 1.0);
+        let limited = ValueScale::new(&values, ColorScale::Linear, Some((0.0, 4.0)));
+        assert_eq!(limited.fraction(2.0), 0.5);
+        assert_eq!(limited.fraction(6.0), 1.0);
+        assert_eq!(limited.fraction(-3.0), 0.0);
+        // Limits in either order.
+        let reversed = ValueScale::new(&values, ColorScale::Linear, Some((4.0, 0.0)));
+        assert_eq!(reversed.fraction(2.0), 0.5);
+        let log = ValueScale::new(&values, ColorScale::Log10, Some((1.0, 100.0)));
+        assert!((log.fraction(10.0) - 0.5).abs() < 1e-12);
     }
 }

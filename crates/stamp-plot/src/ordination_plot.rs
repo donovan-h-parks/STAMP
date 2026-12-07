@@ -125,6 +125,9 @@ pub struct Options {
     /// are coloured by a number.
     pub color_map: ColorMap,
     pub color_scale: ColorScale,
+    /// Ends of the colour scale set by hand; otherwise it runs from the
+    /// smallest value to the largest.
+    pub color_limits: Option<(f64, f64)>,
     /// Which samples are drawn on top when coloured by a number.
     pub draw_order: DrawOrder,
     /// Opacity of the markers, from 0 (invisible) to 1.
@@ -292,6 +295,7 @@ impl Default for Options {
             shape_by: None,
             color_map: ColorMap::Viridis,
             color_scale: ColorScale::Linear,
+            color_limits: None,
             draw_order: DrawOrder::HighOnTop,
             opacity: 1.0,
             show_variables: true,
@@ -414,7 +418,7 @@ fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendIt
         SampleColors::Values { label, values } => {
             let raw: Vec<Option<f64>> = names().map(|n| values.get(n).copied()).collect();
             let present: Vec<f64> = raw.iter().flatten().copied().collect();
-            let scale = ValueScale::new(&present, options.color_scale);
+            let scale = ValueScale::new(&present, options.color_scale, options.color_limits);
             fills = raw
                 .iter()
                 .map(|v| v.map(|v| options.color_map.color(scale.fraction(v))))

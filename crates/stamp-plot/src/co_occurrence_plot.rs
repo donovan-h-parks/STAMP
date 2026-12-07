@@ -10,7 +10,7 @@ use stamp_core::stats::correlation::{correlation_p_value, CorrelationMethod};
 use stamp_core::stats::results::{clr_values, format_p_value};
 use stamp_core::Profile;
 
-use crate::axes::{fonts, INCH, NOTE_SIZE};
+use crate::axes::{color_scale_ends, fonts, ColorRange, INCH, NOTE_SIZE};
 use crate::correlation_plot;
 use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
 use crate::group_heatmap::{color_bar, color_bar_height, text_color_on};
@@ -384,6 +384,12 @@ pub struct Options {
     pub show_values: bool,
     pub value_font_size: f64,
     pub show_color_scale: bool,
+    /// How far the colour scale of the matrix reaches: from -1 to 1, or
+    /// from the weakest correlation drawn to the strongest.
+    pub color_range: ColorRange,
+    /// Ends of the colour scale set by hand, overriding `color_range`;
+    /// correlations beyond them take the colour of the nearer end.
+    pub color_limits: Option<(f64, f64)>,
     pub truncate_labels: Option<usize>,
     pub label_font_size: f64,
     /// p- and q-values below ten to this power are shown as a bound in the
@@ -409,6 +415,8 @@ impl Default for Options {
             show_values: false,
             value_font_size: 5.0,
             show_color_scale: true,
+            color_range: ColorRange::Full,
+            color_limits: None,
             truncate_labels: Some(40),
             label_font_size: NOTE_SIZE,
             min_p_value_exponent: -15,
@@ -420,17 +428,18 @@ impl Default for Options {
 impl Options {
     /// Colour of a correlation from -1 to 1.
     fn color(&self, r: f64) -> Color {
-        let fraction = (r + 1.0) / 2.0;
+        self.color_between(r, (-1.0, 1.0))
+    }
+
+    /// Colour of a correlation on a scale from `low` to `high`; beyond
+    /// them, the colour of the nearer end.
+    fn color_between(&self, r: f64, (low, high): (f64, f64)) -> Color {
+        let fraction = ((r - low) / (high - low)).clamp(0.0, 1.0);
         self.color_map.color(if self.reverse_colors {
             1.0 - fraction
         } else {
             fraction
         })
-    }
-
-    /// Colour of a position along the colour scale (0 at -1).
-    fn bar_color(&self, fraction: f64) -> Color {
-        self.color(fraction * 2.0 - 1.0)
     }
 }
 
@@ -475,6 +484,21 @@ pub fn matrix_plot(data: &Data, settings: &Settings, options: &Options) -> Figur
                 .collect()
         })
         .collect();
+    // The ends of the colour scale; the correlation of a feature with
+    // itself is not drawn.
+    let data_range = (0..n)
+        .flat_map(|i| (0..n).filter(move |&j| j != i).map(move |j| (i, j)))
+        .map(|(i, j)| result.coefficients[i][j])
+        .filter(|v| v.is_finite())
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+            (lo.min(v), hi.max(v))
+        });
+    let range = color_scale_ends(
+        options.color_range,
+        options.color_limits,
+        (-1.0, 1.0),
+        data_range,
+    );
     let order_kind = match options.order {
         Order::MeanAbundance => Order::Original,
         other => other,
@@ -545,7 +569,7 @@ pub fn matrix_plot(data: &Data, settings: &Settings, options: &Options) -> Figur
             let fill = if i == j {
                 DIAGONAL_COLOR
             } else if value.is_finite() {
-                options.color(value)
+                options.color_between(value, range)
             } else {
                 Color::WHITE
             };
@@ -640,18 +664,28 @@ pub fn matrix_plot(data: &Data, settings: &Settings, options: &Options) -> Figur
 
     let mut y = bottom + 4.0 + label_width + 0.12 * INCH;
     if options.show_color_scale {
-        let ticks: Vec<(f64, String)> = [-1.0, -0.5, 0.0, 0.5, 1.0]
-            .iter()
-            .map(|&v| (v, crate::axis::format_tick(v, if v == 0.0 { 0 } else { 1 })))
-            .collect();
+        let ticks: Vec<(f64, String)> = if range == (-1.0, 1.0) {
+            [-1.0, -0.5, 0.0, 0.5, 1.0]
+                .iter()
+                .map(|&v| (v, crate::axis::format_tick(v, if v == 0.0 { 0 } else { 1 })))
+                .collect()
+        } else {
+            let ticks = crate::axis::Ticks::inside(range.0, range.1);
+            ticks
+                .positions
+                .iter()
+                .copied()
+                .zip(ticks.labels())
+                .collect()
+        };
         let width = (2.0 * INCH).min(figure.width - 2.0 * margin);
         color_bar(
             &mut figure,
             margin,
             y,
             width,
-            &|f| options.bar_color(f),
-            (-1.0, 1.0),
+            &|f| options.color_between(range.0 + f * (range.1 - range.0), range),
+            range,
             &ticks,
             &coefficient_label(result.method, data.clr),
         );
@@ -1050,5 +1084,52 @@ mod tests {
         };
         let data = Data::compute(&profile(), None, &forced).unwrap();
         assert!(data.result.features.contains(&"b".to_string()));
+    }
+
+    /// The colour scale of the matrix runs from -1 to 1, between the
+    /// smallest and largest coefficients, or between limits set by hand.
+    #[test]
+    fn the_colour_scale_runs_over_all_coefficients_the_data_or_the_limits() {
+        let settings = Settings {
+            top: 5,
+            ..Settings::default()
+        };
+        let data = Data::compute(&profile(), None, &settings).unwrap();
+        let full = texts(&matrix_plot(&data, &settings, &Options::default()));
+        assert!(full.contains(&"\u{2212}1.0".to_string()), "{full:?}");
+        assert!(full.contains(&"1.0".to_string()), "{full:?}");
+        let limited = Options {
+            color_limits: Some((-0.5, 0.5)),
+            ..Options::default()
+        };
+        let shown = texts(&matrix_plot(&data, &settings, &limited));
+        assert!(!shown.contains(&"1.0".to_string()), "{shown:?}");
+        assert!(shown.contains(&"0.4".to_string()), "{shown:?}");
+        // Between the extremes of the coefficients off the diagonal, as
+        // limits set to those extremes would draw it.
+        let n = data.result.features.len();
+        let (low, high) = (0..n)
+            .flat_map(|i| (0..n).filter(move |&j| j != i).map(move |j| (i, j)))
+            .map(|(i, j)| data.result.coefficients[i][j])
+            .filter(|v| v.is_finite())
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                (lo.min(v), hi.max(v))
+            });
+        let from_data = Options {
+            color_range: ColorRange::Data,
+            ..Options::default()
+        };
+        let same = Options {
+            color_limits: Some((low, high)),
+            ..Options::default()
+        };
+        assert_eq!(
+            texts(&matrix_plot(&data, &settings, &from_data)),
+            texts(&matrix_plot(&data, &settings, &same))
+        );
+        assert_eq!(
+            Options::default().color_between(2.0, (-0.5, 0.5)),
+            Options::default().color(1.0)
+        );
     }
 }

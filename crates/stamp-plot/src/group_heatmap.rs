@@ -7,7 +7,9 @@
 use stamp_core::stats::group_summary::{majority_values, summarise, GroupStatistic};
 use stamp_core::{GroupProfile, Metadata, MultiGroupProfile, Profile};
 
-use crate::axes::{axis_label_style, fonts, group_color, tick_style, INCH, NOTE_SIZE};
+use crate::axes::{
+    axis_label_style, color_scale_ends, fonts, group_color, tick_style, ColorRange, INCH, NOTE_SIZE,
+};
 use crate::axis::Ticks;
 use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
 use crate::heatmap::{arrange, column_name_extent, column_name_style, dendrogram, ColorMap, Order};
@@ -300,6 +302,14 @@ pub struct Options {
     /// Write the number of samples after each group's name.
     pub show_group_sizes: bool,
     pub show_color_scale: bool,
+    /// How far the colour scale reaches: from zero (on a logarithmic scale
+    /// from the smallest value), or from the smallest value drawn to the
+    /// largest.
+    pub color_range: ColorRange,
+    /// Ends of the colour scale set by hand, in the statistic's units,
+    /// overriding `color_range`; values beyond them take the colour of the
+    /// nearer end.
+    pub color_limits: Option<(f64, f64)>,
     /// Shorten the features' names to this many characters.
     pub truncate_labels: Option<usize>,
     /// Shorten the group names to this many characters.
@@ -335,6 +345,8 @@ impl Default for Options {
             dendrogram_size: 0.6,
             show_group_sizes: true,
             show_color_scale: true,
+            color_range: ColorRange::Full,
+            color_limits: None,
             truncate_labels: Some(50),
             truncate_names: Some(50),
             label_font_size: NOTE_SIZE,
@@ -474,10 +486,6 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| {
             (lo.min(v), hi.max(v))
         });
-    if !log {
-        // Proportions and prevalences start at zero.
-        low = low.min(0.0);
-    }
     if !low.is_finite() {
         (low, high) = if log {
             (floor.log10(), 0.0)
@@ -488,6 +496,14 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     if high <= low {
         high = low + if log { 1.0 } else { low.abs().max(1.0) };
     }
+    // Proportions and prevalences start at zero.
+    let full = if log {
+        (low, high)
+    } else {
+        (low.min(0.0), high)
+    };
+    let limits = options.color_limits.map(|(a, b)| (scaled(a), scaled(b)));
+    let (low, high) = color_scale_ends(options.color_range, limits, full, (low, high));
     let fraction = |v: f64| (scaled(v) - low) / (high - low);
     let any_zero = data.values.iter().flatten().any(|&v| is_zero(v));
 
@@ -1235,5 +1251,37 @@ mod tests {
         assert_eq!(log_ticks(0.1, 0.5).len(), 2);
         assert_eq!(text_color_on(Color::BLACK), Color::WHITE);
         assert_eq!(text_color_on(Color::WHITE), Color::BLACK);
+    }
+
+    /// The colour scale starts at zero, at the smallest value drawn or
+    /// at a limit set by hand.
+    #[test]
+    fn the_colour_scale_runs_from_zero_the_data_or_the_limits() {
+        let data = Data {
+            values: vec![
+                vec![2.0, 9.0, 2.2, 9.5],
+                vec![3.0, 5.1, 5.0, 3.5],
+                vec![2.1, 8.0, 2.5, 9.0],
+            ],
+            ..data()
+        };
+        let full = texts(&plot(&data, &Options::default()));
+        assert!(full.contains(&"0".to_string()), "{full:?}");
+        let from_data = Options {
+            color_range: ColorRange::Data,
+            ..Options::default()
+        };
+        let shown = texts(&plot(&data, &from_data));
+        assert!(!shown.contains(&"0".to_string()), "{shown:?}");
+        assert!(shown.contains(&"4".to_string()), "{shown:?}");
+        let limited = Options {
+            color_limits: Some((4.0, 6.0)),
+            ..Options::default()
+        };
+        let shown = texts(&plot(&data, &limited));
+        assert!(!shown.contains(&"0".to_string()), "{shown:?}");
+        assert!(shown.contains(&"4.0".to_string()), "{shown:?}");
+        assert!(shown.contains(&"6.0".to_string()), "{shown:?}");
+        assert!(!shown.iter().any(|t| t == "8" || t == "8.0"), "{shown:?}");
     }
 }

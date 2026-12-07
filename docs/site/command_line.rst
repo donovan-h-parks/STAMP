@@ -566,6 +566,18 @@ features left after the filters.
    Leave the page of the plot clear instead of white: a PNG image is then
    transparent wherever nothing is drawn, and an SVG or PDF has no
    background.
+``--color-range full|data``
+   Where the colour bar of the distance heatmap, the heatmaps and the
+   co-occurrence heatmap starts and ends: ``full`` (the default) covers
+   every value possible, from 0 to the largest distance of the measure
+   (1 for Bray-Curtis), from zero for proportions and from −1 to 1 for
+   correlations; ``data`` runs from the smallest to the largest value
+   drawn. See :ref:`Settings the plots share <plot-common-settings>`.
+``--color-limits MIN,MAX``
+   Both ends of the colour bar set by hand, for the plots above and for
+   the numeric colours of the ordination plot and the map; values beyond
+   them take the colour of the nearer end (for example
+   ``--color-limits 0,1`` or ``--color-limits=-0.5,0.5``).
 ``--plot-grid``
    Draw pale grid lines across the plot at the numbered ticks of its axes
    (not on the composition bar plot, the heatmaps or the map).

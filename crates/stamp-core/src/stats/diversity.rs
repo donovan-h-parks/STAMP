@@ -414,6 +414,18 @@ impl Distance {
             Distance::Euclidean => "Euclidean",
         }
     }
+
+    /// The largest the distance can be, if it has a bound: 1 for
+    /// Bray-Curtis and Jaccard, √2 for the Euclidean distance between
+    /// proportions (two samples with nothing in common, each all of one
+    /// feature). The Aitchison distance has none.
+    pub fn upper_bound(self) -> Option<f64> {
+        match self {
+            Distance::BrayCurtis | Distance::Jaccard => Some(1.0),
+            Distance::Euclidean => Some(std::f64::consts::SQRT_2),
+            Distance::Aitchison => None,
+        }
+    }
 }
 
 /// A sample (kept as what is not zero) as proportions of its total, with

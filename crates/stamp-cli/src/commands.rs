@@ -2441,6 +2441,8 @@ fn heatmap_options(
         show_row_dendrogram: !args.heatmap_no_dendrograms,
         show_column_dendrogram: !args.heatmap_no_dendrograms,
         color_map: args.heatmap_color_map.map_or(ColorMap::Blues, Into::into),
+        color_range: plot.color_range.into(),
+        color_limits: plot.color_limits,
         labels: args.heatmap_labels.into(),
         // Every feature that passes the filters (the window shows the 25
         // most abundant by default).
@@ -2535,6 +2537,8 @@ fn group_heatmap_figure(
         color_map: args
             .heatmap_color_map
             .map_or(Options::default().color_map, Into::into),
+        color_range: plot.color_range.into(),
+        color_limits: plot.color_limits,
         grey_zeros: !args.heatmap_no_grey_zeros,
         show_values: args.heatmap_values,
         number_format: match args.heatmap_value_format {
@@ -2666,6 +2670,8 @@ fn co_occurrence(args: CoOccurrenceArgs) -> CliResult {
         },
         show_dendrogram: !args.no_dendrograms,
         color_map: args.color_map.into(),
+        color_range: args.plot.color_range.into(),
+        color_limits: args.plot.color_limits,
         show_values: args.show_values,
         ..Default::default()
     };
@@ -3021,6 +3027,8 @@ fn community_figure(
                 CommunityOutput::Distances(matrix) if kind == PlotTypeArg::DistanceHeatmap => {
                     use stamp_plot::distance_heatmap::{self, Cells, Order};
                     let options = distance_heatmap::Options {
+                        color_range: plot.color_range.into(),
+                        color_limits: plot.color_limits,
                         width: plot.plot_width,
                         height: plot.plot_height.unwrap_or(7.5),
                         cells: if ordination.distance_heatmap_groups {
@@ -3156,6 +3164,7 @@ fn map_figure(
         shape_by: style.shape_by,
         color_map: style.color_map,
         color_scale: style.color_scale,
+        color_limits: plot.color_limits,
         draw_order: style.draw_order,
         opacity: style.opacity,
         ocean: !args.no_map_ocean,
@@ -3194,6 +3203,7 @@ fn ordination_options(
         },
         color_by: ColorSource::parse(&args.color_by).map_err(|e| format!("--color-by {e}"))?,
         shape_by: args.shape_by.clone(),
+        color_limits: plot.color_limits,
         color_map: args.color_map.into(),
         color_scale: match args.color_scale {
             ColorScaleArg::Linear => ColorScale::Linear,

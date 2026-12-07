@@ -104,6 +104,20 @@ fn parse_unit(value: &str) -> Result<f64, String> {
     number_in(value, 0.0, 1.0, "the value")
 }
 
+/// Two finite numbers, the lower first, as `MIN,MAX`.
+fn parse_limits(value: &str) -> Result<(f64, f64), String> {
+    let numbers: Vec<f64> = value
+        .split(',')
+        .map(|part| part.trim().parse::<f64>())
+        .collect::<Result<_, _>>()
+        .map_err(|_| "must be two numbers, MIN,MAX".to_string())?;
+    match numbers[..] {
+        [low, high] if low.is_finite() && high.is_finite() && low < high => Ok((low, high)),
+        [_, _] => Err("must be two finite numbers, the first below the second".to_string()),
+        _ => Err("must be two numbers, MIN,MAX".to_string()),
+    }
+}
+
 /// Any finite number.
 fn parse_finite(value: &str) -> Result<f64, String> {
     match value.trim().parse::<f64>() {
@@ -383,6 +397,16 @@ pub struct PlotArgs {
     /// then transparent wherever nothing is drawn)
     #[arg(long)]
     pub plot_transparent: bool,
+    /// Heatmaps, and ordination plots and maps coloured by a number: how
+    /// far the colour scale reaches. full: the whole range the values can
+    /// take (0 to 1 for Bray-Curtis, -1 to 1 for correlations; from zero
+    /// for proportions); data: from the smallest value drawn to the largest
+    #[arg(long, value_enum, default_value_t = ColorRangeArg::Full)]
+    pub color_range: ColorRangeArg,
+    /// Set the ends of the colour scale by hand (overrides --color-range);
+    /// values beyond them take the colour of the nearer end
+    #[arg(long, value_name = "MIN,MAX", value_parser = parse_limits, allow_hyphen_values = true)]
+    pub color_limits: Option<(f64, f64)>,
     /// Width of the plot, in inches
     #[arg(long, default_value_t = 7.0, value_name = "INCHES", value_parser = parse_size)]
     pub plot_width: f64,
@@ -1274,6 +1298,21 @@ pub struct OrdinationArgs {
     /// distribution) or with their convex hull
     #[arg(long, value_enum, default_value_t = GroupOutlineArg::None)]
     pub group_outline: GroupOutlineArg,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
+pub enum ColorRangeArg {
+    Full,
+    Data,
+}
+
+impl From<ColorRangeArg> for stamp_plot::axes::ColorRange {
+    fn from(value: ColorRangeArg) -> Self {
+        match value {
+            ColorRangeArg::Full => stamp_plot::axes::ColorRange::Full,
+            ColorRangeArg::Data => stamp_plot::axes::ColorRange::Data,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]

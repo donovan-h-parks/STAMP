@@ -7,6 +7,18 @@ meaningful step, and when it finishes.
 ## Status
 
 **Idle (2026-12-08, main checkout, rust-port, forked session):
+colour scale range — Full (distance heatmap: 0 to the measure's bound, 1
+for Bray-Curtis) / Smallest to largest / custom limits — done and
+committed, not pushed.** Done: `Distance::upper_bound`; `ColorRange`,
+`color_scale_ends` (axes.rs); distance heatmap, heatmap, group heatmap,
+co-occurrence matrix (`color_range`, `color_limits`); ordination and map
+`color_limits` (`ValueScale::new`); Configure plot rows
+`Rows::color_range` ("Colour scale range:", "Custom colour limits:"); CLI
+`--color-range`, `--color-limits`; unit tests; plots.rst,
+command_line.rst, CHANGES 136, NEW_FEATURES. Committed alone (only these
+hunks; the staged tree passed fmt, clippy, tests and Sphinx on its own).
+
+**Idle (2026-12-08, main checkout, rust-port, forked session):
 ladderized trees — done, checks pass (fmt, clippy on both targets, all
 tests, Sphinx); not committed.** Asked: every hierarchical tree shown or used for
 layout ladderized. Done: `from_condensed` (stamp-core `stats/cluster.rs`)

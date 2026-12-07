@@ -261,6 +261,47 @@ impl GroupPalette {
     }
 }
 
+/// How far a continuous colour scale reaches when no limits are set for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum ColorRange {
+    /// The whole range the values can take: 0 to 1 for the Bray-Curtis
+    /// dissimilarity, -1 to 1 for a correlation; from zero to the largest
+    /// value where there is no such bound.
+    #[default]
+    Full,
+    /// From the smallest value drawn to the largest.
+    Data,
+}
+
+/// The ends of a colour scale: the `limits` set for it (in the units the
+/// scale is drawn in), or else the `full` range or the range of the
+/// `data`, as `range` says. Ends the wrong way round are swapped, and a
+/// scale of no width is widened.
+pub fn color_scale_ends(
+    range: ColorRange,
+    limits: Option<(f64, f64)>,
+    full: (f64, f64),
+    data: (f64, f64),
+) -> (f64, f64) {
+    let (low, high) = match limits.filter(|(a, b)| a.is_finite() && b.is_finite()) {
+        Some((a, b)) => (a.min(b), a.max(b)),
+        None => match range {
+            ColorRange::Full => full,
+            ColorRange::Data => data,
+        },
+    };
+    let (low, high) = if low.is_finite() && high.is_finite() {
+        (low, high)
+    } else {
+        (0.0, 1.0)
+    };
+    if high > low {
+        (low, high)
+    } else {
+        (low, low + low.abs().max(1.0) * 0.1)
+    }
+}
+
 /// A note for a plot whose groups (or categories) outnumber the palette,
 /// so that some share a colour; `None` if every one has its own.
 pub fn repeated_colors_note(count: usize) -> Option<String> {
