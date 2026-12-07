@@ -2439,6 +2439,12 @@ fn show_groups(
                         .map(|&order| (order, order.name()))
                         .collect();
                     rows.choice("Group order:", &mut o.group_order, &orders);
+                    // After each group's name, as in the box plot.
+                    rows.check_if(
+                        o.bars == composition::Bars::Groups,
+                        "Show number of samples",
+                        &mut o.show_counts,
+                    );
                 }
                 // How the bars of each sample are arranged within their
                 // groups (two samples are each their own group). A

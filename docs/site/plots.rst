@@ -1316,6 +1316,8 @@ chosen, orders them by that field instead.
   means) or **Dominant feature** (the highest mean proportion of the most
   abundant feature first). With a bar for each group it orders the bars;
   with a bar for each sample, the groups' runs of bars.
+* **Show number of samples**, under Bars, with a bar for each group: write
+  each group's number of samples after its name, *Core (n=8)*.
 * **Sample order**, under Bars, within each group:
   **Composition** (the default), so that samples with similar profiles
   stand side by side (the leaf order of an average-linkage clustering of
@@ -1338,7 +1340,10 @@ chosen, orders them by that field instead.
   themselves, so that the height of a bar is the number of sequences of the
   sample (for groups, the mean count).
 * **Horizontal bars**: lay the bars on their sides, with the names to their
-  left; useful for many samples with long names.
+  left; useful for many samples with long names. The stacks then run from
+  left to right, so the list of features starts with the most abundant and
+  ends with *Other* and *Unclassified*, the reverse of upright bars, whose
+  list follows the stacks from the top down.
 * **Palette**: the colours of the features, each palette listed with its
   number of colours. A palette starts again from its first colour when
   more features are drawn than it has colours.

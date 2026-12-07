@@ -504,6 +504,9 @@ pub struct Options {
     pub raw_values: bool,
     /// The colours of the features.
     pub palette: Palette,
+    /// With a bar for each group, write the group's number of samples after
+    /// its name ("Core (n=8)").
+    pub show_counts: bool,
 }
 
 impl Default for Options {
@@ -528,6 +531,7 @@ impl Default for Options {
             horizontal: false,
             raw_values: false,
             palette: Palette::Standard,
+            show_counts: false,
         }
     }
 }
@@ -858,18 +862,27 @@ fn count_text(value: f64) -> String {
     }
 }
 
-/// The list of the features, from the top of the stack down, as the eye
-/// meets them: in `columns` of `column_width`, row by row, from (`x`,
-/// `top`) and no lower than `bottom`.
+/// The list of the features in the order the eye meets them in the bars:
+/// `entries` run from the bottom of the stack to its top, which is the
+/// order of horizontal bars, read left to right; upright bars are read
+/// from the top down, so they list the entries in reverse (`upright`). In
+/// `columns` of `column_width`, row by row, from (`x`, `top`) and no lower
+/// than `bottom`.
 fn draw_legend(
     figure: &mut Figure,
     entries: &[(String, Color)],
+    upright: bool,
     (x, top, bottom): (f64, f64, f64),
     columns: usize,
     column_width: f64,
 ) {
     let line = fonts().legend + 3.0;
-    for (i, (name, color)) in entries.iter().rev().enumerate() {
+    let listed: Vec<&(String, Color)> = if upright {
+        entries.iter().rev().collect()
+    } else {
+        entries.iter().collect()
+    };
+    for (i, (name, color)) in listed.into_iter().enumerate() {
         let (row, column) = (i / columns.max(1), i % columns.max(1));
         let centre = top + line * (row as f64 + 0.5);
         if centre + line / 2.0 > bottom {
@@ -970,6 +983,8 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
         data
     };
     let arranged;
+    // The number of samples behind each bar of a group, in the bars' order.
+    let mut bar_sizes: Vec<usize> = Vec::new();
     let data = match options.bars {
         Bars::Samples => {
             if data
@@ -993,6 +1008,13 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
             let bars: Vec<usize> = groups
                 .iter()
                 .filter_map(|g| means.sample_groups.iter().position(|k| k == g))
+                .collect();
+            bar_sizes = bars
+                .iter()
+                .map(|&bar| {
+                    let group = means.sample_groups[bar];
+                    source.sample_groups.iter().filter(|&&g| g == group).count()
+                })
                 .collect();
             arranged = reordered(&means, &bars);
             &arranged
@@ -1221,7 +1243,15 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
         Some(length) => text::truncate(name, length),
         None => name.to_string(),
     };
-    let names: Vec<String> = data.samples.iter().map(|name| shorten_name(name)).collect();
+    let names: Vec<String> = data
+        .samples
+        .iter()
+        .enumerate()
+        .map(|(bar, name)| match bar_sizes.get(bar) {
+            Some(n) if options.show_counts => format!("{} (n={n})", shorten_name(name)),
+            _ => shorten_name(name),
+        })
+        .collect();
     let group_name = |group: usize| shorten_name(data.groups.get(group).map_or("", |g| g.as_str()));
     let stroke = Stroke::solid(AXES_COLOR, 1.0);
     let too_small =
@@ -1349,8 +1379,16 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
             LabelRotation::Horizontal,
             AXES_COLOR,
         );
+        // Most abundant first, as the bars are read from the left.
         if let Some(place) = legend_at(&frame, &figure) {
-            draw_legend(&mut figure, &entries, place, legend_columns, column_width);
+            draw_legend(
+                &mut figure,
+                &entries,
+                false,
+                place,
+                legend_columns,
+                column_width,
+            );
         }
         return figure;
     }
@@ -1554,8 +1592,16 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
         Some(axis_label),
         AXES_COLOR,
     );
+    // From the top of the stacks down: Unclassified first.
     if let Some(place) = legend_at(&frame, &figure) {
-        draw_legend(&mut figure, &entries, place, legend_columns, column_width);
+        draw_legend(
+            &mut figure,
+            &entries,
+            true,
+            place,
+            legend_columns,
+            column_width,
+        );
     }
     figure
 }
@@ -2088,6 +2134,68 @@ mod tests {
                 figure.height
             );
         }
+    }
+
+    /// With a bar for each group, its number of samples can follow its
+    /// name, upright or lying; bars of samples are not counted.
+    #[test]
+    fn group_bars_can_show_their_number_of_samples() {
+        for horizontal in [false, true] {
+            let written = |bars: Bars, show_counts: bool| {
+                let figure = plot(
+                    &data(),
+                    &Options {
+                        bars,
+                        show_counts,
+                        horizontal,
+                        ..Options::default()
+                    },
+                );
+                texts(&figure)
+            };
+            let counted = written(Bars::Groups, true);
+            assert!(counted.contains(&"A (n=2)".to_string()), "{counted:?}");
+            assert!(counted.contains(&"B (n=1)".to_string()), "{counted:?}");
+            let plain = written(Bars::Groups, false);
+            assert!(plain.contains(&"A".to_string()), "{plain:?}");
+            assert!(!plain.iter().any(|t| t.contains("(n=")), "{plain:?}");
+            let samples = written(Bars::Samples, true);
+            assert!(!samples.iter().any(|t| t.contains("(n=")), "{samples:?}");
+        }
+    }
+
+    /// The legend lists the features in the order the eye meets them:
+    /// from the top of upright stacks down (Unclassified first), and from
+    /// the left of horizontal ones (the most abundant feature first).
+    #[test]
+    fn the_legend_follows_the_direction_of_the_bars() {
+        let data = with_unclassified(stamp_core::Unclassified::ProportionsOnly);
+        let legend = |horizontal: bool| -> Vec<String> {
+            let figure = plot(
+                &data,
+                &Options {
+                    horizontal,
+                    features_to_show: 2,
+                    ..Options::default()
+                },
+            );
+            let mut entries: Vec<(f64, String)> = figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Text { text, y, .. }
+                        if ["g1", "g2", OTHER, UNCLASSIFIED].contains(&text.as_str()) =>
+                    {
+                        Some((*y, text.clone()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            entries.sort_by(|a, b| a.0.total_cmp(&b.0));
+            entries.into_iter().map(|(_, text)| text).collect()
+        };
+        assert_eq!(legend(false), [UNCLASSIFIED, OTHER, "g2", "g1"]);
+        assert_eq!(legend(true), ["g1", "g2", OTHER, UNCLASSIFIED]);
     }
 
     #[test]

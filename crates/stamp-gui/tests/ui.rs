@@ -3181,6 +3181,21 @@ fn volcano_and_composition_plots() {
     harness.settle();
     assert_eq!(bars(&harness.app), ["Enterotype 1", "Enterotype 2"]);
     harness.screenshot("composition_groups");
+    // Lying on their sides, the bars are read from the left: the legend
+    // starts with the most abundant feature. Each group's number of
+    // samples follows its name.
+    let mut settings = harness.app.plot_settings().clone();
+    settings.composition.horizontal = true;
+    settings.composition.show_counts = true;
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    assert!(figure_texts(&harness.app)
+        .iter()
+        .any(|t| t.starts_with("Enterotype 1 (n=")));
+    harness.screenshot("composition_horizontal");
+    settings.composition.horizontal = false;
+    settings.composition.show_counts = false;
+    harness.app.set_plot_settings(settings);
 
     // Multiple groups and two samples draw them too.
     for mode in [Mode::MultipleGroups, Mode::TwoSamples] {

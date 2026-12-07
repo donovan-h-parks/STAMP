@@ -6,7 +6,21 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-08, main checkout, rust-port): p-value under the title
+**Idle (2026-12-08, main checkout, rust-port): composition bar plot
+legend order and group sizes — done, checks pass (fmt, clippy on both
+targets, 1,194 tests, Sphinx), committed and pushed; Windows zip rebuilt.** Asked: (1) with Horizontal bars, reverse the
+legend (most abundant at the top, Unclassified at the bottom); (2) a setting
+to show each group's number of samples with "Each group (mean)". Done:
+`draw_legend(.., upright, ..)` in
+`stamp-plot/src/composition.rs`; `Options::show_counts` ("A (n=2)" after a
+group bar's name), GUI "Show number of samples" under Bars (enabled for
+group bars only); no CLI option (the CLI draws bars of samples only);
+tests `the_legend_follows_the_direction_of_the_bars`,
+`group_bars_can_show_their_number_of_samples`, ui
+`volcano_and_composition_plots` (screenshot `composition_horizontal`);
+plots.rst, NEW_FEATURES.
+
+**Earlier, idle (2026-12-08, main checkout, rust-port): p-value under the title
 in small plots — done, checks pass (fmt, clippy on both targets, 1,192
 tests, Sphinx), committed and pushed.** Asked: titles and p-values overlap in small plots (3"x3");
 put the p-value under the title then. Checked every plot at 3x3: only the

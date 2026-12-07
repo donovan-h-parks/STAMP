@@ -1297,7 +1297,10 @@ Add an entry here whenever a feature is added that v2 did not have.
   in the file; the groups are
   set apart by a space (an option, in points) and named once each beneath
   their bars at 30 degrees, or every bar is named, at an angle that can
-  be chosen. On
+  be chosen. A bar for each group can carry the group's number of samples
+  after its name (*Show number of samples*). Horizontal bars list the
+  features from the most abundant down, as their stacks run from the
+  left. On
   the command line: `--plot-type composition`.
 
 - **Rarefaction curves.** A new plot in all three analysis types: for each
