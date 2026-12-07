@@ -21,6 +21,9 @@ use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
 use crate::group_heatmap::format_significant;
 use crate::text;
 
+/// The least room between a title and the p-value beside it, in points.
+const TITLE_GAP: f64 = 8.0;
+
 /// A value axis, linear or logarithmic, in the units it is drawn in (the
 /// logarithm of the value on a logarithmic axis).
 #[derive(Debug, Clone, PartialEq)]
@@ -545,7 +548,7 @@ fn panels(
     let gap = if multi { 0.12 * INCH } else { 0.0 };
 
     // Room left of each column of panels.
-    let (left_rooms, frames): (Vec<f64>, Vec<Frame>);
+    let (left_rooms, mut frames): (Vec<f64>, Vec<Frame>);
     let rotation;
     if !options.horizontal {
         let mut rooms: Vec<f64> = (0..columns)
@@ -616,6 +619,39 @@ fn panels(
                 }
             })
             .collect();
+    }
+
+    // A single box plot writes its p-value in the top-right corner, beside
+    // the title, unless the two would run into each other (a narrow
+    // figure, a long name): the p-value then goes under the title, as in
+    // panels, and the frame moves down to make room for the second line.
+    let stacked = multi || {
+        let feature = &features[0];
+        let size = options.title_font_size;
+        let title = shorten(&feature.feature, options.truncate_labels);
+        let p_value = feature
+            .p_value
+            .as_ref()
+            .filter(|_| options.show_p_value)
+            .map(|p| p_text(p, feature.p_value_kind));
+        match (&p_value, &frames[0]) {
+            (Some(p), frame) if !title.is_empty() => {
+                let centre = (frame.left + frame.right) / 2.0;
+                centre + text::width(&title, size) / 2.0 + TITLE_GAP
+                    > frame.right - text::width(p, size)
+            }
+            _ => false,
+        }
+    };
+    if stacked && !multi {
+        let size = options.title_font_size;
+        let needed = size * 1.3 + size * 1.25 + 6.0;
+        if needed > title_room {
+            frames[0].top += needed - title_room;
+            if frames[0].height() < 0.6 * INCH {
+                return Figure::message("The figure is too small for a box plot");
+            }
+        }
     }
 
     for (i, ((feature, frame), axis)) in features.iter().zip(&frames).zip(&axes).enumerate() {
@@ -741,7 +777,7 @@ fn panels(
         let style = TextStyle::new(size).align(HAlign::Center, VAlign::Baseline);
         // Data without a name of its own (the alpha diversity of the
         // samples, named on the value axis) has no title.
-        if multi {
+        if stacked {
             match &p_value {
                 Some(p) => {
                     if !title.is_empty() {
@@ -2107,6 +2143,51 @@ mod tests {
         };
         assert!((radius(16.0) - 2.0).abs() < 1e-12);
         assert!((radius(36.0) - 3.0).abs() < 1e-12);
+    }
+
+    /// A single box plot writes its p-value beside the title, or under it
+    /// when the figure is too narrow for the two on one line; they never
+    /// overlap.
+    #[test]
+    fn the_p_value_goes_under_a_title_it_would_run_into() {
+        let name = "Methanolinea of the produced water";
+        let place = |width: f64, height: f64| {
+            let options = BoxOptions {
+                width,
+                height,
+                ..BoxOptions::default()
+            };
+            let figure = plot(&[feature(name, 1.0)], None, &options);
+            let at = |wanted: &str| {
+                figure
+                    .shapes
+                    .iter()
+                    .find_map(|s| match s {
+                        Shape::Text { text, x, y, style } if text.contains(wanted) => {
+                            Some((*x, *y, text::width(text, style.size), style.h_align))
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("{wanted} in {:?}", texts(&figure)))
+            };
+            (at(name), at("0.01"))
+        };
+        // Wide: on one line, the p-value at the right.
+        let (title, p) = place(7.0, 5.0);
+        assert_eq!(title.1, p.1);
+        assert_eq!(p.3, HAlign::Right);
+        assert!(title.0 + title.2 / 2.0 + TITLE_GAP <= p.0 - p.2 + 1e-9);
+        // Narrow: the p-value centred on a line of its own, under the title.
+        let (title, p) = place(3.0, 3.0);
+        assert_eq!(p.3, HAlign::Center);
+        assert_eq!(title.0, p.0);
+        assert!(
+            p.1 >= title.1 + BoxOptions::default().title_font_size,
+            "{title:?} {p:?}"
+        );
+        // Both above the frame (the axis line's top end), the title within
+        // the figure.
+        assert!(title.1 - BoxOptions::default().title_font_size > 0.0);
     }
 
     fn texts(figure: &Figure) -> Vec<String> {

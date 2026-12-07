@@ -6,7 +6,17 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-08, main checkout, rust-port): fitted lines on top of
+**Idle (2026-12-08, main checkout, rust-port): p-value under the title
+in small plots — done, checks pass (fmt, clippy on both targets, 1,192
+tests, Sphinx), committed and pushed.** Asked: titles and p-values overlap in small plots (3"x3");
+put the p-value under the title then. Checked every plot at 3x3: only the
+single box plot and the distance box plot (both `multi_box.rs`, title
+centred, p-value in the corner) overlapped. Done:
+`stacked` in `multi_box::plot` (title width + p width collide → p-value
+centred under the title, frame moved down if needed; `TITLE_GAP`), test
+`the_p_value_goes_under_a_title_it_would_run_into`, plots.rst sentence.
+
+**Earlier, idle (2026-12-08, main checkout, rust-port): fitted lines on top of
 the points — done, checks pass (fmt, clippy on both targets, 1,191 tests,
 Sphinx), committed and pushed.** Asked: best-fit lines (as in the Mantel plot) drawn over all
 sample points. Done: `correlation_plot.rs` keeps the

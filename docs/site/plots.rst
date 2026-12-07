@@ -218,7 +218,10 @@ Box plot
 ^^^^^^^^
 
 *Two groups, multiple groups.* The distribution of the feature's
-proportion in each group.
+proportion in each group. The p-value of the test is written at the top
+right, beside the feature's name, or under the name when the figure is too
+narrow for both on one line (as is the PERMDISP p-value of the distance box
+plot).
 
 .. figure:: images/tg_box.png
    :width: 70%
