@@ -196,43 +196,9 @@ impl Data {
     }
 }
 
-/// Where the list of the features goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub enum Legend {
-    #[default]
-    Right,
-    Left,
-    /// Above the plot, centred, in as few rows as fit its width.
-    Above,
-    /// Beneath the plot, as [`Legend::Above`].
-    Below,
-    None,
-}
-
-impl Legend {
-    pub const ALL: [Legend; 5] = [
-        Legend::Right,
-        Legend::Left,
-        Legend::Above,
-        Legend::Below,
-        Legend::None,
-    ];
-
-    /// Whether the list goes above or below the plot.
-    pub fn is_outside(self) -> bool {
-        matches!(self, Legend::Above | Legend::Below)
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Legend::Right => "Right",
-            Legend::Left => "Left",
-            Legend::Above => "Above",
-            Legend::Below => "Below",
-            Legend::None => "None",
-        }
-    }
-}
+/// Where the list of the features goes: [`LegendPosition`], right of the
+/// plot by default.
+pub use crate::axes::LegendPosition as Legend;
 
 /// The colours of the features.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -1188,7 +1154,8 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
         Legend::Left => (entry_width + 12.0, 0.0, 0.0, 0.0),
         Legend::Below => (0.0, 0.0, outside_height, 0.0),
         Legend::Above => (0.0, 0.0, 0.0, outside_height),
-        Legend::None => (0.0, 0.0, 0.0, 0.0),
+        // In the plot the list takes no room of its own.
+        _ => (0.0, 0.0, 0.0, 0.0),
     };
     // Centred across the figure.
     let centred = ((figure.width - (columns as f64 * column_width - 16.0)) / 2.0).max(padding);
@@ -1201,9 +1168,9 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
             figure.height - padding + 1.0,
         )),
         Legend::Above => Some((centred, padding, padding + legend_above - 7.0)),
-        Legend::None => None,
+        _ => None,
     };
-    let legend_columns = if options.legend.is_outside() {
+    let legend_columns = if matches!(options.legend, Legend::Above | Legend::Below) {
         columns
     } else {
         1
@@ -1256,6 +1223,50 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
     let stroke = Stroke::solid(AXES_COLOR, 1.0);
     let too_small =
         || Figure::message("The figure is too small for this plot; widen it or shorten the names");
+    // The list of features beside, above or beneath the plot, or in it on
+    // a white box; "Best" in the plot, or right of it when every place in
+    // the plot would cover bars. Drawn last.
+    let finish = |mut figure: Figure, frame: &Frame, upright: bool| -> Figure {
+        if let Some(place) = legend_at(frame, &figure) {
+            draw_legend(
+                &mut figure,
+                &entries,
+                upright,
+                place,
+                legend_columns,
+                column_width,
+            );
+        } else if options.legend.is_inside() && !entries.is_empty() {
+            let (width, height) = (entry_width, entries.len() as f64 * legend_line);
+            let place = crate::axes::block_place(
+                &figure,
+                frame,
+                (width, height),
+                options.legend,
+                Legend::Right,
+            );
+            if place == Legend::Right {
+                return plot(
+                    data,
+                    &Options {
+                        legend: Legend::Right,
+                        ..options.clone()
+                    },
+                );
+            }
+            let (x, y) = place.origin(frame, width, height);
+            crate::axes::legend_backdrop(&mut figure, x, y, width, height);
+            draw_legend(
+                &mut figure,
+                &entries,
+                upright,
+                (x, y, y + height + 1.0),
+                1,
+                column_width,
+            );
+        }
+        figure
+    };
 
     if options.horizontal {
         // Names are written across, to the left of the bars.
@@ -1380,17 +1391,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
             AXES_COLOR,
         );
         // Most abundant first, as the bars are read from the left.
-        if let Some(place) = legend_at(&frame, &figure) {
-            draw_legend(
-                &mut figure,
-                &entries,
-                false,
-                place,
-                legend_columns,
-                column_width,
-            );
-        }
-        return figure;
+        return finish(figure, &frame, false);
     }
 
     // The angle of the names, if not chosen from the room there is.
@@ -1593,17 +1594,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
         AXES_COLOR,
     );
     // From the top of the stacks down: Unclassified first.
-    if let Some(place) = legend_at(&frame, &figure) {
-        draw_legend(
-            &mut figure,
-            &entries,
-            true,
-            place,
-            legend_columns,
-            column_width,
-        );
-    }
-    figure
+    finish(figure, &frame, true)
 }
 
 #[cfg(test)]
@@ -2075,6 +2066,20 @@ mod tests {
         assert!(below.iter().all(|&(_, y)| y + 6.0 < figure.height));
         assert!(below_bottom < right_bottom);
         assert!(at(Legend::None).0.is_empty());
+
+        // In the plot, the list is on a white box in the corner of the bars,
+        // which take the whole width; "Best" finds no clear place among
+        // bars that fill the plot, and puts it right of the plot.
+        let (inside, inside_left, _, figure) = at(Legend::UpperLeft);
+        assert_eq!(inside.len(), 4);
+        assert!(inside
+            .iter()
+            .all(|&(x, _)| x > inside_left && x < figure.width / 2.0));
+        assert!(figure.shapes.iter().any(|s| matches!(
+            s,
+            Shape::Rect { fill: Some(c), stroke: Some(_), .. } if *c == Color::WHITE
+        )));
+        assert_eq!(at(Legend::Best).3, at(Legend::Right).3);
     }
 
     #[test]

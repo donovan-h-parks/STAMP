@@ -982,9 +982,15 @@ Add an entry here whenever a feature is added that v2 did not have.
   - **Metadata field names with spaces for underscores** (2026-12-03) in
     plot labels, legends, notes and tooltips: "Mountain_range" is
     "Mountain range".
-  - **Legends above or below the plot** (2026-12-03), wherever a plot has
-    a legend: centred on the plot, in as few rows as keep it within the
-    plot's width; the figure grows to hold it.
+  - **Legends above, below, left or right of the plot** (above and below
+    2026-12-03, left and right 2026-12-08), wherever a plot has a legend:
+    above or below, centred on the plot in as few rows as keep it within
+    the plot's width; beside it, a column from the plot's top; the figure
+    grows to hold it. Every plot offers the same positions, named by
+    whether they are outside the plot or in it (*Above plot*, ..., *Upper
+    right in plot*, ...); the composition bar plot and the map can put
+    their legend in the plot, on a white box
+    (`docs/CHANGES_FROM_PYTHON.md` 134).
   - **Truncate group/sample names to** (2026-12-03) beside *Truncate
     feature names to*, on every plot that shows both kinds of name
     (bar, box, composition, heatmaps, extended error bar, post-hoc,
@@ -1288,6 +1294,10 @@ Add an entry here whenever a feature is added that v2 did not have.
   colour. It shares its distances with the distance box plot; with too many
   samples to name it keeps the strip and says so. On the command line:
   `--plot-type dendrogram`, `--dendrogram-linkage`, `--dendrogram-vertical`.
+  In Configure plot (2026-12-08): one *Show grid lines* switch for lines
+  across the axis of distances whichever way the tree lies
+  (`PlotSettings::one_grid_switch`), and *Notes above the plot* to size or
+  hide the note of the linkage, as on the ordination plot.
 - **Distance heatmap** (`crates/stamp-plot/src/distance_heatmap.rs`), for
   two groups, multiple groups and correlation: the community distance
   between every pair of samples as a square of colours, clustered with any

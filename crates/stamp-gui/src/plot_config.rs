@@ -50,17 +50,9 @@ fn label_choices() -> Vec<(composition::Labels, &'static str)> {
         .collect()
 }
 
-/// Where a legend beside or beneath a plot (composition, map) can go.
 /// The choice of the co-occurrence scatter plot's second feature that
 /// leaves it to the correlations.
 const MOST_CORRELATED: &str = "Most strongly correlated";
-
-fn legend_sides() -> Vec<(composition::Legend, &'static str)> {
-    composition::Legend::ALL
-        .iter()
-        .map(|&side| (side, side.name()))
-        .collect()
-}
 
 /// The rows of a settings grid. Each method adds one labelled row and
 /// records whether its value changed.
@@ -888,6 +880,9 @@ struct Dialog<'a> {
     /// The directions of grid lines the plot can have, each with whether
     /// it is drawn with them: rows of the Styling group.
     grid_lines: Vec<(Grid, bool)>,
+    /// One switch for the grid lines whichever way they run
+    /// ([`PlotSettings::one_grid_switch`]).
+    one_grid: bool,
     /// The titles of the groups shown, in order.
     titles: Vec<String>,
     /// The plot area and the figure shown, for "Fit to window".
@@ -932,10 +927,12 @@ impl Dialog<'_> {
         } else {
             Vec::new()
         };
+        let one_grid = self.one_grid;
         self.grid(title, true, |rows| {
             add(rows);
             for (grid, on) in grid_lines.iter_mut() {
                 let label = match grid {
+                    _ if one_grid => "Show grid lines",
                     Grid::Horizontal => "Show horizontal grid lines",
                     Grid::Vertical => "Show vertical grid lines",
                 };
@@ -1419,9 +1416,7 @@ impl Dialog<'_> {
                 rows.choice_if(scale, "Value of a site:", site_value, &values);
             },
         );
-        self.group("Legend position", |rows| {
-            rows.choice("Position:", &mut o.legend_position, &legend_sides());
-        });
+        self.legend(&mut o.legend_position);
         self.group(FONT_SIZES, |rows| {
             rows.font("Notes above the map:", &mut o.note_font_size);
         });
@@ -1521,21 +1516,7 @@ impl Dialog<'_> {
             );
         });
         if !post_hoc {
-            self.group("Legend position", |rows| {
-                rows.choice(
-                    "Position:",
-                    &mut options.legend,
-                    &[
-                        (extended_error_bar::Legend::None, "None"),
-                        (extended_error_bar::Legend::UpperLeft, "Upper left"),
-                        (extended_error_bar::Legend::UpperCenter, "Upper centre"),
-                        (extended_error_bar::Legend::UpperRight, "Upper right"),
-                        (extended_error_bar::Legend::LowerLeft, "Lower left"),
-                        (extended_error_bar::Legend::LowerCenter, "Lower centre"),
-                        (extended_error_bar::Legend::LowerRight, "Lower right"),
-                    ],
-                );
-            });
+            self.legend(&mut options.legend);
         }
         self.group(FONT_SIZES, |rows| {
             let names = if post_hoc {
@@ -1808,6 +1789,7 @@ fn show_groups(
         ui,
         changed: false,
         grid_lines,
+        one_grid: PlotSettings::one_grid_switch(kind),
         titles: Vec::new(),
         fit: context.fit,
         plot: egui::Id::unique(format!("{mode:?}/{kind:?}")),
@@ -2535,9 +2517,7 @@ fn show_groups(
                     .collect();
                 rows.choice("Palette:", &mut o.palette, &palettes);
             });
-            dialog.group("Legend position", |rows| {
-                rows.choice("Position:", &mut o.legend, &legend_sides());
-            });
+            dialog.legend(&mut o.legend);
             dialog.group(STYLING, |rows| {
                 rows.choice("Labels for:", &mut o.labels, &label_choices());
                 // Names beside bars on their sides are always level.
@@ -2839,6 +2819,11 @@ fn show_groups(
             });
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
+                rows.font_check(
+                    "Notes above the plot",
+                    &mut o.show_notes,
+                    &mut o.note_font_size,
+                );
                 rows.when(o.show_labels, |rows| {
                     rows.font("Sample names:", &mut o.label_size)
                 });
@@ -3450,11 +3435,33 @@ mod tests {
             assert!(!has(Mode::TwoGroups, PlotKind::Composition, grid));
             // Its only numbers are those of the colour scale.
             assert!(!has(Mode::MultipleGroups, PlotKind::DistanceHeatmap, grid));
-            // The dendrogram has an axis of distances.
-            assert!(has(Mode::MultipleGroups, PlotKind::Dendrogram, grid));
             // An UpSet plot or a Venn diagram, drawn without grid lines.
             assert!(!has(Mode::MultipleGroups, PlotKind::SharedFeatures, grid));
         }
+        // The dendrogram has an axis of distances, across or up the plot
+        // with the tree's orientation: one switch, for both directions.
+        assert!(PlotSettings::one_grid_switch(PlotKind::Dendrogram));
+        assert!(has(
+            Mode::MultipleGroups,
+            PlotKind::Dendrogram,
+            Grid::Vertical
+        ));
+        assert!(!has(
+            Mode::MultipleGroups,
+            PlotKind::Dendrogram,
+            Grid::Horizontal
+        ));
+        let mut settings = PlotSettings::default();
+        assert_eq!(
+            settings.grids(Mode::MultipleGroups, PlotKind::Dendrogram),
+            (true, true)
+        );
+        settings.set_grid_lines(PlotKind::Dendrogram, Grid::Vertical, false);
+        assert_eq!(
+            settings.grids(Mode::MultipleGroups, PlotKind::Dendrogram),
+            (false, false)
+        );
+        assert!(!PlotSettings::one_grid_switch(PlotKind::Volcano));
         // Both on by default, and set apart.
         let mut settings = PlotSettings::default();
         assert!(settings.grid_lines(Mode::TwoGroups, PlotKind::Volcano, Grid::Vertical));

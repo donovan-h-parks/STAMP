@@ -416,7 +416,8 @@ pub struct PlotArgs {
     /// Order of the features in the plot, top to bottom
     #[arg(long, value_enum, default_value_t = PlotSortArg::PValues)]
     pub plot_sort_by: PlotSortArg,
-    /// Where to put a legend naming the two samples or groups
+    /// Where to put a legend naming the two samples or groups: above,
+    /// below, left or right of the plot, or in it (best, upper-right, ...)
     #[arg(long, value_enum, default_value_t = PlotLegendArg::None)]
     pub plot_legend: PlotLegendArg,
     /// Show uncorrected p-values in the plots that show p-values (extended
@@ -761,12 +762,25 @@ impl VolcanoScaleArg {
 #[derive(Clone, Copy, ValueEnum)]
 pub enum PlotLegendArg {
     None,
-    UpperLeft,
-    UpperCenter,
+    /// Above the plot (formerly upper-center)
+    #[value(alias = "upper-center")]
+    Above,
+    /// Below the plot (formerly lower-center)
+    #[value(alias = "lower-center")]
+    Below,
+    /// Left of the plot
+    Left,
+    /// Right of the plot
+    Right,
+    /// In the plot, where it covers the least (above it if it would cover
+    /// something wherever it went)
+    Best,
     UpperRight,
-    LowerLeft,
-    LowerCenter,
+    CentreRight,
     LowerRight,
+    UpperLeft,
+    CentreLeft,
+    LowerLeft,
 }
 
 #[derive(Args)]

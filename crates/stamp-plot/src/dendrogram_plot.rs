@@ -8,8 +8,8 @@ use stamp_core::stats::cluster::{cluster_distances, Dendrogram, Linkage};
 use stamp_core::stats::diversity::{Distance, DistanceMatrix};
 
 use crate::axes::{
-    fonts, legend, line_height, scaled_ticks, title, x_axis, x_axis_room, y_axis, y_axis_width,
-    Frame, LabelRotation, LegendPosition, AXES_COLOR, INCH, NOTE_SIZE, POINT_LABEL_COLOR,
+    legend, line_height, scaled_ticks, title, x_axis, x_axis_room, y_axis, y_axis_width, Frame,
+    LabelRotation, LegendPosition, AXES_COLOR, INCH, NOTE_SIZE, POINT_LABEL_COLOR,
 };
 use crate::axis::{LinearScale, Ticks};
 use crate::community_plots::Community;
@@ -42,6 +42,10 @@ pub struct Options {
     pub label_angle: Option<f64>,
     pub line_width: f64,
     pub legend: LegendPosition,
+    /// The note above the plot (the linkage, and the depth the samples
+    /// were rarefied to), as on the ordination plot.
+    pub show_notes: bool,
+    pub note_font_size: f64,
 }
 
 impl Default for Options {
@@ -57,6 +61,8 @@ impl Default for Options {
             label_angle: None,
             line_width: 0.75,
             legend: LegendPosition::Best,
+            show_notes: true,
+            note_font_size: NOTE_SIZE,
         }
     }
 }
@@ -121,7 +127,11 @@ fn plot_tree(
     if let Some(depth) = community.depth_note() {
         note.push_str(&format!(". {depth}"));
     }
-    let top = padding + line_height(NOTE_SIZE) + 4.0;
+    let top = if options.show_notes {
+        padding + line_height(options.note_font_size) + 4.0
+    } else {
+        padding
+    };
     let ticks = Ticks::covering(0.0, tree.max_height().max(f64::MIN_POSITIVE));
     let axis_label = format!("{} distance", distance.name());
 
@@ -333,12 +343,9 @@ fn plot_tree(
     } else {
         y_axis(&mut figure, &frame, &drawn, Some(&axis_label), AXES_COLOR);
     }
-    title(
-        &mut figure,
-        &frame,
-        &note,
-        NOTE_SIZE.min(fonts().axis_label),
-    );
+    if options.show_notes {
+        title(&mut figure, &frame, &note, options.note_font_size);
+    }
     if colored {
         let entries: Vec<(String, Color)> = used
             .iter()
@@ -477,6 +484,50 @@ mod tests {
             assert!(start >= 0.2 * INCH - 1e-6, "{angle}: {start}");
             assert_eq!(written(&at(true, Some(angle)), "S2")[0].0, 0.0);
         }
+    }
+
+    /// The note above the plot can be hidden, as on the ordination plot,
+    /// and the tree then starts higher; its size can be set.
+    #[test]
+    fn the_note_above_the_plot_can_be_hidden() {
+        let (community, matrix) = community();
+        let draw = |show_notes: bool, note_font_size: f64| {
+            draw_dendrogram(
+                &community,
+                Distance::BrayCurtis,
+                &matrix,
+                &Options {
+                    show_notes,
+                    note_font_size,
+                    ..Default::default()
+                },
+            )
+        };
+        let note = |figure: &Figure| {
+            figure.shapes.iter().find_map(|s| match s {
+                Shape::Text { text, style, .. } if text.ends_with("linkage") => Some(style.size),
+                _ => None,
+            })
+        };
+        // The highest point of the tree's lines.
+        let top = |figure: &Figure| {
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Line { points, .. } => {
+                        Some(points.iter().map(|p| p.1).fold(f64::MAX, f64::min))
+                    }
+                    _ => None,
+                })
+                .fold(f64::MAX, f64::min)
+        };
+        let shown = draw(true, NOTE_SIZE);
+        assert_eq!(note(&shown), Some(NOTE_SIZE));
+        assert_eq!(note(&draw(true, 11.0)), Some(11.0));
+        let hidden = draw(false, NOTE_SIZE);
+        assert_eq!(note(&hidden), None);
+        assert!(top(&hidden) < top(&shown));
     }
 
     #[test]

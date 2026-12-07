@@ -44,9 +44,42 @@ mg_group_heatmap [--unclassified retain], glacier_group_heatmap,
 co_occurrence [--unclassified retain]); mg_heatmap and mg_composition not
 reproducible, left; plots.rst `ladderized-trees`; CHANGES 135. Not committed; the legend and label-angle work share the checkout.
 
-**Idle (2026-12-08, main checkout, rust-port): group palette — done,
-checks pass (fmt, clippy on both targets, 1,196 tests, Sphinx); not
-committed.**
+**Idle (2026-12-08, main checkout, rust-port; forked session): sample
+dendrogram — one "Show grid lines" switch and "Notes above the plot" —
+done, checks pass (fmt, clippy on both targets, 1,204 tests, Sphinx, with
+every session's edits in the checkout); committed with the legend
+positions below and pushed.** Done: `PlotSettings::one_grid_switch`/`grids` (plots.rs; the one
+switch is stored as the vertical one and drawn both ways), the Configure
+plot label (plot_config.rs `Dialog::one_grid`); dendrogram `Options::
+show_notes`/`note_font_size` (dendrogram_plot.rs) with the Font sizes row;
+tests `the_note_above_the_plot_can_be_hidden`, ui
+`dendrogram_has_one_grid_switch`, plot_config grid test; plots.rst,
+NEW_FEATURES. Other sessions are editing
+dendrogram_plot.rs, multi_box.rs, distance_heatmap.rs, feature_plots.rs and
+the wizard in this checkout at the same time (label angles); build with a
+private CARGO_TARGET_DIR.
+
+**Earlier, idle (2026-12-08, main checkout, rust-port): legend positions named
+in/outside the plot, every position on every plot with a legend position —
+done, checks pass (fmt, clippy on both targets, 1,199 tests, Sphinx);
+committed with the sample dendrogram's switches above and pushed.** Another session's uncommitted edits (multi_box.rs,
+distance_heatmap.rs, feature_plots.rs, wizard.rs, wizard.rst) are in the
+checkout and are not part of this task. Done: `LegendPosition` (axes.rs) gains Left/Right (outside,
+`outside_block` grows the figure), names "Above plot" ... "Upper right in
+plot", ALL outside first; serde aliases UpperCenter/LowerCenter ->
+Above/Below; composition and map `Legend` = LegendPosition (in-plot on a
+white box via `block_place`/`legend_backdrop`, Best falls back to Right by
+redrawing); ordination field legend placed anywhere (Right keeps reserved
+room); EEB uses the shared legend (in-plot frame = CI panel); GUI
+plot_config uses one `legend()` list; CLI `--plot-legend` new values
+(upper-center/lower-center aliases); tests (axes, composition, map,
+ordination, EEB, ui `legend_positions_say_whether_they_are_in_the_plot`);
+docs plots.rst, command_line.rst, example (now `--plot-legend below`, image
+regenerated), CHANGES 134, NEW_FEATURES.
+
+**Earlier, idle (2026-12-08, main checkout, rust-port): group palette — done,
+checks pass (fmt, clippy on both targets, 1,196 tests, Sphinx),
+committed (7184eb9) and pushed.**
 Asked: a Palette option in the Groups section for the colours of the
 groups; changing a group's colour switches it to Custom. Done:
 `GroupPalette` (`stamp-plot/src/axes.rs`: Standard = GROUP_COLORS, plus the

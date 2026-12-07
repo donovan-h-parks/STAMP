@@ -586,7 +586,12 @@ features left after the filters.
    features in the order of the profile, and in the post-hoc plot the
    pairs of groups in the order of the groups.
 ``--plot-legend``
-   Where to put the legend of the extended error bar plot.
+   Where to put the legend of the extended error bar plot: outside the
+   plot, ``above``, ``below``, ``left`` or ``right``; in it (among the
+   confidence intervals), ``best``, ``upper-right``, ``centre-right``,
+   ``lower-right``, ``upper-left``, ``centre-left`` or ``lower-left``; or
+   ``none`` (default). ``upper-center`` and ``lower-center``, from earlier
+   versions, mean ``above`` and ``below``.
 ``--plot-uncorrected-p-values``
    Show uncorrected p-values in the plots that show p-values: the extended
    error bar, volcano and p-value histogram, and the brackets of the bar

@@ -859,6 +859,9 @@ impl PlotSettings {
     /// features, values across) vertical ones, the bar plot of a feature's
     /// samples and the profile bar plot horizontal ones.
     pub fn has_grid(mode: Mode, kind: PlotKind, grid: Grid) -> bool {
+        if Self::one_grid_switch(kind) {
+            return grid == Grid::Vertical;
+        }
         let none = matches!(
             kind,
             PlotKind::Heatmap
@@ -879,6 +882,29 @@ impl PlotSettings {
                 Grid::Horizontal => !rows,
                 Grid::Vertical => !columns,
             }
+    }
+
+    /// True for a plot whose grid lines run one way or the other with its
+    /// layout, and so has one switch for them, "Show grid lines", kept as
+    /// the vertical one: the sample dendrogram, whose lines cross its axis
+    /// of distances, upright with the samples down the right side and
+    /// level with them along the bottom.
+    pub fn one_grid_switch(kind: PlotKind) -> bool {
+        kind == PlotKind::Dendrogram
+    }
+
+    /// Whether the plot `kind` is drawn with horizontal and with vertical
+    /// grid lines; a plot with one switch has it for both.
+    pub fn grids(&self, mode: Mode, kind: PlotKind) -> (bool, bool) {
+        if Self::one_grid_switch(kind) {
+            let on = self.grid_lines(mode, kind, Grid::Vertical);
+            (on, on)
+        } else {
+            (
+                self.grid_lines(mode, kind, Grid::Horizontal),
+                self.grid_lines(mode, kind, Grid::Vertical),
+            )
+        }
     }
 
     /// The heatmap drawn in `mode`: of the samples, or of the groups when
@@ -933,7 +959,7 @@ impl Default for PlotSettings {
         let legend = LegendPosition::Best;
         PlotSettings {
             error_bar: extended_error_bar::Options {
-                legend: extended_error_bar::Legend::LowerCenter,
+                legend: extended_error_bar::Legend::Below,
                 ..Default::default()
             },
             error_bar_sequence_counts: false,
@@ -1709,12 +1735,11 @@ fn typed_cell(text: &str) -> stamp_plot::custom::Cell {
 
 /// Build the figure for the current results of `mode`.
 pub fn build(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSettings) -> Figure {
+    let (horizontal, vertical) = settings.grids(mode, kind);
     let mut figure = stamp_plot::axes::with_fonts(settings.fonts, || {
-        stamp_plot::axes::with_grids(
-            settings.grid_lines(mode, kind, Grid::Horizontal),
-            settings.grid_lines(mode, kind, Grid::Vertical),
-            || build_plain(session, mode, kind, settings),
-        )
+        stamp_plot::axes::with_grids(horizontal, vertical, || {
+            build_plain(session, mode, kind, settings)
+        })
     });
     // The colours chosen in the preferences replace the built-in ones: the
     // grey of axes wherever it draws lines or text, and, for two samples,

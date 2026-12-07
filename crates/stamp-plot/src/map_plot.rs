@@ -756,7 +756,8 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     };
     let lon_label_room = if labelled { tick + 6.0 } else { 0.0 };
     let (legend_width, legend_height) = legend_size(&items);
-    let beside = !items.is_empty() && !options.legend_position.is_outside();
+    let beside =
+        !items.is_empty() && matches!(options.legend_position, Legend::Left | Legend::Right);
     let beneath = !items.is_empty() && options.legend_position == Legend::Below;
     let above = !items.is_empty() && options.legend_position == Legend::Above;
     let legend_room = if beside {
@@ -930,6 +931,35 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             Legend::Below => (((width - legend_width) / 2.0).max(padding), legend_top),
             Legend::Above => (((width - legend_width) / 2.0).max(padding), notes_end),
             Legend::Right | Legend::None => (width - padding - legend_width, top),
+            // In the map, on a white box; "Best" where it covers the least,
+            // or right of the map when every place would cover something.
+            inside => {
+                let map = crate::axes::Frame {
+                    left,
+                    top,
+                    right: left + map_w,
+                    bottom: top + map_h,
+                };
+                let place = crate::axes::block_place(
+                    &figure,
+                    &map,
+                    (legend_width, legend_height),
+                    inside,
+                    Legend::Right,
+                );
+                if place == Legend::Right {
+                    return plot(
+                        data,
+                        &Options {
+                            legend_position: Legend::Right,
+                            ..options.clone()
+                        },
+                    );
+                }
+                let (x, y) = place.origin(&map, legend_width, legend_height);
+                crate::axes::legend_backdrop(&mut figure, x, y, legend_width, legend_height);
+                (x, y)
+            }
         };
         draw_legend(&mut figure, &items, x, y, options.marker_size.max(30.0));
     }
@@ -1993,6 +2023,20 @@ mod tests {
         assert!(below.unwrap().1 > lowest);
         assert!(taller.height > figure.height * 0.9);
         assert!(at(Legend::None).0.is_none());
+        // In the map, on a white box at the corner asked for, the map as
+        // wide as without a legend.
+        let (none, _, plain) = at(Legend::None);
+        assert!(none.is_none());
+        let (upper_left, (leftmost, _), inside) = at(Legend::UpperLeft);
+        let (lower_right, _, _) = at(Legend::LowerRight);
+        let (upper_left, lower_right) = (upper_left.unwrap(), lower_right.unwrap());
+        assert!(upper_left.0 < lower_right.0 && upper_left.1 < lower_right.1);
+        assert!(upper_left.0 < leftmost + figure.width / 2.0);
+        assert_eq!((inside.width, inside.height), (plain.width, plain.height));
+        assert!(inside.shapes.iter().any(|s| matches!(
+            s,
+            Shape::Rect { fill: Some(c), stroke: Some(_), .. } if *c == crate::figure::Color::WHITE
+        )));
 
         // Above or beneath a map shorter than the legend, the figure grows
         // by the legend's height once.

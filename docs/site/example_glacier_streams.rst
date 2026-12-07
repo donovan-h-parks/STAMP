@@ -150,7 +150,7 @@ belong together::
        --group1 Downstream --group2 Upstream \
        --pair-field Glacier --test wilcoxon \
        --correction benjamini-hochberg --significance 0.05 \
-       --output reach.tsv --plot reach.png --plot-legend lower-right
+       --output reach.tsv --plot reach.png --plot-legend below
 
 STAMP reports ``Paired by Glacier: 73 pairs; 12 samples without a partner
 left out``. In the window, click the *Two groups* tab and choose *Glacier*

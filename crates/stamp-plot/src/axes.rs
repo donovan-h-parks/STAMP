@@ -904,11 +904,18 @@ pub fn point_labels_clear_of(
     }
 }
 
-/// Where a legend goes within a frame.
+/// Where a legend goes: outside the plot (above, below, left or right of
+/// it; the figure grows to hold it) or in it (in a corner or at the middle
+/// of a side of the frame, or wherever it covers the least).
+///
+/// The extended error bar plot's choices of earlier versions, the corners
+/// of the figure, are read as the nearest of these: its upper and lower
+/// centre as above and below the plot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LegendPosition {
     None,
-    /// Wherever the legend covers the least of what is drawn.
+    /// Wherever in the plot the legend covers the least of what is drawn;
+    /// above the plot when every place in it would cover something.
     Best,
     UpperRight,
     CentreRight,
@@ -918,14 +925,26 @@ pub enum LegendPosition {
     LowerLeft,
     /// Above the plot, centred, in as few rows as fit its width; the
     /// figure grows to hold it.
+    #[serde(alias = "UpperCenter")]
     Above,
     /// Below the plot, as [`LegendPosition::Above`].
+    #[serde(alias = "LowerCenter")]
     Below,
+    /// Left of the plot, in a column from the top of the plot; the figure
+    /// grows to hold it.
+    Left,
+    /// Right of the plot, as [`LegendPosition::Left`].
+    Right,
 }
 
 impl LegendPosition {
-    /// Every choice: STAMP v2's, in its order, then above and below.
-    pub const ALL: [LegendPosition; 10] = [
+    /// Every choice: outside the plot, then in it (STAMP v2's places, in
+    /// its order), then none.
+    pub const ALL: [LegendPosition; 12] = [
+        LegendPosition::Above,
+        LegendPosition::Below,
+        LegendPosition::Left,
+        LegendPosition::Right,
         LegendPosition::Best,
         LegendPosition::UpperRight,
         LegendPosition::CentreRight,
@@ -933,14 +952,24 @@ impl LegendPosition {
         LegendPosition::UpperLeft,
         LegendPosition::CentreLeft,
         LegendPosition::LowerLeft,
-        LegendPosition::Above,
-        LegendPosition::Below,
         LegendPosition::None,
     ];
 
-    /// Whether the legend goes outside the plot, above or below it.
+    /// Whether the legend goes outside the plot: above, below, left or
+    /// right of it.
     pub fn is_outside(self) -> bool {
-        matches!(self, LegendPosition::Above | LegendPosition::Below)
+        matches!(
+            self,
+            LegendPosition::Above
+                | LegendPosition::Below
+                | LegendPosition::Left
+                | LegendPosition::Right
+        )
+    }
+
+    /// Whether the legend goes in the plot (in one place, or the best).
+    pub fn is_inside(self) -> bool {
+        !self.is_outside() && self != LegendPosition::None
     }
 
     /// The fixed places, in the order "best" prefers them when they are
@@ -957,20 +986,22 @@ impl LegendPosition {
     pub fn name(self) -> &'static str {
         match self {
             LegendPosition::None => "None",
-            LegendPosition::Best => "Best",
-            LegendPosition::UpperRight => "Upper right",
-            LegendPosition::CentreRight => "Centre right",
-            LegendPosition::LowerRight => "Lower right",
-            LegendPosition::UpperLeft => "Upper left",
-            LegendPosition::CentreLeft => "Centre left",
-            LegendPosition::LowerLeft => "Lower left",
-            LegendPosition::Above => "Above",
-            LegendPosition::Below => "Below",
+            LegendPosition::Best => "Best place in plot",
+            LegendPosition::UpperRight => "Upper right in plot",
+            LegendPosition::CentreRight => "Centre right in plot",
+            LegendPosition::LowerRight => "Lower right in plot",
+            LegendPosition::UpperLeft => "Upper left in plot",
+            LegendPosition::CentreLeft => "Centre left in plot",
+            LegendPosition::LowerLeft => "Lower left in plot",
+            LegendPosition::Above => "Above plot",
+            LegendPosition::Below => "Below plot",
+            LegendPosition::Left => "Left of plot",
+            LegendPosition::Right => "Right of plot",
         }
     }
 
     /// Top-left corner of a legend of the given size at this place.
-    fn origin(self, frame: &Frame, width: f64, height: f64) -> (f64, f64) {
+    pub(crate) fn origin(self, frame: &Frame, width: f64, height: f64) -> (f64, f64) {
         let margin = 8.0;
         let x = match self {
             LegendPosition::UpperLeft | LegendPosition::CentreLeft | LegendPosition::LowerLeft => {
@@ -1299,7 +1330,7 @@ pub fn swatch_legend_size(entries: &[(String, Color)]) -> (f64, f64) {
 /// The place within `frame` that a legend `width` by `height` covers the
 /// least of what has been drawn so far, the first of those equally clear,
 /// and how many shapes it covers there.
-fn clearest_place(
+pub(crate) fn clearest_place(
     figure: &Figure,
     frame: &Frame,
     width: f64,
@@ -1498,6 +1529,12 @@ pub fn outside_legend(
     if entries.is_empty() || !position.is_outside() {
         return;
     }
+    if matches!(position, LegendPosition::Left | LegendPosition::Right) {
+        let (width, height) = swatch_legend_size(entries);
+        let (x, y) = outside_block(figure, frame, width, height, position);
+        keyed_legend_at(figure, entries, markers, x, y);
+        return;
+    }
     let (swatch_w, pad, line) = swatch_legend_metrics();
     let gap = 16.0;
     let widths: Vec<f64> = entries
@@ -1526,6 +1563,88 @@ pub fn outside_legend(
         let marker = markers.map(|(markers, area)| (markers.get(i..i + 1).unwrap_or(&[]), area));
         keyed_legend_at(figure, std::slice::from_ref(entry), marker, x, y);
     }
+}
+
+/// Make room outside the plot in `frame` for a legend `width` by `height`
+/// at `position` (above, below, left or right of the plot) and return its
+/// top-left corner. The figure grows to hold it: above the plot it is
+/// centred on the frame and everything drawn so far moves down; beside
+/// the plot it starts level with the frame's top, past whatever is drawn
+/// on that side, and left of the plot everything moves right. So the
+/// legend must be the last thing drawn.
+pub fn outside_block(
+    figure: &mut Figure,
+    frame: &Frame,
+    width: f64,
+    height: f64,
+    position: LegendPosition,
+) -> (f64, f64) {
+    let space = 6.0;
+    let centred = ((frame.left + frame.right - width) / 2.0)
+        .min(figure.width - 4.0 - width)
+        .max(4.0);
+    match position {
+        LegendPosition::Above => {
+            figure.translate(0.0, height + space);
+            figure.height += height + space;
+            (centred, space)
+        }
+        LegendPosition::Left | LegendPosition::Right => {
+            let gap = 8.0;
+            let x = if position == LegendPosition::Left {
+                figure.translate(width + gap + space, 0.0);
+                figure.width += width + gap + space;
+                space
+            } else {
+                let x = figure.width - space + gap;
+                figure.width += width + gap;
+                x
+            };
+            let y = frame.top.max(space);
+            figure.height = figure.height.max(y + height + space);
+            (x, y)
+        }
+        _ => {
+            let top = figure.height - 2.0;
+            figure.height += height + space - 2.0;
+            (centred, top)
+        }
+    }
+}
+
+/// Where a legend block `width` by `height` asked to be at `position` in
+/// the plot in `frame` goes: "Best" becomes the place in the frame that
+/// covers the least of what has been drawn so far, or `fallback` (outside
+/// the plot) when every place would cover something. Other positions are
+/// returned as they are.
+pub fn block_place(
+    figure: &Figure,
+    frame: &Frame,
+    (width, height): (f64, f64),
+    position: LegendPosition,
+    fallback: LegendPosition,
+) -> LegendPosition {
+    if position != LegendPosition::Best {
+        return position;
+    }
+    match clearest_place(figure, frame, width, height) {
+        (place, 0) => place,
+        _ => fallback,
+    }
+}
+
+/// A white box with a thin grey edge behind a legend at (`x`, `y`),
+/// `width` by `height`, so that it can be read over what it covers.
+pub fn legend_backdrop(figure: &mut Figure, x: f64, y: f64, width: f64, height: f64) {
+    let pad = 4.0;
+    figure.rect(
+        x - pad,
+        y - pad,
+        width + 2.0 * pad,
+        height + 2.0 * pad,
+        Some(Color::WHITE),
+        Some(Stroke::solid(Color::grey(0.75), 0.5)),
+    );
 }
 
 #[cfg(test)]
@@ -1842,6 +1961,26 @@ mod tests {
         assert_eq!(figure.shapes.len(), Marker::ALL.len());
     }
 
+    /// Positions saved by earlier versions are read: the extended error
+    /// bar plot's upper and lower centre (of the figure) as above and below
+    /// the plot, the composition bar plot's and map's sides as they were.
+    #[test]
+    fn earlier_legend_positions_are_read() {
+        let read = |name: &str| -> LegendPosition {
+            serde_json::from_str(&format!("\"{name}\"")).unwrap()
+        };
+        assert_eq!(read("UpperCenter"), LegendPosition::Above);
+        assert_eq!(read("LowerCenter"), LegendPosition::Below);
+        assert_eq!(read("UpperLeft"), LegendPosition::UpperLeft);
+        for side in ["Left", "Right", "Above", "Below", "None"] {
+            assert_eq!(read(side).name().split(' ').next(), Some(side));
+        }
+        assert_eq!(
+            serde_json::to_string(&LegendPosition::Right).unwrap(),
+            "\"Right\""
+        );
+    }
+
     #[test]
     fn legend_fits_in_its_corner() {
         let frame = Frame {
@@ -1871,24 +2010,48 @@ mod tests {
                 } = shape
                 {
                     assert!(
-                        *x >= 0.0 && x + width <= 200.0 && *y >= 0.0 && y + height <= figure.height
+                        *x >= 0.0
+                            && x + width <= figure.width
+                            && *y >= 0.0
+                            && y + height <= figure.height
                     );
                 }
             }
-            // Above or below, the figure grows to hold the legend, which
-            // is centred on the frame in one row here.
-            if position.is_outside() {
-                assert!(figure.height > 100.0, "{}", position.name());
-                let rects: Vec<(f64, f64)> = figure
-                    .shapes
-                    .iter()
-                    .filter_map(|s| match s {
-                        crate::figure::Shape::Rect { x, y, .. } => Some((*x, *y)),
-                        _ => None,
-                    })
-                    .collect();
-                assert_eq!(rects[0].1, rects[1].1, "one row");
-                assert!(rects[0].0 > 40.0, "centred");
+            let rects: Vec<(f64, f64)> = figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    crate::figure::Shape::Rect { x, y, .. } => Some((*x, *y)),
+                    _ => None,
+                })
+                .collect();
+            match position {
+                // Above or below, the figure grows to hold the legend,
+                // which is centred on the frame in one row here.
+                LegendPosition::Above | LegendPosition::Below => {
+                    assert!(figure.height > 100.0, "{}", position.name());
+                    assert_eq!(figure.width, 200.0);
+                    assert_eq!(rects[0].1, rects[1].1, "one row");
+                    assert!(rects[0].0 > 40.0, "centred");
+                }
+                // Beside the plot, it grows wider; the legend is a column
+                // from the top of the frame, clear of what was drawn.
+                LegendPosition::Left | LegendPosition::Right => {
+                    assert!(figure.width > 200.0, "{}", position.name());
+                    assert_eq!(figure.height, 100.0);
+                    assert_eq!(rects[0].0, rects[1].0, "one column");
+                    assert!(rects[0].1 < rects[1].1 && rects[0].1 < 20.0);
+                    if position == LegendPosition::Right {
+                        assert!(rects[0].0 >= 200.0);
+                    } else {
+                        assert!(rects[0].0 < 20.0);
+                    }
+                }
+                _ => {
+                    assert_eq!((figure.width, figure.height), (200.0, 100.0));
+                    let x = rects[0].0;
+                    assert!(x > frame.left && x < frame.right, "{}", position.name());
+                }
             }
         }
         let mut figure = Figure::new(200.0, 100.0);

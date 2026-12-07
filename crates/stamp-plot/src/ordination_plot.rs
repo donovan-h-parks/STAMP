@@ -566,6 +566,8 @@ pub fn plot_ordination(
     if positions.len() != data.samples.len() {
         return Figure::message("Degenerate plot: the ordination does not match the samples");
     }
+    // As given (the notes are wrapped below), to draw the plot again.
+    let given_notes = notes;
     // Samples the ordination left out (a CCA leaves out samples with
     // nothing in any feature) have no position, and are not drawn.
     let placed = |s: usize| positions[s].iter().all(|x| x.is_finite());
@@ -671,12 +673,15 @@ pub fn plot_ordination(
 
     let width = options.width * INCH;
     let padding = 0.25 * INCH;
-    // The legend beside the plot, on the right.
+    // The legend of the colours and shapes: right of the plot within the
+    // width of the figure, or placed once the plot is drawn ("Best" in the
+    // plot, or right of it when every place in it would cover samples).
     let (legend_width, legend_height) = legend_size(&items);
-    let legend_room = if items.is_empty() {
-        0.0
-    } else {
+    let legend_right = !items.is_empty() && options.legend == LegendPosition::Right;
+    let legend_room = if legend_right {
         legend_width + 0.2 * INCH
+    } else {
+        0.0
     };
     let left = padding + y_axis_width(&ticks[1], true);
     // Room above the plot for the notes, each wrapped to the width from
@@ -738,7 +743,9 @@ pub fn plot_ordination(
         return Figure::message("The figure is too small for this plot");
     }
     // A tall legend makes the figure taller.
-    height = height.max(top + legend_height + padding);
+    if legend_right {
+        height = height.max(top + legend_height + padding);
+    }
     let mut figure = Figure::with_size_inches(options.width, height / INCH);
     let main = Frame {
         left,
@@ -946,10 +953,49 @@ pub fn plot_ordination(
     }
 
     if data.styling.is_extended() {
-        let x = width - padding - legend_width;
-        let first = figure.legend.len();
-        draw_legend(&mut figure, &items, x, top, options.marker_size);
-        figure.legend_members(first, entry_samples);
+        if !items.is_empty() {
+            let (x, y) = if legend_right {
+                (width - padding - legend_width, top)
+            } else {
+                let place = crate::axes::block_place(
+                    &figure,
+                    &main,
+                    (legend_width, legend_height),
+                    options.legend,
+                    LegendPosition::Right,
+                );
+                if place == LegendPosition::Right {
+                    return plot_ordination(
+                        data,
+                        positions,
+                        variance_fractions,
+                        axes,
+                        given_notes,
+                        biplot,
+                        &Options {
+                            legend: LegendPosition::Right,
+                            ..options.clone()
+                        },
+                    );
+                }
+                if place.is_outside() {
+                    crate::axes::outside_block(
+                        &mut figure,
+                        &main,
+                        legend_width,
+                        legend_height,
+                        place,
+                    )
+                } else {
+                    let (x, y) = place.origin(&main, legend_width, legend_height);
+                    crate::axes::legend_backdrop(&mut figure, x, y, legend_width, legend_height);
+                    (x, y)
+                }
+            };
+            let first = figure.legend.len();
+            draw_legend(&mut figure, &items, x, y, options.marker_size);
+            figure.legend_members(first, entry_samples);
+        }
     } else {
         let entries: Vec<(String, Color)> = data
             .groups
@@ -1550,6 +1596,7 @@ mod tests {
         );
         let options = Options {
             unique_shapes: false,
+            legend: LegendPosition::Right,
             ..two_panels()
         };
         let figure = plot(&data, &options);
@@ -1614,6 +1661,33 @@ mod tests {
             .map(|r| r.x + r.width)
             .fold(0.0, f64::max);
         assert!(legend_x > rightmost_region);
+        // In the plot, it is on a white box within the main panel; left of
+        // the plot, the figure grows and the legend is left of the points.
+        let legend_x = |legend: LegendPosition| {
+            let figure = plot(
+                &data,
+                &Options {
+                    color_scale: ColorScale::Log10,
+                    legend,
+                    ..options.clone()
+                },
+            );
+            let x = figure
+                .shapes
+                .iter()
+                .find_map(|s| match s {
+                    Shape::Text { x, text, .. } if text == "log10 scale" => Some(*x),
+                    _ => None,
+                })
+                .unwrap();
+            let leftmost_region = figure.regions.iter().map(|r| r.x).fold(f64::MAX, f64::min);
+            (x, leftmost_region, figure.width)
+        };
+        let (inside, leftmost, width) = legend_x(LegendPosition::UpperLeft);
+        assert!(inside < rightmost_region && inside > leftmost - 20.0);
+        assert_eq!(width, log.width);
+        let (left, leftmost, width) = legend_x(LegendPosition::Left);
+        assert!(left < leftmost && width > log.width);
 
         // Opacity applies to the markers.
         let faint = plot(

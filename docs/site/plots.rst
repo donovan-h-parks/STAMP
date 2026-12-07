@@ -110,8 +110,10 @@ has it:
   its horizontal axis, behind everything else. A plot with names along
   one axis has only the other: the extended error bar, post-hoc and
   two-sample bar plots vertical lines (in both panels), the bar plot of a
-  feature and the profile bar plot horizontal ones. Each plot keeps its
-  own. The heatmaps and the map, which have no axes of numbers, the
+  feature and the profile bar plot horizontal ones. The sample dendrogram
+  has one switch, **Show grid lines**, for lines across its axis of
+  distances: upright with the samples down the right side, level with them
+  along the bottom. Each plot keeps its own. The heatmaps and the map, which have no axes of numbers, the
   composition bar plot, whose stacked bars they would cross, and the
   shared features plot have none.
   On the command line both are drawn only with ``--plot-grid``.
@@ -139,12 +141,28 @@ has it:
   inside the plot, and the most significant features (the most different,
   in the scatter plot) are placed first, nearest their points. Where
   there is no free place left, a name goes where it covers least.
-* **Legend position**, wherever a plot has a legend: a corner of the plot,
-  *Best* (the first corner or side whose legend would cover nothing
-  drawn, names and other text included; above the plot when every one
-  would cover something), or **Above** or **Below** the plot. Above or below, the legend is centred on the plot and laid out in
-  as few rows as keep it within the plot's width, and the figure grows to
-  hold it.
+* **Legend position**, wherever a plot has a legend, the same choices in
+  every plot. Outside the plot:
+
+  - **Above plot** and **Below plot**: centred on the plot, in as few rows
+    as keep it within the plot's width;
+  - **Left of plot** and **Right of plot**: a column from the top of the
+    plot, beside whatever is drawn on that side (names, p-values).
+
+  The figure grows to hold a legend outside the plot. In the plot:
+
+  - **Best place in plot**: the first corner or side whose legend would
+    cover nothing drawn, names and other text included; above the plot
+    when every one would cover something (right of it for the tall lists
+    of the composition bar plot, the map and the ordination's colours and
+    shapes);
+  - **Upper right in plot**, **Centre right in plot**, **Lower right in
+    plot**, **Upper left in plot**, **Centre left in plot** and **Lower
+    left in plot**.
+
+  **None** draws no legend. Where a legend in the plot would lie over
+  filled areas (the bars of the composition bar plot, a map), it is drawn
+  on a white box.
 * **Colour scale range**, on plots that colour cells by a number (the
   distance heatmap, the heatmap, the heatmap of groups and the
   co-occurrence heatmap), where the colour bar starts and ends
@@ -952,9 +970,10 @@ PERMANOVA follows them.
 With all three panels shown, the legend of the groups is drawn in the empty
 space at the bottom right, below the PCo3 against PCo2 panel, so that it
 never covers a sample; *Legend position* in Configure plot then places it
-within that space (upper left, lower right and so on). If one of the two
-smaller panels is switched off there is no such space, and the legend is
-placed within the main panel. Each group is shown in the legend by its
+within that space (upper left, lower right and so on), and a position
+outside the plot puts it above, below, left or right of all the panels. If
+one of the two smaller panels is switched off there is no such space, and
+the legend is placed within the main panel. Each group is shown in the legend by its
 marker, its shape as well as its colour (by a colour bar if *Assign unique
 shapes* is unticked and every group is drawn with circles).
 
@@ -1145,8 +1164,10 @@ their group keep a shape per group (if *Assign unique shapes* is ticked), so
 both can be read from the plot.
 
 When the samples are coloured or shaped by anything but the groups, the
-legend is drawn beside the plot, on the right, with a section for colours and
-one for shapes; each lists the number of samples with each value. Pointing at
+legend has a section for colours and one for shapes, each listing the
+number of samples with each value. *Right of plot* keeps it within the
+width of the figure; elsewhere it goes where *Legend position* says, on a
+white box in the main panel. Pointing at
 a sample shows its name, its group and its values of both fields.
 
 **Drawing order** decides which samples lie on top when they overlap: by
@@ -1230,7 +1251,9 @@ the furthest pair, which gives compact clusters), **Centroid** and **Ward**.
 Centroid and Ward linkage are defined for Euclidean distances; for
 Bray-Curtis and Jaccard distances they are computed by the same formulas,
 as SciPy and R's ``hclust`` compute them, and can then join clusters below
-an earlier join. The linkage is written above the tree.
+an earlier join. The linkage is written above the tree; *Notes above the
+plot*, under *Font sizes*, sets the size of that note or, unticked, hides
+it (the tree then starts higher), as on the ordination plot.
 
 **Samples** puts the samples **down the right side** (the default, with
 their names beside them) or **along the bottom** (``--dendrogram-vertical``),
@@ -1407,9 +1430,11 @@ chosen, orders them by that field instead.
     the most abundant.
   - **Spectral**: steps along ColorBrewer's "Spectral", one colour per
     feature, from red for the most abundant through pale yellow to blue.
-* **Legend position**: the list of features to the **Right** of the bars
-  (the default), to the **Left**, **Above** or **Below** them (centred, in
-  as few rows as fit the width), or **None**.
+* **Legend position**: the list of features *Right of plot* (the
+  default) or *Left of plot*, within the width of the figure, *Above plot*
+  or *Below plot* (centred, in as few rows as fit the width), in a place
+  in the plot, on a white box over the bars, or *None*; see
+  :ref:`plot-common-settings`.
 
 .. _plot-heatmap:
 
@@ -1618,8 +1643,9 @@ for (the marker size): a striking colour at a site with one sample says
 little. Sites close together can hide each other on a world map; choose a
 region or set a smaller site size to separate them.
 
-*Legend position* puts the legend to the right of the map (the default), to
-its left, above or beneath it (centred), or nowhere.
+*Legend position* puts the legend right of the map (the default), left of
+it, above or beneath it (centred), in a place in the map, on a white box,
+or nowhere.
 
 .. _plot-prevalence-abundance:
 

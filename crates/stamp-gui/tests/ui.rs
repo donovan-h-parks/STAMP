@@ -11843,3 +11843,113 @@ fn highlight_controls_share_the_zoom_row_when_they_fit() {
     assert!(spare < 200.0, "{spare} points to spare at width {width}");
     harness.screenshot("plot_bar_one_row");
 }
+
+/// The legend's positions are named by where they are, outside the plot
+/// (above, below, left or right of it) or in it, in full, and listed
+/// outside first; the extended error bar plot offers the same.
+#[test]
+fn legend_positions_say_whether_they_are_in_the_plot() {
+    use stamp_plot::axes::LegendPosition;
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::TwoGroups);
+    harness.app.set_plot_kind(PlotKind::ExtendedErrorBar);
+    harness.settle();
+    harness.app.show_plot_config(true);
+    harness.settle();
+    let mut settings = harness.app.plot_settings().clone();
+    settings.error_bar.legend = LegendPosition::CentreRight;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    let shown = *harness
+        .renderer
+        .text_rects("Centre right in plot")
+        .first()
+        .expect("the position is shown in full");
+    click_at(&mut harness, shown.center());
+    let mut listed: Vec<(String, f32)> = harness
+        .renderer
+        .texts()
+        .iter()
+        // The list opens beneath the box, and scrolls past its first ten.
+        .filter(|(text, at)| {
+            at.top() > shown.bottom()
+                && (at.left() - shown.left()).abs() < 20.0
+                && LegendPosition::ALL.iter().any(|p| p.name() == text)
+        })
+        .map(|(text, at)| (text.clone(), at.top()))
+        .collect();
+    listed.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let listed: Vec<String> = listed.into_iter().map(|(text, _)| text).collect();
+    let names: Vec<String> = LegendPosition::ALL
+        .iter()
+        .map(|p| p.name().to_string())
+        .collect();
+    assert!(listed.len() >= 8, "{listed:?}");
+    assert_eq!(listed, names[..listed.len()]);
+    assert_eq!(
+        &names[..5],
+        [
+            "Above plot",
+            "Below plot",
+            "Left of plot",
+            "Right of plot",
+            "Best place in plot"
+        ]
+    );
+}
+
+/// The sample dendrogram has one switch for its grid lines, which cross its
+/// axis of distances whichever way the tree lies: upright with the samples
+/// down the right side, level with them along the bottom.
+#[test]
+fn dendrogram_has_one_grid_switch() {
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Dendrogram);
+    harness.settle();
+    harness.app.show_plot_config(true);
+    harness.settle();
+    // Grid lines, as (level, upright) counts.
+    let grid = |app: &StampApp| {
+        app.figure()
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                stamp_plot::Shape::Line { points, stroke }
+                    if stroke.color == stamp_plot::axes::GRID_COLOR && points.len() == 2 =>
+                {
+                    Some(points[0].1 == points[1].1)
+                }
+                _ => None,
+            })
+            .fold(
+                (0, 0),
+                |(l, u), level| {
+                    if level {
+                        (l + 1, u)
+                    } else {
+                        (l, u + 1)
+                    }
+                },
+            )
+    };
+    let set = |harness: &mut Harness, horizontal: bool, on: bool| {
+        let mut settings = harness.app.plot_settings().clone();
+        settings.dendrogram.horizontal = horizontal;
+        settings.set_grid_lines(PlotKind::Dendrogram, Grid::Vertical, on);
+        harness.app.set_plot_settings(settings);
+        harness.settle();
+    };
+    set(&mut harness, true, true);
+    let (level, upright) = grid(&harness.app);
+    assert!(level == 0 && upright > 0, "{level} {upright}");
+    set(&mut harness, false, true);
+    let (level, upright) = grid(&harness.app);
+    assert!(level > 0 && upright == 0, "{level} {upright}");
+    set(&mut harness, false, false);
+    assert_eq!(grid(&harness.app), (0, 0));
+    // One switch in Configure plot.
+    let shown = |text: &str| !harness.renderer.text_rects(text).is_empty();
+    assert!(shown("Show grid lines:"));
+    assert!(!shown("Show horizontal grid lines:") && !shown("Show vertical grid lines:"));
+}

@@ -76,26 +76,10 @@ pub enum SortBy {
     AsGiven,
 }
 
-/// Where the legend naming the two samples or groups goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum Legend {
-    None,
-    UpperLeft,
-    UpperCenter,
-    UpperRight,
-    LowerLeft,
-    LowerCenter,
-    LowerRight,
-}
-
-impl Legend {
-    fn is_bottom(self) -> bool {
-        matches!(
-            self,
-            Legend::LowerLeft | Legend::LowerCenter | Legend::LowerRight
-        )
-    }
-}
+/// Where the legend naming the two samples or groups goes: above, below,
+/// left or right of the plot, or in the plot (among the confidence
+/// intervals).
+pub use crate::axes::LegendPosition as Legend;
 
 /// Appearance of the plot. Lengths are in inches unless stated.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -359,11 +343,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     // Page layout, in points, with room for the text at its sizes.
     let sizes = crate::axes::fonts();
     let axis_room = crate::axes::x_axis_room();
-    let bottom_margin = if options.legend.is_bottom() {
-        axis_room + (sizes.legend + 2.5).max(0.16 * INCH)
-    } else {
-        axis_room
-    };
+    let bottom_margin = axis_room;
     let top_margin = (options.title_font_size + 9.0).max(0.25 * INCH);
     let plot_height = options.row_height * INCH * n;
     let width = options.width * INCH;
@@ -694,7 +674,28 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             title_style.align(HAlign::Left, VAlign::Top),
         );
     }
-    draw_legend(&mut figure, data, options);
+    // The legend, last: outside the plot it moves what is drawn.
+    let shorten = |name: &str| match options.truncate_names {
+        Some(length) => text::truncate(name, length),
+        None => name.to_string(),
+    };
+    let entries = [
+        (shorten(&data.name1), data.color1),
+        (shorten(&data.name2), data.color2),
+    ];
+    // Outside, the legend is placed by the bars and the intervals
+    // together; in the plot, among the intervals.
+    let frame = crate::axes::Frame {
+        left: if options.legend.is_outside() {
+            plots_left
+        } else {
+            effect_left
+        },
+        top,
+        right: plots_right,
+        bottom,
+    };
+    crate::axes::legend(&mut figure, &frame, &entries, options.legend);
     figure
 }
 
@@ -725,48 +726,6 @@ fn p_value_title(data: &Data, options: &Options) -> String {
 fn trim_number(value: f64) -> String {
     let rounded = (value * 1000.0).round() / 1000.0;
     rounded.to_string()
-}
-
-fn draw_legend(figure: &mut Figure, data: &Data, options: &Options) {
-    if options.legend == Legend::None {
-        return;
-    }
-    let size = crate::axes::fonts().legend;
-    let style = crate::axes::legend_style().align(HAlign::Left, VAlign::Middle);
-    let (swatch, pad, spacing) = (size, 4.0, 14.0);
-    let entry = |name: &str| swatch + pad + text::width(name, size);
-    let shorten = |name: &str| match options.truncate_names {
-        Some(length) => text::truncate(name, length),
-        None => name.to_string(),
-    };
-    let (name1, name2) = (shorten(&data.name1), shorten(&data.name2));
-    let total = entry(&name1) + spacing + entry(&name2);
-
-    let margin = 6.0;
-    let x = match options.legend {
-        Legend::UpperLeft | Legend::LowerLeft => margin,
-        Legend::UpperCenter | Legend::LowerCenter => (figure.width - total) / 2.0,
-        _ => figure.width - total - margin,
-    };
-    let y = if options.legend.is_bottom() {
-        figure.height - margin - swatch / 2.0
-    } else {
-        margin + swatch / 2.0
-    };
-
-    let mut cursor = x;
-    for (name, color) in [(&name1, data.color1), (&name2, data.color2)] {
-        figure.rect(
-            cursor,
-            y - swatch / 2.0,
-            swatch,
-            swatch,
-            Some(color),
-            Some(Stroke::solid(Color::BLACK, 0.5)),
-        );
-        figure.text(cursor + swatch + pad, y, name.clone(), style);
-        cursor += entry(name) + spacing;
-    }
 }
 
 #[cfg(test)]
@@ -867,11 +826,13 @@ mod tests {
             &data(),
             &Options {
                 row_height: 0.5,
-                legend: Legend::LowerCenter,
+                legend: Legend::Below,
                 ..Options::default()
             },
         );
-        assert!((taller.height - (3.0 * 0.5 + 0.56 + 0.25) * 72.0).abs() < 1e-9);
+        // The legend below the plot adds a line.
+        let line = crate::axes::fonts().legend + 4.0;
+        assert!((taller.height - (3.0 * 0.5 + 0.4 + 0.25) * 72.0 - line - 4.0).abs() < 1e-9);
     }
 
     #[test]
@@ -1134,6 +1095,33 @@ mod tests {
             },
         );
         assert!(texts(&with_legend).contains(&"Red") && texts(&with_legend).contains(&"Black"));
+        // Beside the plot, the figure widens; above it, it grows taller and
+        // the legend is above the features.
+        let at = |legend| {
+            plot(
+                &data(),
+                &Options {
+                    legend,
+                    ..Options::default()
+                },
+            )
+        };
+        let plain = at(Legend::None);
+        let right = at(Legend::Right);
+        assert!(right.width > plain.width && right.height == plain.height);
+        let above = at(Legend::Above);
+        assert!(above.height > plain.height && above.width == plain.width);
+        let y_of = |figure: &Figure, name: &str| {
+            figure
+                .shapes
+                .iter()
+                .find_map(|s| match s {
+                    Shape::Text { text, y, .. } if text == name => Some(*y),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert!(y_of(&above, "Red") < y_of(&above, "Alpha"));
 
         let highlighted = plot(
             &data(),
