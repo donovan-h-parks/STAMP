@@ -6,7 +6,18 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle (2026-12-07): distance heatmap, and Heatmap + Group heatmap merged
+**Idle (2026-12-08, main checkout, rust-port): drop-down lists of names
+in alphabetical order — done, checks pass (fmt, clippy on both targets,
+1,190 tests, Sphinx), committed and pushed.** Asked: the Correlation "Numeric field" list, and
+every combo box, alphabetical. Done: `name_order` /
+`alphabetical` in `stamp-gui/src/app.rs` (case-insensitive, numbers by
+value), applied to every list of data names (fields, values, groups,
+samples, features, BIOM fields) in app.rs, wizard_ui.rs, wizard.rs and the
+plot_config Context; fixed lists (tests, levels, orders) unchanged; tests
+`numeric_fields_are_listed_alphabetically`, `names_are_ordered_alphabetically`
+(ui.rs); docs main_window.rst; CHANGES_FROM_PYTHON #133.
+
+**Earlier, idle (2026-12-07): distance heatmap, and Heatmap + Group heatmap merged
 — done, checks pass (fmt, clippy on both targets, 1,188 tests, Sphinx),
 committed with the sample dendrogram and pushed (rust-port).** Asked ("Both"): a Distance heatmap under Community, and one
 Heatmap with Columns: Samples / Groups. Done:

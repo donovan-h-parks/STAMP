@@ -11,6 +11,12 @@ The plot is always in the middle. The other parts of the window are panels
 that can be moved around it (see `Arranging the window`_); the sections
 below describe them where STAMP first puts them.
 
+Drop-down lists of names from the data (metadata fields and their values,
+groups, samples and features) are in alphabetical order, without regard to
+case and with numbers in numeric order (*S2* before *S10*), whatever their
+order in the files. Lists of choices (tests, corrections, orders, the
+levels of the hierarchy) keep their own order.
+
 Profile and groups (left)
 -------------------------
 

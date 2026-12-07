@@ -7,7 +7,7 @@
 use eframe::egui;
 use egui::{pos2, vec2, Color32, Pos2, Rect, RichText, Sense, Stroke, StrokeKind};
 
-use crate::app::StampApp;
+use crate::app::{alphabetical, name_order, StampApp};
 use crate::icons;
 use crate::plots::PlotKind;
 use crate::session::Mode;
@@ -341,7 +341,7 @@ fn data_summary(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
         .session
         .metadata
         .as_ref()
-        .map(|m| m.fields().to_vec())
+        .map(|m| alphabetical(m.fields().to_vec()))
         .unwrap_or_default();
     let levels: Vec<String> = app
         .session
@@ -429,7 +429,8 @@ fn subject_field(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
     let Some(comparison) = app.wizard.comparison else {
         return;
     };
-    let fields = facts.matching_fields(comparison);
+    let mut fields = facts.matching_fields(comparison).to_vec();
+    fields.sort_by(|(a, _), (b, _)| name_order(a, b));
     ui.horizontal(|ui| {
         ui.label("Subjects are named by:");
         let mut field = app.wizard.subject_field.clone().unwrap_or_default();
@@ -885,7 +886,7 @@ fn data_used(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts, mode: Mode, o
             let Some((first, second)) = facts.two_groups.clone() else {
                 return;
             };
-            let names: Vec<String> = facts.groups.iter().map(|(n, _)| n.clone()).collect();
+            let names: Vec<String> = alphabetical(facts.groups.iter().map(|(n, _)| n.clone()));
             data_row(ui, width, "Group 1:", |ui| {
                 let others: Vec<String> = names.iter().filter(|n| **n != second).cloned().collect();
                 if let Some(chosen) = pick(ui, "wizard-group1", &first, &others) {
@@ -918,9 +919,8 @@ fn data_used(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts, mode: Mode, o
         Mode::Correlation => {
             data_row(ui, width, "Numeric field:", |ui| {
                 let field = app.session.correlation.field.clone().unwrap_or_default();
-                if let Some(chosen) =
-                    pick(ui, "wizard-numeric-field", &field, &facts.numeric_fields)
-                {
+                let fields = alphabetical(facts.numeric_fields.iter().cloned());
+                if let Some(chosen) = pick(ui, "wizard-numeric-field", &field, &fields) {
                     app.wizard_will_change();
                     app.session.set_correlation_field(Some(chosen));
                 }
@@ -968,7 +968,7 @@ fn active_samples(app: &StampApp) -> Vec<String> {
         .as_ref()
         .map(|t| t.sample_names().to_vec())
         .unwrap_or_default();
-    names.sort();
+    names.sort_by(|a, b| name_order(a, b));
     names
         .into_iter()
         .filter(|name| metadata.is_none_or(|m| !m.contains(name) || m.is_active(name)))
@@ -1047,11 +1047,12 @@ fn subject_row(
     width: f32,
     label: &str,
 ) {
-    let fields: Vec<String> = facts
-        .matching_fields(comparison)
-        .iter()
-        .map(|(name, _)| name.clone())
-        .collect();
+    let fields: Vec<String> = alphabetical(
+        facts
+            .matching_fields(comparison)
+            .iter()
+            .map(|(name, _)| name.clone()),
+    );
     data_row(ui, width, label, |ui| {
         let field = app.wizard.subject_field.clone().unwrap_or_default();
         if let Some(chosen) = pick(ui, "wizard-subject-row", &field, &fields) {

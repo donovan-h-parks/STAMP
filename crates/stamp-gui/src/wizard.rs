@@ -525,7 +525,7 @@ impl Facts {
                 session.unclassified,
             ) {
                 facts.features = profile.features().iter().map(|f| f.name.clone()).collect();
-                facts.features.sort_by_key(|name| name.to_lowercase());
+                facts.features.sort_by(|a, b| crate::app::name_order(a, b));
             }
         }
         if facts.samples >= 2 {

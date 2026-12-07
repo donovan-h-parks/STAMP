@@ -2900,6 +2900,82 @@ fn glacier_example_loads_with_its_own_settings() {
     assert!(harness.app.session.error(Mode::Correlation).is_none());
 }
 
+/// The drop-down lists of names from the data are in alphabetical order:
+/// the Numeric field of a correlation lists the glacier example's fields
+/// so, not in the order of the metadata file.
+#[test]
+fn numeric_fields_are_listed_alphabetically() {
+    use stamp_gui::app::{name_order, Example};
+    let mut harness = Harness::new();
+    harness.app.load_example_data(Example::GlacierFedStreams);
+    harness.app.set_mode(Mode::Correlation);
+    harness.settle();
+    let fields = harness.app.session.numeric_fields();
+    // The file does not have them in alphabetical order.
+    assert!(fields.windows(2).any(|w| name_order(&w[0], &w[1]).is_gt()));
+    // The Numeric field box is in the Statistics panel.
+    let tab = harness.renderer.text_rects("Statistics")[0];
+    click_at(&mut harness, tab.center());
+    let label = harness.renderer.text_rects("Numeric field:")[0];
+    let shown = harness.app.session.correlation.field.clone().unwrap();
+    let combo = *harness
+        .renderer
+        .text_rects(&shown)
+        .iter()
+        .find(|r| r.center().y > label.top() && r.center().y < label.bottom())
+        .expect("the numeric field is shown beside its label");
+    click_at(&mut harness, combo.center());
+    let mut listed: Vec<(String, f32)> = harness
+        .renderer
+        .texts()
+        .iter()
+        // The list opens beneath the box (the field's name is also an
+        // axis title of the plot, further right).
+        .filter(|(text, at)| {
+            at.top() > combo.bottom()
+                && (at.left() - combo.left()).abs() < 20.0
+                && fields.contains(text)
+        })
+        .map(|(text, at)| (text.clone(), at.top()))
+        .collect();
+    listed.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let listed: Vec<String> = listed.into_iter().map(|(text, _)| text).collect();
+    assert!(listed.len() >= 5, "{listed:?}");
+    let mut sorted = fields.clone();
+    sorted.sort_by(|a, b| name_order(a, b));
+    assert_eq!(listed, sorted[..listed.len()], "{listed:?}");
+}
+
+/// Names in the drop-down lists: alphabetical, without regard to case, and
+/// with numbers in numeric order.
+#[test]
+fn names_are_ordered_alphabetically() {
+    use stamp_gui::app::alphabetical;
+    assert_eq!(
+        alphabetical([
+            "pH",
+            "Depth",
+            "S10",
+            "s2",
+            "S1",
+            "Water_temp_C",
+            "depth",
+            "S02"
+        ]),
+        [
+            "Depth",
+            "depth",
+            "pH",
+            "S1",
+            "S02",
+            "s2",
+            "S10",
+            "Water_temp_C"
+        ]
+    );
+    assert_eq!(alphabetical(["b", "", "A"]), ["", "A", "b"]);
+}
+
 #[test]
 fn rarefaction_curves_for_whole_groups() {
     use stamp_plot::rarefaction::Curves;

@@ -474,6 +474,49 @@ fn named<T: Copy>(items: &[T], name: impl Fn(T) -> &'static str) -> Vec<(T, Stri
         .collect()
 }
 
+/// The order of names in the drop-down lists (of metadata fields, their
+/// values, groups, samples and features): alphabetical, ignoring case, with
+/// the numbers in names in numeric order ("S2" before "S10"). Names that
+/// differ only in case or in leading zeros keep a fixed order.
+pub fn name_order(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    fn digits(chars: &mut std::iter::Peekable<std::str::Chars>) -> String {
+        let mut run = String::new();
+        while let Some(c) = chars.next_if(char::is_ascii_digit) {
+            run.push(c);
+        }
+        run
+    }
+    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        let order = match (x.peek(), y.peek()) {
+            (None, None) => return a.cmp(b),
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
+                let (m, n) = (digits(&mut x), digits(&mut y));
+                let (m, n) = (m.trim_start_matches('0'), n.trim_start_matches('0'));
+                m.len().cmp(&n.len()).then_with(|| m.cmp(n))
+            }
+            (Some(&c), Some(&d)) => {
+                x.next();
+                y.next();
+                c.to_lowercase().cmp(d.to_lowercase())
+            }
+        };
+        if order != Ordering::Equal {
+            return order;
+        }
+    }
+}
+
+/// `names` in the order of the drop-down lists ([`name_order`]).
+pub fn alphabetical<T: AsRef<str>>(names: impl IntoIterator<Item = T>) -> Vec<T> {
+    let mut names: Vec<T> = names.into_iter().collect();
+    names.sort_by(|a, b| name_order(a.as_ref(), b.as_ref()));
+    names
+}
+
 fn strings(items: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<(String, String)> {
     items
         .into_iter()
@@ -3643,12 +3686,13 @@ impl StampApp {
             Mode::Correlation => self.session.correlation.field.as_ref(),
             _ => self.session.group_field.as_ref(),
         };
-        metadata
-            .fields()
-            .iter()
-            .filter(|f| Some(*f) != own)
-            .cloned()
-            .collect()
+        alphabetical(
+            metadata
+                .fields()
+                .iter()
+                .filter(|f| Some(*f) != own)
+                .cloned(),
+        )
     }
 
     /// Change the profile level and the parent level (`None` for the
@@ -3993,7 +4037,7 @@ impl StampApp {
             .iter()
             .filter_map(|f| f.hierarchy.get(index).cloned())
             .collect();
-        names.sort_by(|a, b| (a.to_lowercase(), a).cmp(&(b.to_lowercase(), b)));
+        names.sort_by(|a, b| name_order(a, b));
         names.dedup();
         names
     }
@@ -4055,22 +4099,16 @@ impl StampApp {
     }
 
     /// The choices for the second Highlight box of a plot that shows
-    /// samples: the groups of the group field in the order listed, or the
-    /// categorical metadata fields (those not of numbers).
+    /// samples: the groups of the group field, or the categorical metadata
+    /// fields (those not of numbers), in alphabetical order.
     pub fn sample_highlight_keys(&self, by: HighlightBy) -> Vec<String> {
         match by {
-            HighlightBy::Group => self.session.group_order(),
+            HighlightBy::Group => alphabetical(self.session.group_order()),
             HighlightBy::Metadata => self
                 .session
                 .metadata
                 .as_ref()
-                .map(|m| {
-                    m.fields()
-                        .iter()
-                        .filter(|field| !m.is_numeric(field))
-                        .cloned()
-                        .collect()
-                })
+                .map(|m| alphabetical(m.fields().iter().filter(|f| !m.is_numeric(f)).cloned()))
                 .unwrap_or_default(),
         }
     }
@@ -4079,7 +4117,7 @@ impl StampApp {
     /// the values of a metadata field, in alphabetical order.
     pub fn sample_highlight_values(&self, by: HighlightBy, key: &str) -> Vec<String> {
         match by {
-            HighlightBy::Group => self.session.group_members(key),
+            HighlightBy::Group => alphabetical(self.session.group_members(key)),
             HighlightBy::Metadata => {
                 let Some(metadata) = &self.session.metadata else {
                     return Vec::new();
@@ -4091,7 +4129,7 @@ impl StampApp {
                     .filter(|v| !v.trim().is_empty())
                     .map(str::to_string)
                     .collect();
-                values.sort_by(|a, b| (a.to_lowercase(), a).cmp(&(b.to_lowercase(), b)));
+                values.sort_by(|a, b| name_order(a, b));
                 values.dedup();
                 values
             }
@@ -5437,9 +5475,12 @@ impl StampApp {
         };
         let metadata = self.session.metadata.as_ref();
         plot_config::Context {
-            fields: metadata.map(|m| m.fields().to_vec()).unwrap_or_default(),
-            numeric_fields: self.session.fields_holding_numbers().to_vec(),
-            groups,
+            // Listed in alphabetical order in every drop-down list.
+            fields: metadata
+                .map(|m| alphabetical(m.fields().to_vec()))
+                .unwrap_or_default(),
+            numeric_fields: alphabetical(self.session.fields_holding_numbers().to_vec()),
+            groups: alphabetical(groups),
             group_field: self.session.group_field.clone(),
             correlation_field: self.session.correlation.field.clone(),
             post_hoc_coverage: Some(self.session.multi.post_hoc_coverage),
@@ -5447,7 +5488,7 @@ impl StampApp {
             lon_field: metadata.and_then(|m| stamp_plot::map_plot::coordinate_fields(m).1),
             // Only the co-occurrence plot chooses a feature by name.
             features: if self.plot_kind() == PlotKind::CoOccurrence {
-                self.session.analysed_features(self.mode)
+                alphabetical(self.session.analysed_features(self.mode))
             } else {
                 Vec::new()
             },
@@ -6361,7 +6402,7 @@ impl StampApp {
             ui.label("Use File > Load metadata to define groups of samples.");
             return;
         };
-        let fields = strings(metadata.fields());
+        let fields = strings(alphabetical(metadata.fields()));
         let mut field = self.session.group_field.clone().unwrap_or_default();
         ui.horizontal(|ui| {
             ui.label("Group field:");
@@ -6482,9 +6523,8 @@ impl StampApp {
         let current = self.session.sample_filter();
         let mut options = vec![(None, "None".to_string())];
         options.extend(
-            metadata
-                .fields()
-                .iter()
+            alphabetical(metadata.fields())
+                .into_iter()
                 .map(|f| (Some(f.clone()), f.clone())),
         );
         // Each value of the chosen field with its number of samples.
@@ -7079,8 +7119,8 @@ impl StampApp {
                     .as_ref()
                     .map(|t| t.sample_names().to_vec())
                     .unwrap_or_default();
-                // In alphabetical order, as in STAMP v2.
-                names.sort();
+                // In alphabetical order, as in STAMP v2 (whose order put capitals first).
+                names.sort_by(|a, b| name_order(a, b));
                 let names: Vec<String> = names
                     .into_iter()
                     .filter(|name| metadata.is_none_or(|m| !m.contains(name) || m.is_active(name)))
@@ -7100,11 +7140,12 @@ impl StampApp {
                 };
                 // Groups unticked in the group list are not offered.
                 let active = &self.session.multi.active_groups;
-                let names: Vec<String> = groups
-                    .names()
-                    .filter(|name| active.iter().any(|a| a == name))
-                    .map(str::to_string)
-                    .collect();
+                let names: Vec<String> = alphabetical(
+                    groups
+                        .names()
+                        .filter(|name| active.iter().any(|a| a == name))
+                        .map(str::to_string),
+                );
                 if names.is_empty() {
                     ui.label("Groups:");
                     ui.weak("Tick at least one group in the group list.");
@@ -7137,8 +7178,10 @@ impl StampApp {
                 if fields.is_empty() {
                     return false;
                 }
-                let fields: Vec<(Option<String>, String)> =
-                    fields.into_iter().map(|f| (Some(f.clone()), f)).collect();
+                let fields: Vec<(Option<String>, String)> = alphabetical(fields)
+                    .into_iter()
+                    .map(|f| (Some(f.clone()), f))
+                    .collect();
                 let mut field = self.session.correlation.field.clone();
                 let picked = row(ui, "Numeric field:", |ui| {
                     choose(ui, "correlation-field", &mut field, &fields)
@@ -8460,10 +8503,10 @@ impl StampApp {
                 (Some(a), Some(b)) => a.total_cmp(&b),
                 (Some(_), None) => std::cmp::Ordering::Less,
                 (None, Some(_)) => std::cmp::Ordering::Greater,
-                (None, None) => a.to_lowercase().cmp(&b.to_lowercase()),
+                (None, None) => name_order(a, b),
             });
         } else {
-            values.sort_by_key(|value| value.to_lowercase());
+            values.sort_by(|a, b| name_order(a, b));
         }
         if !values.contains(&filter.value) {
             filter.value = values.first().cloned().unwrap_or_default();
@@ -8508,7 +8551,12 @@ impl StampApp {
                 }
             }
             ui.label("all samples where");
-            choose(ui, "metadata-field", &mut filter.field, &strings(fields));
+            choose(
+                ui,
+                "metadata-field",
+                &mut filter.field,
+                &strings(alphabetical(fields)),
+            );
             let relations = named(&Relation::ALL, Relation::name);
             choose(ui, "metadata-relation", &mut filter.relation, &relations);
             choose(ui, "metadata-value", &mut filter.value, &strings(&values));
@@ -9092,7 +9140,11 @@ impl StampApp {
                             ui.label("Hierarchy from:");
                             let mut options: Vec<(Option<String>, String)> =
                                 vec![(None, "Observation ids only".to_string())];
-                            options.extend(fields.iter().map(|f| (Some(f.clone()), f.clone())));
+                            options.extend(
+                                alphabetical(fields.iter())
+                                    .into_iter()
+                                    .map(|f| (Some(f.clone()), f.clone())),
+                            );
                             choose(ui, "biom-field", chosen, &options);
                         });
                         ui.horizontal(|ui| {
