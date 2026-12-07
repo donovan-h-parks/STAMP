@@ -118,6 +118,39 @@ Add an entry here whenever a feature is added that v2 did not have.
   (`plot`) and replaces it in place; `show_plot` shows a plot drawn earlier
   by its name. Undone
   like any change of the assistant's.
+- **The assistant finds every plot and every setting** (tools `list_plots`,
+  `get_plot_options`, `show_plot`; `crates/stamp-gui/src/assistant/catalogue.rs`,
+  `options.rs`). Several things people call a plot are a setting of another
+  plot in STAMP: a violin plot or a beeswarm is the box plot with another
+  style, a PCoA, NMDS, db-RDA or CCA the ordination plot with a method, a
+  Venn diagram the shared features plot. An assistant that read only the
+  names of the plots concluded that STAMP could not draw them. `list_plots`
+  now says what each plot shows and lists its forms with the options that
+  give each, lists the heatmap of groups, and names the plots of the other
+  analysis types; `show_plot` takes the name of a form ("violin plot",
+  "NMDS", "Venn diagram", "stacked bar chart") and shows the plot with its
+  options, and answers a name it does not know with the plots it may mean.
+  `get_plot_options` says what each option takes: the choices of every
+  option with a fixed list, which options may be `null`, lists and ranges.
+  This is found from the settings themselves (a value is put in an
+  option's place and the settings are read back), so a setting added to a
+  plot is described without a list to keep up to date. Options may be
+  given loosely: a choice as Configure plot words it ("Upper right in
+  plot") or in any case, a colour as `#rrggbb` or by name; a value that is
+  not taken is answered with what is ("box_plot.style cannot be "pie": it
+  takes "Box", "Violin" or "Swarm""). A choice that carries a value
+  (`{"Cluster": "Ward"}`) now replaces the one before instead of being
+  merged into it, and showing the heatmap of groups with options no longer
+  puts its columns back to the samples.
+- **The assistant reads the distances between samples** (tool
+  `get_distances`; `plots::sample_distances`). The distance between every
+  pair of samples of the analysis, by the distance of the community tests
+  or another named (Bray-Curtis, Jaccard, Aitchison, Euclidean), as a
+  matrix of samples by samples or a row for each pair with the groups of
+  its samples, for all samples or those named. They are the distances the
+  distance heatmap, the sample dendrogram and the distance box plot draw,
+  kept with theirs, so that they are computed once. More than 5,000 pairs
+  are returned only when asked for, and never cut short without saying.
 - **Plot windows that can be saved** (View > Send plot to window, which v2
   had): each plot window has Save as PNG, Save as SVG and Save as PDF
   buttons, so a plot sent to a window can be saved after the main window

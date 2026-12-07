@@ -1937,6 +1937,23 @@ impl Session {
         }
     }
 
+    /// The samples the community analysis of `mode` compares, in the order
+    /// of its profile, each with its group (none in a correlation). `None`
+    /// while there are no results, and for two samples.
+    pub fn community_samples(&self, mode: Mode) -> Option<(Vec<String>, Vec<Option<String>>)> {
+        let (samples, design, _) = self.community_inputs(mode)?;
+        let groups = match design {
+            CommunityDesign::Groups {
+                names, of_sample, ..
+            } => of_sample
+                .iter()
+                .map(|&group| names.get(group).cloned())
+                .collect(),
+            CommunityDesign::Numeric { .. } => vec![None; samples.len()],
+        };
+        Some((samples, groups))
+    }
+
     /// For the paired or matched groups of the results of `mode`: the
     /// subject of each sample of the analysis's profile, which lists the
     /// samples of each group subject by subject. `None` if the groups are

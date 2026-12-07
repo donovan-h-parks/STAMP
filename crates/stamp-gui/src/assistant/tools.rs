@@ -19,7 +19,8 @@ use stamp_core::stats::two_group::GroupTest;
 use stamp_core::stats::two_sample::SampleTest;
 use stamp_core::stats::TestType;
 
-use super::describe;
+use super::options::{self, simplified};
+use super::{catalogue, describe};
 use crate::plots::PlotSettings;
 use crate::session::Mode;
 use crate::StampApp;
@@ -85,11 +86,17 @@ let you change the analysis and the plot. The user is usually a biologist, not a
 statistician or programmer: explain in plain language what a plot shows and what the \
 statistics do and do not mean (effect sizes, confidence intervals, p-values and their \
 correction for multiple tests). Start with get_session and get_current_plot. Prefer \
-STAMP's own plots (list_plots, show_plot); when none shows what the user asks for, draw \
-one with show_custom_plot. Every change you make appears in STAMP's window at once and \
-the user can undo it. When the user asks for other data, load_data opens a profile or \
-metadata file from their computer. add_metadata_field gives the samples a new metadata \
-field for this session (for example a grouping the user describes).";
+STAMP's own plots (list_plots, show_plot). Many of them take several forms, chosen by an \
+option rather than listed as a plot of their own: the box plot also draws violin plots \
+and beeswarms, the ordination plot PCoA, NMDS, db-RDA and CCA, the shared features plot \
+UpSet plots and Venn diagrams. list_plots describes every plot and its forms, and \
+get_plot_options gives every option of a plot with its choices: read them before \
+concluding that STAMP cannot draw something, and draw a plot of your own with \
+show_custom_plot only when none of STAMP's shows what the user asks for. Every change you \
+make appears in STAMP's window at once and the user can undo it. When the user asks for \
+other data, load_data opens a profile or metadata file from their computer. \
+add_metadata_field gives the samples a new metadata field for this session (for example a \
+grouping the user describes).";
 
 /// The tools, in the order they are listed.
 pub fn list() -> Vec<ToolInfo> {
@@ -157,23 +164,58 @@ pub fn list() -> Vec<ToolInfo> {
         },
         ToolInfo {
             name: "list_plots",
-            description: "The analysis types and, for the current one, the plots STAMP can \
-                          draw, with their ids for show_plot, the plot shown now, and \
-                          whether a plot shows only the selected feature.",
+            description: "Every plot STAMP can draw for the current analysis: its id and \
+                          name, what it shows, and the forms it takes with the options \
+                          that give each (a violin plot is a form of the box plot, a PCoA \
+                          or NMDS of the ordination plot, a Venn diagram of the shared \
+                          features plot). Also the plot shown now, the analysis types, and \
+                          the plots of the other analysis types.",
             input_schema: empty.clone(),
             changes: false,
         },
         ToolInfo {
             name: "get_plot_options",
-            description: "The options of a plot as JSON (the fields of STAMP's plot settings \
-                          that belong to it), plus the options all plots share. Change them \
+            description: "Every option of a plot: its values now as JSON, what each takes \
+                          (the choices of each option, which may be null, lists), the \
+                          forms of the plot, and the options all plots share. Change them \
                           with show_plot.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "plot": {"type": "string",
-                             "description": "Plot id from list_plots; the current plot if \
-                                             left out."}
+                             "description": "Plot id or name from list_plots; the current \
+                                             plot if left out."}
+                },
+                "additionalProperties": false
+            }),
+            changes: false,
+        },
+        ToolInfo {
+            name: "get_distances",
+            description: "The distance between every pair of samples of the analysis (for \
+                          example the Bray-Curtis dissimilarities): the values the distance \
+                          heatmap, the sample dendrogram, the distance box plot, the \
+                          ordinations and the community tests use. Tab-separated: a square \
+                          matrix, or a row for each pair with the groups of its samples. \
+                          Not for the two-sample analysis.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "distance": {"type": "string",
+                                 "description": "'Bray-Curtis', 'Jaccard', 'Aitchison' or \
+                                                 'Euclidean'; the distance of the analysis \
+                                                 (get_session) if left out. Does not \
+                                                 change the analysis."},
+                    "samples": {"type": "array", "items": {"type": "string"},
+                                "description": "Only these samples; every sample of the \
+                                                analysis if left out."},
+                    "format": {"type": "string", "enum": ["matrix", "pairs"],
+                               "description": "'matrix' (default): samples by samples. \
+                                               'pairs': one row for each pair."},
+                    "rows": {"type": "integer", "minimum": 1,
+                             "description": "Most pairs to return (default 5000, which is \
+                                             100 samples): with more, nothing is returned \
+                                             and the answer says how many there are."}
                 },
                 "additionalProperties": false
             }),
@@ -181,23 +223,27 @@ pub fn list() -> Vec<ToolInfo> {
         },
         ToolInfo {
             name: "show_plot",
-            description: "Show a plot in STAMP's window and change its options. 'plot' is the \
-                          id of one of STAMP's plots, or the name of a plot you drew with \
-                          show_custom_plot. 'options' is \
-                          merged into the plot settings: give only the fields to change, in \
-                          the shape get_plot_options returns (nested objects are merged, \
-                          other values replaced). Grid lines are drawn by default; the shared \
-                          options 'no_horizontal_grid' and 'no_vertical_grid' list the ids \
-                          of the plots drawn without them (give the whole list): \
-                          {\"no_vertical_grid\": [\"Volcano\"]}. 'feature' selects the feature that the \
-                          single-feature plots draw. Answers once the plot is drawn, with \
-                          what is shown.",
+            description: "Show a plot in STAMP's window and change its options. 'plot' is \
+                          the id or name of one of STAMP's plots, the name of one of its \
+                          forms (\"violin plot\", \"PCoA\", \"Venn diagram\": shows the plot \
+                          with the options of that form), or the name of a plot you drew \
+                          with show_custom_plot. 'options' is merged into the plot \
+                          settings: give only the fields to change, in the shape \
+                          get_plot_options returns (nested objects are merged, other values \
+                          replaced). A choice may be spelt as in STAMP's window, a colour \
+                          given as \"#rrggbb\" or a name; a value that is not taken is \
+                          answered with what is. Grid lines are drawn by default; the \
+                          shared options 'no_horizontal_grid' and 'no_vertical_grid' list \
+                          the ids of the plots drawn without them (give the whole list): \
+                          {\"no_vertical_grid\": [\"Volcano\"]}. 'feature' selects the \
+                          feature that the single-feature plots draw. Answers once the plot \
+                          is drawn, with what is shown.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "plot": {"type": "string",
-                             "description": "Plot id from list_plots, or the name of a plot \
-                                             you drew."},
+                             "description": "Plot id, name or form from list_plots, or the \
+                                             name of a plot you drew."},
                     "options": {"type": "object"},
                     "feature": {"type": "string"}
                 },
@@ -561,6 +607,7 @@ pub fn call(app: &mut StampApp, name: &str, args: &Value) -> Outcome {
         "get_current_plot" => get_current_plot(app, args),
         "list_plots" => Ok(Outcome::text(list_plots(app))),
         "get_plot_options" => get_plot_options(app, args),
+        "get_distances" => get_distances(app, args),
         "show_plot" => show_plot(app, args),
         "show_custom_plot" => show_custom_plot(app, args),
         "load_data" => load_data(app, args),
@@ -764,7 +811,14 @@ fn samples(app: &StampApp) -> String {
 fn get_current_plot(app: &StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
     let max_items = optional_count(args, "max_items")?.unwrap_or(describe::MAX_PLOT_ITEMS);
     let format = optional_str(args, "format")?.unwrap_or("description");
-    let mut outcome = Outcome::text(describe::plot(app, max_items));
+    let mut text = describe::plot(app, max_items);
+    if app.plot_kind() != crate::plots::PlotKind::Custom {
+        text.push_str(
+            "\nget_plot_options says what each option takes (its choices) and the forms \
+             this plot can take.\n",
+        );
+    }
+    let mut outcome = Outcome::text(text);
     match format {
         "description" => {}
         "png" => {
@@ -784,6 +838,8 @@ fn get_current_plot(app: &StampApp, args: &Map<String, Value>) -> Result<Outcome
 }
 
 fn list_plots(app: &StampApp) -> String {
+    use crate::plots::PlotKind;
+    let mode = app.mode;
     let mut out = String::from("Analysis types: ");
     out.push_str(
         &Mode::ALL
@@ -793,22 +849,44 @@ fn list_plots(app: &StampApp) -> String {
             .join(", "),
     );
     out.push_str(&format!(
-        "\nCurrent analysis: {}\nCurrent plot: {}\n\nPlots of this analysis (id: name, \
-         group):\n",
-        app.mode.name(),
+        "\nCurrent analysis: {}\nCurrent plot: {}\n\nPlots of this analysis, as `id`: name. \
+         What a plot shows follows, then the forms it takes, each with the options that give \
+         it. show_plot takes an id, a name, or the name of a form (\"violin plot\"), which \
+         sets those options. get_plot_options lists every option of a plot and its choices.\n",
+        mode.name(),
         describe::plot_id(app.plot_kind())
     ));
-    for kind in crate::plots::PlotKind::available(app.mode) {
-        let feature = if kind.uses_selected_feature(app.mode) {
-            " (shows the selected feature only)"
-        } else {
-            ""
-        };
+    for (group, kinds) in PlotKind::grouped(mode) {
+        out.push_str(&format!("\n{}\n", group.name()));
+        for kind in kinds {
+            list_plot(&mut out, mode, kind);
+            // The heatmap of groups is the heatmap with groups for columns.
+            if kind == PlotKind::Heatmap && PlotKind::GroupHeatmap.is_offered(mode) {
+                list_plot(&mut out, mode, PlotKind::GroupHeatmap);
+            }
+        }
+    }
+    // What the other analyses draw, so that a plot not listed above is
+    // known to exist.
+    let mut elsewhere = Vec::new();
+    for kind in describe::ALL_PLOT_KINDS {
+        if kind.is_offered(mode) {
+            continue;
+        }
+        let modes: Vec<&str> = Mode::ALL
+            .iter()
+            .filter(|other| kind.is_offered(**other))
+            .map(|other| other.name())
+            .collect();
+        if !modes.is_empty() {
+            elsewhere.push(format!("{} ({})", kind.name(), modes.join(", ")));
+        }
+    }
+    if !elsewhere.is_empty() {
         out.push_str(&format!(
-            "- {}: {}, {}{feature}\n",
-            describe::plot_id(*kind),
-            kind.name(),
-            kind.group(app.mode).name()
+            "\nPlots of the other analysis types (change the type with set_analysis 'mode', \
+             then list_plots again): {}.\n",
+            elsewhere.join("; ")
         ));
     }
     let custom = &app.session.custom_plots;
@@ -831,9 +909,38 @@ fn list_plots(app: &StampApp) -> String {
     out
 }
 
+/// A plot of `mode` as list_plots lists it: its id and name, what it
+/// shows, and its forms.
+fn list_plot(out: &mut String, mode: Mode, kind: crate::plots::PlotKind) {
+    let about = catalogue::about(mode, kind);
+    let feature = if kind.uses_selected_feature(mode) {
+        " Shows the selected feature only ('feature' of show_plot chooses it)."
+    } else {
+        ""
+    };
+    out.push_str(&format!(
+        "- `{}`: {}. {}{feature}\n",
+        describe::plot_id(kind),
+        kind.name(),
+        about.shows
+    ));
+    for form in about.forms {
+        let name = form.names.first().copied().unwrap_or_default();
+        out.push_str(&format!("    - {name}: {}. {}\n", form.what, form.options));
+    }
+}
+
+/// What the options of every plot have in common, said once after the
+/// options of a plot.
+const OPTION_NOTES: &str = "Options not listed above are numbers, true/false, colours or \
+    free text, as their values show. Give show_plot only the options to change, nested as \
+    above: {\"box_plot\": {\"style\": \"Violin\"}}. A choice may be spelt as in STAMP's \
+    window (\"Upper right in plot\"); a colour is \"#rrggbb\" or a name (\"red\"). Widths \
+    and heights are in inches, font sizes in points, angles in degrees.";
+
 fn get_plot_options(app: &StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
     let kind = match optional_str(args, "plot")? {
-        Some(name) => plot_kind(name)?,
+        Some(name) => plot_kind(app.mode, name)?.0,
         None => app.plot_kind(),
     };
     let all = serde_json::to_value(app.plot_settings()).map_err(|e| e.to_string())?;
@@ -841,53 +948,139 @@ fn get_plot_options(app: &StampApp, args: &Map<String, Value>) -> Result<Outcome
         .iter()
         .filter_map(|f| all.get(*f).map(|v| ((*f).to_string(), v.clone())))
         .collect();
-    let text = format!(
-        "Options of {} (id `{}`):\n```json\n{}\n```\nOptions shared by all plots:\n```json\n{}\n```",
+    let shared = options::with_hex_colours(&Value::Object(shared));
+    let mut text = format!(
+        "Options of {} (id `{}`):\n```json\n{}\n```\nOptions shared by all plots:\n```json\n{}\n```\n",
         kind.name(),
         describe::plot_id(kind),
         serde_json::to_string_pretty(&describe::plot_options(app, kind)).unwrap_or_default(),
-        serde_json::to_string_pretty(&Value::Object(shared)).unwrap_or_default()
+        serde_json::to_string_pretty(&shared).unwrap_or_default()
     );
+    let mut fields: Vec<&str> = describe::option_fields(app.mode, kind).to_vec();
+    fields.extend(describe::SHARED_OPTION_FIELDS);
+    let described = options::described(app.plot_settings(), &fields);
+    if !described.is_empty() {
+        text.push_str("\nWhat these options take:\n");
+        for (path, takes) in described {
+            text.push_str(&format!("- {path}: {takes}\n"));
+        }
+    }
+    let about = catalogue::about(app.mode, kind);
+    if !about.forms.is_empty() {
+        text.push_str("\nForms of this plot:\n");
+        for form in about.forms {
+            let name = form.names.first().copied().unwrap_or_default();
+            text.push_str(&format!("- {name}: {}. {}\n", form.what, form.options));
+        }
+    }
+    text.push('\n');
+    text.push_str(OPTION_NOTES);
     Ok(Outcome::text(text))
 }
 
-fn plot_kind(name: &str) -> Result<crate::plots::PlotKind, String> {
-    describe::plot_kind_named(name).ok_or_else(|| {
-        format!("STAMP has no plot {name}; list_plots gives the plots of the current analysis.")
-    })
+/// The plot called `name`: by its id or STAMP's name for it, or by a name
+/// people use for it or for one of its forms (whose options then come
+/// with it).
+fn plot_kind(
+    mode: Mode,
+    name: &str,
+) -> Result<(crate::plots::PlotKind, Option<&'static catalogue::Form>), String> {
+    if let Some(kind) = describe::plot_kind_named(name) {
+        return Ok((kind, None));
+    }
+    catalogue::named(mode, name).ok_or_else(|| no_plot(mode, name, ""))
+}
+
+/// Why `name` names no plot, with the plots it may mean.
+fn no_plot(mode: Mode, name: &str, also: &str) -> String {
+    let alike: Vec<String> = catalogue::alike(mode, name)
+        .into_iter()
+        .take(6)
+        .map(|kind| format!("{} (`{}`)", kind.name(), describe::plot_id(kind)))
+        .collect();
+    let meant = if alike.is_empty() {
+        String::new()
+    } else {
+        format!(" Plots it may mean: {}.", alike.join(", "))
+    };
+    format!(
+        "STAMP has no plot called {name}.{meant} list_plots describes every plot and its \
+         forms{also}; if none of them shows it, show_custom_plot can draw it."
+    )
 }
 
 fn show_plot(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
-    // A plot the assistant drew, by its name.
+    let mode = app.mode;
     let mut custom = None;
+    let mut form = None;
     let kind = match optional_str(args, "plot")? {
-        Some(name) if describe::plot_kind_named(name).is_none() => {
-            custom = Some(
-                app.session
-                    .custom_plot_named(name)
-                    .ok_or_else(|| format!("STAMP has no plot {name}; list_plots gives the plots of the current analysis and the plots you drew."))?,
-            );
-            None
-        }
-        Some(name) => {
-            let kind = plot_kind(name)?;
-            if !kind.is_offered(app.mode) {
-                return Err(format!(
-                    "{} is not offered in the {} analysis; list_plots gives the plots that are, \
-                     and set_analysis changes the analysis.",
-                    kind.name(),
-                    app.mode.name()
-                ));
-            }
-            Some(kind)
-        }
         None => None,
+        Some(name) => {
+            // One of STAMP's plots by id or name, a plot the assistant
+            // drew by its name, or a plot or form by a name people use.
+            let found = match describe::plot_kind_named(name) {
+                Some(kind) => Some((kind, None)),
+                None => match app.session.custom_plot_named(name) {
+                    Some(index) => {
+                        custom = Some(index);
+                        None
+                    }
+                    None => Some(
+                        catalogue::named(mode, name)
+                            .ok_or_else(|| no_plot(mode, name, " and the plots you drew"))?,
+                    ),
+                },
+            };
+            match found {
+                Some((kind, its_form)) => {
+                    if !kind.is_offered(mode) {
+                        let modes: Vec<&str> = Mode::ALL
+                            .iter()
+                            .filter(|other| kind.is_offered(**other))
+                            .map(|other| other.name())
+                            .collect();
+                        return Err(format!(
+                            "The {} is not offered in the {} analysis: it is a plot of {}. \
+                             set_analysis 'mode' changes the analysis; list_plots gives the \
+                             plots of this one.",
+                            kind.name(),
+                            mode.name(),
+                            modes.join(", ")
+                        ));
+                    }
+                    form = its_form;
+                    Some(kind)
+                }
+                None => None,
+            }
+        }
     };
-    let settings = match args.get("options") {
-        None | Some(Value::Null) => None,
-        Some(Value::Object(patch)) => Some(patched_settings(app.plot_settings(), patch)?),
+    // The options of the form asked for by name, then those given.
+    let mut patches: Vec<Map<String, Value>> = Vec::new();
+    if let Some(form) = form {
+        if let Ok(Value::Object(options)) = serde_json::from_str(form.options) {
+            patches.push(options);
+        }
+    }
+    match args.get("options") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(patch)) => patches.push(patch.clone()),
         Some(_) => return Err("'options' must be a JSON object.".to_string()),
+    }
+    let patched = |settings: &PlotSettings| -> Result<(PlotSettings, Vec<String>), String> {
+        let mut settings = settings.clone();
+        let mut notes = Vec::new();
+        for patch in &patches {
+            let (next, read_as) = patched_settings(&settings, patch)?;
+            settings = next;
+            notes.extend(read_as);
+        }
+        Ok((settings, notes))
     };
+    // Refused before anything changes.
+    if !patches.is_empty() {
+        patched(app.plot_settings())?;
+    }
     let feature = optional_str(args, "feature")?;
     if let Some(feature) = feature {
         if !app.has_feature(feature) {
@@ -903,13 +1096,164 @@ fn show_plot(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome, S
     if let Some(index) = custom {
         app.choose_custom_plot(index);
     }
-    if let Some(settings) = settings {
+    let mut notes = vec!["Done.".to_string()];
+    if !patches.is_empty() {
+        // Onto the settings as choosing the plot left them (the heatmap's
+        // columns follow the plot chosen).
+        let (settings, read_as) = patched(app.plot_settings())?;
         app.set_plot_settings(settings);
+        if let (Some(kind), Some(form)) = (kind, form) {
+            notes.push(format!(
+                "\"{}\" is the {} with {}: {}.",
+                form.names.first().copied().unwrap_or_default(),
+                kind.name(),
+                form.options,
+                form.what
+            ));
+        }
+        notes.extend(read_as);
     }
     if let Some(feature) = feature {
         app.select_feature(feature);
     }
-    Ok(Outcome::text("Done."))
+    Ok(Outcome::text(notes.join(" ")))
+}
+
+/// The most pairs of samples get_distances returns unless asked for more.
+const DEFAULT_DISTANCE_PAIRS: usize = 5000;
+
+/// A distance as it is written in a table: six decimal places at most.
+fn distance_text(value: f64) -> String {
+    if value == 0.0 {
+        return "0".to_string();
+    }
+    let text = format!("{value:.6}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn get_distances(app: &StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
+    let distance = match optional_str(args, "distance")? {
+        Some(name) => Some(choose("distance", name, &Distance::ALL, |d| {
+            d.name().to_string()
+        })?),
+        None => None,
+    };
+    let format = optional_str(args, "format")?.unwrap_or("matrix");
+    if !matches!(format, "matrix" | "pairs") {
+        return Err(format!("Unknown format {format}: use matrix or pairs."));
+    }
+    let most = optional_count(args, "rows")?.unwrap_or(DEFAULT_DISTANCE_PAIRS);
+    let wanted: Option<Vec<&str>> = match args.get("samples") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(names)) => Some(
+            names
+                .iter()
+                .map(|name| {
+                    name.as_str()
+                        .ok_or("'samples' must be a list of sample names.")
+                })
+                .collect::<Result<_, _>>()?,
+        ),
+        Some(_) => return Err("'samples' must be a list of sample names.".to_string()),
+    };
+    // Which samples, before anything is computed: the answer may be that
+    // there are too many.
+    let Some((all, _)) = app.session.community_samples(app.mode) else {
+        // Why not, as the calculation says it.
+        return Err(
+            crate::plots::sample_distances(&app.session, app.mode, distance)
+                .err()
+                .unwrap_or_default(),
+        );
+    };
+    let chosen: Vec<usize> = match &wanted {
+        None => (0..all.len()).collect(),
+        Some(names) => {
+            let mut chosen = Vec::new();
+            for name in names {
+                let sample = choose_string("sample", name, &all)?;
+                let index = all.iter().position(|s| *s == sample).unwrap_or_default();
+                if !chosen.contains(&index) {
+                    chosen.push(index);
+                }
+            }
+            chosen
+        }
+    };
+    if chosen.len() < 2 {
+        return Err("Distances are between samples: name at least two.".to_string());
+    }
+    let pairs = chosen.len() * (chosen.len() - 1) / 2;
+    if pairs > most {
+        return Err(format!(
+            "The {} samples have {pairs} pairs, more than 'rows' ({most}). Name the samples \
+             you want in 'samples', or give 'rows' as {pairs} or more for all of them.",
+            chosen.len()
+        ));
+    }
+    let found = crate::plots::sample_distances(&app.session, app.mode, distance)?;
+    let mut out = format!(
+        "# Distances between samples ({})\n\n- Analysis: {}\n- Profile level: {}\n- Samples: \
+         {} of the {} in the analysis ({pairs} pairs)\n",
+        found.distance.name(),
+        app.mode.name(),
+        app.session.profile_level,
+        chosen.len(),
+        found.samples.len(),
+    );
+    if let Some(depth) = found.depth {
+        out.push_str(&format!(
+            "- Samples rarefied to {depth} sequences each before measuring\n"
+        ));
+    }
+    out.push_str(
+        "- The distances the distance heatmap, the sample dendrogram, the distance box plot \
+         and the community tests use\n\n```tsv\n",
+    );
+    let name = |i: usize| found.samples[chosen[i]].as_str();
+    let value = |i: usize, j: usize| distance_text(found.matrix.get(chosen[i], chosen[j]));
+    if format == "matrix" {
+        out.push_str("Sample");
+        for j in 0..chosen.len() {
+            out.push('\t');
+            out.push_str(name(j));
+        }
+        out.push('\n');
+        for i in 0..chosen.len() {
+            out.push_str(name(i));
+            for j in 0..chosen.len() {
+                out.push('\t');
+                out.push_str(&value(i, j));
+            }
+            out.push('\n');
+        }
+    } else {
+        let grouped = found.groups.iter().any(Option::is_some);
+        let group = |i: usize| found.groups[chosen[i]].as_deref().unwrap_or("");
+        out.push_str(if grouped {
+            "Sample 1\tSample 2\tGroup 1\tGroup 2\tDistance\n"
+        } else {
+            "Sample 1\tSample 2\tDistance\n"
+        });
+        for i in 0..chosen.len() {
+            for j in i + 1..chosen.len() {
+                if grouped {
+                    out.push_str(&format!(
+                        "{}\t{}\t{}\t{}\t{}\n",
+                        name(i),
+                        name(j),
+                        group(i),
+                        group(j),
+                        value(i, j)
+                    ));
+                } else {
+                    out.push_str(&format!("{}\t{}\t{}\n", name(i), name(j), value(i, j)));
+                }
+            }
+        }
+    }
+    out.push_str("```\n");
+    Ok(Outcome::text(out))
 }
 
 /// The longest name a custom plot may have.
@@ -1461,11 +1805,13 @@ pub fn parse_color(text: &str) -> Option<stamp_plot::Color> {
 }
 
 /// The plot settings with a JSON patch merged in (RFC 7386: objects are
-/// merged, other values replaced).
+/// merged, other values replaced), and what was read as something else:
+/// values may be given loosely ([`options::merge_into`]: a choice however
+/// it is spelt, a colour by `#rrggbb` or name).
 fn patched_settings(
     settings: &PlotSettings,
     patch: &Map<String, Value>,
-) -> Result<PlotSettings, String> {
+) -> Result<(PlotSettings, Vec<String>), String> {
     let mut value = serde_json::to_value(settings).map_err(|e| e.to_string())?;
     let known = value
         .as_object()
@@ -1477,67 +1823,19 @@ fn patched_settings(
             ));
         }
     }
-    merge(&mut value, &Value::Object(patch.clone()));
+    let colour = |text: &str| parse_color(text).and_then(|c| serde_json::to_value(c).ok());
+    let mut notes = Vec::new();
+    options::merge_into(
+        &mut value,
+        &mut Vec::new(),
+        "",
+        &Value::Object(patch.clone()),
+        &colour,
+        &mut notes,
+    )?;
     let patched: PlotSettings =
         serde_json::from_value(value).map_err(|e| format!("These options are not valid: {e}"))?;
-    // Unknown fields deep inside are dropped by serde rather than refused:
-    // catch them by comparing what was asked for with what was kept.
-    let kept = serde_json::to_value(&patched).map_err(|e| e.to_string())?;
-    if let Some(path) = missing_path(&Value::Object(patch.clone()), &kept, String::new()) {
-        return Err(format!(
-            "Plots have no option {path}; get_plot_options gives the options."
-        ));
-    }
-    Ok(patched)
-}
-
-fn merge(target: &mut Value, patch: &Value) {
-    match (target, patch) {
-        (Value::Object(target), Value::Object(patch)) => {
-            for (key, value) in patch {
-                match target.get_mut(key) {
-                    Some(existing) if value.is_object() && existing.is_object() => {
-                        merge(existing, value)
-                    }
-                    _ => {
-                        target.insert(key.clone(), value.clone());
-                    }
-                }
-            }
-        }
-        (target, patch) => *target = patch.clone(),
-    }
-}
-
-/// The first key of `patch` (as a dotted path) that is not in `kept`.
-fn missing_path(patch: &Value, kept: &Value, prefix: String) -> Option<String> {
-    let (Value::Object(patch), Value::Object(kept)) = (patch, kept) else {
-        return None;
-    };
-    for (key, value) in patch {
-        let path = if prefix.is_empty() {
-            key.clone()
-        } else {
-            format!("{prefix}.{key}")
-        };
-        match kept.get(key) {
-            None => return Some(path),
-            Some(inner) => {
-                if let Some(path) = missing_path(value, inner, path) {
-                    return Some(path);
-                }
-            }
-        }
-    }
-    None
-}
-
-/// Letters and digits only, in lower case: how names are compared.
-fn simplified(name: &str) -> String {
-    name.chars()
-        .filter(char::is_ascii_alphanumeric)
-        .flat_map(char::to_lowercase)
-        .collect()
+    Ok((patched, notes))
 }
 
 /// The choice whose name matches `wanted`.
@@ -2357,13 +2655,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn merge_follows_json_merge_patch() {
-        let mut target = json!({"a": {"b": 1, "c": 2}, "d": [1, 2]});
-        merge(&mut target, &json!({"a": {"b": 5}, "d": [3]}));
-        assert_eq!(target, json!({"a": {"b": 5, "c": 2}, "d": [3]}));
-    }
-
-    #[test]
     fn patches_with_unknown_options_are_refused() {
         let settings = PlotSettings::default();
         let unknown = json!({"no_such_plot": 1});
@@ -2380,7 +2671,8 @@ mod tests {
     fn a_valid_patch_changes_only_what_it_names() {
         let settings = PlotSettings::default();
         let patch = json!({"prevalence_min_abundance": 0.01});
-        let patched = patched_settings(&settings, patch.as_object().unwrap()).unwrap();
+        let (patched, notes) = patched_settings(&settings, patch.as_object().unwrap()).unwrap();
+        assert!(notes.is_empty());
         assert_eq!(patched.prevalence_min_abundance, 0.01);
         let mut expected = settings.clone();
         expected.prevalence_min_abundance = 0.01;
@@ -2413,6 +2705,141 @@ mod tests {
             stamp_plot::Color::from_hex("#d9d9d9")
         );
         assert_eq!(parse_color("sparkly"), None);
+    }
+
+    #[test]
+    fn options_given_loosely_are_read_as_stamp_writes_them() {
+        let settings = PlotSettings::default();
+        let patched = |patch: Value| patched_settings(&settings, patch.as_object().unwrap());
+        // A choice in lower case, and as the window words it.
+        let (violins, notes) = patched(json!({"box_plot": {"style": "violin"}})).unwrap();
+        assert_eq!(
+            violins.box_plot.style,
+            stamp_plot::feature_plots::BoxStyle::Violin
+        );
+        assert_eq!(notes, ["box_plot.style: \"violin\" read as \"Violin\"."]);
+        let (legend, _) = patched(json!({"error_bar": {"legend": "Upper right in plot"}})).unwrap();
+        assert_eq!(
+            legend.error_bar.legend,
+            stamp_plot::axes::LegendPosition::UpperRight
+        );
+        let (legend, _) = patched(json!({"error_bar": {"legend": "Above plot"}})).unwrap();
+        assert_eq!(
+            legend.error_bar.legend,
+            stamp_plot::axes::LegendPosition::Above
+        );
+        // The exact name is taken without a note.
+        let (_, notes) = patched(json!({"box_plot": {"style": "Swarm"}})).unwrap();
+        assert!(notes.is_empty(), "{notes:?}");
+        // A colour by hex or by name, alone and in a list.
+        let (coloured, _) = patched(json!({
+            "axes_color": "#102030",
+            "sample_colors": ["red", "#0000ff"],
+        }))
+        .unwrap();
+        assert_eq!(coloured.axes_color, stamp_plot::Color::rgb(16, 32, 48));
+        assert_eq!(coloured.sample_colors[0], parse_color("red").unwrap());
+        assert_eq!(coloured.sample_colors[1], stamp_plot::Color::rgb(0, 0, 255));
+        // The objects are still taken.
+        let (object, _) =
+            patched(json!({"axes_color": {"r": 1, "g": 2, "b": 3, "a": 255}})).unwrap();
+        assert_eq!(object.axes_color, stamp_plot::Color::rgb(1, 2, 3));
+        // A choice that carries a value replaces the one there, however
+        // spelt, and is not merged into it.
+        let (clustered, _) =
+            patched(json!({"heatmap": {"row_order": {"cluster": "ward"}}})).unwrap();
+        let (alphabetical, _) = patched_settings(
+            &clustered,
+            json!({"heatmap": {"row_order": "alphabetical"}})
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_ne!(clustered.heatmap.row_order, alphabetical.heatmap.row_order);
+        let (again, _) = patched_settings(
+            &alphabetical,
+            json!({"heatmap": {"row_order": {"Cluster": "Average"}}})
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_ne!(again.heatmap.row_order, alphabetical.heatmap.row_order);
+        // null where it is taken.
+        let (angled, _) = patched(json!({"box_plot": {"label_angle": 45}})).unwrap();
+        assert_eq!(angled.box_plot.label_angle, Some(45.0));
+        let (level, _) = patched_settings(
+            &angled,
+            json!({"box_plot": {"label_angle": null}})
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(level.box_plot.label_angle, None);
+    }
+
+    #[test]
+    fn a_value_that_is_not_taken_is_answered_with_what_is() {
+        let settings = PlotSettings::default();
+        let patched = |patch: Value| {
+            patched_settings(&settings, patch.as_object().unwrap())
+                .map(|_| ())
+                .unwrap_err()
+        };
+        let error = patched(json!({"box_plot": {"style": "pie"}}));
+        assert_eq!(
+            error,
+            "box_plot.style cannot be \"pie\": it takes \"Box\", \"Violin\" or \"Swarm\"."
+        );
+        let error = patched(json!({"box_plot": {"width": "wide"}}));
+        assert!(
+            error.contains("box_plot.width") && error.contains("a number"),
+            "{error}"
+        );
+        let error = patched(json!({"box_plot": {"label_angle": "steep"}}));
+        assert!(error.contains("a number, or null"), "{error}");
+        let error = patched(json!({"axes_color": "sparkly"}));
+        assert!(
+            error.contains("axes_color") && error.contains("a colour"),
+            "{error}"
+        );
+        // A field no plot has, at any depth.
+        let error = patched(json!({"heatmap": {"row_order": {"Cluster": {"how": 1}}}}));
+        assert!(error.contains("heatmap.row_order"), "{error}");
+    }
+
+    #[test]
+    fn the_forms_of_every_plot_are_options_it_has() {
+        // The options beside each form in the catalogue are read as
+        // settings, exactly as written, and belong to the plot.
+        let settings = PlotSettings::default();
+        for mode in Mode::ALL {
+            for kind in describe::ALL_PLOT_KINDS {
+                for form in catalogue::about(mode, kind).forms {
+                    let options: Value = serde_json::from_str(form.options)
+                        .unwrap_or_else(|e| panic!("{}: {e}", form.options));
+                    let options = options.as_object().unwrap();
+                    let (_, notes) = patched_settings(&settings, options)
+                        .unwrap_or_else(|e| panic!("{:?}: {e}", form.names));
+                    assert!(notes.is_empty(), "{:?}: {notes:?}", form.names);
+                    for field in options.keys() {
+                        assert!(
+                            describe::option_fields(mode, kind).contains(&field.as_str()),
+                            "{field} of {:?} is not an option of {kind:?}",
+                            form.names
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn distances_are_written_briefly() {
+        assert_eq!(distance_text(0.0), "0");
+        assert_eq!(distance_text(0.5), "0.5");
+        assert_eq!(distance_text(1.0), "1");
+        assert_eq!(distance_text(0.123456789), "0.123457");
+        assert_eq!(distance_text(35.25), "35.25");
     }
 
     #[test]

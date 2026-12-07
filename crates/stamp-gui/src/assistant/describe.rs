@@ -627,7 +627,8 @@ pub fn plot_options(app: &StampApp, kind: PlotKind) -> serde_json::Value {
             options.insert((*field).to_string(), value.clone());
         }
     }
-    serde_json::Value::Object(options)
+    // Colours as a model may give them back: "#rrggbb".
+    super::options::with_hex_colours(&serde_json::Value::Object(options))
 }
 
 fn plot_options_json(app: &StampApp, kind: PlotKind) -> String {

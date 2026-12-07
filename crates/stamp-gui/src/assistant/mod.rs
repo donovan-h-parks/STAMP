@@ -10,7 +10,9 @@
 //!
 //! See `docs/ASSISTANT_PLAN.md`.
 
+pub mod catalogue;
 pub mod describe;
+pub mod options;
 pub mod tools;
 pub mod window;
 

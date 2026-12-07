@@ -197,7 +197,7 @@ fn read_tools_describe_what_the_window_shows() {
     assert!(samples.contains("AM-AD-1\tyes"));
 
     let plots = text(&h.call("list_plots", json!({})));
-    assert!(plots.contains("- Volcano: Volcano plot"), "{plots}");
+    assert!(plots.contains("- `Volcano`: Volcano plot"), "{plots}");
 
     let options = text(&h.call("get_plot_options", json!({"plot": "volcano"})));
     assert!(options.contains("\"volcano\""), "{options}");
@@ -266,6 +266,321 @@ fn show_plot_changes_the_plot_and_can_be_undone() {
     assert_eq!(h.app.plot_kind(), PlotKind::ExtendedErrorBar);
     assert_eq!(*h.app.plot_settings(), before);
     assert!(!h.app.can_undo_assistant_change());
+}
+
+/// A plot that is a setting of another plot is found: list_plots names it
+/// with the options that give it, and show_plot takes its name.
+#[test]
+fn forms_of_plots_are_listed_and_shown_by_name() {
+    let mut h = Harness::enterotypes();
+    let plots = text(&h.call("list_plots", json!({})));
+    for expected in [
+        "- `Box`: Box plot. ",
+        "box-and-whisker",
+        "    - violin plot: violins in place of the boxes. {\"box_plot\": {\"style\": \"Violin\"}}",
+        "    - NMDS: ",
+        "    - Venn diagram: ",
+        // The heatmap of groups has an id of its own, which the plot
+        // selector does not list.
+        "- `GroupHeatmap`: Heatmap of groups. ",
+        // A plot of another analysis is known to exist.
+        "Post-hoc plot (Multiple groups)",
+    ] {
+        assert!(plots.contains(expected), "{expected}: {plots}");
+    }
+    // The plots are under the headings of the plot selector.
+    let one = plots.find("Feature tests: one feature\n").unwrap();
+    let community = plots.find("Community tests\n").unwrap();
+    let ordination = plots.find("- `Ordination`").unwrap();
+    assert!(one < community && community < ordination, "{plots}");
+
+    // By the name of a form: the plot, with the options of the form.
+    let outcome = h.call("show_plot", json!({"plot": "violin plot"}));
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert_eq!(h.app.plot_kind(), PlotKind::Box);
+    assert_eq!(
+        h.app.plot_settings().box_plot.style,
+        stamp_plot::feature_plots::BoxStyle::Violin
+    );
+    let said = text(&outcome);
+    assert!(
+        said.contains(
+            "\"violin plot\" is the Box plot with {\"box_plot\": {\"style\": \"Violin\"}}"
+        ),
+        "{said}"
+    );
+    assert!(
+        said.contains("Now showing: Two groups analysis, Box plot"),
+        "{said}"
+    );
+    // Its own options still apply, on top of the form's.
+    let outcome = h.call(
+        "show_plot",
+        json!({"plot": "Box-and-whisker plot", "options": {"box_plot": {"show_points": true}}}),
+    );
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert_eq!(
+        h.app.plot_settings().box_plot.style,
+        stamp_plot::feature_plots::BoxStyle::Box
+    );
+    assert!(h.app.plot_settings().box_plot.show_points);
+    // The id shows the plot as it is set.
+    h.call("show_plot", json!({"plot": "beeswarm"}));
+    h.call("show_plot", json!({"plot": "Volcano"}));
+    h.call("show_plot", json!({"plot": "Box"}));
+    assert_eq!(
+        h.app.plot_settings().box_plot.style,
+        stamp_plot::feature_plots::BoxStyle::Swarm
+    );
+
+    for (name, kind) in [
+        ("PCoA", PlotKind::Ordination),
+        ("nmds plot", PlotKind::Ordination),
+        ("Venn diagram", PlotKind::SharedFeatures),
+        ("stacked bar chart", PlotKind::Composition),
+        ("dendrogram", PlotKind::Dendrogram),
+        ("heatmap of groups", PlotKind::GroupHeatmap),
+    ] {
+        let outcome = h.call("show_plot", json!({"plot": name}));
+        assert!(!outcome.is_error, "{name}: {}", text(&outcome));
+        assert_eq!(h.app.plot_kind(), kind, "{name}");
+    }
+    assert_eq!(
+        h.app.plot_settings().shared.style,
+        stamp_plot::shared_features::Style::Venn
+    );
+    // The heatmap of groups keeps its columns when given options (they
+    // were put back to the samples by the settings merged in).
+    let outcome = h.call(
+        "show_plot",
+        json!({"plot": "GroupHeatmap", "options": {"group_heatmap": {"show_values": true}}}),
+    );
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert_eq!(h.app.plot_kind(), PlotKind::GroupHeatmap);
+
+    // A plot of another analysis says which; a name that is no plot says
+    // which plots it may mean.
+    let outcome = h.call("show_plot", json!({"plot": "post-hoc plot"}));
+    assert!(outcome.is_error);
+    assert!(
+        text(&outcome).contains("it is a plot of Multiple groups"),
+        "{}",
+        text(&outcome)
+    );
+    let outcome = h.call("show_plot", json!({"plot": "diversity violins by group"}));
+    assert!(outcome.is_error);
+    let said = text(&outcome);
+    assert!(said.contains("Plots it may mean: "), "{said}");
+    assert!(
+        said.contains("Alpha diversity plot (`AlphaDiversity`)"),
+        "{said}"
+    );
+}
+
+/// get_plot_options says what each option takes, and show_plot reads
+/// values given as the window words them.
+#[test]
+fn plot_options_list_their_choices_and_are_read_loosely() {
+    let mut h = Harness::enterotypes();
+    let options = text(&h.call("get_plot_options", json!({"plot": "box plot"})));
+    for expected in [
+        "Options of Box plot (id `Box`):",
+        "- box_plot.style: \"Box\", \"Violin\" or \"Swarm\"",
+        "- box_plot.label_angle: a number, or null",
+        "- box_plot.value_limits: [number, number], or null",
+        "- box_features: \"Selected\", \"MostSignificant\" or \"Listed\"",
+        "- fonts.family: \"Arial\", \"TimesNewRoman\", \"CourierNew\" or \"DejaVuSans\"",
+        "Forms of this plot:",
+        "- violin plot: ",
+        // Colours as they may be given back.
+        "\"axes_color\": \"#",
+    ] {
+        assert!(options.contains(expected), "{expected}: {options}");
+    }
+    assert!(!options.contains("\"r\":"), "{options}");
+    let current = text(&h.call("get_current_plot", json!({})));
+    assert!(current.contains("get_plot_options says what each option takes"));
+
+    let outcome = h.call(
+        "show_plot",
+        json!({"plot": "Box", "options": {
+            "box_plot": {"style": "violin", "group_order": "median"},
+            "axes_color": "navy",
+        }}),
+    );
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    let said = text(&outcome);
+    assert!(
+        said.contains("box_plot.style: \"violin\" read as \"Violin\"."),
+        "{said}"
+    );
+    let settings = h.app.plot_settings();
+    assert_eq!(
+        settings.box_plot.style,
+        stamp_plot::feature_plots::BoxStyle::Violin
+    );
+    assert_eq!(
+        settings.box_plot.group_order,
+        stamp_plot::feature_plots::GroupOrder::Median
+    );
+    assert_eq!(settings.axes_color.to_hex(), "#1f3a93");
+
+    // A value that is not taken changes nothing and says what is.
+    let before = h.app.plot_settings().clone();
+    let outcome = h.call(
+        "show_plot",
+        json!({"plot": "Volcano", "options": {"box_plot": {"style": "pie"}}}),
+    );
+    assert!(outcome.is_error);
+    assert!(
+        text(&outcome).contains("it takes \"Box\", \"Violin\" or \"Swarm\""),
+        "{}",
+        text(&outcome)
+    );
+    assert_eq!(h.app.plot_kind(), PlotKind::Box);
+    assert_eq!(*h.app.plot_settings(), before);
+}
+
+/// The distances between the samples are those of the distance heatmap,
+/// as a matrix or a row for each pair.
+#[test]
+fn distances_between_samples_are_returned() {
+    let mut h = Harness::enterotypes();
+    let samples = h.app.session.community_samples(Mode::TwoGroups).unwrap().0;
+    let n = samples.len();
+    let outcome = h.call("get_distances", json!({}));
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    let said = text(&outcome);
+    assert!(
+        said.starts_with("# Distances between samples (Bray-Curtis)"),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!(
+            "{n} of the {n} in the analysis ({} pairs)",
+            n * (n - 1) / 2
+        )),
+        "{said}"
+    );
+    let table = |said: &str| -> Vec<Vec<String>> {
+        said.split("```tsv\n")
+            .nth(1)
+            .unwrap()
+            .lines()
+            .take_while(|l| !l.starts_with("```"))
+            .map(|l| l.split('\t').map(str::to_string).collect())
+            .collect()
+    };
+    let matrix = table(&said);
+    assert_eq!(matrix.len(), n + 1);
+    assert_eq!(matrix[0].len(), n + 1);
+    assert_eq!(matrix[0][1..], samples[..]);
+    let value = |row: usize, column: usize| -> f64 { matrix[row + 1][column + 1].parse().unwrap() };
+    for i in 0..n {
+        assert_eq!(matrix[i + 1][0], samples[i]);
+        assert_eq!(value(i, i), 0.0);
+        for j in 0..n {
+            assert_eq!(value(i, j), value(j, i));
+            assert!(
+                (0.0..=1.0).contains(&value(i, j)),
+                "Bray-Curtis is within 0 and 1"
+            );
+        }
+    }
+    // They are the distances of the community tests, which compute their
+    // own, for the samples in their own order.
+    let order = h.app.session.computing_order(Mode::TwoGroups, &samples);
+    let results = h
+        .app
+        .session
+        .community_results(Mode::TwoGroups)
+        .expect("the community tests have run")
+        .clone();
+    assert_eq!(results.distances.size(), n);
+    for k in 0..n {
+        for l in 0..n {
+            let expected = results.distances.get(k, l);
+            assert!(
+                (expected - value(order[k], order[l])).abs() < 1e-6,
+                "{} and {}",
+                samples[order[k]],
+                samples[order[l]]
+            );
+        }
+    }
+    assert!(value(0, 1) > 0.0);
+
+    // The distance heatmap draws the same distances and computes nothing
+    // again.
+    let computed = h.app.session.ordinations.computed();
+    let outcome = h.call("show_plot", json!({"plot": "distance matrix"}));
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    assert_eq!(h.app.plot_kind(), PlotKind::DistanceHeatmap);
+    assert_eq!(h.app.session.ordinations.computed(), computed);
+
+    // A row for each pair, with the groups; some samples only.
+    let outcome = h.call(
+        "get_distances",
+        json!({"format": "pairs", "samples": [samples[0], samples[1], samples[2]]}),
+    );
+    assert!(!outcome.is_error, "{}", text(&outcome));
+    let pairs = table(&text(&outcome));
+    assert_eq!(
+        pairs[0],
+        ["Sample 1", "Sample 2", "Group 1", "Group 2", "Distance"]
+    );
+    assert_eq!(pairs.len(), 4);
+    assert_eq!(pairs[1][..2], [samples[0].clone(), samples[1].clone()]);
+    assert_eq!(pairs[1][4].parse::<f64>().unwrap(), value(0, 1));
+    assert!(!pairs[1][2].is_empty());
+
+    // Another distance, without changing the analysis.
+    let distance = h.app.session.community.distance;
+    let outcome = h.call(
+        "get_distances",
+        json!({"distance": "jaccard", "format": "pairs"}),
+    );
+    let said = text(&outcome);
+    assert!(
+        said.starts_with("# Distances between samples (Jaccard)"),
+        "{said}"
+    );
+    assert_ne!(table(&said)[1][4].parse::<f64>().unwrap(), value(0, 1));
+    assert_eq!(h.app.session.community.distance, distance);
+    assert!(!h.app.can_undo_assistant_change() || h.app.plot_kind() == PlotKind::DistanceHeatmap);
+
+    // Too many pairs are not cut short without saying: nothing is
+    // returned, and the answer says how to get them.
+    let outcome = h.call("get_distances", json!({"rows": 10}));
+    assert!(outcome.is_error);
+    assert!(
+        text(&outcome).contains(&format!("{} pairs, more than 'rows' (10)", n * (n - 1) / 2)),
+        "{}",
+        text(&outcome)
+    );
+    for (args, expected) in [
+        (
+            json!({"samples": ["no such sample", samples[0]]}),
+            "Unknown sample",
+        ),
+        (json!({"samples": [samples[0]]}), "at least two"),
+        (json!({"distance": "manhattan"}), "Choices"),
+        (json!({"format": "list"}), "use matrix or pairs"),
+    ] {
+        let outcome = h.call("get_distances", args);
+        assert!(outcome.is_error);
+        assert!(text(&outcome).contains(expected), "{}", text(&outcome));
+    }
+    // Two samples have only each other.
+    h.app.set_mode(Mode::TwoSamples);
+    h.settle();
+    let outcome = h.call("get_distances", json!({}));
+    assert!(outcome.is_error);
+    assert!(
+        text(&outcome).contains("two-sample analysis"),
+        "{}",
+        text(&outcome)
+    );
 }
 
 #[test]
@@ -847,7 +1162,7 @@ fn mistakes_are_explained_and_change_nothing() {
         (
             "show_plot",
             json!({"plot": "Pie chart"}),
-            "no plot Pie chart",
+            "no plot called Pie chart",
         ),
         (
             "show_plot",

@@ -6,6 +6,27 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-08, main checkout, rust-port, forked session): the
+assistant's MCP tools — plot catalogue, option schema, distances — done,
+checks pass (fmt, clippy on both targets, 1,227 tests, Sphinx); committed
+and pushed.** Asked
+(after the review in `MCP_ASSESSMENT.md`, untracked): implement its first
+group and the option schema, and return the distance between all pairs of
+samples. Done: `assistant/catalogue.rs` (what each
+plot shows, its forms with their options, the names people use);
+`assistant/options.rs` (what each option takes, found by probing the
+settings with serde; loose values read as written; merge with errors that
+say what is taken); `tools.rs` (`list_plots`, `get_plot_options`,
+`show_plot` rewritten; new `get_distances`; INSTRUCTIONS);
+`plots::sample_distances` + `community_key`; `Session::community_samples`;
+tests in `tools.rs`, `options.rs`, `catalogue.rs`, `tests/assistant.rs`
+(`forms_of_plots_are_listed_and_shown_by_name`,
+`plot_options_list_their_choices_and_are_read_loosely`,
+`distances_between_samples_are_returned`); `docs/site/assistant.rst`,
+`NEW_FEATURES.md`. Not part of this: assessment items B, C (except
+distances), D. Other sessions' uncommitted edits are in `plot_config.rs`,
+`tests/ui.rs`, `distance_heatmap.rs`, `plots.rst`.
+
 **Idle (2026-12-08, main checkout, rust-port, forked session): Label angle
 for the box plots (features, alpha diversity, distance box), the distance
 heatmap and the sample dendrogram; the dendrogram sizes names along the
@@ -27,6 +48,15 @@ and keeping the selected text when the mouse is released. Done:
 by the left button only), `headless.rs` (`copied`, `pastes_asked`,
 `right_click`, `drag`), tests `a_selection_written_over_can_still_be_copied`
 and `tests/terminal.rs` (unix), assistant.rst, NEW_FEATURES.
+
+**Idle (2026-12-08, main checkout, rust-port, forked session): review of
+what the assistant's MCP tools expose compared with STAMP — done; a
+review only, no code changed, nothing to commit.** Asked: why an
+assistant does not find the violin and box-and-whisker plots; compare the
+MCP with STAMP's plots and Configure plot settings; list additions and
+improvements. Result: `MCP_ASSESSMENT.md` (untracked, not to be
+committed), items A1-A8, B1-B8, C1-C5, D1-D6 with a suggested order. None
+of the recommendations is implemented.
 
 **Idle (2026-12-08, main checkout, rust-port, forked session):
 colour scale range — Full (distance heatmap: 0 to the measure's bound, 1

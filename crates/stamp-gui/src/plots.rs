@@ -2068,16 +2068,15 @@ fn community_plot(
             PlotKind::Dendrogram | PlotKind::DistanceHeatmap => PlotKind::DistanceBox,
             _ => kind,
         };
-        let key = OrdinationKey {
-            tree: Some(tree.clone()),
-            inputs: format!(
-                "{computed:?}|{}|{:?}|{:?}|{}|{distance_key:?}|{run_samples:?}|{run_groups:?}|{job:?}",
-                session.profile_level,
-                session.unclassified,
-                session.community.normalisation,
-                session.seed,
-            ),
-        };
+        let key = community_key(
+            session,
+            tree,
+            computed,
+            distance_key,
+            &run_samples,
+            &run_groups,
+            &job,
+        );
         let work = || community_work(session, tree, &run_samples, run_groups, run_names, job);
         let cached = match session.ordinations.get_or_compute(key, work) {
             Some(cached) => cached,
@@ -2174,6 +2173,121 @@ fn community_plot(
         session.community_subjects(mode).as_deref(),
         &settings.alpha_box,
     )
+}
+
+/// What a slow part of a community plot is kept by: the plot it is
+/// computed for (`computed`), the data and settings it is computed from,
+/// the samples in the order they are taken, and the job.
+fn community_key(
+    session: &Session,
+    tree: &std::sync::Arc<stamp_core::ProfileTree>,
+    computed: PlotKind,
+    distance: Option<stamp_core::stats::diversity::Distance>,
+    samples: &[String],
+    groups: &[usize],
+    job: &community_plots::CommunityJob,
+) -> OrdinationKey {
+    OrdinationKey {
+        tree: Some(tree.clone()),
+        inputs: format!(
+            "{computed:?}|{}|{:?}|{:?}|{}|{distance:?}|{samples:?}|{groups:?}|{job:?}",
+            session.profile_level,
+            session.unclassified,
+            session.community.normalisation,
+            session.seed,
+        ),
+    }
+}
+
+/// The distances between the samples of an analysis.
+pub struct SampleDistances {
+    pub distance: stamp_core::stats::diversity::Distance,
+    /// The samples, in the order of the analysis's profile.
+    pub samples: Vec<String>,
+    /// The group of each sample (none in a correlation).
+    pub groups: Vec<Option<String>>,
+    /// Between sample `i` and sample `j` of `samples`.
+    pub matrix: std::sync::Arc<DistanceMatrix>,
+    /// The depth the samples were rarefied to, if they were.
+    pub depth: Option<u64>,
+}
+
+/// The distance between every pair of samples of the community analysis of
+/// `mode`: the distances the distance heatmap, the sample dendrogram and
+/// the distance box plot draw, kept with theirs so that they are computed
+/// once. `distance` is the measure, the analysis's if `None`. Computed
+/// here and now if not kept.
+pub fn sample_distances(
+    session: &Session,
+    mode: Mode,
+    distance: Option<stamp_core::stats::diversity::Distance>,
+) -> Result<SampleDistances, String> {
+    let tree = session
+        .tree
+        .as_ref()
+        .ok_or_else(|| "No profile is loaded.".to_string())?;
+    let (samples, groups) = session.community_samples(mode).ok_or_else(|| {
+        if mode == Mode::TwoSamples {
+            "Distances are between the samples of a two-group, multiple-group or correlation \
+             analysis: the two-sample analysis has only its two samples."
+                .to_string()
+        } else {
+            "The analysis has no results yet, so no samples to measure the distances between."
+                .to_string()
+        }
+    })?;
+    // Another measure: the same calculation, by a copy of the session that
+    // has it (and shares what is kept).
+    let other;
+    let session = match distance {
+        Some(distance) if distance != session.community.distance => {
+            let mut copy = session.snapshot();
+            copy.community.distance = distance;
+            other = copy;
+            &other
+        }
+        _ => session,
+    };
+    let distance = session.community.distance;
+    // As the plots take them ([`community_plot`]).
+    let order = session.computing_order(mode, &samples);
+    let run_samples: Vec<String> = order.iter().map(|&i| samples[i].clone()).collect();
+    let run_groups = vec![0; samples.len()];
+    let job = community_plots::CommunityJob::Distances;
+    let key = community_key(
+        session,
+        tree,
+        PlotKind::DistanceBox,
+        Some(distance),
+        &run_samples,
+        &run_groups,
+        &job,
+    );
+    let work = || {
+        community_work(
+            session,
+            tree,
+            &run_samples,
+            run_groups.clone(),
+            vec![String::new()],
+            job,
+        )
+    };
+    let cached = session
+        .ordinations
+        .get_or_compute(key, work)
+        .map(|cached| in_order_shown(cached, &order));
+    match cached {
+        Some(Cached::Distances(matrix, depth)) => Ok(SampleDistances {
+            distance,
+            samples,
+            groups,
+            matrix,
+            depth,
+        }),
+        Some(Cached::Unavailable(message) | Cached::Community(Err(message))) => Err(message),
+        _ => Err(format!("{CANCELLED}.")),
+    }
 }
 
 /// The work of computing `job` for some samples of the session's profiles,

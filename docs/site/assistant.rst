@@ -268,11 +268,38 @@ of STAMP's (OpenCode names them ``stamp_get_session`` and so on):
    * - ``get_current_plot``
      - A description of the plot on screen, and optionally an image of it or
        its SVG.
-   * - ``list_plots``, ``get_plot_options``
-     - The plots of the current analysis, and the options of each.
+   * - ``list_plots``
+     - The plots of the current analysis: what each shows and the forms it
+       takes. Several things you might call a plot are a setting of another
+       plot in STAMP (a violin plot is the box plot drawn with violins; a
+       PCoA, NMDS, db-RDA or CCA is the ordination plot with that method; a
+       Venn diagram is the shared features plot), and the list names each
+       with the setting that gives it, so that the assistant finds them. It
+       also names the plots of the other types of analysis.
+   * - ``get_plot_options``
+     - Every option of a plot (the settings of **Configure plot**), with
+       what each takes: the choices of an option that has a fixed list
+       (the style of the boxes, the position of the legend, the colour map),
+       and which options may be left unset.
+   * - ``get_distances``
+     - The distance between every pair of samples of the analysis: *Give me
+       the Bray-Curtis dissimilarity of every pair of samples*. They are the
+       distances of the distance heatmap, the sample dendrogram, the
+       distance box plot, the ordinations and the community tests, by the
+       distance of the Community statistics section or another you name
+       (Bray-Curtis, Jaccard, Aitchison, Euclidean), as a table of samples
+       by samples or with a row for each pair and the groups of its two
+       samples. It can be limited to the samples you name. More than 5,000
+       pairs (100 samples) are returned only when the assistant asks for
+       that many, since a long table takes up much of what it can read at
+       once.
    * - ``show_plot``
      - Show a plot, change its options, or choose the feature shown by the
-       single-feature plots.
+       single-feature plots. A plot can be asked for by the name of one of
+       its forms: *Show a violin plot of Bacteroides*, *Show an NMDS*. A
+       choice may be given as Configure plot words it (*Upper right in
+       plot*) and a colour by name or as ``#rrggbb``; a value an option does
+       not take is answered with the values it does take.
    * - ``set_analysis``
      - Change the analysis: its type, the profile level, the samples or
        groups compared, the design (the field that pairs the samples, or
