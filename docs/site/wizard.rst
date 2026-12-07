@@ -315,8 +315,9 @@ Where each path leads
    * -
      - Do the communities differ? Different subjects
      - Ordination plot (PCoA) with PERMANOVA, ANOSIM and PERMDISP (and
-       pairwise PERMANOVA for multiple groups); distance box plot. NMDS, db-RDA
-       and CCA are given as alternatives
+       pairwise PERMANOVA for multiple groups); distance box plot, sample
+       dendrogram and distance heatmap. NMDS, db-RDA and CCA are given as
+       alternatives
    * -
      - Do the communities differ? The same subjects
      - The same plots and tests, permuted within subjects (*Samples paired

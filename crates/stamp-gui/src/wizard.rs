@@ -2717,6 +2717,14 @@ fn communities(comparison: Comparison) -> Recommendation {
                     PlotKind::DistanceBox,
                     "distances within and between the groups",
                 ),
+                (
+                    PlotKind::Dendrogram,
+                    "the samples clustered by their distances, coloured by group",
+                ),
+                (
+                    PlotKind::DistanceHeatmap,
+                    "the distance between every two samples, clustered",
+                ),
             ];
             let why = if comparison == Comparison::MultipleGroups {
                 "The ordination plot (PCoA) places samples of similar composition close \
@@ -3063,6 +3071,17 @@ mod tests {
         assert!(paired.change.sets_design);
         assert_eq!(paired.change.subject_field.as_deref(), Some("Subject"));
         assert!(paired.heading.ends_with("permuted within subjects"));
+        // Every plot of the distances between the samples is suggested.
+        let kinds: Vec<PlotKind> = paired.plots.iter().map(|(kind, _)| *kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                PlotKind::Ordination,
+                PlotKind::DistanceBox,
+                PlotKind::Dendrogram,
+                PlotKind::DistanceHeatmap
+            ]
+        );
         wizard.go_to(Step::Question);
         assert_eq!(wizard.step(), Step::Question);
         wizard.choose(Choice::Question(Question::Differ), &facts);
