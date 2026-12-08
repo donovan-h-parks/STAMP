@@ -37,6 +37,7 @@ use stamp_plot::Figure;
 use std::sync::Arc;
 
 use crate::assistant;
+use crate::drop_down;
 use crate::figure_painter;
 use crate::icons;
 use crate::jobs::Job;
@@ -300,25 +301,47 @@ pub(crate) fn choose_grouped<T: PartialEq + Clone>(
     let combo = egui::ComboBox::from_id_salt(id)
         .selected_text(selected.clone())
         .width(needed.clamp(COMBO_MIN_WIDTH, COMBO_WIDTH))
-        .truncate()
-        .show_ui(ui, |ui| {
-            for (index, group) in groups.iter().enumerate() {
-                if index > 0 {
-                    ui.separator();
-                }
-                for (value, name) in group.iter() {
-                    if ui
-                        .selectable_label(current == value, name.as_str())
-                        .clicked()
-                        && current != value
-                    {
-                        *current = value.clone();
-                        changed = true;
-                    }
-                }
+        .truncate();
+    // The choices in one list, with a line above the first of each group
+    // after the first.
+    let options: Vec<&(T, String)> = groups.iter().flat_map(|group| group.iter()).collect();
+    let names: Vec<&str> = options.iter().map(|(_, name)| name.as_str()).collect();
+    let breaks: Vec<usize> = groups
+        .iter()
+        .scan(0, |before, group| {
+            let place = *before;
+            *before += group.len();
+            Some(place)
+        })
+        .collect();
+    let choices = drop_down::Choices {
+        breaks: &breaks,
+        ..drop_down::Choices::new(
+            &names,
+            options.iter().position(|(value, _)| value == current),
+        )
+    };
+    let mut chosen = None;
+    let shown = drop_down::show(
+        combo,
+        ui,
+        ui.make_persistent_id(id),
+        &choices,
+        |ui, place| {
+            let response = ui.selectable_label(*current == options[place].0, names[place]);
+            if response.clicked() {
+                chosen = Some(place);
             }
-        });
-    combo.response.on_hover_text(selected);
+            response
+        },
+    );
+    if let Some(place) = chosen.or(shown.entered) {
+        if *current != options[place].0 {
+            *current = options[place].0.clone();
+            changed = true;
+        }
+    }
+    shown.response.on_hover_text(selected);
     changed
 }
 
@@ -341,21 +364,37 @@ fn choose_allowed<T: PartialEq + Clone>(
     let combo = egui::ComboBox::from_id_salt(id)
         .selected_text(selected.clone())
         .width(COMBO_WIDTH)
-        .truncate()
-        .show_ui(ui, |ui| {
-            for (value, name) in options {
-                let response = ui.add_enabled(
-                    allowed(value),
-                    egui::Button::selectable(current == value, name.as_str()),
-                );
-                if response.clicked() && current != value {
-                    *current = value.clone();
-                    changed = true;
-                }
-                response.on_disabled_hover_text(why);
+        .truncate();
+    let names: Vec<&str> = options.iter().map(|(_, name)| name.as_str()).collect();
+    let place = options.iter().position(|(value, _)| value == current);
+    let choices = drop_down::Choices::new(&names, place);
+    let mut chosen = None;
+    let shown = drop_down::show(
+        combo,
+        ui,
+        ui.make_persistent_id(id),
+        &choices,
+        |ui, place| {
+            let (value, name) = &options[place];
+            let response = ui.add_enabled(
+                allowed(value),
+                egui::Button::selectable(*current == *value, name.as_str()),
+            );
+            if response.clicked() {
+                chosen = Some(place);
             }
-        });
-    combo.response.on_hover_text(selected);
+            response.on_disabled_hover_text(why)
+        },
+    );
+    // Enter takes the first choice listed only if it is one allowed.
+    let entered = shown.entered.filter(|&place| allowed(&options[place].0));
+    if let Some(place) = chosen.or(entered) {
+        if *current != options[place].0 {
+            *current = options[place].0.clone();
+            changed = true;
+        }
+    }
+    shown.response.on_hover_text(selected);
     changed
 }
 
@@ -434,36 +473,55 @@ pub(crate) fn adjust_for_control(
     } else {
         chosen.join(", ")
     };
-    let mut changed = false;
     let combo = egui::ComboBox::from_id_salt(id)
         .selected_text(text)
         .width(COMBO_WIDTH)
         .truncate()
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .show_ui(ui, |ui| {
-            for field in fields {
-                let mut on = chosen.contains(field);
-                if ui.checkbox(&mut on, field.as_str()).changed() {
-                    if on {
-                        chosen.push(field.clone());
-                    } else {
-                        chosen.retain(|f| f != field);
-                    }
-                    changed = true;
-                }
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    // Ticking a field leaves the list open, for the next.
+    let choices = drop_down::Choices {
+        closes: false,
+        ..drop_down::Choices::new(fields, None)
+    };
+    // The field whose box was clicked, by place; and whether Clear was.
+    let ticked = std::cell::Cell::new(None);
+    let mut clear = false;
+    let shown = drop_down::show_with(
+        combo,
+        ui,
+        ui.make_persistent_id(id),
+        &choices,
+        |ui, place| {
+            let mut on = chosen.contains(&fields[place]);
+            let response = ui.checkbox(&mut on, fields[place].as_str());
+            if response.changed() {
+                ticked.set(Some(place));
             }
-            if !chosen.is_empty() {
-                ui.separator();
-                if ui.button("Clear").clicked() {
-                    chosen.clear();
-                    changed = true;
-                }
-            }
-        });
-    if changed {
+            response
+        },
+        |ui| {
+            // Always there, so that the list is the same height before
+            // and after the first field is ticked: an open list cannot
+            // grow.
+            ui.separator();
+            let button = egui::Button::new("Clear");
+            clear = ui.add_enabled(!chosen.is_empty(), button).clicked();
+        },
+    );
+    // Enter in the search box ticks (or unticks) the first field listed.
+    let changed = clear || ticked.get().or(shown.entered).is_some();
+    if clear {
+        chosen.clear();
+    } else if let Some(place) = ticked.get().or(shown.entered) {
+        let field = &fields[place];
+        if chosen.contains(field) {
+            chosen.retain(|f| f != field);
+        } else {
+            chosen.push(field.clone());
+        }
         chosen.sort_by_key(|f| fields.iter().position(|g| g == f));
     }
-    combo.response.on_hover_text(ADJUST_HELP);
+    shown.response.on_hover_text(ADJUST_HELP);
     changed
 }
 

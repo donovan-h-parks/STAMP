@@ -708,6 +708,18 @@ Add an entry here whenever a feature is added that v2 did not have.
 
 ## Window
 
+- **Long drop-down lists are searched by typing** (2026-12-09): a list of
+  more than ten choices (`drop_down::SEARCH_FROM`) opens with a Search box
+  that has the keyboard. Typing keeps the choices that contain the text,
+  in any case, those that start with it first (`drop_down::matching`);
+  Enter takes the first, Esc closes the list. The list opens at the choice
+  made now, keeps its height while open, and draws only the rows in view,
+  so a list of thousands of samples costs no more than a short one. One
+  implementation (`drop_down::show`) serves every list: the panels
+  (`choose`, `choose_grouped`, `choose_allowed`), the bars above the
+  tables, the Highlight boxes, Configure plot (its rows and the *Against*
+  feature list), the Assistant's lists, and *Adjust for*, where Enter
+  ticks or unticks the first field listed and the list stays open.
 - **Edit menu**: **Undo** and **Redo** (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y)
   step through up to 50 changes to the analysis and the plot, whichever
   control or assistant made them: changes are found by comparing the

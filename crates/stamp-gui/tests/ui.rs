@@ -3035,7 +3035,11 @@ fn numeric_fields_are_listed_alphabetically() {
     assert!(listed.len() >= 5, "{listed:?}");
     let mut sorted = fields.clone();
     sorted.sort_by(|a, b| name_order(a, b));
-    assert_eq!(listed, sorted[..listed.len()], "{listed:?}");
+    // A long list opens at the field chosen now, so what is in view is a
+    // run of the fields in order, with that field in it.
+    let from = sorted.iter().position(|f| *f == listed[0]).unwrap();
+    assert_eq!(listed, sorted[from..from + listed.len()], "{listed:?}");
+    assert!(listed.contains(&shown), "{shown} is not in {listed:?}");
 }
 
 /// Names in the drop-down lists: alphabetical, without regard to case, and
@@ -11932,9 +11936,10 @@ fn legend_positions_say_whether_they_are_in_the_plot() {
         .renderer
         .texts()
         .iter()
-        // The list opens beneath the box, and scrolls past its first ten.
+        // The list opens above or beneath the box, whichever has the
+        // room, and is short enough to show every position.
         .filter(|(text, at)| {
-            at.top() > shown.bottom()
+            (at.top() - shown.top()).abs() > 1.0
                 && (at.left() - shown.left()).abs() < 20.0
                 && LegendPosition::ALL.iter().any(|p| p.name() == text)
         })
@@ -11946,8 +11951,7 @@ fn legend_positions_say_whether_they_are_in_the_plot() {
         .iter()
         .map(|p| p.name().to_string())
         .collect();
-    assert!(listed.len() >= 8, "{listed:?}");
-    assert_eq!(listed, names[..listed.len()]);
+    assert_eq!(listed, names);
     assert_eq!(
         &names[..5],
         [
@@ -12119,4 +12123,220 @@ fn distance_heatmap_group_colours_can_be_hidden() {
     assert_eq!(strips(&harness), 0);
     assert!(harness.app.figure().legend.is_empty());
     harness.screenshot("distance_heatmap_no_group_colours");
+}
+
+/// Press and release `key`, then let the window settle.
+fn press_key(harness: &mut Harness, key: egui::Key) {
+    let app = &mut harness.app;
+    harness.renderer.send_events(
+        vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        |ui| app.draw(ui),
+    );
+    let app = &mut harness.app;
+    harness.renderer.run(3, |ui| app.draw(ui));
+}
+
+/// The box that shows `text` in the row of the label `label`: where to
+/// click to open that drop-down list.
+fn box_beside(harness: &Harness, label: &str, text: &str) -> egui::Pos2 {
+    let label = harness.renderer.text_rects(label)[0];
+    harness
+        .renderer
+        .text_rects(text)
+        .into_iter()
+        .find(|rect| (rect.center().y - label.center().y).abs() < 8.0 && rect.min.x > label.max.x)
+        .unwrap_or_else(|| panic!("no box showing {text:?} beside {label:?}"))
+        .center()
+}
+
+/// Click the box found by [`box_beside`], which opens its list.
+fn open_list(harness: &mut Harness, label: &str, text: &str) {
+    let at = box_beside(harness, label, text);
+    click_at(harness, at);
+}
+
+/// A long drop-down list opens with a search box: typing keeps the choices
+/// that contain what is typed, those that start with it first, and Enter
+/// or a click takes one. A short list opens as it always did.
+#[test]
+fn a_long_drop_down_list_is_searched_by_typing() {
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::TwoSamples);
+    // Sample 1 and Sample 2 are under Design, in Statistics.
+    harness.settle();
+    harness
+        .app
+        .toggle_frame(stamp_gui::layout::Frame::Statistics);
+    harness.settle();
+    let samples: Vec<String> = harness
+        .app
+        .session
+        .tree
+        .as_ref()
+        .unwrap()
+        .sample_names()
+        .to_vec();
+    assert!(samples.len() > stamp_gui::drop_down::SEARCH_FROM);
+    let first = harness.app.session.samples.sample1.clone();
+    // Closed, a list draws none of its choices.
+    let listed = |harness: &Harness, name: &str| harness.renderer.text_rects(name).len();
+    let closed: Vec<usize> = samples.iter().map(|s| listed(&harness, s)).collect();
+
+    // Sample 1 lists every sample: it opens with the search box, which
+    // has the keyboard.
+    open_list(&mut harness, "Sample 1:", &first);
+    assert_eq!(harness.renderer.text_rects("Search").len(), 1);
+    harness.screenshot("drop_down_open");
+    // Typed in capitals, to show the case does not matter: only the
+    // samples with the text in their name are listed.
+    let target = samples
+        .iter()
+        .rev()
+        .find(|s| **s != first && **s != harness.app.session.samples.sample2)
+        .unwrap()
+        .clone();
+    type_slowly(&mut harness, &target.to_uppercase());
+    let app = &mut harness.app;
+    harness.renderer.run(3, |ui| app.draw(ui));
+    harness.screenshot("drop_down_typed");
+    for (sample, &before) in samples.iter().zip(&closed) {
+        let matches = sample.to_lowercase().contains(&target.to_lowercase());
+        assert_eq!(
+            listed(&harness, sample) > before,
+            matches,
+            "{sample} with {target} typed"
+        );
+    }
+    // Enter takes the first of them and closes the list.
+    press_key(&mut harness, egui::Key::Enter);
+    assert_eq!(harness.app.session.samples.sample1, target);
+    assert!(harness.renderer.text_rects("Search").is_empty());
+    harness.settle();
+
+    // Opened again, nothing is typed; text that no sample has says so,
+    // and Enter then changes nothing.
+    open_list(&mut harness, "Sample 1:", &target);
+    assert_eq!(harness.renderer.text_rects("Search").len(), 1);
+    type_slowly(&mut harness, "no such sample");
+    let app = &mut harness.app;
+    harness.renderer.run(3, |ui| app.draw(ui));
+    assert_eq!(harness.renderer.text_rects("Nothing matches").len(), 1);
+    press_key(&mut harness, egui::Key::Enter);
+    assert_eq!(harness.app.session.samples.sample1, target);
+    // Escape closes the list, and what was typed is forgotten.
+    press_key(&mut harness, egui::Key::Escape);
+    assert!(harness.renderer.text_rects("Nothing matches").is_empty());
+
+    // A click on a choice takes it, as in any list.
+    open_list(&mut harness, "Sample 1:", &target);
+    assert_eq!(harness.renderer.text_rects("Search").len(), 1);
+    type_slowly(&mut harness, &first.to_lowercase());
+    let app = &mut harness.app;
+    harness.renderer.run(3, |ui| app.draw(ui));
+    let row = *harness.renderer.text_rects(&first).last().unwrap();
+    click_at(&mut harness, row.center());
+    assert_eq!(harness.app.session.samples.sample1, first);
+    assert!(harness.renderer.text_rects("Search").is_empty());
+    harness.settle();
+}
+
+/// The lists above the Metadata table are searched in the same way, a
+/// long list opens at the choice made, and the fields ticked in "Adjust
+/// for" are found by typing too.
+#[test]
+fn table_and_tick_lists_are_searched_by_typing() {
+    let mut harness = Harness::enterotypes();
+    // A field with a value for each sample, and enough fields for the
+    // lists of fields to be long.
+    let samples: Vec<String> = harness
+        .app
+        .session
+        .tree
+        .as_ref()
+        .unwrap()
+        .sample_names()
+        .to_vec();
+    let extras: Vec<String> = (1..=10).map(|n| format!("Extra {n:02}")).collect();
+    let mut metadata = format!("Sample Id\tKind\tSite\t{}\n", extras.join("\t"));
+    for (index, sample) in samples.iter().enumerate() {
+        let kind = if index % 2 == 0 { "even" } else { "odd" };
+        let extra: Vec<&str> = (0..extras.len())
+            .map(|n| if (index + n) % 3 == 0 { "low" } else { "high" })
+            .collect();
+        metadata += &format!(
+            "{sample}\t{kind}\tsite-{:02}\t{}\n",
+            index + 1,
+            extra.join("\t")
+        );
+    }
+    harness.app.load_metadata("made.metadata.tsv", &metadata);
+    harness.settle();
+    harness.app.session.set_group_field("Kind");
+    harness.app.set_mode(Mode::TwoGroups);
+    harness.app.show_metadata_table(true);
+    harness.settle();
+
+    // A list of three opens as it always did, with no search box.
+    open_list(&mut harness, "Metadata", "Add");
+    assert!(harness.renderer.text_rects("Highlight").len() == 1);
+    assert!(harness.renderer.text_rects("Search").is_empty());
+    press_key(&mut harness, egui::Key::Escape);
+
+    // The field: found by part of its name, in any case.
+    // It starts as the field the groups are of.
+    open_list(&mut harness, "all samples where", "Kind");
+    assert_eq!(harness.renderer.text_rects("Search").len(), 1);
+    type_slowly(&mut harness, "SIT");
+    press_key(&mut harness, egui::Key::Enter);
+    // Its values, one for each sample: the first is chosen.
+    let _ = box_beside(&harness, "all samples where", "Site");
+    open_list(&mut harness, "all samples where", "site-01");
+    assert_eq!(harness.renderer.text_rects("Search").len(), 1);
+    // The values that start with what is typed come first, so Enter
+    // takes "site-30" rather than "site-03", which contains "3" earlier in
+    // the list.
+    type_slowly(&mut harness, "site-3");
+    press_key(&mut harness, egui::Key::Enter);
+    let _ = box_beside(&harness, "all samples where", "site-30");
+    // A long list opens at the choice made: "site-30" is far down it.
+    open_list(&mut harness, "all samples where", "site-30");
+    harness.screenshot("drop_down_metadata_table");
+    assert_eq!(harness.renderer.text_rects("site-30").len(), 2);
+    assert!(harness.renderer.text_rects("site-10").is_empty());
+    press_key(&mut harness, egui::Key::Escape);
+    harness.app.show_metadata_table(false);
+
+    // "Adjust for" lists fields to tick: Enter ticks the first one found
+    // and leaves the list open, with the search empty for the next.
+    harness
+        .app
+        .toggle_frame(stamp_gui::layout::Frame::Statistics);
+    harness.settle();
+    open_list(&mut harness, "Adjust for:", "None");
+    assert_eq!(harness.renderer.text_rects("Search").len(), 1);
+    type_slowly(&mut harness, "extra 07");
+    press_key(&mut harness, egui::Key::Enter);
+    type_slowly(&mut harness, "extra 03");
+    press_key(&mut harness, egui::Key::Enter);
+    harness.screenshot("drop_down_adjust_for");
+    assert_eq!(harness.renderer.text_rects("Search").len(), 1);
+    assert_eq!(
+        harness.app.session.adjust_for(Mode::TwoGroups),
+        ["Extra 03".to_string(), "Extra 07".to_string()]
+    );
+    // Enter on the same field again unticks it.
+    type_slowly(&mut harness, "extra 03");
+    press_key(&mut harness, egui::Key::Enter);
+    assert_eq!(
+        harness.app.session.adjust_for(Mode::TwoGroups),
+        ["Extra 07".to_string()]
+    );
+    press_key(&mut harness, egui::Key::Escape);
+    assert!(harness.renderer.text_rects("Search").is_empty());
 }

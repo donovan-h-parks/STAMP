@@ -8,6 +8,7 @@ use eframe::egui;
 use egui::{pos2, vec2, Color32, Pos2, Rect, RichText, Sense, Stroke, StrokeKind};
 
 use crate::app::{alphabetical, name_order, StampApp};
+use crate::drop_down;
 use crate::icons;
 use crate::plots::PlotKind;
 use crate::session::Mode;
@@ -394,13 +395,9 @@ fn data_summary(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
         ui.label("Group field:");
         let mut field = facts.group_field.clone().unwrap_or_default();
         let before = field.clone();
-        egui::ComboBox::from_id_salt("wizard-group-field")
-            .selected_text(field.clone())
-            .show_ui(ui, |ui| {
-                for name in &fields {
-                    ui.selectable_value(&mut field, name.clone(), name);
-                }
-            });
+        if let Some(chosen) = pick(ui, "wizard-group-field", &before, &fields) {
+            field = chosen;
+        }
         if field != before {
             app.wizard_will_change();
             app.session.set_group_field(&field);
@@ -434,17 +431,18 @@ fn subject_field(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts) {
     ui.horizontal(|ui| {
         ui.label("Subjects are named by:");
         let mut field = app.wizard.subject_field.clone().unwrap_or_default();
-        egui::ComboBox::from_id_salt("wizard-subject-field")
-            .selected_text(field.clone())
-            .show_ui(ui, |ui| {
-                for (name, subjects) in fields {
-                    ui.selectable_value(
-                        &mut field,
-                        name.clone(),
-                        format!("{name} ({subjects} subjects matched)"),
-                    );
-                }
-            });
+        let (options, names): (Vec<String>, Vec<String>) = fields
+            .iter()
+            .map(|(name, subjects)| {
+                (
+                    name.clone(),
+                    format!("{name} ({subjects} subjects matched)"),
+                )
+            })
+            .unzip();
+        if let Some(chosen) = pick_named(ui, "wizard-subject-field", &field, &options, &names) {
+            field = chosen;
+        }
         if Some(&field) != app.wizard.subject_field.as_ref() && !field.is_empty() {
             app.wizard.subject_field = Some(field);
         }
@@ -931,7 +929,7 @@ fn data_used(app: &mut StampApp, ui: &mut egui::Ui, facts: &Facts, mode: Mode, o
     if feature {
         data_row(ui, width, "Feature:", |ui| {
             let feature = app.session.selected_feature.clone().unwrap_or_default();
-            if let Some(chosen) = pick_searching(ui, "wizard-feature", &feature, &facts.features) {
+            if let Some(chosen) = pick(ui, "wizard-feature", &feature, &facts.features) {
                 app.wizard_will_change();
                 app.select_feature(&chosen);
             }
@@ -1062,81 +1060,34 @@ fn subject_row(
 }
 
 /// A drop-down box of `options` showing `current`: the option chosen, if
-/// it differs.
+/// it differs. A long list opens with a search box (see [`drop_down`]).
 fn pick(ui: &mut egui::Ui, id: &str, current: &str, options: &[String]) -> Option<String> {
-    let mut chosen = None;
-    egui::ComboBox::from_id_salt(id)
-        .selected_text(current)
-        .show_ui(ui, |ui| {
-            for option in options {
-                if ui.selectable_label(option == current, option).clicked() && option != current {
-                    chosen = Some(option.clone());
-                }
-            }
-        });
-    chosen
+    pick_named(ui, id, current, options, options)
 }
 
-/// As [`pick`], for long lists: a search box at the top of the list keeps
-/// the options that contain what is typed (in any case), and Enter chooses
-/// the first of them.
-fn pick_searching(
+/// As [`pick`], with each option listed under the name in `names`.
+fn pick_named(
     ui: &mut egui::Ui,
     id: &str,
     current: &str,
     options: &[String],
+    names: &[String],
 ) -> Option<String> {
-    let search_id = ui.scope_id().with((id, "search"));
-    let mut search: String = ui.data_mut(|d| d.get_temp(search_id).unwrap_or_default());
+    let place = options.iter().position(|option| option == current);
+    let choices = drop_down::Choices::new(names, place);
+    let combo = egui::ComboBox::from_id_salt(id).selected_text(current);
     let mut chosen = None;
-    egui::ComboBox::from_id_salt(id)
-        .selected_text(current)
-        .height(f32::INFINITY)
-        .show_ui(ui, |ui| {
-            ui.set_min_width(260.0);
-            let edit = ui.add(
-                egui::TextEdit::singleline(&mut search)
-                    .hint_text("Search")
-                    .desired_width(f32::INFINITY),
-            );
-            // Typing goes to the search box as soon as the list opens.
-            if !edit.has_focus() {
-                edit.request_focus();
-            }
-            let needle = search.to_lowercase();
-            let matching: Vec<&String> = options
-                .iter()
-                .filter(|option| needle.is_empty() || option.to_lowercase().contains(&needle))
-                .collect();
-            if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                if let Some(first) = matching.first() {
-                    chosen = Some((*first).clone());
-                    ui.close();
-                }
-            }
-            ui.separator();
-            if matching.is_empty() {
-                ui.weak("Nothing matches.");
-            }
-            egui::ScrollArea::vertical()
-                .max_height(320.0)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    for option in matching {
-                        if ui
-                            .selectable_label(option == current, option.as_str())
-                            .clicked()
-                        {
-                            chosen = Some(option.clone());
-                        }
-                    }
-                });
-        });
-    if chosen.is_some() {
-        search.clear();
-    }
-    ui.data_mut(|d| d.insert_temp(search_id, search));
-    chosen.filter(|option| option != current)
+    let shown = drop_down::show(combo, ui, ui.make_persistent_id(id), &choices, |ui, at| {
+        let response = ui.selectable_label(place == Some(at), names[at].as_str());
+        if response.clicked() {
+            chosen = Some(at);
+        }
+        response
+    });
+    chosen
+        .or(shown.entered)
+        .map(|at| options[at].clone())
+        .filter(|option| option != current)
 }
 
 /// A part of the result page: a heading that folds its contents away, as

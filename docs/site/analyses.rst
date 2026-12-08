@@ -205,7 +205,8 @@ Adjust for
    correlation: other metadata fields
    (age, sex, site) that may differ between the groups, or vary with the
    numeric field, and that the test should take into account. Tick any
-   number of fields; *Clear* removes them all. With fields chosen, the
+   number of fields; *Clear* removes them all (a long list of
+   fields has a search box: see :doc:`main_window`). With fields chosen, the
    test list names the method that runs in place of each test: *Linear
    model* for the t-test and ANOVA (*Partial correlation (Pearson)* for
    Pearson correlation), *Logistic regression (Firth)* for the

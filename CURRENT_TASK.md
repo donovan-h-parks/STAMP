@@ -6,6 +6,29 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-09, main checkout, rust-port): search in long
+drop-down lists — done, checks pass (fmt, clippy on both targets, 1,240
+tests, Sphinx); committed and pushed, Windows zip rebuilt from it.** Asked: "add search to the shared drop-down. This should
+include the drop-downs in the different tables such as the Metadata
+table." Done: new `crates/stamp-gui/src/drop_down.rs` (`show`,
+`show_with`, `matching`, `SEARCH_FROM` = 10): a list of more than ten
+choices opens with a Search box (focus on open; contains, any case,
+names starting with the text first; Enter takes the first; opens scrolled
+to the current choice; constant height while open because an egui pop-up
+cannot grow after it opens; only rows in view drawn). Used by
+`choose_grouped` (so `choose` and every table bar, Highlight, Configure
+plot rows), `choose_allowed`, `adjust_for_control` (Enter ticks; Clear
+always shown, greyed when nothing ticked), `plot_config::feature_choice`,
+and the Assistant's `pick`/`pick_named` (replacing `pick_searching` and
+two bare combo boxes). Tests: `drop_down::tests`,
+`a_long_drop_down_list_is_searched_by_typing`,
+`table_and_tick_lists_are_searched_by_typing` (ui). Docs: main_window.rst,
+analyses.rst, NEW_FEATURES (Window), CHANGES 139. Two older ui tests
+updated for the new behaviour (`numeric_fields_are_listed_alphabetically`:
+a long list opens at the current choice;
+`legend_positions_say_whether_they_are_in_the_plot`: 13 positions, so
+searched, and the list may open above the box).
+
 **Idle (2026-12-08, main checkout, rust-port): a group keeps its marker
 shape when groups are unticked or reordered — done, checks pass (fmt,
 clippy on both targets, 1,237 tests, Sphinx); committed and pushed.** Asked ("Yes, fix shapes"

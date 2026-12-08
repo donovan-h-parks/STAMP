@@ -4,6 +4,7 @@
 
 pub mod app;
 pub mod assistant;
+pub mod drop_down;
 pub mod figure_painter;
 pub mod headless;
 pub mod icons;

@@ -31,6 +31,7 @@ use stamp_plot::shared_features;
 use stamp_plot::volcano;
 
 use crate::app::choose;
+use crate::drop_down;
 use crate::plots::{BoxFeatures, Grid, HeatmapColumns, PlotKind, PlotSettings};
 use crate::session::Mode;
 
@@ -740,60 +741,38 @@ impl Rows<'_> {
             ),
             (true, None) => (MOST_CORRELATED.to_string(), MOST_CORRELATED.to_string()),
         };
-        let mut changed = false;
         let enabled = !self.disabled;
         let combo = egui::ComboBox::from_id_salt(id)
             .selected_text(shown.clone())
             .width(crate::app::COMBO_WIDTH)
-            .truncate()
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+            .truncate();
+        // The first choice, before the features, is the empty name.
+        let names: Vec<&str> = std::iter::once(MOST_CORRELATED)
+            .chain(features.iter().map(String::as_str))
+            .collect();
+        let place = match value.is_empty() {
+            true => Some(0),
+            false => features.iter().position(|f| f == value).map(|at| at + 1),
+        };
+        let choices = drop_down::Choices::new(&names, place);
+        let mut chosen = None;
         let combo = self.ui.add_enabled_ui(enabled, |ui| {
-            combo.show_ui(ui, |ui| {
-                let mut query: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-                let search = ui.add(
-                    egui::TextEdit::singleline(&mut query)
-                        .hint_text("Search features")
-                        .desired_width(f32::INFINITY),
-                );
-                if !search.has_focus() && query.is_empty() {
-                    search.request_focus();
+            drop_down::show(combo, ui, id, &choices, |ui, at| {
+                let response = ui.selectable_label(place == Some(at), names[at]);
+                if response.clicked() {
+                    chosen = Some(at);
                 }
-                ui.data_mut(|d| d.insert_temp(id, query.clone()));
-                ui.separator();
-                let mut pick = |ui: &mut egui::Ui, name: &str, text: &str| {
-                    if ui.selectable_label(*value == name, text).clicked() {
-                        if *value != name {
-                            *value = name.to_string();
-                            changed = true;
-                        }
-                        ui.data_mut(|d| d.remove::<String>(id));
-                        ui.close();
-                    }
-                };
-                let needle = query.trim().to_lowercase();
-                egui::ScrollArea::vertical()
-                    .max_height(300.0)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        if needle.is_empty() {
-                            pick(ui, "", MOST_CORRELATED);
-                        }
-                        let mut any = false;
-                        for feature in features
-                            .iter()
-                            .filter(|f| needle.is_empty() || f.to_lowercase().contains(&needle))
-                        {
-                            any = true;
-                            pick(ui, feature, feature);
-                        }
-                        if !any && !needle.is_empty() {
-                            ui.weak("No feature matches");
-                        }
-                    });
+                response
             })
         });
+        if let Some(at) = chosen.or(combo.inner.entered) {
+            let name = if at == 0 { "" } else { names[at] };
+            if *value != name {
+                *value = name.to_string();
+                self.changed = true;
+            }
+        }
         combo.inner.response.on_hover_text(hover);
-        self.changed |= changed;
         self.ui.end_row();
     }
 

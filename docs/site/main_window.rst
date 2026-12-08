@@ -17,6 +17,18 @@ case and with numbers in numeric order (*S2* before *S10*), whatever their
 order in the files. Lists of choices (tests, corrections, orders, the
 levels of the hierarchy) keep their own order.
 
+A drop-down list of more than ten choices opens with a **Search** box at
+its top, which takes what is typed from the moment the list opens. Typing
+keeps the choices whose names contain the text, whatever its case, with
+those that start with it first; Enter chooses the first of them, and Esc
+closes the list with nothing changed. Such a list opens at the choice made
+now, and keeps its height as the choices listed change. This holds for
+every list of the window: the panels (*Sample 1*, *Group field*), the bars
+above the tables (the field and the value of the Metadata table's filter),
+the Highlight boxes, *Configure plot* and the Assistant. In a list of
+boxes to tick (*Adjust for*), Enter ticks the first field listed, or
+unticks it, and the list stays open for the next.
+
 Profile and groups (left)
 -------------------------
 
