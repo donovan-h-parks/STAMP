@@ -16,8 +16,8 @@ use crate::geo::{self, Layer, LonLat, Projection, Rect, Resolution, Vertex};
 use crate::heatmap::ColorMap;
 use crate::ordination_style::{
     draw_legend, draw_legend_flow, is_missing, legend_flow, legend_size, resolve, short_number,
-    ColorScale, ColorSource, DrawOrder, LegendItem, SampleColors, ShapePlan, Styling, ValueScale,
-    NO_VALUE_COLOR,
+    ColorScale, ColorSource, DrawOrder, LegendFlow, LegendItem, SampleColors, ShapePlan, Styling,
+    ValueScale, NO_VALUE_COLOR,
 };
 use crate::text;
 
@@ -451,6 +451,10 @@ pub struct Options {
     /// Outline the countries (borders and coasts) and lakes; without, the
     /// land is only filled.
     pub borders: bool,
+    /// Where the legend of the sizes of the markers goes, with the same
+    /// choices as `legend_position`. The two are one legend, the sizes
+    /// under the colours, when they are put in the same place.
+    pub size_legend_position: Legend,
     /// Where the legend of the markers goes: beside the map, or beneath
     /// it at the left.
     pub legend_position: Legend,
@@ -488,6 +492,7 @@ impl Default for Options {
             graticule: true,
             borders: true,
             legend_position: Legend::Right,
+            size_legend_position: Legend::Right,
             show_notes: true,
             note_font_size: crate::axes::NOTE_SIZE,
         }
@@ -735,7 +740,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             "None of the samples with a latitude and longitude is in the area shown",
         );
     }
-    let (marks, items, mut notes) = marks(data, &shown, options, precision);
+    let (marks, legends, mut notes) = marks(data, &shown, options, precision);
     let outside = located.len() - shown.len();
     if outside > 0 {
         notes.push(format!(
@@ -747,14 +752,9 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         // No room is kept for them either: the map moves up.
         notes.clear();
     }
-    let items = if options.legend_position == Legend::None {
-        Vec::new()
-    } else {
-        items
-    };
 
     // Layout: notes above, graticule labels left and below, and the
-    // legend to one side or beneath.
+    // legends to the sides, above or beneath, or in the map.
     let padding = 0.2 * INCH;
     let note_line = options.note_font_size + 3.0;
     let tick = fonts().tick;
@@ -765,33 +765,17 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         0.0
     };
     let lon_label_room = if labelled { tick + 6.0 } else { 0.0 };
-    let beside =
-        !items.is_empty() && matches!(options.legend_position, Legend::Left | Legend::Right);
-    let beneath = !items.is_empty() && options.legend_position == Legend::Below;
-    let above = !items.is_empty() && options.legend_position == Legend::Above;
     let width = options.width * INCH;
-    // Above or beneath the map the legend is laid out in columns across
-    // the figure's width; elsewhere it is one column.
-    let flow = (above || beneath).then(|| legend_flow(&items, width - 2.0 * padding));
-    let (legend_width, legend_height) = match &flow {
-        Some(flow) => flow.size,
-        None => legend_size(&items),
-    };
-    // Space between the legend and the map beside it, and above or below.
+    let mut blocks = legend_blocks(legends, options, width - 2.0 * padding);
+    let outside = |side: Legend| blocks.iter().find(|block| block.position == side);
+    // Space between a legend and the map beside it, and above or below.
     let (beside_gap, outside_gap) = (8.0, 5.0);
-    let legend_room = if beside {
-        legend_width + beside_gap
-    } else {
-        0.0
-    };
+    let beside_room = |side: Legend| outside(side).map_or(0.0, |block| block.size.0 + beside_gap);
+    let (left_room, right_room) = (beside_room(Legend::Left), beside_room(Legend::Right));
     let notes_end = padding + note_line * notes.len() as f64;
     // A legend above the map comes between the notes and the map.
-    let top = if above {
-        notes_end + legend_height + outside_gap
-    } else {
-        notes_end
-    };
-    let mut map_w = width - 2.0 * padding - lat_label_room - legend_room;
+    let top = notes_end + outside(Legend::Above).map_or(0.0, |block| block.size.1 + outside_gap);
+    let mut map_w = width - 2.0 * padding - lat_label_room - left_room - right_room;
     let aspect = (frame.top - frame.bottom) / (frame.right - frame.left);
     if !(map_w > INCH && aspect.is_finite() && aspect > 0.0) {
         return Figure::message("The figure is too narrow for the map and its legend");
@@ -801,22 +785,18 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         map_w = max_height / aspect;
     }
     let map_h = map_w * aspect;
-    let left = padding
-        + lat_label_room
-        + if options.legend_position == Legend::Left {
-            legend_room
-        } else {
-            0.0
-        };
-    let legend_top = top + map_h + lon_label_room + outside_gap;
-    let height = if beneath {
-        legend_top + legend_height + padding
-    } else if beside {
-        // A legend beside the map may be taller than it.
-        (top + map_h + lon_label_room + padding).max(top + legend_height + padding)
-    } else {
-        // Above the map, the legend is already in `top`.
-        top + map_h + lon_label_room + padding
+    let left = padding + lat_label_room + left_room;
+    // A legend beside the map may be taller than it; one beneath the map
+    // then comes under both.
+    let beside_end = blocks
+        .iter()
+        .filter(|block| matches!(block.position, Legend::Left | Legend::Right))
+        .map(|block| top + block.size.1)
+        .fold(top + map_h + lon_label_room, f64::max);
+    let legend_top = beside_end + outside_gap;
+    let height = match outside(Legend::Below) {
+        Some(block) => legend_top + block.size.1 + padding,
+        None => beside_end + padding,
     };
     let mut figure = Figure::new(width, height);
     let place = Placement {
@@ -942,8 +922,17 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             }
         }
     }
-    if !items.is_empty() {
-        let (x, y) = match options.legend_position {
+    // The legends outside the map, then those at a place in it, then one
+    // that looks for the best place, which the others then count against.
+    blocks.sort_by_key(|block| match block.position {
+        Legend::Best => 2,
+        position if position.is_inside() => 1,
+        _ => 0,
+    });
+    let marker_area = options.marker_size.max(30.0);
+    for block in &blocks {
+        let (legend_width, legend_height) = block.size;
+        let (x, y) = match block.position {
             Legend::Left => (padding, top),
             // Centred across the figure.
             Legend::Below => (((width - legend_width) / 2.0).max(padding), legend_top),
@@ -966,26 +955,91 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                     Legend::Right,
                 );
                 if place == Legend::Right {
-                    return plot(
-                        data,
-                        &Options {
-                            legend_position: Legend::Right,
-                            ..options.clone()
-                        },
-                    );
+                    let mut beside = options.clone();
+                    if block.markers {
+                        beside.legend_position = Legend::Right;
+                    }
+                    if block.sizes {
+                        beside.size_legend_position = Legend::Right;
+                    }
+                    return plot(data, &beside);
                 }
                 let (x, y) = place.origin(&map, legend_width, legend_height);
                 crate::axes::legend_backdrop(&mut figure, x, y, legend_width, legend_height);
                 (x, y)
             }
         };
-        let marker_area = options.marker_size.max(30.0);
-        match &flow {
-            Some(flow) => draw_legend_flow(&mut figure, &items, flow, x, y, marker_area),
-            None => draw_legend(&mut figure, &items, x, y, marker_area),
+        match &block.flow {
+            Some(flow) => draw_legend_flow(&mut figure, &block.items, flow, x, y, marker_area),
+            None => draw_legend(&mut figure, &block.items, x, y, marker_area),
         }
     }
     figure
+}
+
+/// The legends of a map: of the markers' colours and shapes, and of their
+/// sizes.
+struct Legends {
+    markers: Vec<LegendItem>,
+    sizes: Vec<LegendItem>,
+}
+
+/// A legend as it is drawn: one of the [`Legends`], or both in one, the
+/// sizes under the colours and shapes, when they go in the same place.
+struct LegendBlock {
+    items: Vec<LegendItem>,
+    position: Legend,
+    /// Whether it holds the legend of the colours and shapes, and that of
+    /// the sizes.
+    markers: bool,
+    sizes: bool,
+    /// Above or beneath the map the legend is laid out in columns across
+    /// the figure; elsewhere it is one column.
+    flow: Option<LegendFlow>,
+    /// Its width and height.
+    size: (f64, f64),
+}
+
+/// The legends to draw, each where the options put it; no two are in the
+/// same place. `across` is the width for a legend above or beneath the
+/// map.
+fn legend_blocks(legends: Legends, options: &Options, across: f64) -> Vec<LegendBlock> {
+    let Legends { mut markers, sizes } = legends;
+    let shown = |items: &[LegendItem], position: Legend| {
+        (!items.is_empty() && position != Legend::None).then_some(position)
+    };
+    let places = (
+        shown(&markers, options.legend_position),
+        shown(&sizes, options.size_legend_position),
+    );
+    let block = |items: Vec<LegendItem>, position: Legend, markers: bool, sizes: bool| {
+        let flow =
+            matches!(position, Legend::Above | Legend::Below).then(|| legend_flow(&items, across));
+        let size = match &flow {
+            Some(flow) => flow.size,
+            None => legend_size(&items),
+        };
+        LegendBlock {
+            items,
+            position,
+            markers,
+            sizes,
+            flow,
+            size,
+        }
+    };
+    match places {
+        (Some(position), Some(other)) if position == other => {
+            markers.push(LegendItem::Gap);
+            markers.extend(sizes);
+            vec![block(markers, position, true, true)]
+        }
+        (markers_at, sizes_at) => markers_at
+            .map(|position| block(markers, position, true, false))
+            .into_iter()
+            .chain(sizes_at.map(|position| block(sizes, position, false, true)))
+            .collect(),
+    }
 }
 
 /// Where each marker goes on the page: at its site, or spread around it in
@@ -1116,13 +1170,13 @@ fn graticule(figure: &mut Figure, place: &Placement, bounds: Bounds, whole: bool
 }
 
 /// The markers (one per sample, or one per site and colour and shape),
-/// the legend and the notes above the map.
+/// the legends and the notes above the map.
 fn marks(
     data: &Data,
     located: &[usize],
     options: &Options,
     precision: f64,
-) -> (Vec<Mark>, Vec<LegendItem>, Vec<String>) {
+) -> (Vec<Mark>, Legends, Vec<String>) {
     let styling = &data.styling;
     let sample = |i: usize| &data.samples[i];
     let mut color_items = Vec::new();
@@ -1146,7 +1200,8 @@ fn marks(
             category_colors = (0..data.groups.len())
                 .map(|g| data.group_color(g))
                 .collect();
-            color_items.push(LegendItem::Title(styling.group_label().to_string()));
+            // The names of groups or of a field's values say what they are
+            // without a heading; a colour scale keeps its own.
             for (g, name) in data.groups.iter().enumerate() {
                 if counts[g] > 0 {
                     color_items.push(LegendItem::Entry {
@@ -1162,7 +1217,7 @@ fn marks(
                 .map(|&i| (i, Paint::Category(sample(i).group)))
                 .collect()
         }
-        SampleColors::Categories { label, values } => {
+        SampleColors::Categories { values, .. } => {
             let mut counts: BTreeMap<String, usize> = BTreeMap::new();
             for &i in located {
                 if let Some(v) = values.get(&sample(i).name) {
@@ -1171,7 +1226,6 @@ fn marks(
             }
             let category_names: Vec<String> = counts.keys().cloned().collect();
             category_colors = (0..counts.len()).map(group_color).collect();
-            color_items.push(LegendItem::Title(label.clone()));
             for (k, (name, count)) in counts.iter().enumerate() {
                 color_items.push(LegendItem::Entry {
                     shape: Marker::Circle,
@@ -1359,7 +1413,7 @@ fn marks(
     let mut size_items = Vec::new();
     if sized && !present.is_empty() {
         let label = match &options.size_by {
-            SizeSource::Count => "Samples at site".to_string(),
+            SizeSource::Count => "Samples".to_string(),
             _ => {
                 let label = data.sizes.as_ref().map_or("Size", |s| s.label.as_str());
                 if options.aggregate && members.iter().any(|m| m.len() > 1) {
@@ -1475,13 +1529,17 @@ fn marks(
             .then(by_value)
     });
 
-    let mut items = color_items;
-    for section in [shape_items, size_items] {
-        if !section.is_empty() {
-            items.push(LegendItem::Gap);
-            items.extend(section);
+    let mut marker_items = color_items;
+    if !shape_items.is_empty() {
+        if !marker_items.is_empty() {
+            marker_items.push(LegendItem::Gap);
         }
+        marker_items.extend(shape_items);
     }
+    let legends = Legends {
+        markers: marker_items,
+        sizes: size_items,
+    };
     let mut notes = Vec::new();
     let without = data.samples.iter().filter(|s| s.location.is_none()).count();
     if options.aggregate && out.len() < located.len() {
@@ -1508,7 +1566,7 @@ fn marks(
             data.samples.len()
         ));
     }
-    (out, items, notes)
+    (out, legends, notes)
 }
 
 /// What the tooltip says about the colour of a marker.
@@ -1822,7 +1880,9 @@ mod tests {
         // Legend: groups with the number of samples on the map, and sizes.
         assert!(all.contains(&"ape (3)".to_string()));
         assert!(all.contains(&"human (2)".to_string()));
-        assert!(all.contains(&"Samples at site".to_string()));
+        assert!(all.contains(&"Samples".to_string()));
+        // The names of the groups need no heading.
+        assert!(!all.contains(&"Group".to_string()), "{all:?}");
         // The land is drawn.
         let areas = figure
             .shapes
@@ -2021,6 +2081,7 @@ mod tests {
             &Options {
                 extent: Extent::World,
                 legend_position: Legend::None,
+                size_legend_position: Legend::None,
                 graticule: false,
                 ..Options::default()
             },
@@ -2037,12 +2098,13 @@ mod tests {
                 &data,
                 &Options {
                     legend_position,
+                    size_legend_position: legend_position,
                     ..Options::default()
                 },
             );
-            // The legend is headed by the name of what colours the markers.
+            // The legend starts with the first group: it has no heading.
             let heading = figure.shapes.iter().find_map(|s| match s {
-                Shape::Text { text, x, y, .. } if text == "Group" => Some((*x, *y)),
+                Shape::Text { text, x, y, .. } if text == "ape (3)" => Some((*x, *y)),
                 _ => None,
             });
             let markers = figure
@@ -2053,7 +2115,7 @@ mod tests {
             (heading, markers, figure)
         };
         let (right, (leftmost, _), figure) = at(Legend::Right);
-        let right = right.expect("a legend headed by the group");
+        let right = right.expect("a legend of the groups");
         assert!(right.0 > leftmost && right.0 > figure.width / 2.0);
         let (left, (leftmost, _), _) = at(Legend::Left);
         assert!(left.unwrap().0 < leftmost);
@@ -2083,6 +2145,7 @@ mod tests {
                 &data,
                 &Options {
                     legend_position,
+                    size_legend_position: legend_position,
                     // A strip of the world, much wider than high.
                     extent: Extent::Custom {
                         west: -180.0,
@@ -2102,6 +2165,107 @@ mod tests {
         );
         assert!(above > none);
         assert!((above - below).abs() < 1e-9, "{above} {below} {none}");
+    }
+
+    /// The legend of the sizes goes where it is asked to, wherever that of
+    /// the colours is; in the same place the two are one legend.
+    #[test]
+    fn the_two_legends_are_placed_independently() {
+        let data = data();
+        type At = Option<(f64, f64)>;
+        let at = |legend_position, size_legend_position| -> (At, At, Figure) {
+            let figure = plot(
+                &data,
+                &Options {
+                    legend_position,
+                    size_legend_position,
+                    ..Options::default()
+                },
+            );
+            let find = |name: &str| {
+                figure.shapes.iter().find_map(|s| match s {
+                    Shape::Text { text, x, y, .. } if text == name => Some((*x, *y)),
+                    _ => None,
+                })
+            };
+            (find("ape (3)"), find("Samples"), figure)
+        };
+        // The boxes behind the legends in the map.
+        let boxes = |figure: &Figure| -> Vec<(f64, f64, f64, f64)> {
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Rect {
+                        x,
+                        y,
+                        width,
+                        height,
+                        fill: Some(fill),
+                        stroke: Some(_),
+                    } if *fill == Color::WHITE => Some((*x, *y, x + width, y + height)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let (_, _, plain) = at(Legend::None, Legend::None);
+        let middle = plain.width / 2.0;
+
+        // In one place: one legend, the sizes under the colours.
+        let (colours, sizes, together) = at(Legend::Right, Legend::Right);
+        let (colours, sizes) = (colours.unwrap(), sizes.unwrap());
+        assert!(colours.0 > middle && sizes.0 > middle && sizes.1 > colours.1);
+        let under = sizes.1;
+
+        // At either side of the map: each from the top of the map, and the
+        // map narrower for both.
+        let (colours, sizes, apart) = at(Legend::Left, Legend::Right);
+        let (colours, sizes) = (colours.unwrap(), sizes.unwrap());
+        assert!(colours.0 < middle && sizes.0 > middle);
+        assert!(sizes.1 < under);
+        assert!(apart.height < together.height);
+
+        // Above and beneath it.
+        let (colours, sizes, _) = at(Legend::Above, Legend::Below);
+        assert!(colours.unwrap().1 < sizes.unwrap().1);
+        let (colours, sizes, _) = at(Legend::Below, Legend::Above);
+        assert!(colours.unwrap().1 > sizes.unwrap().1);
+
+        // Either without the other.
+        let (colours, sizes, _) = at(Legend::None, Legend::Right);
+        assert!(colours.is_none() && sizes.is_some());
+        let (colours, sizes, _) = at(Legend::Right, Legend::None);
+        assert!(colours.is_some() && sizes.is_none());
+
+        // In the map, each on its own box at its corner, the map as large
+        // as without a legend; in one corner, both on one box.
+        let (colours, sizes, inside) = at(Legend::UpperLeft, Legend::LowerRight);
+        let (colours, sizes) = (colours.unwrap(), sizes.unwrap());
+        assert!(colours.0 < sizes.0 && colours.1 < sizes.1);
+        assert_eq!((inside.width, inside.height), (plain.width, plain.height));
+        let drawn = boxes(&inside);
+        assert_eq!(drawn.len(), boxes(&plain).len() + 2);
+        let (_, _, one) = at(Legend::UpperLeft, Legend::UpperLeft);
+        assert_eq!(boxes(&one).len(), boxes(&plain).len() + 1);
+
+        // One in the map and one beside it.
+        let (colours, sizes, mixed) = at(Legend::UpperLeft, Legend::Right);
+        assert!(colours.unwrap().0 < middle && sizes.unwrap().0 > middle);
+        assert_eq!(boxes(&mixed).len(), boxes(&plain).len() + 1);
+
+        // Sized alike, there is no legend of sizes to place.
+        let figure = plot(
+            &data,
+            &Options {
+                size_by: SizeSource::Fixed,
+                size_legend_position: Legend::Left,
+                ..Options::default()
+            },
+        );
+        assert_eq!(
+            (figure.width, figure.height),
+            (together.width, together.height)
+        );
     }
 
     #[test]

@@ -182,6 +182,10 @@ pub(crate) const COMBO_WIDTH: f32 = 132.0;
 /// The least: a box of very short choices is still easy to click.
 const COMBO_MIN_WIDTH: f32 = 64.0;
 
+/// The heading of the Metadata table's column of sample names, which is
+/// also their name in the list of what a rule of the table is about.
+const SAMPLE_COLUMN: &str = "Sample";
+
 /// A combo box over a fixed list of choices. Returns true if the choice
 /// changed.
 /// The plot selector: the plots of a mode under a heading for each group,
@@ -1517,9 +1521,9 @@ struct SelectionUi {
 }
 
 /// The rule in the metadata table for switching samples on or off: add or
-/// remove all samples whose `field` stands in `relation` to `value`, or,
-/// with `highlight`, select those samples (their rows are highlighted and
-/// the plots mark them).
+/// remove all samples whose `field` (or, with `sample`, whose name) stands
+/// in `relation` to `value`, or, with `highlight`, select those samples
+/// (their rows are highlighted and the plots mark them).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct MetadataFilterUi {
     add: bool,
@@ -1527,6 +1531,11 @@ struct MetadataFilterUi {
     /// sessions saved before there was the choice).
     #[serde(default)]
     highlight: bool,
+    /// The rule is about the names of the samples, the table's first
+    /// column, rather than `field` (absent from sessions saved before
+    /// there was the choice).
+    #[serde(default)]
+    sample: bool,
     field: String,
     relation: Relation,
     value: String,
@@ -1537,6 +1546,7 @@ impl Default for MetadataFilterUi {
         MetadataFilterUi {
             add: true,
             highlight: false,
+            sample: false,
             field: String::new(),
             relation: Relation::Equal,
             value: String::new(),
@@ -8590,12 +8600,18 @@ impl StampApp {
         if !fields.contains(&filter.field) {
             filter.field = fields.first().cloned().unwrap_or_default();
         }
-        let mut values: Vec<String> = metadata
-            .unique_values(&filter.field)
-            .into_iter()
-            .map(str::to_string)
-            .collect();
-        if metadata.is_numeric(&filter.field) {
+        // Metadata of sample names alone has only them to choose by.
+        filter.sample |= fields.is_empty();
+        let mut values: Vec<String> = if filter.sample {
+            samples.to_vec()
+        } else {
+            metadata
+                .unique_values(&filter.field)
+                .into_iter()
+                .map(str::to_string)
+                .collect()
+        };
+        if !filter.sample && metadata.is_numeric(&filter.field) {
             // In numeric order, with the missing values ("NA" and the like)
             // after the numbers.
             use stamp_core::metadata::number;
@@ -8651,12 +8667,23 @@ impl StampApp {
                 }
             }
             ui.label("all samples where");
-            choose(
-                ui,
-                "metadata-field",
-                &mut filter.field,
-                &strings(alphabetical(fields)),
-            );
+            // The names of the samples, under the heading of their column
+            // of the table, then the fields.
+            let mut by = (!filter.sample).then(|| filter.field.clone());
+            let columns: Vec<(Option<String>, String)> =
+                std::iter::once((None, SAMPLE_COLUMN.to_string()))
+                    .chain(
+                        alphabetical(fields)
+                            .into_iter()
+                            .map(|field| (Some(field.clone()), field.clone())),
+                    )
+                    .collect();
+            if choose(ui, "metadata-field", &mut by, &columns) {
+                filter.sample = by.is_none();
+                if let Some(field) = by {
+                    filter.field = field;
+                }
+            }
             let relations = named(&Relation::ALL, Relation::name);
             choose(ui, "metadata-relation", &mut filter.relation, &relations);
             choose(ui, "metadata-value", &mut filter.value, &strings(&values));
@@ -8664,8 +8691,11 @@ impl StampApp {
                 .button("Apply")
                 .on_hover_text("Apply the filtering criteria");
             if apply.clicked() {
-                let matching =
-                    session.samples_matching(&filter.field, filter.relation, &filter.value);
+                let matching = if filter.sample {
+                    session.samples_named(filter.relation, &filter.value)
+                } else {
+                    session.samples_matching(&filter.field, filter.relation, &filter.value)
+                };
                 if filter.highlight {
                     highlight = Some(matching);
                 } else {
@@ -8726,7 +8756,7 @@ impl StampApp {
                     fields.len(),
                 )
                 .header(20.0, |mut header| {
-                    header.col(|ui| sort.heading(ui, 0, "Sample"));
+                    header.col(|ui| sort.heading(ui, 0, SAMPLE_COLUMN));
                     for (column, field) in fields.iter().enumerate() {
                         header.col(|ui| sort.heading(ui, column + 1, field));
                     }

@@ -348,7 +348,10 @@ Tables
   matching a condition (for example, *Remove all samples where Nationality
   = american*), or, with *Highlight* in its first box, to select them:
   **Apply** then selects their rows, as clicking them would, and the plots
-  mark them. A field of numbers
+  mark them. The list of fields starts with *Sample*, the names of the
+  samples themselves, so that one sample among many is found by typing part
+  of its name in the list of values (*Remove all samples where Sample =
+  DA-AD-1*). A field of numbers
   (some of them perhaps missing: empty, *NA*, *N/A*, *NaN*, *null* or
   *None*) is compared as numbers, so that *Age > 30* takes 100 and not 4,
   and its values are listed in numeric order, the missing ones last; a

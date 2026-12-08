@@ -710,6 +710,11 @@ Add an entry here whenever a feature is added that v2 did not have.
 
 ## Window
 
+- **Select samples by name in the Metadata table** (2026-12-09): the list
+  of fields of the table's rule (*Add / Remove / Highlight all samples
+  where ...*) starts with *Sample*, whose values are the sample names, so
+  one sample among hundreds is switched off or highlighted by typing part
+  of its name (`MetadataFilterUi::sample`, `Session::samples_named`).
 - **Long drop-down lists are searched by typing** (2026-12-09): a list of
   more than ten choices (`drop_down::SEARCH_FROM`) opens with a Search box
   that has the keyboard. Typing keeps the choices that contain the text,
@@ -1142,7 +1147,14 @@ Add an entry here whenever a feature is added that v2 did not have.
   `--no-map-borders`, and the ordination plots' `--color-by`, `--shape-by`,
   `--color-scale`, `--color-map` (also offered by the correlation command
   for the map). The data are converted by
-  `scripts/naturalearth/convert.py`.
+  `scripts/naturalearth/convert.py`. The legend of the colours and shapes
+  and the legend of the sizes each have a position (*Legend position*:
+  *Colours and shapes* and *Sizes*; 2026-12-09), so they can go on
+  different sides of the map, one in it and one beside it, or one without
+  the other; in the same place they are one legend. The groups or a
+  field's values are listed without a heading, and the sizes by number of
+  samples are headed *Samples* (`map_plot::Options::size_legend_position`,
+  `legend_blocks`).
 - **Ordination plots coloured and shaped by any field** (PCoA, NMDS, in
   every analysis that has them). Colour by the groups (as before), another
   categorical metadata field, a numeric field on a continuous colour scale

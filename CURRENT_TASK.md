@@ -6,6 +6,53 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-09, main checkout, rust-port): three changes — done,
+checks pass (fmt, clippy on both targets, 1,245 tests, Sphinx); committed
+together and pushed, Windows zip rebuilt from it.**
+(1) Composition bar plot, asked: "needs more white space for the Legend
+when set to 'Right of plot' since it nearly touches the 100." With
+horizontal bars the last number of the value axis is centred on the
+plot's edge, so half of it is beyond the plot; the list right of the plot
+now starts that half-width further out (`right_gap` in
+`composition.rs`; test
+`the_list_right_of_sideways_bars_is_clear_of_the_axis`). Upright bars are
+unchanged. (2) The Metadata table's rule by sample name, below. (3) The
+map's two legends, further below (its own checks passed: 1,243 tests).
+
+**The Metadata table's rule by sample name — done.** Asked: "The Metadata table should support
+searching by 'Sample'. It seems like this was removed from the 'all
+samples where' drop-down box." It was never there (v2 listed the fields
+only, and so did the port from its first version). Done: the list of
+fields starts with *Sample* (`SAMPLE_COLUMN`, also the table's first
+heading); `MetadataFilterUi::sample` (serde default false) says the rule
+is about the names; the values are then the sample names, in name order;
+`Session::samples_named(relation, value)`; metadata without fields has
+*Sample* only. Tests: `samples_are_switched_off_by_their_metadata`
+(session), `metadata_table_selects_samples_by_name` (ui). Docs:
+main_window.rst, NEW_FEATURES (Window), CHANGES 140.
+
+Before that, in the same working tree:
+
+**The map's two legends placed independently — done.** Asked: "Allow the 'Color by' and 'Samples at site' legends be
+placed independently. Remove the label from the 'Color by' Legend, e.g.
+'Ecosystem'. Simplify 'Samples at site' to 'Samples'." Done:
+`map_plot::Options::size_legend_position` (default right, as
+`legend_position`); `marks` returns `Legends { markers, sizes }` and
+`legend_blocks` makes one block when both are in the same place (as
+before) or one each; the layout takes room on each side, above and
+beneath, and places in-map legends fixed ones first, then "best" (which
+falls back to right of the map for that legend only). No heading over the
+groups or a field's categories (a colour scale keeps its label, shapes
+their field's name); "Samples at site" is "Samples". Configure plot:
+*Legend position* has *Colours and shapes* and *Sizes* (greyed when the
+markers are one size). Tests: `the_two_legends_are_placed_independently`
+(plot), `map_legends_have_a_position_each` (ui), cli.rs map test updated.
+Docs: plots.rst (map), `images/mg_map.png` regenerated, NEW_FEATURES (map
+entry). No existing default changed, so `DEFAULTS_VERSION` stays; a
+remembered legend position now applies to the colours and shapes only.
+
+Before that:
+
 **Idle (2026-12-09, main checkout, rust-port): a tick box for the
 map's notes — done, checks pass (fmt, clippy on both targets, 1,241
 tests, Sphinx); committed and pushed, Windows zip rebuilt from it.** Asked: "The

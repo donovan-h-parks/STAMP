@@ -5781,6 +5781,93 @@ fn map_notes_are_hidden_by_their_tick_box() {
     harness.screenshot("map_without_notes");
 }
 
+/// The map has a legend of the colours and shapes and one of the sizes,
+/// each with its own position in Configure plot; the names of the groups
+/// have no heading and the sizes are headed "Samples".
+#[test]
+fn map_legends_have_a_position_each() {
+    use stamp_gui::plot_config::{show, Context};
+    use stamp_gui::plots::PlotSettings;
+    use stamp_plot::axes::LegendPosition;
+    let context = Context::default();
+    let mut settings = PlotSettings::default();
+    let mut renderer = Renderer::new(420.0, 1600.0, 1.0);
+    let mut ui = |ui: &mut egui::Ui| {
+        show(
+            ui,
+            Mode::MultipleGroups,
+            PlotKind::Map,
+            &mut settings,
+            &context,
+        );
+    };
+    renderer.run(2, &mut ui);
+    assert!(!renderer.text_rects("Colours and shapes:").is_empty());
+    let label = renderer.text_rects("Sizes:")[0];
+    let shown = renderer
+        .text_rects("Right of plot")
+        .into_iter()
+        .find(|at| (at.center().y - label.center().y).abs() < 6.0)
+        .expect("the position of the legend of sizes");
+    renderer.click(shown.center(), &mut ui);
+    renderer.run(2, &mut ui);
+    let option = *renderer.text_rects("Left of plot").last().unwrap();
+    renderer.click(option.center(), &mut ui);
+    assert_eq!(settings.map.size_legend_position, LegendPosition::Left);
+    assert_eq!(settings.map.legend_position, LegendPosition::Right);
+
+    let mut harness = Harness::new();
+    harness.app.load_profile(
+        "Enterotypes.profile.spf",
+        &example("EnterotypesArumugam/Enterotypes.profile.spf"),
+    );
+    harness.app.load_metadata(
+        "Enterotypes.metadata.locations.tsv",
+        &example("EnterotypesArumugam/Enterotypes.metadata.locations.tsv"),
+    );
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Map);
+    harness.settle();
+    // Where a line of a legend is written, and the middle of the figure.
+    let written = |harness: &Harness, wanted: &str| {
+        let figure = harness.app.figure();
+        let at = figure.shapes.iter().find_map(|s| match s {
+            stamp_plot::Shape::Text { text, x, y, .. } if text.starts_with(wanted) => {
+                Some((*x, *y))
+            }
+            _ => None,
+        });
+        (at, figure.width / 2.0)
+    };
+    // By default one legend right of the map, the sizes under the groups.
+    let (group, middle) = written(&harness, "Enterotype 1 (");
+    let (sizes, _) = written(&harness, "Samples");
+    let (group, sizes) = (group.unwrap(), sizes.unwrap());
+    assert!(group.0 > middle && sizes.0 > middle && sizes.1 > group.1);
+    assert!(written(&harness, "Enterotype").0.is_some());
+    assert!(!figure_texts(&harness.app)
+        .iter()
+        .any(|t| t == "Enterotype" || t == "Samples at site"));
+
+    let mut settings = harness.app.plot_settings().clone();
+    settings.map.legend_position = LegendPosition::Below;
+    settings.map.size_legend_position = LegendPosition::Left;
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    let (group, middle) = written(&harness, "Enterotype 1 (");
+    let (sizes, _) = written(&harness, "Samples");
+    let (group, sizes) = (group.unwrap(), sizes.unwrap());
+    assert!(sizes.0 < middle && sizes.1 < group.1);
+    harness.screenshot("map_legends_apart");
+
+    // Either can be left out.
+    settings.map.size_legend_position = LegendPosition::None;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert!(written(&harness, "Samples").0.is_none());
+    assert!(written(&harness, "Enterotype 1 (").0.is_some());
+}
+
 #[test]
 fn map_settings_dialog() {
     use stamp_gui::plot_config::{show, Context};
@@ -12217,6 +12304,96 @@ fn box_beside(harness: &Harness, label: &str, text: &str) -> egui::Pos2 {
 fn open_list(harness: &mut Harness, label: &str, text: &str) {
     let at = box_beside(harness, label, text);
     click_at(harness, at);
+}
+
+/// The Metadata table's rule can be about the names of the samples: the
+/// list of fields starts with "Sample", whose values are the sample names,
+/// found by typing.
+#[test]
+fn metadata_table_selects_samples_by_name() {
+    let mut harness = Harness::enterotypes();
+    harness.app.show_metadata_table(true);
+    harness.settle();
+    let samples: Vec<String> = harness
+        .app
+        .session
+        .metadata
+        .as_ref()
+        .unwrap()
+        .samples()
+        .to_vec();
+    let active = |harness: &Harness| {
+        harness
+            .app
+            .session
+            .metadata
+            .as_ref()
+            .unwrap()
+            .active_samples()
+            .len()
+    };
+    assert_eq!(active(&harness), samples.len());
+
+    // "Sample" heads the list of fields, above the alphabetical ones.
+    let field = box_beside(&harness, "all samples where", "Enterotype");
+    click_at(&mut harness, field);
+    let listed = |harness: &Harness, name: &str| {
+        harness
+            .renderer
+            .text_rects(name)
+            .into_iter()
+            .filter(|at| (at.center().x - field.x).abs() < 80.0 && at.center().y != field.y)
+            .map(|at| at.center())
+            .next()
+    };
+    let sample = listed(&harness, "Sample").expect("Sample in the list of fields");
+    let first_field = listed(&harness, "Clinical Status").expect("the fields below it");
+    assert!(sample.y < first_field.y);
+    click_at(&mut harness, sample);
+    let _ = box_beside(&harness, "all samples where", "Sample");
+
+    // Its values are the sample names: one is found by typing and removed.
+    let mut names = samples.clone();
+    names.sort_by_key(|name| name.to_lowercase());
+    let wanted = names[names.len() / 2].clone();
+    let value = harness
+        .renderer
+        .texts()
+        .iter()
+        .filter(|(text, at)| {
+            names.contains(text) && (at.center().y - field.y).abs() < 8.0 && at.min.x > field.x
+        })
+        .map(|(_, at)| at.center())
+        .next()
+        .expect("a sample name as the value");
+    click_at(&mut harness, value);
+    assert_eq!(harness.renderer.text_rects("Search").len(), 1);
+    type_slowly(&mut harness, &wanted.to_uppercase());
+    press_key(&mut harness, egui::Key::Enter);
+    let _ = box_beside(&harness, "all samples where", &wanted);
+    harness.screenshot("metadata_table_by_sample");
+    open_list(&mut harness, "Metadata", "Add");
+    let remove = *harness.renderer.text_rects("Remove").last().unwrap();
+    click_at(&mut harness, remove.center());
+    let apply = harness.renderer.text_rects("Apply")[0].center();
+    click_at(&mut harness, apply);
+    assert_eq!(active(&harness), samples.len() - 1);
+    assert!(!harness
+        .app
+        .session
+        .metadata
+        .as_ref()
+        .unwrap()
+        .active_samples()
+        .contains(&wanted.as_str()));
+
+    // A rule about a field still reads that field.
+    let field = box_beside(&harness, "all samples where", "Sample");
+    click_at(&mut harness, field);
+    let gender = listed(&harness, "Gender").expect("Gender in the list of fields");
+    click_at(&mut harness, gender);
+    let _ = box_beside(&harness, "all samples where", "Gender");
+    assert!(!harness.renderer.text_rects("F").is_empty());
 }
 
 /// A long drop-down list opens with a search box: typing keeps the choices

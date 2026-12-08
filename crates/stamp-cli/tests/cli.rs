@@ -3309,7 +3309,7 @@ fn samples_are_drawn_on_a_map() {
     );
     assert!(svg.contains(">39 samples at 7 sites (within 2°)</text>"));
     assert!(svg.contains(">Bacteroides (%), mean at site</text>"));
-    assert!(svg.contains(">Samples at site</text>"));
+    assert!(svg.contains(">Samples</text>"));
     // The land, filled.
     assert!(svg.matches("<path d=").count() > 100);
 
@@ -3340,7 +3340,7 @@ fn samples_are_drawn_on_a_map() {
     assert!(svg.contains("outside the area shown</text>"), "{svg}");
     assert!(svg.contains(">10°E</text>") && svg.contains(">50°N</text>"));
     assert!(svg.contains(">Gender</text>"));
-    assert!(!svg.contains("Samples at site"));
+    assert!(!svg.contains(">Samples</text>"));
 
     // A custom area, and the correlation analysis (sized by a number).
     let svg = svg_plot(
@@ -3370,7 +3370,9 @@ fn samples_are_drawn_on_a_map() {
         &directory,
         "custom",
     );
-    assert!(svg.contains(">Nationality</text>"));
+    // The groups are listed without a heading.
+    assert!(!svg.contains(">Nationality</text>"));
+    assert!(svg.contains(">french (") && svg.contains(">american ("));
     assert!(svg.contains(">Longitude, mean at site</text>"));
     assert!(!svg.contains("°W</text>"));
 

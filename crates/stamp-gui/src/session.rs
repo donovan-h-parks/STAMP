@@ -1668,6 +1668,21 @@ impl Session {
             .collect()
     }
 
+    /// Samples of the metadata whose name stands in `relation` to `value`,
+    /// compared as text, as [`Session::samples_matching`] compares the
+    /// values of a field that is not numeric.
+    pub fn samples_named(&self, relation: Relation, value: &str) -> Vec<String> {
+        let Some(metadata) = &self.metadata else {
+            return Vec::new();
+        };
+        metadata
+            .samples()
+            .iter()
+            .filter(|sample| sample.as_str().cmp(value) == relation.ordering())
+            .cloned()
+            .collect()
+    }
+
     /// Put the settings of the analysis of `mode` back as a new session
     /// has them: the test and its options, the filters, the post-hoc test
     /// of multiple groups, and the settings of the community statistics.
@@ -3134,6 +3149,17 @@ mod tests {
         assert!(session
             .samples_matching("Site", Relation::Greater, "skin")
             .is_empty());
+        // By the names of the samples themselves, as text.
+        assert_eq!(session.samples_named(Relation::Equal, "B2"), ["B2"]);
+        assert_eq!(
+            session.samples_named(Relation::Less, "B1"),
+            ["A1", "A2", "A3"]
+        );
+        assert_eq!(
+            session.samples_named(Relation::Greater, "B3"),
+            ["C1", "C2", "C3"]
+        );
+        assert!(session.samples_named(Relation::Equal, "b2").is_empty());
 
         session.set_samples_active(&skin, false);
         let groups = session.grouping().unwrap();

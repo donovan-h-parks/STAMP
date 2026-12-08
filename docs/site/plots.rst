@@ -1646,8 +1646,8 @@ default), a numeric field or a feature's abundance (the mean at the site),
 or all the same. The area of a marker grows in proportion to the number,
 from the smallest size to the largest (``--marker-size`` and
 ``--map-max-marker-size``, in square points), or with its logarithm
-(*Logarithmic sizes*). The size legend shows the smallest, middle and
-largest values.
+(*Logarithmic sizes*). The legend of sizes, headed *Samples* for the number
+of samples, shows the smallest, middle and largest values.
 
 **The map.** *Area*: around the samples (the default: their spread with a
 margin, rounded to whole degrees; the whole world when they are spread over
@@ -1687,12 +1687,20 @@ for (the marker size): a striking colour at a site with one sample says
 little. Sites close together can hide each other on a world map; choose a
 region or set a smaller site size to separate them.
 
-*Legend position* puts the legend right of the map (the default), left of
-it, above or beneath it (centred), in a place in the map, on a white box,
-or nowhere. Above or beneath the map its sections (colours, shapes, sizes)
-go side by side across the figure where they fit, and a long section's
-entries in several columns under its heading, to keep the legend short;
-the ordination plot's legend of colours and shapes does the same.
+The map has two legends: one of the colours and shapes of the markers and
+one of their sizes. Under *Legend position*, **Colours and shapes** and
+**Sizes** put each right of the map (the default), left of it, above or
+beneath it (centred), in a place in the map, on a white box, or nowhere.
+Put in the same place the two are one legend, the sizes under the colours
+and shapes; otherwise each goes where it is asked to, so the groups can be
+listed beneath the map with the sizes in a corner of it, or one shown
+without the other. The names of the groups, or of the values of the field
+that colours the markers, are listed without a heading; a colour scale
+keeps its label, and the shapes the name of their field. Above or beneath
+the map the sections of a legend go side by side across the figure where
+they fit, and a long section's entries in several columns, to keep the
+legend short; the ordination plot's legend of colours and shapes does the
+same.
 
 **Notes above the map**, under *Font sizes*, sets the size of the notes
 above the map (the samples and sites, and the samples left out) or,

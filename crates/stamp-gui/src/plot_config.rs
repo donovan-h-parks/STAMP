@@ -1404,7 +1404,18 @@ impl Dialog<'_> {
                 rows.choice_if(scale, "Value of a site:", site_value, &values);
             },
         );
-        self.legend(&mut o.legend_position);
+        // Two legends, each put where it is asked to go; in the same
+        // place they are one, the sizes under the colours and shapes.
+        let sized = o.size_by != SizeSource::Fixed;
+        let (markers, sizes) = (&mut o.legend_position, &mut o.size_legend_position);
+        self.group("Legend position", |rows| {
+            let positions: Vec<(LegendPosition, &str)> = LegendPosition::ALL
+                .iter()
+                .map(|&position| (position, position.name()))
+                .collect();
+            rows.choice("Colours and shapes:", markers, &positions);
+            rows.choice_if(sized, "Sizes:", sizes, &positions);
+        });
         self.group(FONT_SIZES, |rows| {
             rows.font_check(
                 "Notes above the map",

@@ -1165,10 +1165,22 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
         .collect();
     // Space between the list and the plot beside it, and above or below.
     let (beside_gap, outside_gap) = (8.0, 5.0);
+    // With the bars on their sides the axis of values runs across, and
+    // the number at its end is centred on the edge of the plot, so half
+    // of it is beyond the plot: a list to the right starts clear of it.
+    let right_gap = beside_gap
+        + if options.horizontal {
+            y_ticks
+                .labels()
+                .last()
+                .map_or(0.0, |label| text::width(label, sizes.tick) / 2.0)
+        } else {
+            0.0
+        };
     let outside_height = legend_rows as f64 * legend_line + outside_gap;
     // The room the list takes to the left, to the right, below and above.
     let (legend_left, legend_right, legend_below, legend_above) = match options.legend {
-        Legend::Right => (0.0, beside_gap + entry_width, 0.0, 0.0),
+        Legend::Right => (0.0, right_gap + entry_width, 0.0, 0.0),
         Legend::Left => (entry_width + beside_gap, 0.0, 0.0, 0.0),
         Legend::Below => (0.0, 0.0, outside_height, 0.0),
         Legend::Above => (0.0, 0.0, 0.0, outside_height),
@@ -1178,7 +1190,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
     // Centred across the figure.
     let centred = ((figure.width - grid_width) / 2.0).max(padding);
     let legend_at = |frame: &Frame, figure: &Figure| match options.legend {
-        Legend::Right => Some((frame.right + beside_gap, frame.top, figure.height - padding)),
+        Legend::Right => Some((frame.right + right_gap, frame.top, figure.height - padding)),
         Legend::Left => Some((padding, frame.top, figure.height - padding)),
         Legend::Below => Some((
             centred,
@@ -2090,6 +2102,58 @@ mod tests {
             Shape::Rect { fill: Some(c), stroke: Some(_), .. } if *c == Color::WHITE
         )));
         assert_eq!(at(Legend::Best).3, at(Legend::Right).3);
+    }
+
+    /// Right of bars on their sides, the list starts clear of the number
+    /// at the end of the axis, half of which is beyond the plot.
+    #[test]
+    fn the_list_right_of_sideways_bars_is_clear_of_the_axis() {
+        let gap = |horizontal: bool| {
+            let figure = plot(
+                &data(),
+                &Options {
+                    horizontal,
+                    legend: Legend::Right,
+                    ..Options::default()
+                },
+            );
+            let swatch = figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Rect {
+                        x,
+                        width,
+                        stroke: Some(_),
+                        ..
+                    } if *width == LEGEND_MARK => Some(*x),
+                    _ => None,
+                })
+                .fold(f64::INFINITY, f64::min);
+            // The right end of the last number written along the bottom.
+            let number = figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Text { x, text: t, .. } if t == "100" => {
+                        Some(x + text::width(t, fonts().tick) / 2.0)
+                    }
+                    _ => None,
+                })
+                .fold(f64::NEG_INFINITY, f64::max);
+            let bars = figure
+                .regions
+                .iter()
+                .map(|r| r.x + r.width)
+                .fold(0.0, f64::max);
+            (swatch - number, swatch - bars)
+        };
+        let (from_number, sideways) = gap(true);
+        assert!((from_number - 8.0).abs() < 1e-6, "{from_number}");
+        // Upright bars have their numbers at the left: the list stays as
+        // close to the bars as it was.
+        let (_, upright) = gap(false);
+        assert!(upright < sideways - 5.0, "{upright} {sideways}");
     }
 
     #[test]
