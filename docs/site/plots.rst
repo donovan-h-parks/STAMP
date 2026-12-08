@@ -62,6 +62,21 @@ colours repeat; plots with markers then also tell groups apart by shape, and
 the command line warns. Any group's colour can be changed by clicking its
 swatch in the groups section of the window.
 
+Plots that draw a marker for each sample (the ordination plots and the
+scatter plots of a correlation, of alpha diversity and of two features) also
+give each group a shape when *Assign unique shapes* is ticked. Eleven shapes
+are used in turn: circle, square, triangle, diamond, hexagon, inverted
+triangle, star, cross, plus, and triangles pointing left and right (STAMP v2
+had the first six, then a plus and a star). All are filled, so the group's
+colour shows in every one. Like its colour, a group's shape goes by its
+place among all the groups of the group field in alphabetical order, so a
+group keeps both when other groups are unticked or the groups are put in
+another order. Eleven shapes and a palette of 20, 18, 12, 9 or 8 colours
+meet in the same pair only after every pair has been used, so more groups
+than colours can still be told apart; the *Pastel* palette has eleven
+colours, and with it the twelfth group looks like the first. *All other samples*, and
+samples without a group, take the next shape after the last group's.
+
 .. note::
 
    The figures on this page were made from the example data: the iron mine
@@ -1164,11 +1179,13 @@ small grey hollow markers, and counted in the legend as *No value*.
 
 **Shape by** gives each value of a second categorical field its own marker:
 circle, square, triangle, diamond, hexagon, inverted triangle, star, cross,
-plus and pentagon. A field with more than ten values keeps its own shapes for
-its nine commonest values and draws the rest with one shape, listed as
+plus, triangles pointing left and right, and pentagon. A field with more than
+twelve values keeps its own shapes for its eleven commonest values and draws the rest with one shape, listed as
 *Other* with a note. Without a shape field, samples coloured by anything but
 their group keep a shape per group (if *Assign unique shapes* is ticked), so
-both can be read from the plot.
+both can be read from the plot: the shapes the groups have when they are
+coloured by group, unless two groups would share one (more than eleven groups),
+when the groups are given shapes as the values of a field are.
 
 When the samples are coloured or shaped by anything but the groups, the
 legend has a section for colours and one for shapes, each listing the

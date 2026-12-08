@@ -6,6 +6,29 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-08, main checkout, rust-port): a group keeps its marker
+shape when groups are unticked or reordered — done, checks pass (fmt,
+clippy on both targets, 1,237 tests, Sphinx); committed and pushed.** Asked ("Yes, fix shapes"
+after "How are shapes determined for Groups?"). Done:
+`Session::group_markers` (by `Groups::alphabetical_position`, as colours;
+names that are no group take the next free shape); `group_markers` on
+`ordination_plot::Data`, `correlation_plot::Data`, `Community`,
+`PairGroups` (empty = by place, so the CLI and tests are unchanged);
+ordination coloured by something else uses the groups' own markers when
+distinct. Tests: `groups_keep_the_markers_they_are_given` (stamp-plot),
+`a_group_keeps_its_marker_when_groups_are_left_out_or_moved` (session),
+`a_group_keeps_its_shape_when_groups_are_unticked_or_moved` (ui).
+plots.rst, main_window.rst, CHANGES 138 (87 amended). Also asked, as a
+question only: recommend more shapes than the six of `Marker::for_group`
+whose colour stays clear — the user chose eleven ("Yes, eleven shapes"):
+`Marker::TriangleLeft`/`TriangleRight` added, `Marker::ALL` is twelve
+(pentagon last, for Shape by), `Marker::FOR_GROUPS` = 11 (coprime with
+palette sizes 20, 18, 12, 9, 8; NOT with Pastel's 11 — told the user).
+plots.rst, command_line.rst, NEW_FEATURES (twelve shapes), CHANGES 138.
+Checks pass after this too (fmt, clippy on both targets, 1,237 tests,
+Sphinx); glacier PCoA by Country (eleven groups) rendered and looked at.
+Committed and pushed with the fix; Windows zip rebuilt from it.
+
 **Idle (2026-12-08, main checkout, rust-port): compact legends for
 publication-size figures — done, checks pass (fmt, clippy on both targets,
 1,234 tests, Sphinx); committed and pushed with the entries below.** Asked: less white space between legend

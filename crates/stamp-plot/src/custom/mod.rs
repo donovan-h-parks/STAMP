@@ -1242,6 +1242,8 @@ fn marker_named(name: &str) -> Option<Marker> {
         "square" => Marker::Square,
         "triangle" | "triangle-up" => Marker::TriangleUp,
         "triangle-down" => Marker::TriangleDown,
+        "triangle-left" => Marker::TriangleLeft,
+        "triangle-right" => Marker::TriangleRight,
         "diamond" => Marker::Diamond,
         "cross" => Marker::Plus,
         "stroke" | "x" => Marker::Cross,

@@ -72,11 +72,23 @@ pub struct Data {
     pub groups: Vec<String>,
     /// Colour of each group; groups beyond the list use the default palette.
     pub group_colors: Vec<Color>,
+    /// Marker of each group, for a caller that gives the groups shapes of
+    /// their own (so that a group keeps its shape when others are left
+    /// out); groups beyond the list take theirs by their place.
+    pub group_markers: Vec<Marker>,
     /// What colours and shapes the samples, if not only their groups.
     pub styling: Styling,
 }
 
 impl Data {
+    /// Marker of the group at `index`, when the groups have their own.
+    pub fn group_marker(&self, index: usize) -> Marker {
+        self.group_markers
+            .get(index)
+            .copied()
+            .unwrap_or_else(|| Marker::for_group(index))
+    }
+
     /// Colour of the group at `index`.
     pub fn group_color(&self, index: usize) -> Color {
         self.group_colors
@@ -458,7 +470,33 @@ fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendIt
                     .map(|s| (s.name.clone(), group_name(s.group).to_string()))
                     .collect(),
             });
-    if let Some(field) = styling.shape.as_ref().or(group_shapes.as_ref()) {
+    // The groups' own markers, where the plot was given them and no two
+    // groups share one; otherwise the groups are shaped as the values of a
+    // field are.
+    let own_markers = group_shapes.is_some()
+        && data.group_markers.len() >= data.groups.len()
+        && (0..data.groups.len())
+            .all(|a| (0..a).all(|b| data.group_markers[a] != data.group_markers[b]));
+    if own_markers {
+        shape_items.push(LegendItem::Title(styling.group_label().to_string()));
+        for (group, name) in data.groups.iter().enumerate() {
+            let samples = samples_where(&|s| s.group == group);
+            if samples.is_empty() {
+                continue;
+            }
+            let label = format!("{name} ({})", samples.len());
+            shape_items.push(LegendItem::Entry {
+                shape: data.group_markers[group],
+                fill: Some(crate::ordination_style::SHAPE_FILL),
+                edge: Color::BLACK,
+                label: label.clone(),
+            });
+            shape_members.push((label, samples));
+        }
+        for (i, sample) in data.samples.iter().enumerate() {
+            shapes[i] = data.group_marker(sample.group);
+        }
+    } else if let Some(field) = styling.shape.as_ref().or(group_shapes.as_ref()) {
         let counts = category_counts(names(), &field.values);
         let missing = names().filter(|n| !field.values.contains_key(*n)).count();
         let plan = ShapePlan::new(&counts, missing);
@@ -482,7 +520,7 @@ fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendIt
         }
     } else if options.unique_shapes {
         for (i, sample) in data.samples.iter().enumerate() {
-            shapes[i] = Marker::for_group(sample.group);
+            shapes[i] = data.group_marker(sample.group);
         }
     }
     let looks = data
@@ -1029,7 +1067,7 @@ pub fn plot_ordination(
             .collect();
         // Each group's shape beside its colour, when the groups have their
         // own shapes.
-        let markers: Vec<Marker> = (0..entries.len()).map(Marker::for_group).collect();
+        let markers: Vec<Marker> = (0..entries.len()).map(|g| data.group_marker(g)).collect();
         let draw_at = |figure: &mut Figure, x: f64, y: f64| {
             if options.unique_shapes {
                 marker_legend_at(figure, &entries, &markers, options.marker_size, x, y);
@@ -1246,6 +1284,7 @@ mod tests {
             ],
             groups: vec!["A".to_string(), "B".to_string()],
             group_colors: Vec::new(),
+            group_markers: Vec::new(),
             styling: Styling::default(),
         }
     }
@@ -1556,6 +1595,94 @@ mod tests {
         );
     }
 
+    #[test]
+    fn groups_keep_the_markers_they_are_given() {
+        // B is the first of the groups shown, but keeps the diamond it was
+        // given rather than taking the circle of the first place.
+        let given = Data {
+            group_markers: vec![Marker::Square, Marker::Diamond],
+            ..data()
+        };
+        let figure = plot(&given, &two_panels_in_corner());
+        assert!(matches!(
+            key_of(&figure, "A"),
+            Shape::Rect { width, height, fill: Some(c), .. }
+                if width == height && *c == group_color(0)
+        ));
+        assert!(matches!(
+            key_of(&figure, "B"),
+            Shape::Polygon { points, fill: Some(c), .. }
+                if points.len() == 4 && *c == group_color(1)
+        ));
+        // No sample is a circle: three squares and two diamonds.
+        let circles = figure
+            .shapes
+            .iter()
+            .filter(|s| matches!(s, Shape::Circle { fill: Some(_), .. }))
+            .count();
+        assert_eq!(circles, 0);
+
+        // Coloured by something else, the legend of the groups' shapes
+        // lists the same markers.
+        let values = [
+            ("a1", 1.0),
+            ("a2", 5.0),
+            ("a3", 3.0),
+            ("b1", 0.5),
+            ("b2", 2.0),
+        ]
+        .iter()
+        .map(|(s, v)| (s.to_string(), *v))
+        .collect();
+        let by_number = Data {
+            group_markers: vec![Marker::Square, Marker::Diamond],
+            ..styled(
+                SampleColors::Values {
+                    label: "Depth".to_string(),
+                    values,
+                },
+                None,
+            )
+        };
+        let figure = plot(
+            &by_number,
+            &Options {
+                legend: LegendPosition::Right,
+                ..two_panels()
+            },
+        );
+        assert!(matches!(
+            key_of(&figure, "A (3)"),
+            Shape::Rect { width, height, .. } if width == height
+        ));
+        assert!(matches!(
+            key_of(&figure, "B (2)"),
+            Shape::Polygon { points, .. } if points.len() == 4
+        ));
+        // Markers that two groups share cannot tell them apart: the groups
+        // are then shaped as the values of a field are, each its own.
+        let shared = Data {
+            group_markers: vec![Marker::Square, Marker::Square],
+            ..by_number
+        };
+        let figure = plot(
+            &shared,
+            &Options {
+                legend: LegendPosition::Right,
+                ..two_panels()
+            },
+        );
+        assert!(matches!(key_of(&figure, "A (3)"), Shape::Circle { .. }));
+        assert!(matches!(key_of(&figure, "B (2)"), Shape::Rect { .. }));
+    }
+
+    fn two_panels_in_corner() -> Options {
+        Options {
+            legend: LegendPosition::UpperRight,
+            ..two_panels()
+        }
+    }
+
     fn two_panels() -> Options {
         Options {
             show_pc3_vs_pc2: false,
@@ -1771,7 +1898,7 @@ mod tests {
         let pairs: Vec<(&str, &str)> = many.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
         let mut data = styled(SampleColors::Group, Some(&pairs));
         data.styling.shape.as_mut().unwrap().values.clear();
-        for i in 0..12 {
+        for i in 0..14 {
             data.samples.push(Sample {
                 name: format!("c{i}"),
                 ..data.samples[i % 5].clone()
@@ -1785,7 +1912,7 @@ mod tests {
         }
         let texts = self::texts(&plot(&data, &two_panels()));
         assert!(texts.iter().any(|t| t.starts_with("Other: ")), "{texts:?}");
-        assert!(texts.iter().any(|t| t == "12 values but 10 shapes"));
+        assert!(texts.iter().any(|t| t == "14 values but 12 shapes"));
         // Coloured by group with a shape field, the groups are listed under
         // the name of their field.
         assert!(texts.contains(&"Diet".to_string()));

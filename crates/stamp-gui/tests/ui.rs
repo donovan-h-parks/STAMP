@@ -5200,6 +5200,66 @@ fn constrained_ordinations_relate_samples_to_metadata() {
     );
 }
 
+/// A group keeps its marker shape, as it keeps its colour, when another
+/// group is unticked or the groups are put in another order.
+#[test]
+fn a_group_keeps_its_shape_when_groups_are_unticked_or_moved() {
+    use stamp_plot::Shape;
+    let mut harness = coal_with_pairs_and_depths();
+    harness.app.session.set_group_field("Environment");
+    harness.app.session.invalidate_all();
+    harness.app.show_feature_table(false);
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    harness.settle();
+    // What the legend draws beside a group's name: the shape just before
+    // the last text that is the name.
+    fn key(app: &StampApp, name: &str) -> Shape {
+        let shapes = &app.figure().shapes;
+        let at = shapes
+            .iter()
+            .rposition(|s| matches!(s, Shape::Text { text, .. } if text == name))
+            .unwrap_or_else(|| panic!("{name} is not in the legend"));
+        shapes[at - 1].clone()
+    }
+    // Core, Deep cutting, Produced water, Shallow cutting: a circle, a
+    // square, a triangle and a diamond.
+    let check = |app: &StampApp, core: bool| {
+        if core {
+            assert!(matches!(key(app, "Core"), Shape::Circle { .. }));
+        }
+        assert!(
+            matches!(key(app, "Deep cutting"), Shape::Rect { width, height, .. } if width == height),
+            "{:?}",
+            key(app, "Deep cutting")
+        );
+        assert!(
+            matches!(key(app, "Produced water"), Shape::Polygon { ref points, .. } if points.len() == 3)
+        );
+        assert!(
+            matches!(key(app, "Shallow cutting"), Shape::Polygon { ref points, .. } if points.len() == 4)
+        );
+    };
+    check(&harness.app, true);
+    let color = |app: &StampApp| match key(app, "Deep cutting") {
+        Shape::Rect { fill, .. } => fill,
+        other => panic!("{other:?}"),
+    };
+    let before = color(&harness.app);
+
+    harness.app.move_group("Shallow cutting", 0);
+    harness.settle();
+    assert_eq!(harness.app.session.group_order()[0], "Shallow cutting");
+    check(&harness.app, true);
+
+    harness.app.session.set_group_ticked("Core", false);
+    harness.settle();
+    assert!(!figure_texts(&harness.app).contains(&"Core".to_string()));
+    check(&harness.app, false);
+    assert_eq!(color(&harness.app), before);
+    harness.screenshot("ordination_shapes_without_core");
+}
+
 /// PCoA and NMDS plots coloured by a metadata field (a number or a
 /// category) or by the abundance of a feature, and shaped by another field.
 #[test]

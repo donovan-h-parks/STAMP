@@ -1185,12 +1185,15 @@ pub enum Marker {
     Cross,
     Plus,
     Pentagon,
+    TriangleLeft,
+    TriangleRight,
 }
 
 impl Marker {
-    /// Every shape, in the order they are given to categories: the six of
-    /// [`Marker::for_group`] first.
-    pub const ALL: [Marker; 10] = [
+    /// Every shape, in the order they are given to categories: those of
+    /// [`Marker::for_group`] first. All are filled, so that a marker's
+    /// colour can be read from any of them.
+    pub const ALL: [Marker; 12] = [
         Marker::Circle,
         Marker::Square,
         Marker::TriangleUp,
@@ -1200,12 +1203,24 @@ impl Marker {
         Marker::Star,
         Marker::Cross,
         Marker::Plus,
+        Marker::TriangleLeft,
+        Marker::TriangleRight,
         Marker::Pentagon,
     ];
 
-    /// A distinct marker for each group, cycling after six.
+    /// The number of shapes groups take in turn: every shape but the
+    /// pentagon, which is hard to tell from the hexagon at the size of a
+    /// marker. Eleven has no factor in common with the number of colours of
+    /// the palettes of the groups (20, 18, 12, 9 and 8), so that a colour
+    /// and a shape come together again only after every pair of them has
+    /// been used; the exception is Pastel, whose eleven colours meet the
+    /// same shapes again from the twelfth group.
+    pub const FOR_GROUPS: usize = 11;
+
+    /// A distinct marker for each group, from the first again after the
+    /// eleventh.
     pub fn for_group(index: usize) -> Marker {
-        Marker::ALL[index % 6]
+        Marker::ALL[index % Marker::FOR_GROUPS]
     }
 }
 
@@ -1258,6 +1273,8 @@ pub fn marker_styled(
         Marker::Square => figure.rect(x - r, y - r, 2.0 * r, 2.0 * r, fill, edge),
         Marker::TriangleUp => polygon(figure, vec![(x, y - r), (x + r, y + r), (x - r, y + r)]),
         Marker::TriangleDown => polygon(figure, vec![(x, y + r), (x + r, y - r), (x - r, y - r)]),
+        Marker::TriangleLeft => polygon(figure, vec![(x - r, y), (x + r, y - r), (x + r, y + r)]),
+        Marker::TriangleRight => polygon(figure, vec![(x + r, y), (x - r, y + r), (x - r, y - r)]),
         Marker::Diamond => polygon(
             figure,
             vec![
@@ -2004,7 +2021,18 @@ mod tests {
             );
         }
         assert_eq!(figure.shapes.len(), 7);
-        assert_eq!(Marker::for_group(6), Marker::Circle);
+        // Eleven shapes in turn: the six of STAMP v2's first, and never
+        // the pentagon.
+        assert_eq!(Marker::for_group(5), Marker::TriangleDown);
+        assert_eq!(Marker::for_group(6), Marker::Star);
+        assert_eq!(Marker::for_group(10), Marker::TriangleRight);
+        assert_eq!(Marker::for_group(11), Marker::Circle);
+        assert!((0..40).all(|i| Marker::for_group(i) != Marker::Pentagon));
+        // A colour and a shape come together again only after every pair.
+        for colours in [8, 9, 12, 18, 20] {
+            assert!((1..colours * Marker::FOR_GROUPS)
+                .all(|i| i % colours != 0 || i % Marker::FOR_GROUPS != 0));
+        }
         assert_eq!(group_color(0), Color::rgb(128, 177, 211));
         // Twenty colours, the first ten STAMP v2's, then again from the
         // start.

@@ -831,6 +831,39 @@ impl Session {
         position.map_or(stamp_plot::Color::BLACK, |p| self.group_palette.color(p))
     }
 
+    /// The marker shape of each of `groups` in the plots that give groups
+    /// shapes: by the group's place among all groups of the field in
+    /// alphabetical order, as its colour is, so that a group keeps its
+    /// shape when other groups are unticked or the groups are put in
+    /// another order. A name that is not a group of the field ("All other
+    /// samples", samples without a group) takes the first shape after the
+    /// last group's that none of `groups` has.
+    pub fn group_markers(&self, groups: &[String]) -> Vec<stamp_plot::axes::Marker> {
+        use stamp_plot::axes::Marker;
+        let grouping = self.grouping();
+        let own: Vec<Option<Marker>> = groups
+            .iter()
+            .map(|group| {
+                grouping
+                    .as_ref()
+                    .and_then(|g| g.alphabetical_position(group))
+                    .map(Marker::for_group)
+            })
+            .collect();
+        let mut next = grouping.as_ref().map_or(0, |g| g.len());
+        own.iter()
+            .map(|marker| {
+                marker.unwrap_or_else(|| {
+                    let free = (next..next + Marker::ALL.len())
+                        .find(|&i| !own.contains(&Some(Marker::for_group(i))))
+                        .unwrap_or(next);
+                    next = free + 1;
+                    Marker::for_group(free)
+                })
+            })
+            .collect()
+    }
+
     /// The palette of the groups as the Groups section shows it: `None`
     /// ("Custom") once a colour has been chosen for a group.
     pub fn group_palette(&self) -> Option<stamp_plot::axes::GroupPalette> {
@@ -3276,6 +3309,41 @@ mod tests {
                 .samples_in_group2()
                 .len(),
             6
+        );
+    }
+
+    /// A group's marker goes by its place among all the groups of the
+    /// field in alphabetical order, as its colour does.
+    #[test]
+    fn a_group_keeps_its_marker_when_groups_are_left_out_or_moved() {
+        use stamp_plot::axes::Marker::{Circle, Diamond, Square, TriangleUp};
+        let names = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+        let mut session = loaded();
+        session.set_group_field("Group");
+        assert_eq!(
+            session.group_markers(&names(&["A", "B", "C"])),
+            [Circle, Square, TriangleUp]
+        );
+        // Without the first group, the others keep theirs.
+        assert_eq!(
+            session.group_markers(&names(&["B", "C"])),
+            [Square, TriangleUp]
+        );
+        session.move_group("A", 2);
+        assert_eq!(session.group_order(), ["B", "C", "A"]);
+        assert_eq!(
+            session.group_markers(&session.group_order()),
+            [Square, TriangleUp, Circle]
+        );
+        // "All other samples" is no group of the field: the shape after
+        // the last group's.
+        assert_eq!(
+            session.group_markers(&names(&["B", stamp_core::ALL_OTHER_SAMPLES])),
+            [Square, Diamond]
+        );
+        assert_eq!(
+            session.group_markers(&names(&["No group", "Samples"])),
+            [Diamond, stamp_plot::axes::Marker::Hexagon]
         );
     }
 

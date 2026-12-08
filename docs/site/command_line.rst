@@ -712,8 +712,8 @@ abundance of Acidobacteriaceae on a log scale and shaped by reach::
    feature at the profile level. The community tests of a PCoA still
    compare the groups of ``--field``.
 ``--shape-by FIELD``
-   A categorical metadata field for the marker shapes (ten shapes; the
-   rarest values beyond nine share one, as *Other*). Without it, samples
+   A categorical metadata field for the marker shapes (twelve shapes; the
+   rarest values beyond eleven share one, as *Other*). Without it, samples
    coloured by anything but their group are shaped by group.
 ``--color-scale``
    ``linear`` (default) or ``log10`` for colouring by a number; on the log

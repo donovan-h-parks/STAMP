@@ -1136,7 +1136,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   linear or log10 with zeros at a floor of half the smallest positive
   value; a colour bar beside the plot), or the relative abundance of a
   feature (the selected one, following the selection, or one named). A
-  second categorical field gives the marker shapes (ten shapes; beyond
+  second categorical field gives the marker shapes (twelve shapes; beyond
   them the rarest values share an "Other" shape, with a note); without
   one, samples coloured by anything else keep a shape per group. Samples
   without a value are small grey hollow markers, counted in the legend.

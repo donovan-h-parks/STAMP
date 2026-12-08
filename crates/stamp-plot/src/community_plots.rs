@@ -194,6 +194,9 @@ pub struct Community {
     pub groups: Vec<String>,
     /// Colour of each group; groups beyond the list use the default palette.
     pub group_colors: Vec<Color>,
+    /// Marker of each group in the plots that give groups shapes; groups
+    /// beyond the list take theirs by their place.
+    pub group_markers: Vec<crate::axes::Marker>,
     /// What colours and shapes the samples of the ordination plots, if not
     /// only their groups. The community tests always compare the groups.
     pub styling: crate::ordination_style::Styling,
@@ -227,6 +230,7 @@ impl Community {
             sample_groups,
             groups,
             group_colors: Vec::new(),
+            group_markers: Vec::new(),
             styling: Default::default(),
             profile_level: profile_level.to_string(),
             table: CommunityTable::new(&profile, normalisation, rng)?,
@@ -526,6 +530,11 @@ pub fn alpha_correlation(
             (0..community.groups.len())
                 .map(|g| community.group_color(g))
                 .collect()
+        } else {
+            Vec::new()
+        },
+        group_markers: if grouped {
+            community.group_markers.clone()
         } else {
             Vec::new()
         },
@@ -1169,6 +1178,7 @@ fn ordination_data(community: &Community) -> ordination_plot::Data {
             .collect(),
         groups: community.groups.clone(),
         group_colors: community.group_colors.clone(),
+        group_markers: community.group_markers.clone(),
         styling: community.styling.clone(),
     }
 }
@@ -1267,6 +1277,7 @@ pub fn draw_mantel(
             .collect(),
         groups: Vec::new(),
         group_colors: Vec::new(),
+        group_markers: Vec::new(),
         statistics: Some(statistics),
         value_label: Some(label),
     };

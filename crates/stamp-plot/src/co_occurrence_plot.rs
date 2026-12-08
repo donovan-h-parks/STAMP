@@ -264,6 +264,8 @@ pub struct PairGroups<'a> {
     pub sample_groups: &'a [usize],
     pub names: &'a [String],
     pub colors: &'a [Color],
+    /// Marker of each group; by the group's place where missing.
+    pub markers: &'a [crate::axes::Marker],
 }
 
 /// One feature against another, a point for each sample (those of the
@@ -344,6 +346,7 @@ pub fn pair_data(
             .collect(),
         groups: groups.map(|g| g.names.to_vec()).unwrap_or_default(),
         group_colors: groups.map(|g| g.colors.to_vec()).unwrap_or_default(),
+        group_markers: groups.map(|g| g.markers.to_vec()).unwrap_or_default(),
         statistics: Some(statistics),
         value_label: Some(format!("{other} (%)")),
     })

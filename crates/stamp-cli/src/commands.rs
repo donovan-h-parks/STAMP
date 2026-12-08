@@ -2064,6 +2064,7 @@ fn correlation(args: CorrelationArgs) -> CliResult {
                     sample_groups: vec![0; samples.len()],
                     groups: vec![String::new()],
                     group_colors: Vec::new(),
+                    group_markers: Vec::new(),
                     styling: Default::default(),
                     profile_level: profile_level.to_string(),
                     table: stamp_core::stats::diversity::CommunityTable {

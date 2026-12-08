@@ -44,7 +44,7 @@ click a tab to bring it to the front.
   another order (*low*, *medium*, *high*, say), drag a group by the handle
   of six dots at the left of its row and let it go where the line shows.
   Tables, legends and plots then list the groups in that order, each with
-  the colour it had. Nothing is computed again: no test depends on the
+  the colour and the marker shape it had. Nothing is computed again: no test depends on the
   order of the groups, and the community tests and ordinations take the
   samples with the groups in alphabetical order whatever order they are
   listed in, so their results (and the samples' places in a PCoA or

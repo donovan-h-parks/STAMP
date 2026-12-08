@@ -35,6 +35,9 @@ pub struct Data {
     pub groups: Vec<String>,
     /// Colour of each group; the default palette where missing.
     pub group_colors: Vec<Color>,
+    /// Marker of each group, for a caller that gives the groups shapes of
+    /// their own; by the group's place where missing.
+    pub group_markers: Vec<Marker>,
     /// The correlation and its p-value, written on the plot.
     pub statistics: Option<String>,
     /// Name of the values on the vertical axis; `None` for the proportion
@@ -66,6 +69,7 @@ impl Data {
                 .collect(),
             groups: Vec::new(),
             group_colors: Vec::new(),
+            group_markers: Vec::new(),
             statistics: None,
             value_label: None,
         })
@@ -76,6 +80,13 @@ impl Data {
             .get(group)
             .copied()
             .unwrap_or_else(|| group_color(group))
+    }
+
+    fn marker_of(&self, group: usize) -> Marker {
+        self.group_markers
+            .get(group)
+            .copied()
+            .unwrap_or_else(|| Marker::for_group(group))
     }
 }
 
@@ -353,9 +364,7 @@ fn plot_points(data: &Data, options: &Options, pairs: bool) -> Figure {
             y.map(y_axis_.coord(point.percent)),
         );
         let (color, shape) = match point.group {
-            Some(group) if options.unique_shapes => {
-                (data.color_of(group), Marker::for_group(group))
-            }
+            Some(group) if options.unique_shapes => (data.color_of(group), data.marker_of(group)),
             Some(group) => (data.color_of(group), Marker::for_group(0)),
             None => (UNGROUPED, Marker::for_group(0)),
         };
@@ -471,7 +480,7 @@ fn plot_points(data: &Data, options: &Options, pairs: bool) -> Figure {
         })
         .collect();
     if options.unique_shapes {
-        let markers: Vec<Marker> = used.iter().map(|&g| Marker::for_group(g)).collect();
+        let markers: Vec<Marker> = used.iter().map(|&g| data.marker_of(g)).collect();
         marker_legend(
             &mut figure,
             &frame,
@@ -510,6 +519,7 @@ mod tests {
             ],
             groups: vec!["Shallow".to_string(), "Deep".to_string()],
             group_colors: Vec::new(),
+            group_markers: Vec::new(),
             statistics: Some("rho = 0.900, p = 0.037".to_string()),
             value_label: None,
         }

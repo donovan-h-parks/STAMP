@@ -1417,6 +1417,7 @@ fn co_occurrence_figure(
             };
             let other = chosen.as_deref().unwrap_or("");
             let colors: Vec<Color> = groups.iter().map(|g| session.group_color(g)).collect();
+            let markers = session.group_markers(groups);
             co_occurrence_plot::pair_plot(
                 profile,
                 columns.as_deref(),
@@ -1426,6 +1427,7 @@ fn co_occurrence_figure(
                     sample_groups,
                     names: groups,
                     colors: &colors,
+                    markers: &markers,
                 }),
                 &co,
                 &settings.co_occurrence_pair_options,
@@ -2088,11 +2090,13 @@ fn community_plot(
         };
         // What drawing needs of the community: its samples, groups and how
         // they look, not their abundances.
+        let group_markers = session.group_markers(&groups);
         let mut community = Community {
             samples,
             sample_groups,
             groups,
             group_colors: colors,
+            group_markers,
             styling,
             profile_level: session.profile_level.clone(),
             table: stamp_core::stats::diversity::CommunityTable::of_features(Vec::new()),
@@ -2478,6 +2482,7 @@ fn mantel_figure(
                 sample_groups: vec![0; samples.len()],
                 groups: vec![String::new()],
                 group_colors: Vec::new(),
+                group_markers: Vec::new(),
                 styling: Default::default(),
                 profile_level: session.profile_level.clone(),
                 table: stamp_core::stats::diversity::CommunityTable {
@@ -3080,6 +3085,7 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                             });
                         }
                         data.group_colors = names.iter().map(|g| session.group_color(g)).collect();
+                        data.group_markers = session.group_markers(&names);
                         data.groups = names;
                     }
                     data.statistics =
@@ -3147,6 +3153,7 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                             .iter()
                             .map(|g| session.group_color(g))
                             .collect();
+                        community.group_markers = session.group_markers(&community.groups);
                         community_plots::alpha_correlation(
                             &community,
                             settings.alpha_metric,
