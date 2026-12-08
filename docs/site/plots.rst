@@ -1694,6 +1694,10 @@ go side by side across the figure where they fit, and a long section's
 entries in several columns under its heading, to keep the legend short;
 the ordination plot's legend of colours and shapes does the same.
 
+**Notes above the map**, under *Font sizes*, sets the size of the notes
+above the map (the samples and sites, and the samples left out) or,
+unticked, hides them, and the map moves up into their room.
+
 .. _plot-prevalence-abundance:
 
 Prevalence-abundance plot

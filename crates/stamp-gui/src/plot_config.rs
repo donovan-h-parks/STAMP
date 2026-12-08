@@ -1406,7 +1406,11 @@ impl Dialog<'_> {
         );
         self.legend(&mut o.legend_position);
         self.group(FONT_SIZES, |rows| {
-            rows.font("Notes above the map:", &mut o.note_font_size);
+            rows.font_check(
+                "Notes above the map",
+                &mut o.show_notes,
+                &mut o.note_font_size,
+            );
         });
     }
 

@@ -626,7 +626,9 @@ Add an entry here whenever a feature is added that v2 did not have.
   CCA variables, the sample names; "Name the samples" left Styling), and
   the shared features plot's *Notes above the plot* likewise
   (`ordination_plot::Options::show_notes`, `label_variables`,
-  `shared_features::Options::show_notes`; `Rows::font_check`).
+  `shared_features::Options::show_notes`; `Rows::font_check`). The map of
+  sample locations has the same tick box, *Notes above the map*
+  (2026-12-09; `map_plot::Options::show_notes`).
 - **Restore defaults in the Statistics frame** (2026-12-05), below its
   scrolled sections, for the analysis shown: its test and options, the
   post-hoc test (multiple groups), the filters and the community

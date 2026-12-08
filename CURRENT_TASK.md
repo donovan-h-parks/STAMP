@@ -6,6 +6,21 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-09, main checkout, rust-port): a tick box for the
+map's notes — done, checks pass (fmt, clippy on both targets, 1,241
+tests, Sphinx); committed and pushed, Windows zip rebuilt from it.** Asked: "The
+'Notes above the map' setting for the 'Map of sample locations' should
+have a checkbox to disable it analogous to how plot notes are handled in
+the Ordination plot." Done: `map_plot::Options::show_notes` (default
+true; the notes are dropped and no room is kept for them);
+`plot_config.rs` uses `rows.font_check("Notes above the map", ...)`.
+Tests: `map_plot::tests` (the outside-the-area case) and
+`map_notes_are_hidden_by_their_tick_box` (ui). Docs: plots.rst (map),
+NEW_FEATURES (the font-size tick boxes entry). No default changed, so
+`DEFAULTS_VERSION` stays.
+
+Before that:
+
 **Idle (2026-12-09, main checkout, rust-port): search in long
 drop-down lists — done, checks pass (fmt, clippy on both targets, 1,240
 tests, Sphinx); committed and pushed, Windows zip rebuilt from it.** Asked: "add search to the shared drop-down. This should

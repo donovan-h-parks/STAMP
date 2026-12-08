@@ -5723,6 +5723,64 @@ fn samples_are_placed_on_a_map() {
     );
 }
 
+/// The label of the font size of the map's notes is a tick box that shows
+/// or hides them, as on the ordination plot; without them the map moves up
+/// into their room.
+#[test]
+fn map_notes_are_hidden_by_their_tick_box() {
+    use stamp_gui::plot_config::{show, Context};
+    use stamp_gui::plots::PlotSettings;
+    let context = Context::default();
+    let mut settings = PlotSettings::default();
+    assert!(settings.map.show_notes);
+    let mut renderer = Renderer::new(420.0, 1600.0, 1.0);
+    let mut ui = |ui: &mut egui::Ui| {
+        show(
+            ui,
+            Mode::MultipleGroups,
+            PlotKind::Map,
+            &mut settings,
+            &context,
+        );
+    };
+    renderer.run(2, &mut ui);
+    let at = renderer.text_rects("Notes above the map")[0].center();
+    renderer.click(at, &mut ui);
+    assert!(!settings.map.show_notes);
+
+    let mut harness = Harness::new();
+    harness.app.load_profile(
+        "Enterotypes.profile.spf",
+        &example("EnterotypesArumugam/Enterotypes.profile.spf"),
+    );
+    harness.app.load_metadata(
+        "Enterotypes.metadata.locations.tsv",
+        &example("EnterotypesArumugam/Enterotypes.metadata.locations.tsv"),
+    );
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Map);
+    harness.settle();
+    let noted = |harness: &Harness| {
+        figure_texts(&harness.app)
+            .iter()
+            .any(|t| t.contains(" samples at "))
+    };
+    assert!(noted(&harness));
+    let (height, markers) = {
+        let figure = harness.app.figure();
+        (figure.height, figure.regions.len())
+    };
+    let mut settings = harness.app.plot_settings().clone();
+    settings.map.show_notes = false;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert!(!noted(&harness));
+    let figure = harness.app.figure();
+    assert_eq!(figure.regions.len(), markers);
+    assert!(figure.height < height);
+    harness.screenshot("map_without_notes");
+}
+
 #[test]
 fn map_settings_dialog() {
     use stamp_gui::plot_config::{show, Context};

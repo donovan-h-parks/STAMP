@@ -454,6 +454,10 @@ pub struct Options {
     /// Where the legend of the markers goes: beside the map, or beneath
     /// it at the left.
     pub legend_position: Legend,
+    /// Write the notes above the map (how many samples are at how many
+    /// sites, and how many are left out for want of coordinates or for
+    /// being outside the area shown).
+    pub show_notes: bool,
     /// Size of the notes above the map, in points.
     pub note_font_size: f64,
 }
@@ -484,6 +488,7 @@ impl Default for Options {
             graticule: true,
             borders: true,
             legend_position: Legend::Right,
+            show_notes: true,
             note_font_size: crate::axes::NOTE_SIZE,
         }
     }
@@ -737,6 +742,10 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             "{outside} sample{} outside the area shown",
             if outside == 1 { " is" } else { "s are" }
         ));
+    }
+    if !options.show_notes {
+        // No room is kept for them either: the map moves up.
+        notes.clear();
     }
     let items = if options.legend_position == Legend::None {
         Vec::new()
@@ -1902,6 +1911,22 @@ mod tests {
             "{all:?}"
         );
         assert!(all.contains(&"1 sample is outside the area shown".to_string()));
+        // Without its notes the map is the same, moved up into their room.
+        let bare = plot(
+            &data,
+            &Options {
+                show_notes: false,
+                ..options.clone()
+            },
+        );
+        let without = texts(&bare);
+        assert!(
+            !without.iter().any(|t| t.contains("outside the area shown")),
+            "{without:?}"
+        );
+        assert!(without.contains(&"Depth, maximum at site".to_string()));
+        assert_eq!(bare.regions.len(), figure.regions.len());
+        assert!(bare.height < figure.height);
         // The site with s1 and s2 (values 1 and 2): the maximum, 2.
         let tips: Vec<&str> = figure.regions.iter().map(|r| r.tooltip.as_str()).collect();
         assert!(
