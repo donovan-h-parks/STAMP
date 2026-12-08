@@ -1273,15 +1273,15 @@ pub mod shortcut {
     /// also taken as pressed while Shift is held.
     pub const ALL: [(KeyboardShortcut, &str); 22] = [
         (REDO, "Redo"),
-        (GROUPS, "Show or hide Profile and groups"),
-        (STATISTICS, "Show or hide Statistics"),
-        (CONFIGURE_PLOT, "Show or hide Configure plot"),
-        (FEATURES, "Show or hide the Feature table"),
-        (METADATA, "Show or hide the Metadata table"),
-        (PROFILE_TABLE, "Show or hide the Profile table"),
-        (RESULTS, "Show or hide the Results table"),
-        (COMMUNITY, "Show or hide the Community table"),
-        (ANCOM, "Show or hide the ANCOM table"),
+        (GROUPS, "Show or hide the Data panel"),
+        (STATISTICS, "Show or hide the Statistics panel"),
+        (CONFIGURE_PLOT, "Show or hide the Plot panel"),
+        (FEATURES, "Show or hide the Features panel"),
+        (METADATA, "Show or hide the Metadata panel"),
+        (PROFILE_TABLE, "Show or hide the Profile panel"),
+        (RESULTS, "Show or hide the Results panel"),
+        (COMMUNITY, "Show or hide the Community panel"),
+        (ANCOM, "Show or hide the ANCOM panel"),
         (PLOT_WINDOW, "Send the plot to a window of its own"),
         (LOAD_PROFILE, "Load profile file"),
         (LOAD_METADATA, "Load metadata"),
@@ -1393,9 +1393,8 @@ pub struct Saved {
     /// The [`DEFAULTS_VERSION`] the plot settings were saved under; zero
     /// for settings saved before there was one.
     pub defaults_version: u32,
-    /// The program the assistant panel runs (the name of a
-    /// [`assistant::launch::Agent`]), the last one opened; empty for Claude
-    /// Code.
+    /// The assistant program last opened (the name of a
+    /// [`assistant::launch::Agent`]); empty for Claude Code.
     pub assistant_program: String,
     /// Where the frames of the window are, and the [`layout::LAYOUT_VERSION`]
     /// it was saved under (zero before there was one).
@@ -1605,7 +1604,7 @@ pub struct StampApp {
     /// correlated if it is the co-occurrence scatter plot drawn without one
     /// chosen.
     figure_cache: Vec<(String, Figure, Option<String>)>,
-    /// That feature for the plot shown, which Configure plot shows as the
+    /// That feature for the plot shown, which the Plot panel shows as the
     /// choice of the scatter plot's second feature.
     pair_partner: Option<String>,
     /// Number of plots drawn, as opposed to taken from the cache.
@@ -2700,8 +2699,8 @@ impl StampApp {
         }
     }
 
-    /// Show the Configure plot frame in front of the tabs it shares its
-    /// place with (as View > Configure plot does), or hide it.
+    /// Show the Plot panel (the settings of the plot shown) in front of
+    /// the tabs it shares its place with (as View > Plot does), or hide it.
     pub fn show_plot_config(&mut self, show: bool) {
         self.show_plot_config = show;
         if show {
@@ -3173,8 +3172,8 @@ impl StampApp {
         }
     }
 
-    /// The name of the program the assistant panel runs: Claude Code, or
-    /// the last assistant opened.
+    /// The name of the assistant program last opened (Claude Code if none
+    /// has been).
     pub fn assistant_program(&self) -> &'static str {
         self.assistant.agent.name()
     }
@@ -3693,7 +3692,7 @@ impl StampApp {
         &self.plot_settings
     }
 
-    /// Replace the settings of the plots, as the Configure plot frame
+    /// Replace the settings of the plots, as the Plot panel
     /// does.
     pub fn set_plot_settings(&mut self, settings: PlotSettings) {
         self.plot_settings = settings;
@@ -4018,34 +4017,38 @@ impl StampApp {
         self.assistant.queue.push_back((request, None));
     }
 
-    /// Whether the assistant panel (the terminal of its tab shown) has the
-    /// keyboard.
+    /// Whether the terminal of an assistant's panel has the keyboard.
     pub fn assistant_terminal_has_focus(&self) -> bool {
-        self.assistant.show_terminal
-            && self
-                .assistant
-                .active_tab()
-                .is_some_and(|tab| tab.terminal.has_focus())
+        self.assistant.panels.iter().any(|panel| {
+            panel.shown
+                && panel
+                    .terminal
+                    .as_ref()
+                    .is_some_and(|terminal| terminal.has_focus())
+        })
     }
 
-    /// The text on the screen of the assistant panel's tab shown, if there
-    /// is one.
+    /// The text on the screen of the panel of the assistant last opened,
+    /// if something runs (or ended) in it.
     pub fn assistant_terminal_text(&self) -> Option<String> {
         self.assistant
-            .active_tab()
-            .map(|tab| tab.terminal.screen_text())
+            .panel(self.assistant.agent)
+            .terminal
+            .as_ref()
+            .map(|terminal| terminal.screen_text())
     }
 
-    /// The names on the assistant panel's tabs, in order, and which is
-    /// shown.
-    pub fn assistant_tabs(&self) -> (Vec<String>, usize) {
-        let names = self
-            .assistant
-            .tabs
-            .iter()
-            .map(|tab| tab.terminal.label.clone())
-            .collect();
-        (names, self.assistant.active)
+    /// The assistant programs with something in their panels, in the
+    /// order of the Assistant menu, each with what runs there (the
+    /// program's name, or that it is being installed).
+    pub fn assistant_panels(&self) -> Vec<(assistant::launch::Agent, String)> {
+        assistant::launch::Agent::ALL
+            .into_iter()
+            .filter_map(|agent| {
+                let terminal = self.assistant.panel(agent).terminal.as_ref()?;
+                Some((agent, terminal.label.clone()))
+            })
+            .collect()
     }
 
     /// How many times a program has connected to the session being shared
@@ -5292,7 +5295,7 @@ impl StampApp {
         self.view_dirty = true;
     }
 
-    /// Bring the Profile and groups panel to the front of its tabs, as
+    /// Bring the Data panel to the front of its tabs, as
     /// loading a profile or metadata does, if it is shown.
     fn bring_profile_panel_forward(&mut self) {
         if self.frame_shown(Frame::Profile) {
@@ -5868,7 +5871,10 @@ impl StampApp {
             Frame::Community => self.show_community_table,
             Frame::Ancom => self.show_ancom_table,
             Frame::ConfigurePlot => self.show_plot_config,
-            Frame::ClaudeCode => self.assistant.show_terminal,
+            Frame::OpenCode | Frame::ClaudeCode | Frame::Antigravity => {
+                assistant::window::agent_of(frame)
+                    .is_some_and(|agent| self.assistant.panel(agent).shown)
+            }
         }
     }
 
@@ -5885,7 +5891,11 @@ impl StampApp {
             Frame::Community => self.show_community_table = shown,
             Frame::Ancom => self.show_ancom_table = shown,
             Frame::ConfigurePlot => self.show_plot_config = shown,
-            Frame::ClaudeCode => self.assistant.show_terminal = shown,
+            Frame::OpenCode | Frame::ClaudeCode | Frame::Antigravity => {
+                if let Some(agent) = assistant::window::agent_of(frame) {
+                    self.assistant.panel_mut(agent).shown = shown;
+                }
+            }
         }
     }
 
@@ -5894,7 +5904,7 @@ impl StampApp {
     /// and hide it if it is in view.
     pub fn toggle_frame(&mut self, frame: Frame) {
         // What the user asks for now wins over a frame waiting to be
-        // brought forward (as loading a file asks for Profile and groups).
+        // brought forward (as loading a file asks for the Data panel).
         self.front_wanted = None;
         if !self.frame_shown(frame) {
             self.show_frame(frame, true);
@@ -5975,6 +5985,8 @@ impl StampApp {
         if let Some(dragged) = dragged {
             layout::unsmooth_drop_preview(ui.ctx(), dragged);
         }
+        // A terminal has the keyboard only if it is drawn and says so.
+        self.assistant.forget_focus();
         let mut draw = |frame: Frame, ui: &mut egui::Ui| self.frame_ui(frame, ui);
         let mut behavior = layout::Behavior::new(&mut draw, plot_tabs);
         tree.ui(&mut behavior, ui);
@@ -6009,7 +6021,7 @@ impl StampApp {
             Frame::Statistics => {
                 padded.show(ui, |ui| {
                     // "Restore defaults" stays in view below the settings,
-                    // as in Configure plot.
+                    // as in the Plot panel.
                     let room = egui::vec2(
                         ui.available_width(),
                         (ui.available_height() - 40.0).max(80.0),
@@ -6041,8 +6053,10 @@ impl StampApp {
             Frame::ConfigurePlot => {
                 padded.show(ui, |ui| self.plot_config_ui(ui));
             }
-            Frame::ClaudeCode => {
-                assistant::window::terminal_frame(self, ui);
+            Frame::OpenCode | Frame::ClaudeCode | Frame::Antigravity => {
+                if let Some(agent) = assistant::window::agent_of(frame) {
+                    assistant::window::panel(self, ui, agent);
+                }
             }
         }
     }
@@ -6835,7 +6849,7 @@ impl StampApp {
         if !stamp_core::stats::ancom::TESTS.contains(&settings.test) {
             settings.test = MultiGroupTest::Anova;
         }
-        // In a grid (Configure plot), labels are right-aligned in their
+        // In a grid (the Plot panel), labels are right-aligned in their
         // column, as in the plot's own groups.
         let label = |ui: &mut egui::Ui, text: &str, hover: &str| {
             if grid {
@@ -8852,7 +8866,7 @@ impl StampApp {
                 has_metadata,
                 egui::Checkbox::new(&mut only_active, "Only active samples"),
             )
-            .on_hover_text("Leave out the samples that are switched off in the Metadata table")
+            .on_hover_text("Leave out the samples that are switched off in the Metadata panel")
             .on_disabled_hover_text("Every sample is active until metadata is loaded");
             ui.checkbox(&mut levels, "Show higher levels")
                 .on_hover_text("A column for each level of the hierarchy above the features");
@@ -9518,7 +9532,7 @@ impl StampApp {
         }
     }
 
-    /// The Configure plot frame: the options of the plot shown.
+    /// The Plot panel: the options of the plot shown.
     fn plot_config_ui(&mut self, ui: &mut egui::Ui) {
         let (mode, kind) = (self.mode, self.plot_kind());
         let context = self.plot_config_context();
@@ -9717,7 +9731,7 @@ impl StampApp {
                         redraw |= row(ui, "Tick font size:", |ui| font(ui, &mut fonts.tick));
                         redraw |= row(ui, "Legend font size:", |ui| font(ui, &mut fonts.legend));
                     });
-                ui.label("Font sizes particular to a plot are set in Configure plot.");
+                ui.label("Font sizes particular to a plot are set in the Plot panel.");
                 ui.separator();
                 ui.horizontal(|ui| {
                     if ui.button("Restore defaults").clicked() {

@@ -11,16 +11,16 @@ large enough to matter?* There are four ways to do it, all in the
   STAMP's window, with a **ChatGPT** plan, **GitHub Copilot** or other
   providers. It sees your session and can change the analysis and plots for
   you.
-- **Claude Code** (desktop application): the same, with Claude in that
-  panel.
+- **Claude Code** (desktop application): the same, with Claude in a
+  panel of its own.
 - **Google Antigravity** (desktop application): the same, with Google's
-  Antigravity CLI in that panel, for a **Google account**, free or with a
+  Antigravity CLI in a panel of its own, for a **Google account**, free or with a
   **Google AI Pro or Ultra** plan.
 - **Copy and paste**: copy a description of the
   session into any chat assistant. It cannot change anything in STAMP.
 
-OpenCode, Claude Code and Google Antigravity can be open at once, each in a
-tab of the panel.
+OpenCode, Claude Code and Google Antigravity can be open at once, each in
+its own panel.
 
 .. _what-is-shared:
 
@@ -76,7 +76,7 @@ Claude Code
 
 **Assistant > Open Claude Code** connects `Claude Code
 <https://claude.com/claude-code>`_, Anthropic's assistant for the terminal, in
-the same way. It runs in the **assistant panel** on the right of STAMP's
+the same way. It runs in the **Claude Code** panel on the right of STAMP's
 window (a panel you can move elsewhere; see :ref:`arranging-the-window`),
 and you type your questions there. Claude
 Code needs a Claude **Pro, Max, Team or Enterprise** plan; you sign in with
@@ -91,14 +91,19 @@ the arrow keys and Enter.
 
 .. _assistant-panel:
 
-The assistant panel
-~~~~~~~~~~~~~~~~~~~
+The assistant panels
+~~~~~~~~~~~~~~~~~~~~
 
-The panel, named *Assistant*, is hidden until you open an assistant. Each
-assistant you open gets a tab of its own in it (**OpenCode**, **Claude
-Code**, **Google Antigravity**), so several can run at once; click a tab to
-show that one. Opening an assistant that is already running shows its tab.
-All of them reach the same STAMP session.
+Each assistant has a panel of its own, named for it (**OpenCode**, **Claude
+Code**, **Google Antigravity**) and hidden until you open that assistant.
+The panels start as tabs in one place on the right of the window, so several
+assistants can run at once: click a tab to show that one, or drag a tab to
+put its panel somewhere else, beside another assistant for instance (see
+:ref:`arranging-the-window`). Opening an assistant that is already running
+brings its panel to the front. All of them reach the same STAMP session.
+
+A panel is the assistant's terminal with two buttons beneath it, at the
+right, **Separate terminal** and **Restart**.
 
 - Click in the panel to type into Claude Code. While it has the keyboard,
   every key goes to Claude Code, including STAMP's own shortcuts; click
@@ -114,17 +119,19 @@ All of them reach the same STAMP session.
   on the right. When Claude Code uses its full-screen view it scrolls its
   own conversation with the wheel (and *Ctrl+End* returns to the bottom);
   the scroll bar then has nothing to show.
-- **Hide** hides the panel and leaves the assistants running; **View >
-  Assistant** shows it again. **Restart** ends the assistant of the tab
-  shown and starts it again, and **Separate terminal** opens it in your
-  computer's own terminal instead, closing its tab. To end Claude Code, quit
-  it as usual (type ``/exit``); its tab then says *(ended)*, and its **x**
-  closes the tab. STAMP goes on sharing until you choose **Assistant > Stop
-  sharing** (see :ref:`stop-sharing`).
+- **Restart** ends the assistant of the panel and starts it again.
+  **Separate terminal** opens it in your computer's own terminal instead,
+  and closes the panel.
+- The **x** on a panel's tab hides the panel and leaves its assistant
+  running; **Assistant > Open Claude Code** shows it again. To end Claude
+  Code, quit it as usual (type ``/exit``); the panel then says *Claude Code
+  has ended* beside the buttons, and **Restart** starts it again. STAMP goes
+  on sharing until you choose **Assistant > Stop sharing** (see
+  :ref:`stop-sharing`).
 - The panel is always dark, whatever STAMP's theme, because Claude Code's
   colours are made for a dark background.
 
-The same goes for OpenCode and Google Antigravity in the panel.
+The same goes for OpenCode and Google Antigravity in their panels.
 
 Claude Code is started in a folder STAMP prepares in its data folder (on Linux
 ``~/.local/share/stamp/assistant``, on macOS ``~/Library/Application
@@ -149,7 +156,7 @@ OpenCode
 
 **Assistant > Open OpenCode** connects `OpenCode <https://opencode.ai>`_, an
 open-source assistant for the terminal that works with many AI providers, in
-the same way, in the same panel (see :ref:`assistant-panel`). Use it if you
+the same way, in a panel named **OpenCode** (see :ref:`assistant-panel`). Use it if you
 have a **ChatGPT Plus or Pro** plan, **GitHub Copilot**, OpenCode's own plans,
 or an API key from a provider such as OpenAI or Google, rather than a Claude
 plan.
@@ -207,7 +214,8 @@ Google Antigravity
 
 **Assistant > Open Google Antigravity** connects Google's `Antigravity CLI
 <https://antigravity.google/docs/getting-started?tab=cli>`_ (``agy``), in the
-same way, in the same panel (see :ref:`assistant-panel`). It answers with
+same way, in a panel named **Google Antigravity** (see
+:ref:`assistant-panel`). It answers with
 Google's Gemini models. Any Google account can use it, with a weekly limit;
 a **Google AI Pro** plan gives more, and **Google AI Ultra** the most. (It
 replaces the Gemini CLI, which Google stopped offering to these accounts in
@@ -225,7 +233,7 @@ Antigravity uses STAMP's tools without asking, and asks before it runs
 commands or changes files. If it answers without them (it starts reading
 files or writing a program instead), type ``/mcp`` in the panel: ``stamp``
 should be listed with a tick and its tools. If it is not, choose **Restart**
-above the panel.
+beneath the terminal.
 
 If Antigravity is not installed, STAMP installs it when you open it, with Google's
 installer (``antigravity.google/cli/install.sh``, or ``install.ps1`` on
@@ -277,7 +285,7 @@ of STAMP's (OpenCode names them ``stamp_get_session`` and so on):
        with the setting that gives it, so that the assistant finds them. It
        also names the plots of the other types of analysis.
    * - ``get_plot_options``
-     - Every option of a plot (the settings of **Configure plot**), with
+     - Every option of a plot (the settings of the **Plot** panel), with
        what each takes: the choices of an option that has a fixed list
        (the style of the boxes, the position of the legend, the colour map),
        and which options may be left unset.
@@ -297,7 +305,7 @@ of STAMP's (OpenCode names them ``stamp_get_session`` and so on):
      - Show a plot, change its options, or choose the feature shown by the
        single-feature plots. A plot can be asked for by the name of one of
        its forms: *Show a violin plot of Bacteroides*, *Show an NMDS*. A
-       choice may be given as Configure plot words it (*Upper right in
+       choice may be given as the Plot panel words it (*Upper right in
        plot*) and a colour by name or as ``#rrggbb``; a value an option does
        not take is answered with the values it does take.
    * - ``set_analysis``
@@ -394,7 +402,7 @@ side.
 
 A custom plot shows the data as it was when the assistant drew it. After
 changing the analysis or the profile level, ask the assistant to draw it
-again. **Configure plot** has nothing to change for a custom plot: ask the
+again. The **Plot** panel has nothing to change for a custom plot: ask the
 assistant instead (*make the bars red*, *use a logarithmic axis*). Undoing
 the change brings back the plot shown before.
 
@@ -426,7 +434,7 @@ Stop sharing
 
 **Assistant > Stop sharing** cuts the assistant off from STAMP: STAMP stops
 listening, so the assistant can no longer read or change anything
-in STAMP, but the program itself keeps running, in the panel or in a separate
+in STAMP, but the program itself keeps running, in its panel or in a separate
 terminal, and you can go on talking to it. Its requests to STAMP fail until
 you open it again from the Assistant menu, which starts sharing afresh with a
 new password.

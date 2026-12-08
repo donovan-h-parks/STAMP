@@ -1,4 +1,5 @@
-//! The "Configure plot" window: the settings of the plot being shown.
+//! The Plot panel (v2's "Configure plot" window): the settings of the plot
+//! being shown.
 //!
 //! Changes apply as they are made, so their effect can be seen at once.
 

@@ -1,5 +1,5 @@
 //! Starting Claude Code, OpenCode or Google's Antigravity CLI connected to
-//! STAMP, in the assistant panel or the computer's own terminal.
+//! STAMP, in a panel of its own or the computer's own terminal.
 //!
 //! STAMP prepares a working folder in its data folder, rewritten at each
 //! launch. For Claude Code:
@@ -53,7 +53,7 @@ const ANTIGRAVITY_CONFIG: [&str; 2] = [".agents", "mcp_config.json"];
 /// Antigravity's settings for the run, in the working folder.
 const ANTIGRAVITY_SETTINGS: &str = "stamp-antigravity-settings.json";
 
-/// The programs that can run in the assistant panel.
+/// The assistant programs, each of which runs in a panel of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Agent {
     /// Anthropic's Claude Code, with a Claude subscription.

@@ -32,7 +32,12 @@ Add an entry here whenever a feature is added that v2 did not have.
   room goes to the plot; the View menu brings it back where it was, or to
   the front when it is behind another tab. The arrangement is remembered
   between runs; Settings > Preferences > Restore window position defaults
-  restores the default and puts floating windows back.
+  restores the default and puts floating windows back. **The panels'
+  names** (2026-12-09): their tabs and the View menu read Data (Profile
+  and groups until then), Statistics, Plot (Configure plot until then),
+  and for the tables Features, Metadata, Profile, Results, Community and
+  ANCOM (each "... table" until then); entries of this file written
+  before use the old names.
 - **Asking an AI assistant** (Assistant menu, `crates/stamp-gui/src/assistant/`,
   `docs/site/assistant.rst`). "Copy description for AI" copies the data,
   the analysis settings, a description of the plot on screen (its text and
@@ -74,9 +79,18 @@ Add an entry here whenever a feature is added that v2 did not have.
   (the server and token, read as the folder's MCP servers), settings for
   the run given with `--settings` that allow STAMP's tools, and
   `AGENTS.md`, and installs it with Google's installer if asked. **Several
-  assistants at once**: each one opened gets a tab of its own in the
-  assistant panel, all connected to the same session; opening one that is
-  running shows its tab. Plan: `docs/ASSISTANT_PLAN.md`.
+  assistants at once, a panel each** (2026-12-09; before, tabs inside one
+  panel named Assistant): OpenCode, Claude Code and Google Antigravity
+  each have a panel of their own (`layout::Frame::OpenCode`, `ClaudeCode`,
+  `Antigravity`; `assistant::State::panels`), shown when the assistant is
+  opened, tabbed together on the right to start with and moved like any
+  frame, so two assistants can be put side by side. A panel is the
+  terminal with two buttons beneath it, **Separate terminal** (which
+  closes the panel once the assistant is open in the computer's own
+  terminal) and **Restart**; closing a panel's tab hides it and leaves
+  the assistant running, and opening one that is running brings its panel
+  to the front. All are connected to the same session. Plan:
+  `docs/ASSISTANT_PLAN.md`.
 - **The assistant can open data** (tool `load_data`,
   `crates/stamp-gui/src/assistant/tools.rs`): asked for other data, it
   opens a profile, a metadata file or both by their paths, in any format

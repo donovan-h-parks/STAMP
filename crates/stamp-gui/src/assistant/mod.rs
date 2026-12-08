@@ -5,8 +5,8 @@
 //! - [`tools`] is what a model may ask of STAMP.
 //! - On the desktop, `server` answers those requests over the Model Context
 //!   Protocol on this computer only, and `launch` starts Claude Code,
-//!   OpenCode or Google's Antigravity CLI connected to it, in the panel
-//!   `terminal` draws.
+//!   OpenCode or Google's Antigravity CLI connected to it, each in a panel
+//!   of its own that `terminal` draws.
 //!
 //! See `docs/ASSISTANT_PLAN.md`.
 
@@ -39,17 +39,12 @@ pub struct State {
     pub(crate) server: Option<server::Server>,
     /// The Assistant window is open.
     pub(crate) show_window: bool,
-    /// The assistant programs (or their installers) in the assistant
-    /// panel, a tab each, in the order they were opened: at most one per
-    /// program.
-    pub(crate) tabs: Vec<Tab>,
-    /// The tab shown.
-    pub(crate) active: usize,
-    /// The program last opened (remembered between runs), which the panel
-    /// offers to start when no assistant is in it.
+    /// The panels of the assistant programs, one each, in the order of
+    /// [`launch::Agent::ALL`].
+    pub(crate) panels: [Panel; 3],
+    /// The program last opened (remembered between runs), which Chat
+    /// activity offers to open again.
     pub(crate) agent: launch::Agent,
-    /// The assistant panel is shown.
-    pub(crate) show_terminal: bool,
     /// How many times the first request waiting has been put back to wait
     /// for ANCOM ([`tools::ANCOM_PENDING`]).
     pub(crate) deferred: usize,
@@ -62,29 +57,42 @@ pub struct State {
 /// and requests wait anyway), with room to spare.
 const MAX_DEFERRED: usize = 10;
 
-/// An assistant program in a tab of the assistant panel.
-pub(crate) struct Tab {
-    pub agent: launch::Agent,
-    pub terminal: terminal::Terminal,
+/// The panel of one assistant program.
+#[derive(Default)]
+pub(crate) struct Panel {
+    /// The program (or its installer) running in the panel, or what it
+    /// left on the screen when it ended; None before it is first opened
+    /// and once it has been moved to a separate terminal.
+    pub terminal: Option<terminal::Terminal>,
+    /// The panel is shown. Hiding it leaves the program running.
+    pub shown: bool,
+}
+
+/// The place of the panel of `agent` in [`State::panels`].
+fn slot(agent: launch::Agent) -> usize {
+    launch::Agent::ALL
+        .iter()
+        .position(|a| *a == agent)
+        .unwrap_or(0)
 }
 
 impl State {
-    /// The tab shown, if any.
-    pub(crate) fn active_tab(&self) -> Option<&Tab> {
-        self.tabs.get(self.active)
+    /// The panel of `agent`.
+    pub(crate) fn panel(&self, agent: launch::Agent) -> &Panel {
+        &self.panels[slot(agent)]
     }
 
-    /// The tab of `agent`, if it has one.
-    pub(crate) fn tab_of(&self, agent: launch::Agent) -> Option<usize> {
-        self.tabs.iter().position(|tab| tab.agent == agent)
+    /// The panel of `agent`, to change.
+    pub(crate) fn panel_mut(&mut self, agent: launch::Agent) -> &mut Panel {
+        &mut self.panels[slot(agent)]
     }
 
-    /// Close the tab at `index`, ending its program.
-    pub(crate) fn close_tab(&mut self, index: usize) {
-        if index < self.tabs.len() {
-            self.tabs.remove(index);
-            if self.active > index || self.active >= self.tabs.len() {
-                self.active = self.active.saturating_sub(1);
+    /// Before the frames are drawn: no terminal is known to have the
+    /// keyboard until it is drawn and says so.
+    pub(crate) fn forget_focus(&mut self) {
+        for panel in &mut self.panels {
+            if let Some(terminal) = &mut panel.terminal {
+                terminal.forget_focus();
             }
         }
     }

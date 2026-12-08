@@ -58,7 +58,7 @@ they open unpaired (*Samples paired by: Not paired*) and unadjusted
 
 The commands below are run from the top of the source repository. In the
 window, the same plots are in the plot selector beneath the plot, with
-their options under **Configure plot**, and ``--where`` is the **Sample
+their options in the **Plot** panel, and ``--where`` is the **Sample
 filter** on the left.
 
 Where the samples come from
@@ -173,7 +173,7 @@ which is why they are invisible without the pairing.
 
 The extended error bar plot shows means. To see the pairs themselves, the
 :ref:`box plot <plot-box-features>` can join the two samples of each stream
-with a line (**Join paired samples** under *Configure plot*,
+with a line (**Join paired samples** in the *Plot* panel,
 ``--box-pairs``), coloured by the reach in which the family is more
 abundant::
 

@@ -387,7 +387,7 @@ Community tests
        --field Mountain_range --profile-level Family > ranges_community.tsv
 
 Tests whole communities rather than each feature, and writes the table of
-the community tests (as **View > Community table** shows it; see
+the community tests (as **View > Community** shows it; see
 :ref:`community-analysis`) without drawing a plot. By default it compares
 the groups of ``--field`` (every group with samples, or those named by
 ``--group``): PERMANOVA (with R²), ANOSIM and PERMDISP of all the groups,

@@ -25,19 +25,19 @@ closes the list with nothing changed. Such a list opens at the choice made
 now, and keeps its height as the choices listed change. This holds for
 every list of the window: the panels (*Sample 1*, *Group field*), the bars
 above the tables (the field and the value of the Metadata table's filter),
-the Highlight boxes, *Configure plot* and the Assistant. In a list of
+the Highlight boxes, the *Plot* panel and the Assistant. In a list of
 boxes to tick (*Adjust for*), Enter ticks the first field listed, or
 unticks it, and the list stays open for the next.
 
-Profile and groups (left)
--------------------------
+Data (left)
+-----------
 
-*Profile and groups* and *Statistics* share the left of the window as tabs:
-click a tab to bring it to the front.
+The *Data* panel (the profile and the groups) and the *Statistics* panel
+share the left of the window as tabs: click a tab to bring it to the front.
 
 * **Parent level**, **Profile level** and **Unclassified** choose what is
   analysed; see :doc:`input_files`. **Profile table** below them opens the
-  table of the profile itself (see the *Profile table* below) and brings it
+  table of the profile itself (the *Profile* panel, below) and brings it
   to the front.
 * **Group field** chooses the metadata field whose values form the groups.
   Each group is listed beneath it, in the **group list**, with its number
@@ -143,9 +143,9 @@ Beneath the plot are:
   nothing, in the plots or the tables; the boxes keep their choices for
   when it is ticked again.
 
-The options of the current plot are in the **Configure plot** panel, a
-third tab on the left beside *Profile and groups* and *Statistics* (**View >
-Configure plot** brings it to the front, or back after it has been closed): the
+The options of the current plot are in the **Plot** panel, a
+third tab on the left beside *Data* and *Statistics* (**View >
+Plot** brings it to the front, or back after it has been closed): the
 plot's size, what it shows, its legend and the font sizes of its own text.
 Changes apply at once; **Restore defaults** returns this plot's options to
 STAMP's, and the × of its tab closes the panel.
@@ -201,10 +201,10 @@ samples drawn in that colour or shape, in the same way.
 
    The plot selector, with the plots of a multiple-group analysis by group.
 
-Feature table (right)
----------------------
+Features (right)
+----------------
 
-The feature table lists every feature with its effect size and p-value.
+The *Features* panel is the feature table: it lists every feature with its effect size and p-value.
 Tick *Only active features* to hide those removed by the filters.
 Type in *Find features* to show only the features with that text in their
 name, whatever its case; the × beside the box shows every feature again.
@@ -232,7 +232,7 @@ The tabs at the top choose the kind of analysis: **Multiple groups**, **Two
 groups**, **Two samples** or **Correlation** (see :doc:`analyses`). A
 profile opens in *Two samples*; once metadata are loaded (and for the
 example data) the window turns to *Multiple groups*. Loading a profile or
-metadata file also brings *Profile and groups* to the front. Each analysis
+metadata file also brings the *Data* panel to the front. Each analysis
 first shows its own plot: the extended error bar plot for two samples, the
 composition bar plot for groups, the correlation scatter plot for a
 correlation. Below
@@ -242,7 +242,7 @@ them, from top to bottom:
   tests of the features and the community tests both follow it. First what
   is compared: **Sample 1** and **Sample 2**; **Group 1** and **Group 2**;
   for multiple groups, a reminder that the groups are those ticked in
-  *Profile and groups*; or the **Numeric field** of a correlation. Then,
+  the *Data* panel; or the **Numeric field** of a correlation. Then,
   for groups, **Samples paired by** names the field that says which
   samples came from the same subject, which makes every test a paired
   one; and **Adjust for** names other fields the tests should take into
@@ -272,7 +272,7 @@ correlation share the settings of the community statistics, which go back
 for all of them. Edit > Undo takes it back.
 
 ANCOM has no section here: its test and significance level are in the
-ANCOM table and in *Configure plot* for the ANCOM plot (see
+ANCOM table and in the *Plot* panel for the ANCOM plot (see
 :ref:`ancom-analysis`).
 
 Progress and cancelling
@@ -332,7 +332,7 @@ bar at the bottom of the window, with a **Cancel** button:
 Tables
 ------
 
-* **View > Results table** (shown the first time STAMP starts, then shown
+* **View > Results** (shown the first time STAMP starts, then shown
   or hidden as you left it, like the other tables; also the **Results
   table** button of the Feature statistics section) shows the results along the
   bottom of the window: every feature with its hierarchy and statistics.
@@ -341,8 +341,8 @@ Tables
   those of its parent and its proportion), which are left out to begin
   with. **Download** saves the table as **File > Save results table**
   does, with the columns of each sample whether or not they are shown.
-* **View > Metadata table** (also the **Metadata table** button of
-  *Profile and groups*) shows the metadata along the bottom of the
+* **View > Metadata** (also the **Metadata table** button of
+  the *Data* panel) shows the metadata along the bottom of the
   window. Untick a sample to leave it out of every analysis, or use the
   rule beside *Select all* and *Remove all* to tick or untick all samples
   matching a condition (for example, *Remove all samples where Nationality
@@ -364,12 +364,12 @@ Tables
   several: their rows are highlighted and the plots mark the samples in red
   (see above). A sample clicked in a plot is selected in the same way, and
   the table scrolls to it.
-* **View > Profile table** (also the **Profile table** button of *Profile
-  and groups*) shows the profile itself along the bottom of
+* **View > Profile** (also the **Profile table** button of the *Data*
+  panel) shows the profile itself along the bottom of
   the window: a row for every feature at the *Profile level* and a column
   for every sample, so the numbers behind a result can be read. It follows
   the *Profile level*, *Parent level* and *Unclassified* settings of
-  *Profile and groups*, and so shows what the tests and plots are given.
+  the *Data* panel, and so shows what the tests and plots are given.
 
   * **Show** chooses what the cells hold: *Proportions (%)*, the feature as
     a percentage of its parent level in the sample (the values the tests of
@@ -389,17 +389,17 @@ Tables
   * **Copy** puts the rows shown on the clipboard as tab-separated text,
     with every level of the hierarchy and the values in full, ready to
     paste into a spreadsheet.
-* **View > Community table** shows the community tests along the bottom of
+* **View > Community** shows the community tests along the bottom of
   the window: every test of the groups and of each pair of groups, the
   Mantel test, the multi-factor PERMANOVA and the test of each diversity
   measure, with **Download** to save it (see :ref:`community-analysis`).
-* **View > ANCOM table** shows the result of ANCOM for every feature along
+* **View > ANCOM** shows the result of ANCOM for every feature along
   the bottom of the window (its W, whether it is called different, and its
   effect size), and runs ANCOM if it has not been run (see
   :ref:`ancom-analysis`).
-* The assistant panel, on the right of the window with a tab for each
-  assistant open (OpenCode, Claude Code, Google Antigravity), is opened
-  from the **Assistant** menu; see :doc:`assistant`. **Assistant > Chat
+* Each assistant (OpenCode, Claude Code, Google Antigravity) has a panel of
+  its own on the right of the window, opened from the **Assistant** menu;
+  see :doc:`assistant`. **Assistant > Chat
   activity** lists every request an assistant has made of STAMP.
 
 The tables along the bottom share the room as tabs: click a tab to bring
@@ -420,15 +420,16 @@ its table to the front.
 Arranging the window
 --------------------
 
-Ten parts of the window are panels you can move: *Profile and groups*,
-*Statistics*, the *Feature table*, the *Metadata table*, the *Results
-table*, the *Profile table*, the *Community table*, the *ANCOM table*,
-*Configure plot* and the *Assistant*.
-Each has a tab with its name. STAMP starts with *Profile and groups*,
-*Statistics* and *Configure plot* as tabs on the left, the *Feature table* on the right, and the
-*Metadata table*, *Profile table*, *Results table*, *Community table* and
-*ANCOM table* as tabs along the bottom (shown when you choose them in the View menu); the *Assistant* appears on the right
-when you open an assistant.
+Twelve parts of the window are panels you can move: *Data*, *Statistics*
+and *Plot* (the settings of the plot shown); the tables, each named for
+what it holds, *Features*, *Metadata*, *Profile*, *Results*, *Community*
+and *ANCOM*; and the panels of the three assistants (*OpenCode*, *Claude
+Code* and *Google Antigravity*).
+Each has a tab with its name. STAMP starts with *Data*,
+*Statistics* and *Plot* as tabs on the left, *Features* on the right, and
+*Metadata*, *Profile*, *Results*, *Community* and
+*ANCOM* as tabs along the bottom (shown when you choose them in the View menu); the panel of an assistant appears on the right
+when you open it, as a tab beside those of the other assistants open.
 
 * **Move a panel** by dragging its tab. While you drag, STAMP shows where
   the panel would go: drop it at the left, right, top or bottom edge of the
@@ -437,7 +438,8 @@ when you open an assistant.
   room the panel takes: a third of the row or column it joins.
 * **Resize** panels by dragging the gap between them.
 * **Close a panel** with the × on its tab; the View menu brings it back in the
-  same place. The room of a closed panel
+  same place (the Assistant menu, for the panel of an assistant, which goes
+  on running while its panel is closed). The room of a closed panel
   goes to the plot. Choosing a panel in the View menu while it is behind
   another tab brings it to the front.
 * **Settings > Preferences > Restore window position defaults** puts every
@@ -449,7 +451,7 @@ STAMP remembers the arrangement from one run to the next.
 .. figure:: images/gui_frames.png
    :width: 100%
 
-   Configure plot in front on the left, and the results table along
+   The Plot panel in front on the left, and the results table along
    the bottom.
 
 Saving and loading a session
@@ -465,8 +467,8 @@ puts STAMP back as it was when the session was saved:
 * the kind of analysis, its groups or samples, the design (pairing,
   *Adjust for*), the tests and their settings, the filters, and the
   community and ANCOM settings;
-* the plot shown for each kind of analysis and every option of *Configure
-  plot*; the selected feature; the group palette, group colours and the
+* the plot shown for each kind of analysis and every option of the *Plot*
+  panel; the selected feature; the group palette, group colours and the
   order of the groups;
 * the arrangement of the panels, which are shown and which tab is in front;
   the colour scheme, the zoom and the other preferences; how each table is
@@ -600,15 +602,15 @@ Ctrl+S            Save session
 Ctrl+Q            Exit
 Ctrl+Z            Undo
 Ctrl+Shift+Z      Redo (also Ctrl+Y)
-Ctrl+Shift+G      Show or hide Profile and groups
-Ctrl+Shift+S      Show or hide Statistics
-Ctrl+Shift+E      Show or hide Configure plot
-Ctrl+Shift+F      Show or hide the Feature table
-Ctrl+Shift+M      Show or hide the Metadata table
-Ctrl+Shift+P      Show or hide the Profile table
-Ctrl+Shift+R      Show or hide the Results table
-Ctrl+Shift+C      Show or hide the Community table
-Ctrl+Shift+A      Show or hide the ANCOM table
+Ctrl+Shift+G      Show or hide the Data panel
+Ctrl+Shift+S      Show or hide the Statistics panel
+Ctrl+Shift+E      Show or hide the Plot panel
+Ctrl+Shift+F      Show or hide the Features panel
+Ctrl+Shift+M      Show or hide the Metadata panel
+Ctrl+Shift+P      Show or hide the Profile panel
+Ctrl+Shift+R      Show or hide the Results panel
+Ctrl+Shift+C      Show or hide the Community panel
+Ctrl+Shift+A      Show or hide the ANCOM panel
 Ctrl+Shift+W      Send the plot to a window of its own
 Ctrl+P            Preferences
 Ctrl+G            Analysis wizard

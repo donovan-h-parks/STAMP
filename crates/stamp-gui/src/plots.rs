@@ -671,7 +671,7 @@ pub enum BoxFeatures {
     Listed,
 }
 
-/// The settings of every plot, as set in the "Configure plot" window.
+/// The settings of every plot, as set in the Plot panel.
 /// Lengths are in inches.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -949,7 +949,7 @@ impl HeatmapColumns {
     }
 }
 
-/// The most random starts of NMDS that Configure plot offers.
+/// The most random starts of NMDS that the Plot panel offers.
 pub const NMDS_STARTS_MAX: usize = 1000;
 
 impl Default for PlotSettings {
@@ -1472,7 +1472,7 @@ fn box_figure(
             BoxFeatures::Selected => NO_FEATURE,
             BoxFeatures::MostSignificant => "No feature passes the filters",
             BoxFeatures::Listed => {
-                "List features in Configure plot, or Ctrl+click them in the feature table"
+                "List features in the Plot panel, or Ctrl+click them in the Features panel"
             }
         });
     }
@@ -1798,7 +1798,7 @@ fn describe_group_legends(session: &Session, figure: &mut Figure) {
             String::new()
         };
         entry.tooltip = format!(
-            "{}: {count}{on}\nClick to select them in the Metadata table",
+            "{}: {count}{on}\nClick to select them in the Metadata panel",
             entry.item
         );
     }
@@ -1820,7 +1820,7 @@ fn map_figure(
     let (lat, lon) = map_fields(metadata, settings);
     let (Some(lat), Some(lon)) = (lat, lon) else {
         return Figure::message(
-            "No metadata field looks like a latitude or longitude; choose them in Configure plot",
+            "No metadata field looks like a latitude or longitude; choose them in the Plot panel",
         );
     };
     let options = &settings.map;

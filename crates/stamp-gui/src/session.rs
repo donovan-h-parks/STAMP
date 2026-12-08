@@ -1084,7 +1084,7 @@ impl Session {
             })
             .map(|g| {
                 format!(
-                    "{g} has no samples switched on: tick it under Profile and groups, \
+                    "{g} has no samples switched on: tick it in the Data panel, \
                      or choose another group."
                 )
             })
@@ -1257,7 +1257,7 @@ impl Session {
 
     /// The metadata fields that hold numbers as the plots take them
     /// ([`stamp_plot::ordination_style::is_numeric_field`]: mostly numbers),
-    /// for Configure plot. Worked out when the fields change, since the
+    /// for the Plot panel. Worked out when the fields change, since the
     /// window asks for them every frame.
     pub fn fields_holding_numbers(&self) -> &[String] {
         &self.fields_holding_numbers
@@ -3533,7 +3533,7 @@ mod tests {
         assert_eq!(
             session.error(Mode::TwoGroups),
             Some(
-                "B has no samples switched on: tick it under Profile and groups, or choose \
+                "B has no samples switched on: tick it in the Data panel, or choose \
                  another group."
             )
         );

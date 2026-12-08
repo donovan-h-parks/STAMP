@@ -30,13 +30,19 @@ struct Harness {
 }
 
 impl Harness {
-    /// A point in the middle of the assistant panel, wherever it is.
+    /// A point in the middle of Claude Code's panel, wherever it is.
     // Used only by the tests of the terminal panel, which run on Unix.
     #[cfg_attr(not(unix), allow(dead_code))]
     fn in_panel(&self) -> eframe::egui::Pos2 {
+        self.in_panel_of(stamp_gui::layout::Frame::ClaudeCode)
+    }
+
+    /// A point in the middle of the panel of one assistant, which is in
+    /// its terminal.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    fn in_panel_of(&self, frame: stamp_gui::layout::Frame) -> eframe::egui::Pos2 {
         let layout = self.app.layout();
-        let tile = stamp_gui::layout::tile_of(layout, stamp_gui::layout::Frame::ClaudeCode)
-            .expect("the assistant panel");
+        let tile = stamp_gui::layout::tile_of(layout, frame).expect("the assistant's panel");
         layout
             .tiles
             .rect(tile)
@@ -1522,13 +1528,15 @@ fn serve_for_claude_code() {
     }
 }
 
-/// Several assistants run at once, a tab each in the one panel: opening
-/// another adds a tab, opening one already running shows its tab, and the
-/// keyboard goes to the tab shown.
+/// Several assistants run at once, each in a panel of its own: opening
+/// another shows its panel, opening one already running brings its panel
+/// to the front, and each panel has its terminal above the buttons
+/// Separate terminal and Restart.
 #[cfg(unix)]
 #[test]
-fn assistants_open_in_tabs_of_one_panel() {
+fn each_assistant_has_a_panel_of_its_own() {
     use stamp_gui::assistant::launch::Agent;
+    use stamp_gui::layout::{is_in_front, Frame};
 
     let renderer = Renderer::new(1280.0, 800.0, 1.0);
     let app = StampApp::new(&renderer.ctx);
@@ -1549,39 +1557,118 @@ fn assistants_open_in_tabs_of_one_panel() {
         .unwrap();
         h.frames(3);
     };
+    let panels = |h: &Harness| -> Vec<(Agent, String)> { h.app.assistant_panels() };
+    // No panel is shown until its assistant is opened.
+    h.frames(2);
+    for frame in Frame::ASSISTANTS {
+        assert!(!h.app.frame_shown(frame), "{frame:?}");
+        assert!(h.renderer.text_rects(frame.title()).is_empty(), "{frame:?}");
+    }
     run(&mut h, Agent::OpenCode, "First");
+    assert!(h.app.frame_shown(Frame::OpenCode));
+    assert!(!h.app.frame_shown(Frame::ClaudeCode));
     run(&mut h, Agent::ClaudeCode, "Second");
     assert_eq!(
-        h.app.assistant_tabs(),
-        (vec!["First".to_string(), "Second".to_string()], 1)
+        panels(&h),
+        [
+            (Agent::OpenCode, "First".to_string()),
+            (Agent::ClaudeCode, "Second".to_string())
+        ]
     );
-    assert!(h.app.frame_shown(stamp_gui::layout::Frame::ClaudeCode));
-    // The panel opens on the right of the plot.
+    assert!(h.app.frame_shown(Frame::OpenCode));
+    assert!(h.app.frame_shown(Frame::ClaudeCode));
+    assert!(!h.app.frame_shown(Frame::Antigravity));
+    // The panels are named for their programs, and share a place to the
+    // right of the plot as tabs, the one just opened in front.
+    for (frame, title) in [
+        (Frame::OpenCode, "OpenCode"),
+        (Frame::ClaudeCode, "Claude Code"),
+    ] {
+        assert_eq!(frame.title(), title);
+        assert_eq!(h.renderer.text_rects(title).len(), 1, "{title}");
+    }
+    assert!(
+        h.renderer.text_rects("Assistant").len() <= 1,
+        "the menu only"
+    );
+    assert!(h.renderer.text_rects("Google Antigravity").is_empty());
     let plot = {
         let layout = h.app.layout();
-        let tile = stamp_gui::layout::tile_of(layout, stamp_gui::layout::Frame::Plot).unwrap();
+        let tile = stamp_gui::layout::tile_of(layout, Frame::Plot).unwrap();
         layout.tiles.rect(tile).unwrap()
     };
     assert!(h.in_panel().x > plot.max.x);
-    // Opening one that is running shows its tab rather than starting it
-    // again.
-    stamp_gui::assistant::window::show_agent(&mut h.app, &ctx, Agent::OpenCode);
-    assert_eq!(
-        h.app.assistant_tabs(),
-        (vec!["First".to_string(), "Second".to_string()], 0)
+    assert!(is_in_front(h.app.layout(), Frame::ClaudeCode));
+    assert!(!is_in_front(h.app.layout(), Frame::OpenCode));
+
+    // The terminal fills the panel down to a row of two buttons, and
+    // nothing else: no bar above the terminal.
+    let panel = {
+        let layout = h.app.layout();
+        let tile = stamp_gui::layout::tile_of(layout, Frame::ClaudeCode).unwrap();
+        layout.tiles.rect(tile).unwrap()
+    };
+    let button = |h: &Harness, text: &str| {
+        let found = h.renderer.text_rects(text);
+        assert_eq!(found.len(), 1, "{text}");
+        found[0]
+    };
+    let separate = button(&h, "Separate terminal");
+    let restart = button(&h, "Restart");
+    for rect in [separate, restart] {
+        assert!(panel.contains_rect(rect), "{rect:?} in {panel:?}");
+        assert!(rect.min.y > panel.max.y - 32.0, "{rect:?} in {panel:?}");
+    }
+    // The two are at the right of the panel, in that order.
+    assert!(separate.max.x < restart.min.x, "{separate:?} {restart:?}");
+    assert!(
+        restart.max.x > panel.max.x - 20.0,
+        "{restart:?} in {panel:?}"
     );
-    // Starting one again replaces its tab, in place.
+    assert!(
+        separate.min.x > panel.center().x,
+        "{separate:?} in {panel:?}"
+    );
+    assert!(h.renderer.text_rects("Hide").is_empty());
+    h.screenshot_to("assistant_panels");
+
+    // Opening one that is running brings its panel forward rather than
+    // starting it again.
+    stamp_gui::assistant::window::show_agent(&mut h.app, &ctx, Agent::OpenCode);
+    h.frames(3);
+    assert!(is_in_front(h.app.layout(), Frame::OpenCode));
+    assert_eq!(panels(&h)[0].1, "First");
+    // Starting one again replaces what ran in its panel.
     run(&mut h, Agent::OpenCode, "First again");
     assert_eq!(
-        h.app.assistant_tabs(),
-        (vec!["First again".to_string(), "Second".to_string()], 0)
+        panels(&h),
+        [
+            (Agent::OpenCode, "First again".to_string()),
+            (Agent::ClaudeCode, "Second".to_string())
+        ]
     );
-    // The tab shown takes the keyboard when clicked.
-    let point = h.in_panel();
+    // The panel in front takes the keyboard when clicked; behind its tab,
+    // a terminal does not go on holding it.
+    let point = h.in_panel_of(Frame::OpenCode);
     let app = &mut h.app;
     h.renderer.click(point, |ui| app.draw(ui));
     assert!(h.app.assistant_terminal_has_focus());
-    h.screenshot_to("assistant_tabs");
+    stamp_gui::assistant::window::show_agent(&mut h.app, &ctx, Agent::ClaudeCode);
+    h.frames(3);
+    assert!(is_in_front(h.app.layout(), Frame::ClaudeCode));
+    assert!(!h.app.assistant_terminal_has_focus());
+
+    // Closing a panel's tab hides it and leaves its program there, and
+    // opening the assistant shows it again.
+    h.app.show_frame(Frame::ClaudeCode, false);
+    h.frames(3);
+    assert!(!h.app.frame_shown(Frame::ClaudeCode));
+    assert!(h.app.frame_shown(Frame::OpenCode));
+    assert_eq!(panels(&h).len(), 2);
+    stamp_gui::assistant::window::show_agent(&mut h.app, &ctx, Agent::ClaudeCode);
+    h.frames(3);
+    assert!(h.app.frame_shown(Frame::ClaudeCode));
+    assert_eq!(panels(&h)[1].1, "Second");
 }
 
 /// The Claude Code panel is a real terminal: a shell started in it shows

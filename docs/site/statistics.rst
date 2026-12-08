@@ -838,7 +838,7 @@ Making samples comparable
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Samples sequenced more deeply reveal more features. The community plots
-offer two ways of dealing with this (in *Configure plot*):
+offer two ways of dealing with this (in the *Plot* panel):
 
 * **Proportions**: use each feature's share of its sample. Suits distances
   between samples.
@@ -928,7 +928,7 @@ samples between groups (999 times by default). They are the **community
 analysis**, which has a section of its own in the *Statistics* panel,
 *Community statistics* (the
 distance, how the samples are made comparable, the number of permutations
-and the diversity test) and a table of its own, **View > Community table**,
+and the diversity test) and a table of its own, **View > Community**,
 listing every test (see :ref:`community-analysis`). They are run for the
 samples and groups of the analysis whatever plot is shown; the **ordination
 plot** (PCoA or NMDS) shows them above the plot, and the distance box plot
@@ -1322,4 +1322,4 @@ principal axes of the layout, the first spreading the samples most. On the
 command line, ``--nmds-starts N`` sets the number of random starts (``0``
 for the PCoA start alone, which is much faster for hundreds of samples); in
 the window it is *Number of starts* in the *Method* group of the ordination
-plot's *Configure plot*.
+the *Plot* panel.

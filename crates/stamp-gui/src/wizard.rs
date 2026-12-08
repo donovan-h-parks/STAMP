@@ -892,7 +892,7 @@ impl Setting {
                  listed beside the box with its number of samples. A two-group comparison \
                  needs a field with at least two groups, and a multiple-group comparison \
                  at least three. A group can be excluded by unticking it in the group \
-                 list of the Profile and groups panel, or on the last page of the wizard."
+                 list of the Data panel, or on the last page of the wizard."
             }
         }
     }
@@ -1284,7 +1284,7 @@ impl Wizard {
                          compares it within subjects: whether a subject's diversity differs \
                          between the groups. It is the diversity test of the Community statistics section \
                          of the Statistics panel for paired samples, which this sets. The \
-                         measure is chosen in Configure plot."
+                         measure is chosen in the Plot panel."
                     );
                     r.report = Some(
                         "Report the diversity measure, whether the samples were rarefied and to \
@@ -1337,7 +1337,7 @@ impl Wizard {
                             "Each sample is summarised by one diversity value, and the rank test \
                              of the Community statistics section, adjusted for the other variable ({test}), \
                              asks whether the groups differ in it among samples alike in that \
-                             variable. The measure is chosen in Configure plot."
+                             variable. The measure is chosen in the Plot panel."
                         );
                         r.report = Some(
                             "Report the diversity measure, whether the samples were rarefied and \
@@ -2652,7 +2652,7 @@ fn together(comparison: Comparison) -> Recommendation {
          across the samples and clusters them, so that features that rise and fall together \
          form blocks. From there, select a feature and switch the plot to show it against \
          all others, or against one other as a scatter plot. Correlating centred log-ratios \
-         (in Configure plot) avoids the false negative correlations that proportions create.",
+         (in the Plot panel) avoids the false negative correlations that proportions create.",
         vec![(
             PlotKind::CoOccurrence,
             "which features rise and fall together",
@@ -2731,7 +2731,7 @@ fn communities(comparison: Comparison) -> Recommendation {
                  together. The community tests are shown above it: PERMANOVA tests whether the \
                  groups differ in location, PERMDISP whether they differ in dispersion (which \
                  alone can make PERMANOVA significant), and ANOSIM is a rank-based alternative. \
-                 Pairwise tests identify the groups that differ; the Community table lists every \
+                 Pairwise tests identify the groups that differ; the Community panel lists every \
                  pair."
             } else {
                 "The ordination plot (PCoA) places samples of similar composition close \
@@ -2750,9 +2750,9 @@ fn communities(comparison: Comparison) -> Recommendation {
             recommendation.alternatives = vec![
                 "Another distance (Statistics > Community statistics): Jaccard looks only at which \
                  features are present, Aitchison allows for a few features dominating.",
-                "NMDS (Method, in Configure plot): another ordination of the same distances, as \
+                "NMDS (Method, in the Plot panel): another ordination of the same distances, as \
                  a check that does not assume they are Euclidean.",
-                "db-RDA or CCA (Method, in Configure plot): how much several metadata fields \
+                "db-RDA or CCA (Method, in the Plot panel): how much several metadata fields \
                  together account for, with a test of each.",
                 "If the groups differ in another variable (age, site): tick it under Adjust \
                  for in the Statistics panel, and a multi-factor PERMANOVA tests the groups \
@@ -2800,7 +2800,7 @@ fn diversity(comparison: Comparison, facts: &Facts) -> Recommendation {
             Mode::Correlation,
             "The diversity of each sample is plotted against the measurement, with their \
              correlation and its p-value (the correlation of Statistics > Community statistics). The \
-             measure is chosen in Configure plot: observed features counts them; Shannon and \
+             measure is chosen in the Plot panel: observed features counts them; Shannon and \
              Simpson also weigh evenness.",
             vec![(
                 PlotKind::AlphaScatter,
@@ -2848,7 +2848,7 @@ fn diversity(comparison: Comparison, facts: &Facts) -> Recommendation {
                 &format!(
                     "{why} It is the diversity test of the Community statistics section of the Statistics \
                      panel, which this sets; every measure is tested, and the plot shows one. \
-                     The measure is chosen in Configure plot: observed features counts them, \
+                     The measure is chosen in the Plot panel: observed features counts them, \
                      Shannon and Simpson also weigh evenness, and Chao1 estimates the features \
                      not yet observed."
                 ),

@@ -1,11 +1,14 @@
 //! The arrangement of the main window: frames that can be moved around the
 //! plot by dragging their tabs, using `egui_tiles`.
 //!
-//! The plot stays in the middle. Eight frames can be put to any side of it
-//! or of each other, or tabbed together: Profile and groups, Statistics,
-//! the Feature table, the Metadata table, the Results table, the Profile
-//! table, Configure plot
-//! and (on the desktop) the assistant panel. Which frames are shown is decided by
+//! The plot stays in the middle. The other frames can be put to any side
+//! of it or of each other, or tabbed together: Data (the profile and the
+//! groups), Statistics, Plot (the settings of the plot shown; v2's
+//! Configure plot), Features, the tables along the bottom, and a panel for
+//! each assistant program (OpenCode, Claude Code, Google Antigravity).
+//! Until 9 December 2026 the tabs read Profile and groups, Configure plot,
+//! Feature table, Metadata table and so on, as older notes still call
+//! them. Which frames are shown is decided by
 //! the window's own flags (the View menu); the layout only follows them.
 //! See `docs/LAYOUT_PLAN.md`.
 
@@ -31,7 +34,10 @@ use egui_tiles::{Container, Tile, TileId, Tiles, Tree};
 ///    were 220), so that the plot has more room.
 /// 9: the left frame wider by a scroll bar, now that scroll bars take room
 ///    of their own (the analysis buttons wrapped onto two rows).
-pub const LAYOUT_VERSION: u32 = 9;
+/// 10: a panel for each assistant program (OpenCode, Claude Code, Google
+///    Antigravity), tabbed together on the right, in place of the one
+///    Assistant panel that held them as tabs of its own.
+pub const LAYOUT_VERSION: u32 = 10;
 
 /// The gap between frames, in points.
 const GAP: f32 = 2.0;
@@ -65,14 +71,18 @@ pub enum Frame {
     /// The table of ANCOM.
     Ancom,
     ConfigurePlot,
-    /// The assistant panel, with a tab for each assistant program running
-    /// (Claude Code, OpenCode, Antigravity); named for the first, as saved
-    /// layouts name it.
+    /// The panel OpenCode runs in. Each assistant program has a panel of
+    /// its own, shown while it is open: its terminal, and beneath it the
+    /// buttons Separate terminal and Restart.
+    OpenCode,
+    /// The panel Claude Code runs in.
     ClaudeCode,
+    /// The panel Google's Antigravity CLI runs in.
+    Antigravity,
 }
 
 impl Frame {
-    pub const ALL: [Frame; 11] = [
+    pub const ALL: [Frame; 13] = [
         Frame::Plot,
         Frame::Profile,
         Frame::Statistics,
@@ -83,23 +93,34 @@ impl Frame {
         Frame::Community,
         Frame::Ancom,
         Frame::ConfigurePlot,
+        Frame::OpenCode,
         Frame::ClaudeCode,
+        Frame::Antigravity,
     ];
 
-    /// The name on its tab.
+    /// The panels of the assistant programs, in the order of the
+    /// Assistant menu.
+    pub const ASSISTANTS: [Frame; 3] = [Frame::OpenCode, Frame::ClaudeCode, Frame::Antigravity];
+
+    /// The name on its tab and in the View menu: one word where it can
+    /// be, so the tables are named for what they hold.
     pub fn title(self) -> &'static str {
         match self {
             Frame::Plot => "Plot",
-            Frame::Profile => "Profile and groups",
+            Frame::Profile => "Data",
             Frame::Statistics => "Statistics",
-            Frame::Features => "Feature table",
-            Frame::Metadata => "Metadata table",
-            Frame::Results => "Results table",
-            Frame::ProfileTable => "Profile table",
-            Frame::Community => "Community table",
-            Frame::Ancom => "ANCOM table",
-            Frame::ConfigurePlot => "Configure plot",
-            Frame::ClaudeCode => "Assistant",
+            Frame::Features => "Features",
+            Frame::Metadata => "Metadata",
+            Frame::Results => "Results",
+            Frame::ProfileTable => "Profile",
+            Frame::Community => "Community",
+            Frame::Ancom => "ANCOM",
+            Frame::ConfigurePlot => "Plot",
+            // The names of the programs, as the Assistant menu gives them
+            // (`assistant::launch::Agent::name`).
+            Frame::OpenCode => "OpenCode",
+            Frame::ClaudeCode => "Claude Code",
+            Frame::Antigravity => "Google Antigravity",
         }
     }
 
@@ -109,10 +130,11 @@ impl Frame {
     }
 }
 
-/// The layout STAMP starts with: Profile and groups, Statistics and
-/// Configure plot as tabs on the left; the
-/// plot, then the Feature table, then the assistant (hidden until an
-/// assistant is opened) to its right; the Metadata table, the Results table,
+/// The layout STAMP starts with: Data, Statistics and Plot (the settings
+/// of the plot) as tabs on the left; the
+/// plot, then the Feature table, then the panels of the assistant programs
+/// as tabs (each hidden until its program is opened) to its right; the
+/// Metadata table, the Results table,
 /// the Profile table, the Community table and the ANCOM table as tabs along
 /// the bottom.
 pub fn default_tree() -> Tree<Frame> {
@@ -127,7 +149,7 @@ pub fn default_tree() -> Tree<Frame> {
     );
     let plot = tabs(&mut tiles, &[Frame::Plot]);
     let features = tabs(&mut tiles, &[Frame::Features]);
-    let assistant = tabs(&mut tiles, &[Frame::ClaudeCode]);
+    let assistant = tabs(&mut tiles, &Frame::ASSISTANTS);
     let bottom = tabs(
         &mut tiles,
         &[
@@ -589,6 +611,43 @@ pub fn plot_tabs(tree: &Tree<Frame>) -> Option<TileId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The names on the tabs and in the View menu are short: the tables
+    /// are named for what they hold, and each assistant's panel for its
+    /// program.
+    #[test]
+    fn the_panels_have_short_names() {
+        let titles: Vec<&str> = Frame::ALL.iter().map(|frame| frame.title()).collect();
+        assert_eq!(
+            titles,
+            [
+                "Plot",
+                "Data",
+                "Statistics",
+                "Features",
+                "Metadata",
+                "Results",
+                "Profile",
+                "Community",
+                "ANCOM",
+                "Plot",
+                "OpenCode",
+                "Claude Code",
+                "Google Antigravity",
+            ]
+        );
+        // Only the plot itself, whose tab is not shown while it is alone
+        // in its place, shares a name (with the panel of its settings).
+        let movable: Vec<&str> = Frame::ALL
+            .iter()
+            .filter(|frame| frame.is_movable())
+            .map(|frame| frame.title())
+            .collect();
+        let mut unique = movable.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), movable.len());
+    }
 
     #[test]
     fn the_default_layout_holds_every_frame_once() {

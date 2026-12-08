@@ -6748,8 +6748,10 @@ fn the_default_layout_and_restoring_it() {
     assert_eq!(parent(Frame::Statistics), parent(Frame::Profile));
     assert!(is_in_front(layout, Frame::Profile));
     assert!(!is_in_front(layout, Frame::Statistics));
-    assert!(!harness.app.frame_shown(Frame::ClaudeCode));
-    // The assistant's room went to the plot: the plot is the widest frame.
+    for panel in Frame::ASSISTANTS {
+        assert!(!harness.app.frame_shown(panel));
+    }
+    // The assistants' room went to the plot: the plot is the widest frame.
     assert!(plot.width() > 600.0, "{plot:?}");
 
     // The left frame is as wide as the four analysis buttons need, in one
@@ -9325,8 +9327,8 @@ fn unticking_a_compared_group_keeps_the_comparison() {
         harness.app.session.error(Mode::TwoGroups),
         Some(
             format!(
-                "{group2} has no samples switched on: tick it under Profile and groups, or \
-                 choose another group."
+                "{group2} has no samples switched on: tick it in the Data panel, or choose \
+                 another group."
             )
             .as_str()
         )
@@ -9749,7 +9751,7 @@ fn a_frame_dropped_at_an_edge_takes_the_band_its_preview_shows() {
     use stamp_gui::layout::{tile_of, Frame, EDGE_DROP_SHARE};
     let mut harness = Harness::enterotypes();
     harness.settle();
-    let tab = harness.renderer.text_rects("Results table");
+    let tab = harness.renderer.text_rects("Results");
     assert_eq!(tab.len(), 1);
     let layout = harness.app.layout();
     let plot_tabs = layout
@@ -12182,7 +12184,7 @@ fn highlight_controls_share_the_zoom_row_when_they_fit() {
     // Once they share a row, little is left beyond the last Highlight box
     // (empty, after "None"), up to the right edge of the plot panel, where
     // the feature table's tab begins.
-    let panel_right = harness.renderer.text_rects("Feature table")[0].left();
+    let panel_right = harness.renderer.text_rects("Features")[0].left();
     let row = top(&harness, "Highlight:");
     let none_right = harness
         .renderer
@@ -12431,13 +12433,18 @@ fn press_key(harness: &mut Harness, key: egui::Key) {
 /// The box that shows `text` in the row of the label `label`: where to
 /// click to open that drop-down list.
 fn box_beside(harness: &Harness, label: &str, text: &str) -> egui::Pos2 {
-    let label = harness.renderer.text_rects(label)[0];
-    harness
-        .renderer
-        .text_rects(text)
-        .into_iter()
-        .find(|rect| (rect.center().y - label.center().y).abs() < 8.0 && rect.min.x > label.max.x)
-        .unwrap_or_else(|| panic!("no box showing {text:?} beside {label:?}"))
+    // The label may be written elsewhere too (a panel's tab can have the
+    // name of a label in it): the one with the box in its row is meant.
+    let labels = harness.renderer.text_rects(label);
+    let boxes = harness.renderer.text_rects(text);
+    labels
+        .iter()
+        .find_map(|label| {
+            boxes.iter().find(|rect| {
+                (rect.center().y - label.center().y).abs() < 8.0 && rect.min.x > label.max.x
+            })
+        })
+        .unwrap_or_else(|| panic!("no box showing {text:?} beside {labels:?}"))
         .center()
 }
 

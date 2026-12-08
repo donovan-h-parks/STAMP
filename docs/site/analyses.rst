@@ -141,7 +141,7 @@ What is compared
    **Sample 1** and **Sample 2** (two samples); **Group 1** and **Group 2**
    (two groups; the second may be *All other samples*); the **Numeric
    field** (correlation). For multiple groups the groups are those ticked
-   in *Profile and groups*, and the section says how many. Two samples have
+   in the *Data* panel, and the section says how many. Two samples have
    nothing further: they are neither paired nor adjusted.
 
 Samples paired by (two groups, multiple groups)
@@ -355,7 +355,7 @@ line beneath the results, and above the ordination plot, says so
 the Community table notes *Permuted within subjects*. See
 :ref:`paired-community-tests`.
 
-**Community table** (beneath the results, or **View > Community table**)
+**Community table** (beneath the results, or **View > Community**)
 lists every test, along the bottom of the window: the tests of all the
 groups, then each test of every pair of groups (with Holm-corrected
 p-values; the pairs in alphabetical order of the groups, which the
@@ -392,7 +392,7 @@ it has its own test, gives each feature a count (W) and a verdict rather
 than a p-value, and so the test, correction and filters of the Feature statistics
 section do not apply to it, nor do pairing and *Adjust for*. Its four
 settings are beside its results: at the top of the **ANCOM table**, and in
-*Configure plot* for the ANCOM plot. They are one set of settings, so the
+the *Plot* panel for the ANCOM plot. They are one set of settings, so the
 two places always show the same.
 
 Test of log-ratios
@@ -433,7 +433,7 @@ The status bar shows *ANCOM:* with its progress and a **Cancel** button;
 once cancelled, **Run again** beside the settings starts it again. The
 table says how many features are called different, with the cut-off on W.
 
-**ANCOM table** (**View > ANCOM table**, Ctrl+Shift+A)
+**ANCOM table** (**View > ANCOM**, Ctrl+Shift+A)
 lists every feature tested along the bottom of the window, most different first,
 with its *W*, whether the null hypothesis is rejected (the feature is
 called different) and its effect size on the CLR scale, as ``stamp-cli

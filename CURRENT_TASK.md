@@ -6,6 +6,56 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-09, main checkout, rust-port): short names for the
+panels — done, checks pass (fmt, clippy on both targets, 1,248 tests,
+Sphinx); committed and pushed with the assistant-panels change below,
+Windows zip rebuilt from it.** Asked: "Rename the
+Profile and groups panel to Data. Rename Configure plot to Plot. Rename
+the Results table to Results, and do the same for all other tables." Done:
+`Frame::title` gives Data, Statistics, Plot, Features, Metadata, Profile,
+Results, Community, ANCOM (tabs and View menu); shortcut descriptions,
+messages and hover text say "the Data panel", "the Plot panel", "the
+Metadata panel"; the buttons that open tables keep their labels (Profile
+table, Metadata table, Results table, Community table). Tests: five ui
+tests updated (`box_beside` now takes the label with the box in its row,
+since a tab can share a label's text), `the_panels_have_short_names`
+(layout.rs). Docs: every page of docs/site that named the panels; 14 GUI
+screenshots in docs/site/images replaced from the STAMP_SCREENSHOTS run
+(gui_ancom from ancom_table.png, gui_metadata_table from
+metadata_table.png, gui_profile_table from profile_table.png,
+gui_plot_selector from plot_selector_open.png, gui_design from
+adjusted_odds_ratios.png, gui_custom_plot from custom_plot.png, the rest
+by their own names); CHANGES_FROM_PYTHON row 141; NEW_FEATURES (Movable
+frames). Open: the plot's own tab (seen only when another panel is tabbed
+with the plot) is also titled "Plot".
+
+Before that:
+
+**Idle (2026-12-09, main checkout, rust-port): a panel for each
+assistant, its two buttons at the right beneath the terminal — done,
+checks pass (1,247 tests); committed and pushed with the panel names
+above.** Asked: "Right
+now, there is a panel called Assistant that can contain OpenCode, Claude,
+etc. I want OpenCode, Claude, and Antigravity to be panels. These panels
+should have the terminal at the top and then two buttons at the bottom:
+Separate terminal and Restart." Done: `layout::Frame` has `OpenCode`,
+`ClaudeCode` and `Antigravity` (titles: the programs' names, "OpenCode",
+"Claude Code", "Google Antigravity"; `Frame::ASSISTANTS`), tabbed together
+on the right in the default layout (`LAYOUT_VERSION` 10, so a remembered
+arrangement is replaced by the default once). `assistant::State` holds
+`panels: [Panel; 3]` (a terminal and whether shown) in place of `tabs`,
+`active` and `show_terminal`; `window::panel(app, ui, agent)` draws the
+terminal with "Separate terminal" and "Restart" beneath it (and "X has
+ended" beside them); the bar above the terminal (tab names, title, Hide)
+is gone. Separate terminal closes the panel only once the outside start
+succeeded. `Terminal::forget_focus` before the frames are drawn, so a
+terminal behind another tab does not keep STAMP's shortcuts off.
+`StampApp::assistant_panels()` replaces `assistant_tabs()`. Test:
+`each_assistant_has_a_panel_of_its_own` (tests/assistant.rs). Docs:
+assistant.rst, main_window.rst, NEW_FEATURES, CHANGES_FROM_PYTHON row 63.
+
+Before that:
+
 **Idle (2026-12-09, main checkout, rust-port): rarefaction curves by
 number of samples without counts; level on the y-axis; truncation greyed
 without counts — done, checks pass (fmt, clippy on both targets, 1,247

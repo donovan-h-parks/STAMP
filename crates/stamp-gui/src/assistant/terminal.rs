@@ -273,6 +273,15 @@ impl Terminal {
         self.focused
     }
 
+    /// Note that the terminal is not known to be drawn in the frame about
+    /// to be drawn, and so not to have the keyboard: [`Terminal::show`]
+    /// says otherwise if it is drawn. A terminal behind another tab, or in
+    /// a hidden panel, is not drawn, and would otherwise go on saying that
+    /// it had the keyboard when it was last seen.
+    pub fn forget_focus(&mut self) {
+        self.focused = false;
+    }
+
     /// Send text to the program as if typed.
     pub fn write(&self, bytes: impl Into<Vec<u8>>) {
         let _ = self.sender.send(Msg::Input(Cow::Owned(bytes.into())));

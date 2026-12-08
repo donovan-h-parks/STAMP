@@ -1,10 +1,11 @@
-//! The assistant's menu, windows and status-bar controls.
+//! The assistant's menu, panels, windows and status-bar controls.
 
 use eframe::egui;
 
 use super::describe;
 use super::launch::Agent;
 use crate::icons;
+use crate::layout::Frame;
 use crate::StampApp;
 
 /// The Assistant menu.
@@ -27,7 +28,7 @@ pub(crate) fn menu(app: &mut StampApp, ui: &mut egui::Ui) {
                 &format!("Open {}", agent.name()),
             ))
             .on_hover_text(format!(
-                "Ask {}, in the assistant panel, about your data and plots, and have it \
+                "Ask {}, in a panel of its own, about your data and plots, and have it \
                  change them. Needs {}. It reads your data and results; see What is shared \
                  in the documentation.",
                 agent.name(),
@@ -137,23 +138,42 @@ pub(crate) fn windows(app: &mut StampApp, ctx: &egui::Context) {
     activity_window(app, ctx);
 }
 
-/// Assistant > Open Claude Code (or another assistant): its tab if it is
-/// already running in the panel, otherwise [`start_agent`].
+/// The panel of `agent`.
+pub fn frame_of(agent: Agent) -> Frame {
+    match agent {
+        Agent::OpenCode => Frame::OpenCode,
+        Agent::ClaudeCode => Frame::ClaudeCode,
+        Agent::Antigravity => Frame::Antigravity,
+    }
+}
+
+/// The assistant program whose panel `frame` is, if it is one.
+pub fn agent_of(frame: Frame) -> Option<Agent> {
+    Agent::ALL
+        .into_iter()
+        .find(|agent| frame_of(*agent) == frame)
+}
+
+/// Assistant > Open Claude Code (or another assistant): its panel, in
+/// front, if it is already running, otherwise [`start_agent`].
 pub fn show_agent(app: &mut StampApp, ctx: &egui::Context, agent: Agent) {
-    if let Some(index) = app.assistant.tab_of(agent) {
-        if !app.assistant.tabs[index].terminal.has_exited() {
-            app.assistant.active = index;
-            app.assistant.agent = agent;
-            app.assistant.show_terminal = true;
-            return;
-        }
+    let running = app
+        .assistant
+        .panel(agent)
+        .terminal
+        .as_ref()
+        .is_some_and(|terminal| !terminal.has_exited());
+    if running {
+        app.assistant.agent = agent;
+        app.open_frame(frame_of(agent));
+        return;
     }
     start_agent(app, ctx, agent);
 }
 
-/// Run `agent` in its tab of the assistant panel (a new one, or replacing
-/// what ran in its tab before), after its installer if it is not installed.
-/// What is shared is described in the documentation (the assistant page).
+/// Run `agent` in its panel (replacing what ran there before), after its
+/// installer if it is not installed. What is shared is described in the
+/// documentation (the assistant page).
 pub fn start_agent(app: &mut StampApp, ctx: &egui::Context, agent: Agent) {
     let install = agent.find().is_none();
     if let Err(message) = open_agent(app, ctx, agent, install) {
@@ -162,8 +182,7 @@ pub fn start_agent(app: &mut StampApp, ctx: &egui::Context, agent: Agent) {
 }
 
 /// Start sharing (if not already), prepare the working folder for `agent`
-/// and run it in the assistant panel, or its installer first when
-/// `install` is set.
+/// and run it in its panel, or its installer first when `install` is set.
 pub fn open_agent(
     app: &mut StampApp,
     ctx: &egui::Context,
@@ -281,8 +300,8 @@ fn open_agent_now(
         .map_err(|e| format!("Could not start {name}: {e}"))
 }
 
-/// Run `program` in the assistant panel, in `folder`, in the tab of `agent`
-/// (ending what ran there before) or a new one, and show that tab.
+/// Run `program` in the panel of `agent`, in `folder` (ending what ran in
+/// the panel before), and show the panel in front.
 pub fn run_in_panel(
     app: &mut StampApp,
     ctx: &egui::Context,
@@ -294,24 +313,13 @@ pub fn run_in_panel(
 ) -> std::io::Result<()> {
     let terminal =
         super::terminal::Terminal::spawn(ctx, label, program, args, folder, Default::default())?;
-    let tab = super::Tab { agent, terminal };
-    let assistant = &mut app.assistant;
-    match assistant.tab_of(agent) {
-        Some(index) => {
-            assistant.tabs[index] = tab;
-            assistant.active = index;
-        }
-        None => {
-            assistant.tabs.push(tab);
-            assistant.active = assistant.tabs.len() - 1;
-        }
-    }
-    assistant.agent = agent;
-    assistant.show_terminal = true;
+    app.assistant.panel_mut(agent).terminal = Some(terminal);
+    app.assistant.agent = agent;
+    app.open_frame(frame_of(agent));
     Ok(())
 }
 
-/// Open `agent` in the computer's own terminal instead of the panel.
+/// Open `agent` in the computer's own terminal instead of its panel.
 pub fn open_agent_outside(
     app: &mut StampApp,
     ctx: &egui::Context,
@@ -346,122 +354,86 @@ fn open_agent_outside_now(
     super::launch::open_terminal(&script, name)
 }
 
-/// The assistant panel: a tab for each assistant program opened (Claude
-/// Code, OpenCode, Antigravity), on the right of the window to start with;
-/// it can be moved. A program ends when it is quit in its tab (`/exit`); its
-/// tab then says so, and can be closed or the program restarted.
-pub(crate) fn terminal_frame(app: &mut StampApp, ui: &mut egui::Ui) {
+/// The height of the row of buttons beneath a panel's terminal, with the
+/// room above and below it.
+const BUTTON_ROW: f32 = 30.0;
+
+/// The panel of an assistant program (OpenCode, Claude Code, Google
+/// Antigravity): its terminal, and beneath it, at the right, the buttons
+/// Separate terminal and Restart. The panels start as tabs on the right of the
+/// window and can be moved like any frame. Closing a panel's tab hides it
+/// and leaves the program running; a program ends when it is quit in its
+/// terminal (`/exit`), and the panel then says so beside the buttons.
+pub(crate) fn panel(app: &mut StampApp, ui: &mut egui::Ui, agent: Agent) {
     let ctx = ui.ctx().clone();
-    let mut restart = None;
-    let mut outside = None;
-    let mut close = None;
-    let mut start = false;
-    egui::Frame::NONE.show(ui, |ui| {
-        ui.horizontal(|ui| {
-            let assistant = &mut app.assistant;
-            for (index, tab) in assistant.tabs.iter().enumerate() {
-                let ended = tab.terminal.has_exited();
-                let text = if ended {
-                    format!("{} (ended)", tab.terminal.label)
-                } else {
-                    tab.terminal.label.clone()
-                };
-                let mut text = egui::RichText::new(text);
-                if index == assistant.active {
-                    text = text.strong();
-                }
-                if ui
-                    .selectable_label(index == assistant.active, text)
-                    .clicked()
-                {
-                    assistant.active = index;
-                    assistant.agent = tab.agent;
-                }
-                if ended
-                    && ui
-                        .small_button("x")
-                        .on_hover_text("Close this tab")
-                        .clicked()
-                {
-                    close = Some(index);
-                }
-            }
-            if let Some(tab) = assistant.active_tab() {
-                let title = tab.terminal.title();
-                if !tab.terminal.has_exited() && !title.is_empty() && title != tab.terminal.label {
-                    ui.weak(title);
-                }
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .small_button("Hide")
-                    .on_hover_text("Hide this panel; the assistants keep running")
-                    .clicked()
-                {
-                    assistant.show_terminal = false;
-                }
-                match assistant.active_tab() {
-                    Some(tab) => {
-                        let name = tab.agent.name();
-                        if ui
-                            .small_button("Restart")
-                            .on_hover_text(format!("End {name} and start it again"))
-                            .clicked()
-                        {
-                            restart = Some(tab.agent);
-                        }
-                        if ui
-                            .small_button("Separate terminal")
-                            .on_hover_text(format!(
-                                "Open {name} in the computer's own terminal instead"
-                            ))
-                            .clicked()
-                        {
-                            outside = Some(tab.agent);
-                        }
-                    }
-                    None => {
-                        start = ui
-                            .small_button(format!("Start {}", assistant.agent.name()))
-                            .clicked();
-                    }
-                }
-            });
-        });
-        let active = app.assistant.active;
-        match app.assistant.tabs.get_mut(active) {
-            Some(tab) => tab.terminal.show(ui),
-            None if app.assistant.waiting.is_some() => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Asking OpenCode for its version...");
-                });
-            }
+    let name = agent.name();
+    let mut restart = false;
+    let mut outside = false;
+    let whole = ui.available_rect_before_wrap();
+    let (above, below) = whole.split_top_bottom_at_y((whole.max.y - BUTTON_ROW).max(whole.min.y));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(above), |ui| {
+        let waiting = app
+            .assistant
+            .waiting
+            .as_ref()
+            .is_some_and(|start| start.agent == agent && !start.outside);
+        match &mut app.assistant.panel_mut(agent).terminal {
+            Some(terminal) => terminal.show(ui),
             None => {
-                ui.label(
-                    "No assistant is running. Open one from the Assistant menu; each opens in a \
-                     tab of its own here.",
-                );
+                egui::Frame::new().inner_margin(6).show(ui, |ui| {
+                    if waiting {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(format!("Asking {name} for its version..."));
+                        });
+                    } else {
+                        ui.label(format!("{name} is not running. Restart starts it."));
+                    }
+                });
             }
         }
     });
-    if let Some(index) = close {
-        app.assistant.close_tab(index);
-    }
-    if start {
-        let agent = app.assistant.agent;
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(below.shrink2(egui::vec2(6.0, 0.0)))
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        |ui| {
+            // At the right of the panel, Separate terminal then Restart:
+            // drawn from the right, so the last of them first.
+            let terminal = app.assistant.panel(agent).terminal.as_ref();
+            restart = ui
+                .button("Restart")
+                .on_hover_text(match terminal {
+                    Some(_) => format!("End {name} and start it again"),
+                    None => format!("Start {name}"),
+                })
+                .clicked();
+            outside = ui
+                .button("Separate terminal")
+                .on_hover_text(format!(
+                    "Open {name} in the computer's own terminal instead, and close this panel"
+                ))
+                .clicked();
+            if terminal.is_some_and(|terminal| terminal.has_exited()) {
+                ui.weak(format!("{name} has ended"));
+            }
+        },
+    );
+    ui.advance_cursor_after_rect(whole);
+    // What ran in the panel is replaced once the program starts again.
+    if restart {
         start_agent(app, &ctx, agent);
     }
-    // Its tab is replaced once it starts again.
-    if let Some(agent) = restart {
-        start_agent(app, &ctx, agent);
-    }
-    if let Some(agent) = outside {
-        if let Some(index) = app.assistant.tab_of(agent) {
-            app.assistant.close_tab(index);
-        }
-        if let Err(message) = open_agent_outside(app, &ctx, agent) {
-            app.show_notice(message);
+    if outside {
+        match open_agent_outside(app, &ctx, agent) {
+            // It runs outside now: the one in the panel ends, and the
+            // panel closes.
+            Ok(()) => {
+                let panel = app.assistant.panel_mut(agent);
+                panel.terminal = None;
+                panel.shown = false;
+            }
+            Err(message) => app.show_notice(message),
         }
     }
 }

@@ -59,7 +59,7 @@ How do I make plots for a paper?
    Use **File > Save plot as** with SVG or PDF to keep text editable in a
    drawing program, or PNG at 300 dots per inch or more. Set the font and
    sizes in Settings > Preferences (Arial suits most journals), and the
-   plot's own size and options in *Configure plot*.
+   plot's own size and options in the *Plot* panel.
 
 How long do the ordination plots take with many samples?
    PCoA, NMDS and db-RDA compare every pair of samples, so their
@@ -87,7 +87,7 @@ Can STAMP analyse profiles of coverage, such as SingleM's?
 
 The heatmap says it is limited to 1,000 samples. What can I do?
    A heatmap of more samples than that cannot show them legibly. Set
-   **Columns** to *Groups* in Configure plot (``--heatmap-columns groups``),
+   **Columns** to *Groups* in the Plot panel (``--heatmap-columns groups``),
    which shows each group of samples in one column, or
    keep fewer samples with the *Sample filter* (``--where`` on the command
    line).

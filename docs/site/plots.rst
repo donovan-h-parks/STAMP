@@ -24,7 +24,7 @@ page.
 Plots that an AI assistant drew for you are listed last, by name, under
 **Drawn by the assistant** (see :ref:`custom-plots`).
 
-Every plot can be changed with **Configure plot** and saved with **File >
+Every plot can be changed with the **Plot** panel and saved with **File >
 Save plot as**. Point at any part of a plot to see what it stands for.
 
 Plots of every feature (volcano, ANCOM, scatter, prevalence-abundance and
@@ -91,7 +91,7 @@ samples without a group, take the next shape after the last group's.
 Settings the plots share
 ------------------------
 
-*Configure plot* lists the settings of every plot under the same headings
+The *Plot* panel lists the settings of every plot under the same headings
 in the same order: *Figure size*; *Values* (what is plotted); *Sorting*
 (or *Sort rows* and *Sort columns*), with any groups of the plot's own;
 *Figure elements* (what is drawn besides the data, such as fitted lines,
@@ -239,7 +239,7 @@ group or carried by a few. Here the mean of Enterotype 3 is pulled up by two
 samples with 7 to 8% *Prevotella*; in the others it is as rare as in
 Enterotype 1. This is why the difference is not significant (p = 0.17).
 
-*Logarithmic axis* in *Configure plot* (``--bar-log``) draws the bars on a
+*Logarithmic axis* in the *Plot* panel (``--bar-log``) draws the bars on a
 log10 axis, as for the box plot below: zeros are drawn on a line labelled 0
 below a break in the axis, a sample without the feature as a short bar up to
 that line, and the other bars rise from the break.
@@ -258,7 +258,7 @@ and so of the whole plot.
 parent sequences, proportions, p-values (corrected or not) or effect
 sizes. It shows every feature that passes the filters, so for two samples
 the plot selector lists it under *Feature tests: all features*. Untick
-*Only active features* in *Configure plot* to show every feature instead.
+*Only active features* in the *Plot* panel to show every feature instead.
 *Maximum features* draws at most that many: the first in the plot's
 order when *Sort values* (beside it, under Values) is ticked, and
 otherwise those with the smallest p-values, in their usual order.
@@ -271,7 +271,7 @@ otherwise those with the smallest p-values, in their usual order.
 
 For groups, *Order* under Groups (``--bar-group-order``) arranges the
 groups: **As in Groups list** (the default; the order of the Groups list
-of the Profile and groups panel), **Alphabetical**, or **Highest median
+of the Data panel), **Alphabetical**, or **Highest median
 first**. *Order* under Samples orders the samples within each group: as in
 the profile, largest or smallest value first, or by name. *Custom axis
 limits* sets the ends of the value axis (bars end at the limits) and *Label
@@ -307,7 +307,7 @@ or Games-Howell.
 
 .. _plot-box-features:
 
-**Several features, and a logarithmic axis.** *Configure plot* chooses which
+**Several features, and a logarithmic axis.** The *Plot* panel chooses which
 features to show: the selected one, the most significant that pass the
 filters (any number), or a list typed one per line. While the box plot is
 shown, **Ctrl+click** (Cmd+click on a Mac) in the feature table adds a
@@ -421,8 +421,8 @@ with its confidence interval in the middle, the p-value on the right. See
 :ref:`post-hoc-tests` for an example.
 
 As in STAMP 2, the plot starts by showing only the pairs of groups that
-differ: *Show only pairs of groups that differ (p ≤ 0.05)* in *Configure
-plot*. The level is one minus the *Post-hoc coverage* of the Statistics
+differ: *Show only pairs of groups that differ (p ≤ 0.05)* in the *Plot*
+panel. The level is one minus the *Post-hoc coverage* of the Statistics
 panel (0.05 for the default 95% intervals), and the p-values are those of
 the post-hoc test, which allow for the number of pairs (except Welch's).
 This filter is separate from the filters of the Statistics panel, which
@@ -479,7 +479,7 @@ Each row is a feature that passed the filters.
   them.
 * Long intervals: differences whose size is uncertain.
 
-Rows can be sorted by p-value, effect size or name in *Configure plot*.
+Rows can be sorted by p-value, effect size or name in the *Plot* panel.
 
 .. figure:: images/ts_extended_error_bar.png
    :width: 100%
@@ -539,7 +539,7 @@ features with similar counts in both samples get a p-value of 1.
 
    A flat histogram with a few small p-values suggests that those p-values
    are mostly chance findings, however small they look. Choose whether to
-   show corrected or uncorrected p-values in *Configure plot*; the
+   show corrected or uncorrected p-values in the *Plot* panel; the
    uncorrected ones show this pattern best.
 
 *Show null expectation* adds a dashed line at the height every bar would
@@ -556,7 +556,7 @@ on the dashed diagonal are equally abundant in both; points are coloured by
 the sample or group in which they are more abundant. Bars show 95%
 confidence intervals for two samples, and the spread within each group for
 two groups (standard deviation, percentiles and others, chosen in
-*Configure plot*). Histograms along the edges show how the proportions are
+the *Plot* panel). Histograms along the edges show how the proportions are
 distributed.
 
 .. figure:: images/ts_scatter.png
@@ -592,7 +592,7 @@ as high as the most significant feature. The horizontal dashed line marks
 the significance threshold (on the command line, the one given with
 ``--significance``, or 0.05) where it is within the axis; when no feature
 reaches it, the line is above the plot and every point is grey. *Y-axis
-scale* in *Configure plot* (``--volcano-y-scale`` on the command line)
+scale* in the *Plot* panel (``--volcano-y-scale`` on the command line)
 draws the p-values themselves on a linear axis instead, from the largest at
 the bottom to 0 at the top, which shows how far from the threshold the
 features are rather than spreading out the smallest p-values. A ratio (two samples, *Ratio of
@@ -643,7 +643,7 @@ it, with an example.
 ANCOM is an analysis of its own: its test of the log-ratios, their
 significance level and the detection threshold on W (70% of the other
 features by default, as in ANCOM 2.1) are in the *Log-ratio tests* group
-of *Configure plot*, after the figure size (and at the top of the ANCOM table, which
+of the *Plot* panel, after the figure size (and at the top of the ANCOM table, which
 always shows the same), and the test, correction and filters of the
 Feature statistics section do not apply to it. Choosing the plot runs it (the
 status bar shows its progress, with **Cancel**); the **ANCOM table** lists
@@ -686,7 +686,7 @@ between two blocks (here between the last two) means the groups replace
 each other, often because they belong to different kinds of sample: a
 co-occurrence across a mixture of
 environments mostly reflects the environments. Correlate within one group
-(*Samples* in *Configure plot*, ``--group`` on the command line) to see
+(*Samples* in the *Plot* panel, ``--group`` on the command line) to see
 associations within an environment.
 
 With *Show: Selected feature against all others*, the plot shows the
@@ -704,14 +704,14 @@ plot shows the two features themselves: one point per sample, the selected
 feature's proportion along the bottom and the other's up the side, coloured
 by group, with the least-squares line, the correlation, its p-value and the
 number of samples. The other feature is the one chosen under *Against* in
-*Configure plot*, a list of every feature with a box to search it by name.
+the *Plot* panel, a list of every feature with a box to search it by name.
 Its first choice, *Most strongly correlated*, draws the feature most
 strongly correlated with the selected one (by size, positive or negative,
 among the features the plot correlates); the box then shows that
 feature's name. The axes always show proportions, also when centred
 log-ratios are correlated.
 
-*Configure plot* follows the view. *Figure size* sets the cells of the
+The *Plot* panel follows the view. *Figure size* sets the cells of the
 heatmap, the row height of the bars (with *Fit the figure to its rows*;
 *Width* applies either way), or the width and height of the scatter plot.
 The scatter plot has settings of its own, those of the `Correlation
@@ -778,12 +778,12 @@ subjects: the Wilcoxon signed-rank test or the paired t-test for two
 groups, the Friedman test for more (see :ref:`paired-community-tests`).
 The Community table lists the test of every measure. The
 measure (observed features, Shannon, Simpson, Chao1) is chosen in
-*Configure plot*; see :doc:`statistics` for what each means. Whether the
+the *Plot* panel; see :doc:`statistics` for what each means. Whether the
 samples are rarefied is chosen in the Community statistics section (``--rarefy``). The
 value axis names the measure and the profile level it is of, for example
 *Shannon index (Genus)*. The p-value and its test, and the note that the
 samples were rarefied, are the notes above the plot: **Notes above the
-plot**, under *Font sizes* in *Configure plot*, sets their size or,
+plot**, under *Font sizes* in the *Plot* panel, sets their size or,
 unticked, hides them, as on the ordination plot.
 
 .. figure:: images/mg_alpha_diversity.png
@@ -791,7 +791,7 @@ unticked, hides them, as on the ordination plot.
 
    Shannon diversity of the genera of the coal seam gas samples.
 
-**Plot style** in *Configure plot* (``--box-style`` on the command line)
+**Plot style** in the *Plot* panel (``--box-style`` on the command line)
 chooses how the samples of each group are shown; the
 :ref:`box plot of features <plot-box-features>` has the same choice.
 
@@ -864,7 +864,7 @@ least-squares line and the correlation (Spearman's or Pearson's, the
 method chosen for the analysis in the Feature statistics section; ``--method`` on
 the command line), its p-value and the number of samples. With fields chosen in
 *Adjust for*, the correlation is the partial correlation, adjusted for
-them. The measure is chosen in *Configure plot*, and whether the samples
+them. The measure is chosen in the *Plot* panel, and whether the samples
 are rarefied in the Community statistics section.
 
 **What to look for.** Whether diversity rises or falls along the variable,
@@ -929,7 +929,7 @@ Ordination plot
 ^^^^^^^^^^^^^^^
 
 *Two groups, multiple groups, correlation; the first plot shown for
-multiple groups.* **Method**, in Configure plot (``--ordination`` on the command
+multiple groups.* **Method**, in the Plot panel (``--ordination`` on the command
 line), chooses how the samples are placed:
 
 * **PCoA** (the default): principal coordinates of a distance;
@@ -944,7 +944,7 @@ of them that the chosen fields account for, and test how much each field
 explains. The distance and the treatment of the samples are those of the
 community tests, chosen in the Community statistics section of the Statistics panel
 (``--distance`` and ``--rarefy`` on the command line). Colours, shapes, the
-legend and the figure size are set in Configure plot the same way for every
+legend and the figure size are set in the Plot panel the same way for every
 method (see :ref:`ordination-colours`).
 
 Point at a sample, in any of the panels, to see its name, group and the
@@ -987,14 +987,14 @@ Above the plot are the results of PERMANOVA, ANOSIM and PERMDISP, which
 test whether the groups differ as a whole: the community tests, which run
 whatever plot is shown and are listed in full in the Community table (see
 :ref:`community-analysis`); the plot shows them, and *Show community tests*
-in Configure plot hides them. See :ref:`the community tests
+in the Plot panel hides them. See :ref:`the community tests
 <community-tests>` for how to read them. While the tests run, the plot says
 so above the samples. With fields chosen in *Adjust for*, the multi-factor
 PERMANOVA follows them.
 
 With all three panels shown, the legend of the groups is drawn in the empty
 space at the bottom right, below the PCo3 against PCo2 panel, so that it
-never covers a sample; *Legend position* in Configure plot then places it
+never covers a sample; *Legend position* in the Plot panel then places it
 within that space (upper left, lower right and so on), and a position
 outside the plot puts it above, below, left or right of all the panels. If
 one of the two smaller panels is switched off there is no such space, and
@@ -1043,7 +1043,7 @@ no units, and only the relative positions of samples mean anything.
 
 Above the plot are the **stress** and, as for PCoA, the community tests.
 
-**Number of starts**, in the *Method* group of *Configure plot* (active for
+**Number of starts**, in the *Method* group of the *Plot* panel (active for
 NMDS), is how many random layouts are tried besides the one from the PCoA;
 the layout of lowest stress is drawn. The default is 20, as vegan's
 ``metaMDS``; 0 uses the PCoA layout alone, which is quicker on large data
@@ -1067,7 +1067,7 @@ samples along the directions the variables explain best, the
 **constrained axes**; with fewer such directions than three, the remaining
 axes are the main directions of what the variables leave unexplained
 (*unconstrained*). Tick the variables under **Explanatory variables** in
-Configure plot (``--constrain`` on the command line, separated by commas);
+the Plot panel (``--constrain`` on the command line, separated by commas);
 with none ticked, the field that defines the groups is used (in a
 correlation, the field correlated with, which is then shown ticked).
 
@@ -1156,7 +1156,7 @@ Colouring and shaping the samples
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The ordination plot colours samples by group unless asked
-otherwise. **Colours and shapes** in Configure plot (``--color-by`` and
+otherwise. **Colours and shapes** in the Plot panel (``--color-by`` and
 ``--shape-by`` on the command line) offers instead:
 
 * **another metadata field**, for example the host order when the groups
@@ -1269,7 +1269,7 @@ the one joined first. The tree then steps down from its smallest branches
 to its largest, and the same data always give the same picture. This is
 SciPy's ``dendrogram(..., count_sort="ascending")``.
 
-**Linkage**, under *Clustering* in Configure plot (``--dendrogram-linkage``),
+**Linkage**, under *Clustering* in the Plot panel (``--dendrogram-linkage``),
 chooses how the distance between two clusters is measured: **Average
 neighbour (UPGMA)** (the default; the mean distance between their samples),
 **Nearest neighbour** (single linkage: the closest pair, which tends to
@@ -1414,7 +1414,7 @@ numeric field, smallest first, so that a change in composition along the
 field can be seen; **Order** set to **Metadata field**, with a field
 chosen, orders them by that field instead.
 
-*Configure plot* sets:
+The *Plot* panel sets:
 
 * **Number of features**: how many of the most abundant features have a
   colour of their own; the rest are added up as *Other*.
@@ -1423,8 +1423,8 @@ chosen, orders them by that field instead.
   as the tallest bar drawn (40%, say, rather than 100%), so the features
   shown fill the plot.
 * **Group order**, under Bars (``--composition-group-order``): **As in
-  Groups list** (the default; the order of the Groups list of the Profile
-  and groups panel), **Alphabetical**, **Composition** (groups whose mean
+  Groups list** (the default; the order of the Groups list of the Data
+  panel), **Alphabetical**, **Composition** (groups whose mean
   profiles are alike side by side, by an average-linkage clustering of the
   means) or **Dominant feature** (the highest mean proportion of the most
   abundant feature first). With a bar for each group it orders the bars;
@@ -1490,7 +1490,7 @@ Heatmap
 
 *Two groups, multiple groups, correlation.* Proportions of features (rows)
 as colours, in a column for each sample or for each group. **Columns**, at
-the top of the Values settings in Configure plot, chooses which:
+the top of the Values settings in the Plot panel, chooses which:
 **Samples** (the default) or **Groups (a summary of each)**
 (``--heatmap-columns`` on the command line). The analyses of correlation have
 only samples. Each choice keeps its own settings, so switching back and forth
@@ -1512,7 +1512,7 @@ edges, ladderized (see :ref:`ladderized trees <ladderized-trees>`). The coloured
 most of the Enterotype 2 samples, rich in *Prevotella*, form one
 branch), and blocks of
 colour marking features typical of a group. By default all features are
-shown; *Configure plot* can limit it to the active features, change the
+shown; the *Plot* panel can limit it to the active features, change the
 clustering method and the colours.
 *Labels for* (``--heatmap-labels``) names each sample beneath its column
 (the default), each group, or nothing. Group names are written once beneath
@@ -1524,7 +1524,7 @@ of the numeric field, smallest first.
 It draws at most 1000 samples and 1000 features; for more samples,
 :ref:`a column for each group <plot-group-heatmap>` summarises each group.
 
-*Configure plot* also sets:
+The *Plot* panel also sets:
 
 * **Fit the figure to its cells**: give the width and height of a cell
   instead of the size of the figure, which then grows with the numbers of
@@ -1559,7 +1559,7 @@ A column for each group
 (``--heatmap-columns groups``), one column per **group** instead of per
 sample, so it stays readable however many samples there are (the heatmap of
 samples stops at 1000). Each cell summarises the feature in the group's
-samples, chosen in *Configure plot*:
+samples, chosen in the *Plot* panel:
 
 * **Mean**, **median** or **maximum** proportion (%), or
 * **Prevalence**: the percentage of the group's samples in which the feature
@@ -1717,7 +1717,7 @@ Prevalence-abundance plot
 *Two groups, multiple groups.* One point per feature: across, its **mean
 proportion** on a logarithmic axis; up, its **prevalence**, the
 percentage of samples in which it is present (above zero, or at least the
-minimum proportion set in *Configure plot*). This is an occupancy-abundance
+minimum proportion set in the *Plot* panel). This is an occupancy-abundance
 plot. The mean is over all of a group's samples, counting a sample without
 the feature as zero, or (*Mean proportion over*) only over the samples where
 it is present. Features absent from a group are not drawn for it. Only the
@@ -1742,7 +1742,7 @@ In the first view, *Panel order* (``--prevalence-group-order``) arranges
 the panels: **As in Groups list** (the default), **Alphabetical**, or
 **Most features first** (the group with the most features present first).
 
-The selected feature, features typed in *Configure plot* and those of the
+The selected feature, features typed in the *Plot* panel and those of the
 highlight control are drawn in red and named; pointing at any point gives
 its numbers. A name stays inside its panel, beside its point where there
 is room, and otherwise at the nearest place clear of the other names, the
@@ -1830,7 +1830,7 @@ features is an underestimate. Compare samples at the same number of
 sequences (a vertical line), not at their ends: samples that were sequenced
 more deeply always end higher.
 
-*Configure plot* draws a curve for each sample, for each group's pooled
+The *Plot* panel draws a curve for each sample, for each group's pooled
 sequences, or for each group **by number of samples**: how many features
 would be found with fewer samples.
 
@@ -1860,7 +1860,7 @@ fractional values the samples have no number of sequences to be brought
 to, so the setting is greyed and the curves by number of samples are drawn
 from the samples as they are.
 
-For curves against the number of sequences, *Configure plot* also offers:
+For curves against the number of sequences, the *Plot* panel also offers:
 
 * **Logarithmic x-axis**, which spreads out the steep start of the curves;
 * **Show standard error band**: a band of one standard error either side
@@ -1891,7 +1891,7 @@ Shared features plot
 ^^^^^^^^^^^^^^^^^^^^
 
 *All except correlation.* Which features each group has, and which they have
-in common. Two filters in *Configure plot* decide when a feature counts as
+in common. Two filters in the *Plot* panel decide when a feature counts as
 present in a group and when as absent from it:
 
 * **Presence filter** (on by default): present if found in at least a

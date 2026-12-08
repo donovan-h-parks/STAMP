@@ -27,7 +27,7 @@ The window has these parts:
   them out of every analysis.
 * **Left, the Statistics tab.** The kind of analysis (tabs at the top), the
   statistical test, and the filters that decide which features count as
-  "active". Click the tab beside *Profile and groups* to see it.
+  "active". Click the tab beside the *Data* panel to see it.
 * **Centre: the plot**, with the choice of plot beneath it.
 * **Right: the feature table**, every feature with its effect size and
   p-value. Click a feature to show it in the plots of a single feature.
@@ -38,8 +38,8 @@ Compare several groups
 
 Loaded data open in the **Multiple groups** analysis (the tabs at the top
 of the **Statistics** tab on the left choose the kind of analysis). STAMP
-tests every genus (choose *Genera* as the profile level in *Profile and
-groups*) for a difference between the ticked groups with an ANOVA, and
+tests every genus (choose *Genera* as the profile level in the *Data*
+panel) for a difference between the ticked groups with an ANOVA, and
 shows the **composition bar plot**: the make-up of each sample, its most
 abundant genera stacked in a bar.
 
@@ -85,7 +85,7 @@ interval; on the right, the p-value. Here *Bacteroides* makes up about 26
 percentage points more of Enterotype 1. Sequences that could not be
 assigned to a genus (*Unclassified*) are not a row: they count towards the
 total of each sample, so the proportions are of the whole sample, but they
-are not tested (the *Unclassified* choice of *Profile and groups*; see
+are not tested (the *Unclassified* choice of the *Data* panel; see
 :doc:`input_files`).
 
 .. tip::
@@ -114,7 +114,7 @@ Save the results
   keep the text editable in a drawing program.
 * **File > Save results table** saves a table of every feature, with its
   statistics, as tab-separated text that opens in a spreadsheet.
-* **Configure plot** (beneath the plot) changes the size, colours and other
+* The **Plot** panel (a tab on the left) changes the size, colours and other
   options of the current plot; **Settings > Preferences** changes the fonts
   and colours of every plot.
 
