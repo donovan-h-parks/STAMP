@@ -1041,7 +1041,8 @@ mod tests {
                     f64::NEG_INFINITY,
                 ),
                 |(l, t, r, b), &(l2, t2, r2, b2)| {
-                    (l.min(l2 - 19.0), t.min(t2), r.max(r2), b.max(b2))
+                    let mark = crate::axes::LEGEND_MARK + crate::axes::LEGEND_MARK_GAP;
+                    (l.min(l2 - mark), t.min(t2), r.max(r2), b.max(b2))
                 },
             );
             for &(l, t, r, b) in &names {

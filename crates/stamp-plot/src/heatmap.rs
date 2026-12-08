@@ -1245,8 +1245,8 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     if let Some((_, explained)) = &annotation {
         entries.extend(explained.iter().cloned());
     }
-    let legend_width = 14.0
-        + 5.0
+    let legend_width = crate::axes::LEGEND_MARK
+        + crate::axes::LEGEND_MARK_GAP
         + entries
             .iter()
             .map(|(name, _)| text::width(name, fonts().legend))

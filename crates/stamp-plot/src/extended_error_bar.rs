@@ -830,9 +830,11 @@ mod tests {
                 ..Options::default()
             },
         );
-        // The legend below the plot adds a line.
-        let line = crate::axes::fonts().legend + 4.0;
-        assert!((taller.height - (3.0 * 0.5 + 0.4 + 0.25) * 72.0 - line - 4.0).abs() < 1e-9);
+        // The legend below the plot adds a line at most: it goes just
+        // below the axis's label, into the margin left there.
+        let rows = (3.0 * 0.5 + 0.4 + 0.25) * 72.0;
+        let most = crate::axes::legend_line() + 2.0 * crate::axes::LEGEND_OUTSIDE_GAP;
+        assert!(taller.height >= rows - 1e-9 && taller.height <= rows + most + 1e-9);
     }
 
     #[test]

@@ -10094,7 +10094,9 @@ fn several_rows_can_be_selected_and_are_marked_in_the_plots() {
     expected.sort();
     assert_eq!(selected, expected);
     // Ctrl+click in the plot adds a sample too: one with a point on top
-    // where it is drawn.
+    // where it is drawn. The plot is redrawn for the selection on its own
+    // thread, which on a busy machine takes longer than a few frames.
+    harness.settle();
     let (plot, _) = harness.app.plot_placement.unwrap();
     let plot_frame = frame_rect(&harness, Frame::Plot);
     let zoom = harness.app.shown_zoom();
@@ -11982,4 +11984,79 @@ fn distance_heatmap_notes_and_colour_bar_side() {
         stamp_plot::Shape::Text { text, .. } if text.contains("linkage")
     )));
     harness.screenshot("distance_heatmap_bar_right");
+}
+
+/// The distance heatmap's legend of the groups goes where its legend
+/// position says: in the plot by default, beside it, or nowhere.
+#[test]
+fn distance_heatmap_legend_position() {
+    use stamp_plot::axes::LegendPosition;
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::DistanceHeatmap);
+    harness.settle();
+    // Left edge of the legend and right edge of the cells.
+    let edges = |harness: &Harness| {
+        let figure = harness.app.figure();
+        let legend = figure
+            .legend
+            .iter()
+            .map(|r| r.x)
+            .fold(f64::INFINITY, f64::min);
+        let cells = figure
+            .regions
+            .iter()
+            .filter(|r| r.item.contains(" : "))
+            .map(|r| r.x + r.width)
+            .fold(0.0, f64::max);
+        (figure.legend.len(), legend, cells)
+    };
+    let (entries, legend, cells) = edges(&harness);
+    assert!(entries >= 2 && legend < cells);
+    let set = |harness: &mut Harness, position: LegendPosition| {
+        let mut settings = harness.app.plot_settings().clone();
+        settings.distance_heatmap.legend = position;
+        harness.app.set_plot_settings(settings);
+        harness.settle();
+    };
+    set(&mut harness, LegendPosition::Right);
+    let (shown, legend, cells) = edges(&harness);
+    assert_eq!(shown, entries);
+    assert!(legend > cells);
+    harness.screenshot("distance_heatmap_legend_right");
+    set(&mut harness, LegendPosition::None);
+    assert_eq!(edges(&harness).0, 0);
+}
+
+/// Without "Show group colours" the distance heatmap has neither the
+/// strips of the groups' colours at the leaves of its trees nor the legend
+/// that names them.
+#[test]
+fn distance_heatmap_group_colours_can_be_hidden() {
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::DistanceHeatmap);
+    harness.settle();
+    // Filled rectangles with no outline that are not cells: narrow ones.
+    let strips = |harness: &Harness| {
+        harness
+            .app
+            .figure()
+            .shapes
+            .iter()
+            .filter(|s| {
+                matches!(s, stamp_plot::Shape::Rect { width, height, fill: Some(_), stroke: None, .. }
+                    if (*width - 6.0).abs() < 1e-9 || (*height - 6.0).abs() < 1e-9)
+            })
+            .count()
+    };
+    assert!(strips(&harness) > 0);
+    assert!(!harness.app.figure().legend.is_empty());
+    let mut settings = harness.app.plot_settings().clone();
+    settings.distance_heatmap.show_group_colors = false;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert_eq!(strips(&harness), 0);
+    assert!(harness.app.figure().legend.is_empty());
+    harness.screenshot("distance_heatmap_no_group_colours");
 }

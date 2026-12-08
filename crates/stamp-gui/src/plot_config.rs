@@ -542,8 +542,12 @@ impl Rows<'_> {
     }
 
     /// The angle of names beneath bars or columns, in degrees from level,
-    /// or `off` (how they are written without one).
+    /// or `off` (how they are written without one). A row of the Styling
+    /// group in every plot, which the tests that draw every plot's
+    /// settings hold to.
     fn angle(&mut self, value: &mut Option<f64>, off: &str) {
+        #[cfg(test)]
+        assert_eq!(self.salt, STYLING, "Label angle belongs in Styling");
         self.optional_unit("Label angle:", value, 45.0, 1.0, 0.0..=90.0, off, "\u{b0}");
     }
 
@@ -564,16 +568,21 @@ impl Rows<'_> {
         self.count(top_label, top, 0..=100);
     }
 
+    /// The angle of the names beneath the boxes of a box-style plot, a row
+    /// of its Styling group. Names beside boxes on their sides are always
+    /// level.
+    fn box_angle(&mut self, o: &mut BoxOptions) {
+        self.when(!o.horizontal, |rows| {
+            rows.angle(&mut o.label_angle, "automatic")
+        });
+    }
+
     /// The Boxes group of the box-style plots: how the samples of each
     /// group are drawn. `pairs` is whether the samples of two groups can
     /// be joined (`None`: the plot has no pairs to join).
     fn boxes(&mut self, o: &mut BoxOptions, pairs: Option<bool>) {
         self.choice("Plot style:", &mut o.style, &BOX_STYLES);
         self.check("Horizontal boxes", &mut o.horizontal);
-        // Names beside boxes on their sides are always level.
-        self.when(!o.horizontal, |rows| {
-            rows.angle(&mut o.label_angle, "automatic")
-        });
         // A swarm is every sample as a point already.
         self.check_if(
             o.style != BoxStyle::Swarm,
@@ -1997,6 +2006,7 @@ fn show_groups(
                 rows.font("Titles and p-values:", &mut o.title_font_size);
             });
             dialog.group(STYLING, |rows| {
+                rows.box_angle(o);
                 rows.truncate(&mut o.truncate_labels);
                 rows.truncate_names(&mut o.truncate_names);
             });
@@ -2775,6 +2785,7 @@ fn show_groups(
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Titles and p-values:", &mut o.title_font_size);
             });
+            dialog.group(STYLING, |rows| rows.box_angle(o));
         }
         PlotKind::DistanceBox => {
             let o = &mut settings.distance_box;
@@ -2795,6 +2806,7 @@ fn show_groups(
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Titles and p-values:", &mut o.title_font_size);
             });
+            dialog.group(STYLING, |rows| rows.box_angle(o));
         }
         PlotKind::Dendrogram => {
             let o = &mut settings.dendrogram;
@@ -2811,10 +2823,6 @@ fn show_groups(
             });
             dialog.group(FIGURE_ELEMENTS, |rows| {
                 rows.check("Show sample names", &mut o.show_labels);
-                // Names down the right side are always level.
-                rows.when(o.show_labels && !o.horizontal, |rows| {
-                    rows.angle(&mut o.label_angle, "upright")
-                });
                 rows.check("Colour branches of one group", &mut o.color_branches);
             });
             dialog.legend(&mut o.legend);
@@ -2829,6 +2837,10 @@ fn show_groups(
                 });
             });
             dialog.group(STYLING, |rows| {
+                // Names down the right side are always level.
+                rows.when(o.show_labels && !o.horizontal, |rows| {
+                    rows.angle(&mut o.label_angle, "upright")
+                });
                 rows.number("Line width:", &mut o.line_width, 0.05, 0.1..=10.0);
             });
         }
@@ -2869,12 +2881,9 @@ fn show_groups(
             });
             dialog.group(FIGURE_ELEMENTS, |rows| {
                 rows.check("Show names", &mut o.show_labels);
-                rows.when(o.show_labels, |rows| {
-                    rows.angle(&mut o.label_angle, "upright")
-                });
                 rows.check("Show values in the cells", &mut o.show_values);
                 rows.count_if(o.show_values, "Digits:", &mut o.digits, 0..=6);
-                rows.check("Show legend of groups", &mut o.show_legend);
+                rows.check("Show group colours", &mut o.show_group_colors);
             });
             dialog.group("Colours", |rows| {
                 let maps: Vec<(ColorMap, &str)> =
@@ -2898,6 +2907,7 @@ fn show_groups(
                     &places,
                 );
             });
+            dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
                 rows.font_check(
                     "Notes above the plot",
@@ -2906,6 +2916,11 @@ fn show_groups(
                 );
                 rows.font_if(o.show_labels, "Names:", &mut o.label_size);
                 rows.font_if(o.show_values, "Values:", &mut o.value_font_size);
+            });
+            dialog.group(STYLING, |rows| {
+                rows.when(o.show_labels, |rows| {
+                    rows.angle(&mut o.label_angle, "upright")
+                });
             });
         }
         PlotKind::GroupHeatmap => {

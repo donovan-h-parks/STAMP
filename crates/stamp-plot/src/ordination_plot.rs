@@ -679,7 +679,7 @@ pub fn plot_ordination(
     let (legend_width, legend_height) = legend_size(&items);
     let legend_right = !items.is_empty() && options.legend == LegendPosition::Right;
     let legend_room = if legend_right {
-        legend_width + 0.2 * INCH
+        legend_width + 8.0
     } else {
         0.0
     };
@@ -978,7 +978,31 @@ pub fn plot_ordination(
                         },
                     );
                 }
-                if place.is_outside() {
+                if matches!(place, LegendPosition::Above | LegendPosition::Below) {
+                    // In columns across the figure's width.
+                    let flow = crate::ordination_style::legend_flow(
+                        &items,
+                        figure.width - 2.0 * crate::axes::LEGEND_OUTSIDE_GAP,
+                    );
+                    let (x, y) = crate::axes::outside_block(
+                        &mut figure,
+                        &main,
+                        flow.size.0,
+                        flow.size.1,
+                        place,
+                    );
+                    let first = figure.legend.len();
+                    crate::ordination_style::draw_legend_flow(
+                        &mut figure,
+                        &items,
+                        &flow,
+                        x,
+                        y,
+                        options.marker_size,
+                    );
+                    figure.legend_members(first, entry_samples);
+                    return figure;
+                } else if place.is_outside() {
                     crate::axes::outside_block(
                         &mut figure,
                         &main,

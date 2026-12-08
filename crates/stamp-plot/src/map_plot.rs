@@ -15,8 +15,9 @@ use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
 use crate::geo::{self, Layer, LonLat, Projection, Rect, Resolution, Vertex};
 use crate::heatmap::ColorMap;
 use crate::ordination_style::{
-    draw_legend, is_missing, legend_size, resolve, short_number, ColorScale, ColorSource,
-    DrawOrder, LegendItem, SampleColors, ShapePlan, Styling, ValueScale, NO_VALUE_COLOR,
+    draw_legend, draw_legend_flow, is_missing, legend_flow, legend_size, resolve, short_number,
+    ColorScale, ColorSource, DrawOrder, LegendItem, SampleColors, ShapePlan, Styling, ValueScale,
+    NO_VALUE_COLOR,
 };
 use crate::text;
 
@@ -755,21 +756,29 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         0.0
     };
     let lon_label_room = if labelled { tick + 6.0 } else { 0.0 };
-    let (legend_width, legend_height) = legend_size(&items);
     let beside =
         !items.is_empty() && matches!(options.legend_position, Legend::Left | Legend::Right);
     let beneath = !items.is_empty() && options.legend_position == Legend::Below;
     let above = !items.is_empty() && options.legend_position == Legend::Above;
+    let width = options.width * INCH;
+    // Above or beneath the map the legend is laid out in columns across
+    // the figure's width; elsewhere it is one column.
+    let flow = (above || beneath).then(|| legend_flow(&items, width - 2.0 * padding));
+    let (legend_width, legend_height) = match &flow {
+        Some(flow) => flow.size,
+        None => legend_size(&items),
+    };
+    // Space between the legend and the map beside it, and above or below.
+    let (beside_gap, outside_gap) = (8.0, 5.0);
     let legend_room = if beside {
-        legend_width + 0.2 * INCH
+        legend_width + beside_gap
     } else {
         0.0
     };
-    let width = options.width * INCH;
     let notes_end = padding + note_line * notes.len() as f64;
     // A legend above the map comes between the notes and the map.
     let top = if above {
-        notes_end + legend_height + 0.1 * INCH
+        notes_end + legend_height + outside_gap
     } else {
         notes_end
     };
@@ -790,7 +799,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         } else {
             0.0
         };
-    let legend_top = top + map_h + lon_label_room + 0.1 * INCH;
+    let legend_top = top + map_h + lon_label_room + outside_gap;
     let height = if beneath {
         legend_top + legend_height + padding
     } else if beside {
@@ -961,7 +970,11 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 (x, y)
             }
         };
-        draw_legend(&mut figure, &items, x, y, options.marker_size.max(30.0));
+        let marker_area = options.marker_size.max(30.0);
+        match &flow {
+            Some(flow) => draw_legend_flow(&mut figure, &items, flow, x, y, marker_area),
+            None => draw_legend(&mut figure, &items, x, y, marker_area),
+        }
     }
     figure
 }

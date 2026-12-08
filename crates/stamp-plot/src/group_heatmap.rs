@@ -919,7 +919,8 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         // room the figure grows to give.
         let (field, _) = categories.as_ref().expect("categories exist");
         let size = fonts().legend;
-        let line = size + 5.0;
+        let line = crate::axes::legend_line() + 1.0;
+        let mark = crate::axes::LEGEND_MARK + crate::axes::LEGEND_MARK_GAP;
         let mut entries: Vec<(String, Color)> = vec![(
             format!("{}:", crate::axes::field_label(field)),
             Color::WHITE,
@@ -931,8 +932,8 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         let mut x = margin;
         let mut line_top = y;
         for (i, (name, color)) in entries.iter().enumerate() {
-            let swatch = if i == 0 { 0.0 } else { 14.0 };
-            let width = swatch + text::width(name, size) + 12.0;
+            let swatch = if i == 0 { 0.0 } else { mark };
+            let width = swatch + text::width(name, size) + crate::axes::LEGEND_COLUMN_GAP;
             if x + width > figure.width - margin && x > margin {
                 x = margin;
                 line_top += line;
@@ -941,7 +942,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 figure.rect(
                     x,
                     line_top + line / 2.0 - 3.0,
-                    10.0,
+                    crate::axes::LEGEND_MARK,
                     6.0,
                     Some(*color),
                     Some(Stroke::solid(Color::BLACK, 0.5)),

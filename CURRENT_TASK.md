@@ -6,6 +6,71 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-08, main checkout, rust-port): compact legends for
+publication-size figures — done, checks pass (fmt, clippy on both targets,
+1,234 tests, Sphinx); committed and pushed with the entries below.** Asked: less white space between legend
+entries, between mark and text, and between an outside legend and the
+plot; more columns (fewer rows) above/below without making the plot
+wider. Done: shared measures in `axes.rs` (`LEGEND_MARK` 10 [was 14],
+`LEGEND_MARK_GAP` 3 [5], `LEGEND_COLUMN_GAP` 10 [16], `legend_line` font+2
+[+4/+3], `LEGEND_OUTSIDE_GAP` 4) used by every legend (axes, composition,
+ordination_style, multi_box, heatmap, group_heatmap); `outside_block`
+places the legend 4 pt from `drawn_bounds` and grows the figure only as
+needed; `outside_legend` rows fit the figure's width, not the plot's;
+composition list columns per-column widths (`legend_grid`); map and
+ordination field legends above/below use `legend_flow` (sections side by
+side, long section in columns under its title); gaps beside the plot 8 pt
+(were 12-14.4). Tests added in axes, ordination_style, composition; small
+figures (3.5 in) rendered and looked at. plots.rst, NEW_FEATURES, CHANGES
+137. NOT done: the docs figures with legends are not regenerated
+(spacing differs slightly from the build).
+
+**Idle (2026-12-08, main checkout, rust-port): three changes done, checks
+pass (fmt, clippy on both targets, 1,231 tests, Sphinx); committed and pushed:
+"Label angle" always in the Styling group (this entry); the distance
+heatmap's legend also drawn for the heatmap of groups ("Every pair of
+groups (mean)"; docs figure mg_distance_heatmap_groups.png regenerated);
+and the two distance heatmap entries below. Also: the ui test
+`several_rows_can_be_selected_and_are_marked_in_the_plots` now settles
+before reading the redrawn ordination plot (it failed now and then on a
+busy machine). Seen once and not repeated: assistant test
+`the_claude_code_panel_runs_a_terminal` lost the command typed after
+Ctrl+C in a full run (passes alone and in the next full run); not looked
+into.** Asked: "The 'Label angle' setting should always be
+in the Styling group box for all plots." Done in `plot_config.rs`: moved
+from Boxes (box plot, alpha diversity, distance box: `Rows::box_angle`,
+the last two gain a Styling group) and from Figure elements (sample
+dendrogram, distance heatmap, which gains a Styling group); the bar,
+profile bar, composition, heatmap and group heatmap plots already had it
+there. `Rows::angle` asserts under `cfg(test)` that its group is Styling,
+so `every_plot_has_settings_and_can_be_reset` fails if it is put
+elsewhere. plots.rst, NEW_FEATURES.
+
+**Idle (2026-12-08, main checkout, rust-port): distance heatmap — "Show
+group colours" under Figure elements — done, checks pass (fmt, clippy on
+both targets, 1,231 tests, Sphinx); committed and pushed.** Asked: a Figure elements
+option to turn the group colour rectangles at the leaves of the
+dendrograms on or off. Done: `Options::show_group_colors` (default true;
+off = no strips, no legend, cells take the room), Configure plot check,
+tests `the_strips_of_group_colours_can_be_hidden` (stamp-plot) and ui
+`distance_heatmap_group_colours_can_be_hidden`, plots.rst, NEW_FEATURES.
+
+**Idle (2026-12-08, main checkout, rust-port): distance heatmap — legend
+position for the legend of the groups — done, checks pass (fmt, clippy on
+both targets, 1,229 tests, Sphinx); committed and pushed.** Asked: "The Distance
+heatmap needs to have options on where the Groups legend goes." Done:
+`distance_heatmap::Options::legend: LegendPosition` (default Best) in place
+of `show_legend`; outside positions sit next to what is drawn (Right and
+Below use room the square plot leaves, the figure growing only if needed);
+in the plot = trees + cells, the corner between the trees clear, other
+places on a white box; Best = that corner if the legend fits, else Below
+(the look before). Configure plot: the "Legend position" group replaces
+"Show legend of groups". Tests: `the_legend_of_groups_goes_where_asked`
+(stamp-plot), ui `distance_heatmap_legend_position`; plots.rst,
+NEW_FEATURES; docs figure mg_distance_heatmap.png regenerated (legend
+nearer the colour bar). Rendered positions looked at. The command line has no flag for it (`--plot-legend` is the
+extended error bar plot's only).
+
 **Idle (2026-12-08, main checkout, rust-port, forked session): the
 assistant's MCP tools — plot catalogue, option schema, distances — done,
 checks pass (fmt, clippy on both targets, 1,227 tests, Sphinx); committed

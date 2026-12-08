@@ -9,8 +9,8 @@ use stamp_core::stats::diversity::{Distance, DistanceMatrix};
 use stamp_core::stats::results::format_fixed;
 
 use crate::axes::{
-    color_scale_ends, fonts, line_height, outside_legend, swatch_legend_at, swatch_legend_size,
-    ColorRange, LegendPosition, INCH, NOTE_SIZE, POINT_LABEL_COLOR,
+    color_scale_ends, fonts, legend_backdrop, line_height, outside_legend, swatch_legend_at,
+    swatch_legend_size, ColorRange, Frame, LegendPosition, INCH, NOTE_SIZE, POINT_LABEL_COLOR,
 };
 use crate::axis::Ticks;
 use crate::community_plots::Community;
@@ -115,8 +115,16 @@ pub struct Options {
     pub show_values: bool,
     pub digits: usize,
     pub value_font_size: f64,
-    /// The legend naming the groups' colours.
-    pub show_legend: bool,
+    /// The strips of group colours beside the rows and above the columns
+    /// (at the leaves of the trees); without them there is no legend.
+    pub show_group_colors: bool,
+    /// Where the legend naming the groups' colours goes. Outside the
+    /// plot it is beside the trees, cells, names and colour bar; in the
+    /// plot, in a corner or at a side of the trees and cells, on a white
+    /// box where it covers them. The best place is the corner the trees
+    /// leave empty, upper left, when the legend fits there, and otherwise
+    /// below the plot.
+    pub legend: LegendPosition,
 }
 
 impl Default for Options {
@@ -142,7 +150,8 @@ impl Default for Options {
             show_values: true,
             digits: 2,
             value_font_size: 7.0,
-            show_legend: true,
+            show_group_colors: true,
+            legend: LegendPosition::Best,
         }
     }
 }
@@ -341,6 +350,7 @@ fn plot_square(
     } else {
         0.0
     };
+    let colored = colored && options.show_group_colors;
     let strip = if colored { STRIP + 1.0 } else { 0.0 };
 
     // The colour of a distance: from the bottom of the scale to its top.
@@ -683,7 +693,7 @@ fn plot_square(
     }
 
     // The note above, the colour bar where it was asked for, and the
-    // legend of the groups in the corner the trees leave, or beneath.
+    // legend of the groups.
     if options.show_notes {
         figure.text(
             padding,
@@ -739,24 +749,38 @@ fn plot_square(
             }
         }
     }
-    if colored && options.show_legend && square.samples {
+    if colored && options.legend != LegendPosition::None {
         let entries: Vec<(String, Color)> = used
             .iter()
             .map(|&g| (community.groups[g].clone(), community.group_color(g)))
             .collect();
         let (w, h) = swatch_legend_size(&entries);
-        // The corner left of the top tree and above the side one.
+        // The plot: the trees, the strips and the cells. The corner left
+        // of the top tree and above the side one is empty.
+        let plot = Frame {
+            left: left - strip - dendro,
+            top: cells_top - strip - dendro,
+            right: left + side,
+            bottom: cells_top + side,
+        };
         let corner = dendro + strip - 6.0;
-        if w <= corner && h <= corner {
-            swatch_legend_at(&mut figure, &entries, padding, top + 2.0);
+        let fits_corner = w <= corner && h <= corner;
+        let place = match options.legend {
+            LegendPosition::Best if fits_corner => LegendPosition::UpperLeft,
+            LegendPosition::Best => LegendPosition::Below,
+            place => place,
+        };
+        if place.is_outside() {
+            // Next to what is drawn (the plot is at the top left of the
+            // figure, and may leave room to its right or below it), the
+            // figure growing only if the legend needs more.
+            outside_legend(&mut figure, &plot, &entries, None, place);
+        } else if place == LegendPosition::UpperLeft && fits_corner {
+            swatch_legend_at(&mut figure, &entries, plot.left, plot.top + 2.0);
         } else {
-            let frame = crate::axes::Frame {
-                left,
-                top: cells_top,
-                right: left + side,
-                bottom: bottom + scale_room,
-            };
-            outside_legend(&mut figure, &frame, &entries, None, LegendPosition::Below);
+            let (x, y) = place.origin(&plot, w, h);
+            legend_backdrop(&mut figure, x, y, w, h);
+            swatch_legend_at(&mut figure, &entries, x, y);
         }
     }
     figure
@@ -1277,6 +1301,200 @@ mod tests {
             } else {
                 assert!(width > 5.0 * height, "{position:?}");
             }
+        }
+    }
+
+    /// The legend of the groups goes where it is asked to: outside the
+    /// plot, next to what is drawn there; in the plot, in the empty corner
+    /// between the trees or on a white box over the trees and cells. The
+    /// best place is that corner, or below the plot when the legend does
+    /// not fit there.
+    #[test]
+    fn the_legend_of_groups_goes_where_asked() {
+        let (community, matrix) = community();
+        let draw = |community: &Community, options: Options| {
+            draw_distance_heatmap(community, Distance::BrayCurtis, &matrix, &options)
+        };
+        // Left, top, right and bottom of the regions chosen.
+        let bounds = |regions: Vec<&crate::figure::Region>| {
+            (
+                regions.iter().map(|r| r.x).fold(f64::INFINITY, f64::min),
+                regions.iter().map(|r| r.y).fold(f64::INFINITY, f64::min),
+                regions.iter().map(|r| r.x + r.width).fold(0.0, f64::max),
+                regions.iter().map(|r| r.y + r.height).fold(0.0, f64::max),
+            )
+        };
+        let cells = |figure: &Figure| {
+            bounds(
+                figure
+                    .regions
+                    .iter()
+                    .filter(|r| r.item.contains(" : "))
+                    .collect(),
+            )
+        };
+        let legend = |figure: &Figure| bounds(figure.legend.iter().collect());
+        let backdrops = |figure: &Figure| {
+            figure
+                .shapes
+                .iter()
+                .filter(|s| {
+                    matches!(s, Shape::Rect { fill: Some(fill), stroke: Some(_), .. }
+                        if *fill == Color::WHITE)
+                })
+                .count()
+        };
+        let size = (7.0 * INCH, 7.5 * INCH);
+        let plain = draw(&community, Options::default());
+        let (left, top, right, bottom) = cells(&plain);
+        for position in LegendPosition::ALL {
+            let figure = draw(
+                &community,
+                Options {
+                    legend: position,
+                    ..Options::default()
+                },
+            );
+            if position == LegendPosition::None {
+                assert!(figure.legend.is_empty());
+                continue;
+            }
+            assert_eq!(figure.legend.len(), 2, "{position:?}");
+            let (l, t, r, b) = legend(&figure);
+            let (cells_left, cells_top, cells_right, cells_bottom) = cells(&figure);
+            match position {
+                LegendPosition::Above => {
+                    assert!(b < cells_top && figure.height > size.1);
+                    assert_eq!(figure.width, size.0);
+                }
+                LegendPosition::Below => {
+                    assert!(t > cells_bottom);
+                    assert_eq!(figure.width, size.0);
+                }
+                LegendPosition::Left => {
+                    assert!(r < cells_left && figure.width > size.0);
+                    assert!(cells_left > left);
+                }
+                LegendPosition::Right => assert!(l > cells_right),
+                _ => {
+                    // In the plot the figure and the cells stay as they
+                    // are, and the legend is among the trees and cells.
+                    assert_eq!((figure.width, figure.height), size, "{position:?}");
+                    assert_eq!((cells_left, cells_top), (left, top), "{position:?}");
+                    assert!(r <= right && b <= bottom, "{position:?}");
+                    // Only the corner between the trees is empty.
+                    let clear =
+                        matches!(position, LegendPosition::Best | LegendPosition::UpperLeft);
+                    assert_eq!(backdrops(&figure), usize::from(!clear), "{position:?}");
+                    if clear {
+                        assert!(r < left && b < top, "{position:?}");
+                    }
+                }
+            }
+            assert!(l >= 0.0 && t >= 0.0 && r <= figure.width && b <= figure.height);
+        }
+        // Next to the plot, not at the far edge of a figure wider or taller
+        // than the plot needs.
+        let wide = draw(
+            &community,
+            Options {
+                width: 12.0,
+                legend: LegendPosition::Right,
+                ..Options::default()
+            },
+        );
+        assert_eq!(wide.width, 12.0 * INCH);
+        assert!(legend(&wide).0 < cells(&wide).2 + INCH);
+        let tall = draw(
+            &community,
+            Options {
+                height: 12.0,
+                legend: LegendPosition::Below,
+                ..Options::default()
+            },
+        );
+        assert_eq!(tall.height, 12.0 * INCH);
+        assert!(legend(&tall).1 < cells(&tall).3 + 1.5 * INCH);
+
+        // The heatmap of groups has the legend too.
+        let groups = draw(
+            &community,
+            Options {
+                cells: Cells::Groups,
+                ..Options::default()
+            },
+        );
+        assert_eq!(groups.legend.len(), 2);
+        let none = draw(
+            &community,
+            Options {
+                cells: Cells::Groups,
+                legend: LegendPosition::None,
+                ..Options::default()
+            },
+        );
+        assert!(none.legend.is_empty());
+
+        // A legend too large for the corner, or no trees: below the plot.
+        let mut long = community.clone();
+        long.groups = vec![
+            "A group with a long name".to_string(),
+            "Another group with a long name".to_string(),
+        ];
+        let figure = draw(&long, Options::default());
+        assert!(legend(&figure).1 > cells(&figure).3);
+        assert_eq!(backdrops(&figure), 0);
+        let figure = draw(
+            &community,
+            Options {
+                order: Order::Groups,
+                ..Options::default()
+            },
+        );
+        assert!(legend(&figure).1 > cells(&figure).3);
+    }
+
+    /// The strips of the groups' colours can be left out: the trees then
+    /// meet the cells, which have their room, and no legend is drawn.
+    #[test]
+    fn the_strips_of_group_colours_can_be_hidden() {
+        let (community, matrix) = community();
+        let draw = |options: Options| {
+            draw_distance_heatmap(&community, Distance::BrayCurtis, &matrix, &options)
+        };
+        // Filled rectangles of the first group's colour: its strips and
+        // its entry of the legend.
+        let color = community.group_color(0);
+        let of_group = |figure: &Figure| {
+            figure
+                .shapes
+                .iter()
+                .filter(|s| matches!(s, Shape::Rect { fill: Some(fill), .. } if *fill == color))
+                .count()
+        };
+        let cell = |figure: &Figure| {
+            figure
+                .regions
+                .iter()
+                .find(|r| r.item.contains(" : "))
+                .map(|r| r.width)
+                .expect("a cell")
+        };
+        for cells in [Cells::Samples, Cells::Groups] {
+            let shown = draw(Options {
+                cells,
+                ..Options::default()
+            });
+            let hidden = draw(Options {
+                cells,
+                show_group_colors: false,
+                ..Options::default()
+            });
+            assert!(of_group(&shown) >= 2, "{cells:?}");
+            assert_eq!(of_group(&hidden), 0, "{cells:?}");
+            assert!(hidden.legend.is_empty(), "{cells:?}");
+            assert!(cell(&hidden) > cell(&shown), "{cells:?}");
+            assert_eq!((hidden.width, hidden.height), (shown.width, shown.height));
         }
     }
 }

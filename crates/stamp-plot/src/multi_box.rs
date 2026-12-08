@@ -869,11 +869,11 @@ fn grouped(
         .map(|p| text::width(p, p_size))
         .fold(0.0, f64::max);
     // The legend of the groups, right of the frame.
-    let swatch = 14.0;
-    let legend_width = swatch + 5.0 + widest(labels, sizes.legend);
-    let line = sizes.legend + 4.0;
+    let (swatch, mark_gap) = (crate::axes::LEGEND_MARK, crate::axes::LEGEND_MARK_GAP);
+    let legend_width = swatch + mark_gap + widest(labels, sizes.legend);
+    let line = crate::axes::legend_line();
     let mut figure = Figure::with_size_inches(options.width, options.height);
-    let right = figure.width - padding - legend_width - 10.0;
+    let right = figure.width - padding - legend_width - 8.0;
     let frame = if options.horizontal {
         let left = padding + widest(&names, sizes.tick) + TICK_PAD + 4.0;
         let right = if has_p { right - p_width - 10.0 } else { right };
@@ -1042,7 +1042,7 @@ fn grouped(
             Some(Stroke::solid(Color::BLACK, 1.0)),
         );
         figure.text(
-            x + swatch + 5.0,
+            x + swatch + mark_gap,
             centre,
             labels[j].clone(),
             crate::axes::legend_style().align(HAlign::Left, VAlign::Middle),

@@ -126,9 +126,9 @@ has it:
 * **Log10 axis** (or *Log10 x-axis*, *Log10 y-axis*), under Axes: zeros, which have no logarithm, are drawn
   on a line labelled 0 below a break in the axis, or left out, as each plot
   says.
-* **Label angle**: tick it to write the names beneath bars, boxes or
-  columns at an angle of your choosing, from 0 (level) to 90 degrees
-  (upright). Plots whose bars or boxes lie on their sides write the names
+* **Label angle**, under *Styling* on every plot that has it: tick it to
+  write the names beneath bars, boxes or columns at an angle of your
+  choosing, from 0 (level) to 90 degrees (upright). Plots whose bars or boxes lie on their sides write the names
   level beside them.
 * **Only active features**: leave out the features that fail the
   filters.
@@ -145,17 +145,23 @@ has it:
   every plot. Outside the plot:
 
   - **Above plot** and **Below plot**: centred on the plot, in as few rows
-    as keep it within the plot's width;
+    as keep it within the figure's width (so a row may be wider than the
+    plot, and the plot is never made narrower for it);
   - **Left of plot** and **Right of plot**: a column from the top of the
     plot, beside whatever is drawn on that side (names, p-values).
 
-  The figure grows to hold a legend outside the plot. In the plot:
+  A legend outside the plot sits a few points from the nearest thing
+  drawn on that side (the axis's label, a title), in the margin the plot
+  leaves, and the figure grows only by what the legend needs beyond that.
+  Legends are compact, so that figures of the sizes journals print (3.5
+  or 7 inches wide) keep their room for the plot: little space between
+  entries and between a mark and its name. In the plot:
 
   - **Best place in plot**: the first corner or side whose legend would
     cover nothing drawn, names and other text included; above the plot
     when every one would cover something (right of it for the tall lists
     of the composition bar plot, the map and the ordination's colours and
-    shapes);
+    shapes; below it for the distance heatmap);
   - **Upper right in plot**, **Centre right in plot**, **Lower right in
     plot**, **Upper left in plot**, **Centre left in plot** and **Lower
     left in plot**.
@@ -298,8 +304,8 @@ feature to the list or removes it, and switches the plot to the list. Several fe
   each, with the same value axis in every panel or each its own.
 
 Styling: horizontal boxes; the *Label angle* of the names beneath the boxes
-(unticked, they are level where they fit and at 45 degrees where they do
-not); every sample drawn as a small,
+(under *Styling*; unticked, they are level where they fit and at 45 degrees
+where they do not); every sample drawn as a small,
 semi-transparent point spread across its box (very useful when a group of
 two samples stands beside one of a thousand; the points replace the crosses
 for samples beyond the whiskers); the number of samples after each group's
@@ -815,9 +821,9 @@ the PCoA of the same samples in :doc:`statistics`).
 Under *Groups*, *Order* arranges the groups as in the Groups list,
 alphabetically or by their medians, *Show number of samples* writes the
 size of each group beneath its name. Under *Boxes*, *Horizontal boxes* lays
-the boxes on their sides, *Label angle* sets the angle of the names beneath
-them, and boxes can be notched and drawn without their
-outliers, as for the `Box plot`_.
+the boxes on their sides, and boxes can be notched and drawn without their
+outliers, as for the `Box plot`_; *Label angle*, under *Styling*, sets the
+angle of the names beneath upright boxes.
 
 Under *Significance*, *Show brackets between groups* draws a bracket, with
 its p-value, above each pair of groups that differ, as on the `Box plot`_.
@@ -878,7 +884,8 @@ PERMDISP tests.
 group and between groups** (the default), only those **within each group**,
 or only those **between groups**. The groups can be ordered and counted,
 and their samples drawn as boxes, violins or swarms, with every distance as
-a point and the names beneath the boxes at a chosen *Label angle*, as for
+a point and the names beneath the boxes at a chosen *Label angle* (under
+*Styling*), as for
 the `Alpha diversity plot`_. Untick *Show p-value* to
 leave out the p-value of PERMDISP.
 
@@ -1263,8 +1270,8 @@ so; make the figure taller, or wider for samples along the bottom, to bring
 them back). The strip of colours stays, so the tree of hundreds of samples
 still shows how the groups fall. Under *Figure elements*, *Show sample
 names* and *Colour branches of one group* can be unticked, and with the
-samples along the bottom *Label angle* writes their names at an angle
-(unticked, they are upright); pointing at a leaf shows its sample and
+samples along the bottom *Label angle*, under *Styling*, writes their names
+at an angle (unticked, they are upright); pointing at a leaf shows its sample and
 group.
 
 .. _plot-distance-heatmap:
@@ -1317,7 +1324,7 @@ darker than the rest of its row is a coherent community.
 linkages of the `Sample dendrogram`_ (``--dendrogram-linkage``), or puts
 them **by group, as in the Groups list** (``--distance-heatmap-by-group``),
 which leaves out the trees. *Show dendrograms* and their size can be set
-when clustered. *Label angle*, under *Figure elements*, writes the names
+when clustered. *Label angle*, under *Styling*, writes the names
 beneath the columns at an angle (unticked, they are upright). The values
 are written in the cells when they fit (*Show values in the cells*, with
 the number of *Digits*), and the colour map can be chosen and reversed.
@@ -1325,7 +1332,21 @@ the number of *Digits*), and the colour map can be chosen and reversed.
 (the default), across, or *Left of plot* or *Right of plot*, upright,
 with its label running up beside it; the cells shrink to make room for
 it. **Notes above the plot**, under *Font sizes*, shows or hides the note
-naming the distance and the order, and sets its size. The heatmap of samples draws at most 1000 samples;
+naming the distance and the order, and sets its size.
+
+**Legend position** places the legend naming the groups' colours, for the
+heatmap of samples and that of groups alike: outside the plot, next to the trees, names
+and colour bar on that side, the figure growing only when it has no room
+left there; or in the plot, which here is the trees and the cells. The
+corner between the two trees, upper left, is empty, and *Best place in
+plot* (the default) puts the legend there when it fits, and below the plot
+when it does not or there are no trees. In the other places in the plot
+the legend lies over a tree or the cells, on a white box. *Show group
+colours*, under *Figure elements*, takes away the strips of group colours
+at the leaves of the trees (beside the rows and above the columns), and
+the legend with them; the cells take the room.
+
+The heatmap of samples draws at most 1000 samples;
 above 200, pointing at a cell no longer shows its samples, to keep the
 figure light.
 
@@ -1437,7 +1458,8 @@ chosen, orders them by that field instead.
     feature, from red for the most abundant through pale yellow to blue.
 * **Legend position**: the list of features *Right of plot* (the
   default) or *Left of plot*, within the width of the figure, *Above plot*
-  or *Below plot* (centred, in as few rows as fit the width), in a place
+  or *Below plot* (centred, in as few rows as fit the width, each column
+  as wide as its longest name), in a place
   in the plot, on a white box over the bars, or *None*; see
   :ref:`plot-common-settings`.
 
@@ -1650,7 +1672,10 @@ region or set a smaller site size to separate them.
 
 *Legend position* puts the legend right of the map (the default), left of
 it, above or beneath it (centred), in a place in the map, on a white box,
-or nowhere.
+or nowhere. Above or beneath the map its sections (colours, shapes, sizes)
+go side by side across the figure where they fit, and a long section's
+entries in several columns under its heading, to keep the legend short;
+the ordination plot's legend of colours and shapes does the same.
 
 .. _plot-prevalence-abundance:
 

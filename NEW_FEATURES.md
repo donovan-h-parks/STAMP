@@ -1020,8 +1020,19 @@ Add an entry here whenever a feature is added that v2 did not have.
   - **Legends above, below, left or right of the plot** (above and below
     2026-12-03, left and right 2026-12-08), wherever a plot has a legend:
     above or below, centred on the plot in as few rows as keep it within
-    the plot's width; beside it, a column from the plot's top; the figure
-    grows to hold it. Every plot offers the same positions, named by
+    the figure's width; beside it, a column from the plot's top; the
+    figure grows to hold it only where the margin beside the plot has no
+    room. **Compact legends for small figures** (2026-12-08; asked for
+    publication figures 3.5 or 7 inches wide): one set of measures for
+    every legend (`LEGEND_MARK` 10 pt, `LEGEND_MARK_GAP` 3 pt,
+    `LEGEND_COLUMN_GAP` 10 pt, `legend_line` = font + 2 pt,
+    `LEGEND_OUTSIDE_GAP` 4 pt from the nearest thing drawn, found by
+    `drawn_bounds`, in `stamp-plot/src/axes.rs`); the composition bar
+    plot's list has columns as wide as their longest name; the map's and
+    ordination's legends of colours, shapes and sizes are laid out across
+    the figure above or below the plot, sections side by side and a long
+    section in several columns under its title
+    (`ordination_style::legend_flow`). Every plot offers the same positions, named by
     whether they are outside the plot or in it (*Above plot*, ..., *Upper
     right in plot*, ...); the composition bar plot and the map can put
     their legend in the plot, on a white box
@@ -1039,7 +1050,8 @@ Add an entry here whenever a feature is added that v2 did not have.
     for the scatter, correlation scatter and profile bar plots.
   - **Label angle** for the bar, profile bar, heatmap, group heatmap,
     box (features, alpha diversity, distances), distance heatmap and sample
-    dendrogram plots (`LabelRotation::Angle` in `stamp-plot/src/axes.rs`); **Only active features** for the volcano, scatter and
+    dendrogram plots (`LabelRotation::Angle` in `stamp-plot/src/axes.rs`),
+    always in the *Styling* group; **Only active features** for the volcano, scatter and
     co-occurrence plots; **feature names** beside the points of the
     volcano, scatter and ANCOM plots (highlighted features, and the first
     few by significance, difference or W; `--volcano-label-top`).
@@ -1349,7 +1361,14 @@ Add an entry here whenever a feature is added that v2 did not have.
   `--distance-heatmap-by-group`. The colour bar goes above, below, left or
   right of the plot (upright beside it, its label running up along it),
   and *Notes above the plot* sizes or hides the note, as on the ordination
-  plot (2026-12-08; `ScalePosition`, `upright_bar`).
+  plot (2026-12-08; `ScalePosition`, `upright_bar`). *Legend position*
+  places the legend of the groups with the choices of every other legend:
+  outside the plot next to what is drawn there, or in it, where the best
+  place is the empty corner between the trees (below the plot when the
+  legend does not fit there) and the others are on a white box
+  (2026-12-08; `Options::legend`, in place of `show_legend`). *Show group
+  colours* hides the strips of group colours at the leaves of the trees,
+  and the legend with them (2026-12-08; `show_group_colors`).
 - **Composition bar plot**, in all three analysis types: a stacked bar for
   each sample, or the mean of each group, showing the most abundant
   features in their own colours, the rest as "Other" and the unclassified

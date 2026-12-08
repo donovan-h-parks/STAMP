@@ -306,7 +306,8 @@ pub(crate) enum LegendItem {
 
 const BAR_HEIGHT: f64 = 110.0;
 const BAR_WIDTH: f64 = 10.0;
-const ENTRY_MARKER: f64 = 14.0;
+const ENTRY_MARKER: f64 = crate::axes::LEGEND_MARK;
+const MARK_GAP: f64 = crate::axes::LEGEND_MARK_GAP;
 /// The edge of the markers of samples without a value.
 pub(crate) const NO_VALUE_COLOR: Color = Color::rgb(150, 150, 150);
 /// The fill of the markers in the legend of shapes.
@@ -314,7 +315,7 @@ pub(crate) const SHAPE_FILL: Color = Color::rgb(210, 210, 210);
 
 impl LegendItem {
     fn line() -> f64 {
-        fonts().legend + 4.0
+        crate::axes::legend_line()
     }
 
     /// The width and height the item takes.
@@ -323,13 +324,13 @@ impl LegendItem {
         match self {
             LegendItem::Title(t) => (text::width(t, size), LegendItem::line()),
             LegendItem::Entry { label, .. } => (
-                ENTRY_MARKER + 5.0 + text::width(label, size),
+                ENTRY_MARKER + MARK_GAP + text::width(label, size),
                 LegendItem::line(),
             ),
             LegendItem::Size { area, label } => {
                 let diameter = area.max(0.0).sqrt();
                 (
-                    diameter.max(ENTRY_MARKER) + 5.0 + text::width(label, size),
+                    diameter.max(ENTRY_MARKER) + MARK_GAP + text::width(label, size),
                     (diameter + 3.0).max(LegendItem::line()),
                 )
             }
@@ -341,7 +342,7 @@ impl LegendItem {
                 (BAR_WIDTH + 6.0 + widest, BAR_HEIGHT + 8.0)
             }
             LegendItem::Note(t) => (text::width(t, size - 1.0), LegendItem::line() - 1.0),
-            LegendItem::Gap => (0.0, 6.0),
+            LegendItem::Gap => (0.0, 4.0),
         }
     }
 
@@ -375,7 +376,7 @@ impl LegendItem {
                     Stroke::solid(*edge, 0.75),
                 );
                 figure.text(
-                    x + ENTRY_MARKER + 5.0,
+                    x + ENTRY_MARKER + MARK_GAP,
                     middle,
                     label.clone(),
                     legend_style().align(HAlign::Left, VAlign::Middle),
@@ -394,7 +395,7 @@ impl LegendItem {
                     Some(Stroke::solid(Color::BLACK, 0.75)),
                 );
                 figure.text(
-                    x + room + 5.0,
+                    x + room + MARK_GAP,
                     middle,
                     label.clone(),
                     legend_style().align(HAlign::Left, VAlign::Middle),
@@ -473,6 +474,210 @@ pub(crate) fn draw_legend(
     for item in items {
         item.draw(figure, x, y, marker_area);
         y += item.size().1;
+    }
+}
+
+/// Legend items laid out across the width, for a legend above or below a
+/// plot, where a single column would be tall and leave the width unused.
+pub(crate) struct LegendFlow {
+    /// Each item's index and where it goes from the legend's corner, in
+    /// the order of the items.
+    placed: Vec<(usize, f64, f64)>,
+    /// Width and height of the whole.
+    pub(crate) size: (f64, f64),
+}
+
+/// `heights` shared out, in order, among at most `parts` runs so that the
+/// tallest run is as short as can be; `between` is added between two
+/// neighbours in a run.
+fn partition(heights: &[f64], parts: usize, between: f64) -> Vec<std::ops::Range<usize>> {
+    let fill = |limit: f64| -> Vec<std::ops::Range<usize>> {
+        let mut runs = Vec::new();
+        let (mut start, mut height) = (0, 0.0);
+        for (i, h) in heights.iter().enumerate() {
+            let grown = if i == start { *h } else { height + between + h };
+            if i > start && grown > limit + 1e-9 {
+                runs.push(start..i);
+                start = i;
+                height = *h;
+            } else {
+                height = grown;
+            }
+        }
+        if start < heights.len() {
+            runs.push(start..heights.len());
+        }
+        runs
+    };
+    let (mut low, mut high) = (
+        heights.iter().copied().fold(0.0, f64::max),
+        heights.iter().sum::<f64>() + between * heights.len() as f64,
+    );
+    for _ in 0..30 {
+        let middle = (low + high) / 2.0;
+        if fill(middle).len() <= parts.max(1) {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    fill(high)
+}
+
+/// The items laid out for a legend no wider than `available`: each
+/// section (the items between two gaps, usually a title and its entries)
+/// stays together, sections go side by side where the width allows and
+/// one below another where it does not, and the tallest section's
+/// entries are put in more columns under its title while that makes the
+/// legend shorter and it still fits. One column if nothing else fits.
+pub(crate) fn legend_flow(items: &[LegendItem], available: f64) -> LegendFlow {
+    let gap = crate::axes::LEGEND_COLUMN_GAP;
+    let stacked = LegendItem::Gap.size().1;
+    let sections: Vec<std::ops::Range<usize>> = {
+        let mut sections = Vec::new();
+        let mut start = 0;
+        for (i, item) in items.iter().enumerate() {
+            if matches!(item, LegendItem::Gap) {
+                if i > start {
+                    sections.push(start..i);
+                }
+                start = i + 1;
+            }
+        }
+        if start < items.len() {
+            sections.push(start..items.len());
+        }
+        sections
+    };
+    // A section in `columns` columns under its title: each item's place
+    // from the section's corner, and the section's width and height.
+    let block = |section: &std::ops::Range<usize>, columns: usize| {
+        let titled = matches!(items[section.start], LegendItem::Title(_)) && section.len() > 1;
+        let (title_width, title_height) = if titled {
+            items[section.start].size()
+        } else {
+            (0.0, 0.0)
+        };
+        let body = section.start + usize::from(titled)..section.end;
+        let heights: Vec<f64> = items[body.clone()]
+            .iter()
+            .map(|item| item.size().1)
+            .collect();
+        let mut placed = Vec::new();
+        if titled {
+            placed.push((section.start, 0.0, 0.0));
+        }
+        let (mut x, mut tallest) = (0.0, 0.0f64);
+        let runs = partition(&heights, columns, 0.0);
+        for (c, run) in runs.iter().enumerate() {
+            let mut y = title_height;
+            let mut widest = 0.0f64;
+            for i in run.clone() {
+                let (w, h) = items[body.start + i].size();
+                placed.push((body.start + i, x, y));
+                y += h;
+                widest = widest.max(w);
+            }
+            tallest = tallest.max(y);
+            x += widest + if c + 1 < runs.len() { gap } else { 0.0 };
+        }
+        (placed, x.max(title_width), tallest, body.len())
+    };
+    // The sections, each in its number of columns, in columns of their
+    // own: as many as make the legend shortest and still fit.
+    let arrange = |columns: &[usize]| {
+        let blocks: Vec<_> = sections
+            .iter()
+            .zip(columns)
+            .map(|(section, &c)| block(section, c))
+            .collect();
+        let heights: Vec<f64> = blocks.iter().map(|b| b.2).collect();
+        let measure = |runs: &[std::ops::Range<usize>]| {
+            let widths: Vec<f64> = runs
+                .iter()
+                .map(|run| blocks[run.clone()].iter().map(|b| b.1).fold(0.0, f64::max))
+                .collect();
+            let width = widths.iter().sum::<f64>() + gap * runs.len().saturating_sub(1) as f64;
+            let height = runs
+                .iter()
+                .map(|run| {
+                    heights[run.clone()].iter().sum::<f64>()
+                        + stacked * run.len().saturating_sub(1) as f64
+                })
+                .fold(0.0, f64::max);
+            (widths, width, height)
+        };
+        let mut runs = partition(&heights, 1, stacked);
+        let mut best = measure(&runs);
+        for count in 2..=blocks.len() {
+            let candidate = partition(&heights, count, stacked);
+            let measured = measure(&candidate);
+            if measured.1 <= available && measured.2 < best.2 - 1e-9 {
+                runs = candidate;
+                best = measured;
+            }
+        }
+        // The tallest column, if it holds one section alone.
+        let tallest = runs
+            .iter()
+            .filter(|run| !run.is_empty())
+            .max_by(|a, b| {
+                let h = |run: &std::ops::Range<usize>| {
+                    heights[run.clone()].iter().sum::<f64>()
+                        + stacked * run.len().saturating_sub(1) as f64
+                };
+                h(a).total_cmp(&h(b))
+            })
+            .filter(|run| run.len() == 1)
+            .map(|run| run.start);
+        let mut placed = Vec::new();
+        let mut x = 0.0;
+        for (run, width) in runs.iter().zip(&best.0) {
+            let mut y = 0.0;
+            for b in run.clone() {
+                placed.extend(blocks[b].0.iter().map(|&(i, dx, dy)| (i, x + dx, y + dy)));
+                y += heights[b] + stacked;
+            }
+            x += width + gap;
+        }
+        placed.sort_by_key(|&(i, _, _)| i);
+        let bodies: Vec<usize> = blocks.iter().map(|b| b.3).collect();
+        (placed, (best.1, best.2), tallest, bodies)
+    };
+    let mut columns = vec![1usize; sections.len()];
+    let mut best = arrange(&columns);
+    // More columns for the tallest section, while that helps.
+    for _ in 0..32 {
+        let Some(tallest) = best.2 else { break };
+        if columns[tallest] >= best.3[tallest] {
+            break;
+        }
+        let mut wider = columns.clone();
+        wider[tallest] += 1;
+        let candidate = arrange(&wider);
+        if candidate.1 .0 > available || candidate.1 .1 >= best.1 .1 - 1e-9 {
+            break;
+        }
+        columns = wider;
+        best = candidate;
+    }
+    LegendFlow {
+        placed: best.0,
+        size: best.1,
+    }
+}
+
+/// Draw the [`legend_flow`] of `items` with its corner at `x`, `y`.
+pub(crate) fn draw_legend_flow(
+    figure: &mut Figure,
+    items: &[LegendItem],
+    flow: &LegendFlow,
+    x: f64,
+    y: f64,
+    marker_area: f64,
+) {
+    for &(i, dx, dy) in &flow.placed {
+        items[i].draw(figure, x + dx, y + dy, marker_area);
     }
 }
 
@@ -870,5 +1075,57 @@ mod tests {
         assert_eq!(reversed.fraction(2.0), 0.5);
         let log = ValueScale::new(&values, ColorScale::Log10, Some((1.0, 100.0)));
         assert!((log.fraction(10.0) - 0.5).abs() < 1e-12);
+    }
+
+    /// Above or below a plot the legend is laid out across the width:
+    /// sections side by side, each whole under its title, the longest in
+    /// several columns; in one column when nothing else fits.
+    #[test]
+    fn a_legend_above_or_below_a_plot_is_laid_out_across_the_width() {
+        let entry = |label: &str| LegendItem::Entry {
+            shape: Marker::Circle,
+            fill: Some(Color::BLACK),
+            edge: Color::BLACK,
+            label: label.to_string(),
+        };
+        let mut items = vec![LegendItem::Title("Company".to_string())];
+        items.extend((1..=7).map(|i| entry(&format!("Company {i}"))));
+        items.push(LegendItem::Gap);
+        items.push(LegendItem::Title("Environment".to_string()));
+        items.extend((1..=4).map(|i| entry(&format!("Environment {i}"))));
+        let line = crate::axes::legend_line();
+        let (width, height) = legend_size(&items);
+        assert!((height - (13.0 * line + LegendItem::Gap.size().1)).abs() < 1e-9);
+
+        let flow = legend_flow(&items, 400.0);
+        // Every item but the gap, in order.
+        let placed: Vec<usize> = flow.placed.iter().map(|p| p.0).collect();
+        assert_eq!(placed, [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13]);
+        assert!(flow.size.0 <= 400.0 && flow.size.0 > width);
+        // Company's seven entries in two columns of four and three under
+        // its title, beside Environment's four: five lines.
+        assert!((flow.size.1 - 5.0 * line).abs() < 1e-9, "{}", flow.size.1);
+        let at = |i: usize| {
+            let &(_, x, y) = flow.placed.iter().find(|p| p.0 == i).unwrap();
+            (x, y)
+        };
+        assert_eq!(at(0), (0.0, 0.0));
+        assert_eq!(at(1), (0.0, line));
+        assert!(at(5).0 > 0.0 && at(5).1 == line, "{:?}", at(5));
+        // Environment starts right of all of Company, its title on top.
+        let company_right = (1..=7)
+            .map(|i| at(i).0 + items[i].size().0)
+            .fold(0.0, f64::max);
+        assert!(at(9).0 > company_right && at(9).1 == 0.0);
+        assert!((10..=13).all(|i| at(i).0 == at(9).0 && at(i).1 > 0.0));
+
+        // Room for the sections side by side only: one column each.
+        let beside = legend_flow(&items, flow.size.0 - 1.0);
+        assert!((beside.size.1 - 8.0 * line).abs() < 1e-9);
+        // No room for that: one column, as elsewhere.
+        let narrow = legend_flow(&items, 10.0);
+        assert!(narrow.placed.iter().all(|p| p.1 == 0.0));
+        assert!((narrow.size.1 - height).abs() < 1e-9);
+        assert!((narrow.size.0 - width).abs() < 1e-9);
     }
 }

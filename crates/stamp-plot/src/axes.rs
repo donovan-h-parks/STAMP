@@ -1311,10 +1311,87 @@ pub fn marker_styled(
     }
 }
 
+/// Width of the mark of a legend's entry (a colour swatch, or the room a
+/// marker is drawn in), in points. Legends are kept compact, so that a
+/// figure of the size a journal prints (3.5 or 7 inches wide) has room for
+/// its plot.
+pub const LEGEND_MARK: f64 = 10.0;
+/// Space between the mark of a legend's entry and its name.
+pub const LEGEND_MARK_GAP: f64 = 3.0;
+/// Space between the columns of a legend laid out in rows.
+pub const LEGEND_COLUMN_GAP: f64 = 10.0;
+/// Space between a legend outside the plot and the nearest thing drawn,
+/// and between that legend and the edge of the figure.
+pub const LEGEND_OUTSIDE_GAP: f64 = 4.0;
+
+/// Height of a line of a legend: its text and a little space.
+pub fn legend_line() -> f64 {
+    fonts().legend + 2.0
+}
+
 /// Width of a swatch, the space between it and its name, and the height
 /// of a line of a legend of colour swatches.
 fn swatch_legend_metrics() -> (f64, f64, f64) {
-    (14.0, 5.0, fonts().legend + 4.0)
+    (LEGEND_MARK, LEGEND_MARK_GAP, legend_line())
+}
+
+/// The left, top, right and bottom of everything drawn so far, kept
+/// within the figure; the whole figure if nothing is drawn.
+pub(crate) fn drawn_bounds(figure: &Figure) -> (f64, f64, f64, f64) {
+    use crate::figure::Shape;
+    let mut bounds = (
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    );
+    let mut add = |l: f64, t: f64, r: f64, b: f64| {
+        if l.is_finite() && t.is_finite() && r.is_finite() && b.is_finite() {
+            bounds = (
+                bounds.0.min(l),
+                bounds.1.min(t),
+                bounds.2.max(r),
+                bounds.3.max(b),
+            );
+        }
+    };
+    for shape in &figure.shapes {
+        match shape {
+            Shape::Line { points, .. } | Shape::Polygon { points, .. } => {
+                for &(x, y) in points {
+                    add(x, y, x, y);
+                }
+            }
+            Shape::Rect {
+                x,
+                y,
+                width,
+                height,
+                ..
+            } => add(*x, *y, x + width, y + height),
+            Shape::Circle { cx, cy, radius, .. } => {
+                add(cx - radius, cy - radius, cx + radius, cy + radius)
+            }
+            Shape::Area { rings, .. } => {
+                for &(x, y) in rings.iter().flatten() {
+                    add(x, y, x, y);
+                }
+            }
+            Shape::Text { x, y, text, style } => {
+                let (l, t, r, b) = text_box(*x, *y, text, style);
+                add(l, t, r, b);
+            }
+        }
+    }
+    if bounds.0 > bounds.2 || bounds.1 > bounds.3 {
+        return (0.0, 0.0, figure.width, figure.height);
+    }
+    (
+        bounds.0.clamp(0.0, figure.width),
+        bounds.1.clamp(0.0, figure.height),
+        bounds.2.clamp(0.0, figure.width),
+        bounds.3.clamp(0.0, figure.height),
+    )
 }
 
 /// Width and height of the legend [`legend`] draws for `entries`.
@@ -1515,10 +1592,12 @@ pub fn legend_grid(widths: &[f64], gap: f64, available: f64) -> (usize, usize, V
     chosen.unwrap_or((n, 1, vec![0.0], 0.0))
 }
 
-/// A legend above or below the plot in `frame`, centred on it, in as few
-/// rows as keep it within the frame's width. The figure grows to hold it;
-/// above the plot, everything drawn so far moves down (so the legend must
-/// be the last thing drawn).
+/// A legend outside the plot in `frame`. Above or below the plot it is
+/// centred on the plot, in as few rows as keep it within the figure's
+/// width (so it may be wider than the plot, never than the figure); left
+/// or right of the plot it is a column. The figure grows to hold it where
+/// it has no room (see [`outside_block`]), so the legend must be the last
+/// thing drawn.
 pub fn outside_legend(
     figure: &mut Figure,
     frame: &Frame,
@@ -1536,29 +1615,20 @@ pub fn outside_legend(
         return;
     }
     let (swatch_w, pad, line) = swatch_legend_metrics();
-    let gap = 16.0;
     let widths: Vec<f64> = entries
         .iter()
         .map(|(name, _)| swatch_w + pad + text::width(name, fonts().legend))
         .collect();
-    let (rows, columns, column_widths, total) = legend_grid(&widths, gap, frame.width());
-    let height = rows as f64 * line;
-    let space = 6.0;
-    let left = ((frame.left + frame.right - total) / 2.0)
-        .min(figure.width - 4.0 - total)
-        .max(4.0);
-    let top = if position == LegendPosition::Above {
-        figure.translate(0.0, height + space);
-        figure.height += height + space;
-        space
-    } else {
-        let top = figure.height - 2.0;
-        figure.height += height + space - 2.0;
-        top
-    };
+    let (rows, columns, column_widths, total) = legend_grid(
+        &widths,
+        LEGEND_COLUMN_GAP,
+        figure.width - 2.0 * LEGEND_OUTSIDE_GAP,
+    );
+    let (left, top) = outside_block(figure, frame, total, rows as f64 * line, position);
     for (i, entry) in entries.iter().enumerate() {
         let (row, column) = (i / columns, i % columns);
-        let x = left + column_widths[..column].iter().sum::<f64>() + gap * column as f64;
+        let x =
+            left + column_widths[..column].iter().sum::<f64>() + LEGEND_COLUMN_GAP * column as f64;
         let y = top + line * row as f64;
         let marker = markers.map(|(markers, area)| (markers.get(i..i + 1).unwrap_or(&[]), area));
         keyed_legend_at(figure, std::slice::from_ref(entry), marker, x, y);
@@ -1567,11 +1637,14 @@ pub fn outside_legend(
 
 /// Make room outside the plot in `frame` for a legend `width` by `height`
 /// at `position` (above, below, left or right of the plot) and return its
-/// top-left corner. The figure grows to hold it: above the plot it is
-/// centred on the frame and everything drawn so far moves down; beside
-/// the plot it starts level with the frame's top, past whatever is drawn
-/// on that side, and left of the plot everything moves right. So the
-/// legend must be the last thing drawn.
+/// top-left corner. The legend goes [`LEGEND_OUTSIDE_GAP`] from the
+/// nearest thing drawn on that side (a title, the names of an axis), not
+/// from the figure's edge, so the margin the plot leaves is not added to
+/// the space between them. Above and below the plot it is centred on the
+/// frame; beside the plot it starts level with the frame's top. The
+/// figure grows only by what the legend needs beyond the room there is:
+/// above and left of the plot, everything drawn so far moves down or
+/// right by that much. So the legend must be the last thing drawn.
 pub fn outside_block(
     figure: &mut Figure,
     frame: &Frame,
@@ -1579,35 +1652,36 @@ pub fn outside_block(
     height: f64,
     position: LegendPosition,
 ) -> (f64, f64) {
-    let space = 6.0;
+    let gap = LEGEND_OUTSIDE_GAP;
+    let (left, top, right, bottom) = drawn_bounds(figure);
     let centred = ((frame.left + frame.right - width) / 2.0)
-        .min(figure.width - 4.0 - width)
-        .max(4.0);
+        .min(figure.width - gap - width)
+        .max(gap);
+    let level = frame.top.max(gap);
     match position {
         LegendPosition::Above => {
-            figure.translate(0.0, height + space);
-            figure.height += height + space;
-            (centred, space)
+            let shift = (gap + height + gap - top).max(0.0);
+            figure.translate(0.0, shift);
+            figure.height += shift;
+            (centred, top + shift - gap - height)
         }
-        LegendPosition::Left | LegendPosition::Right => {
-            let gap = 8.0;
-            let x = if position == LegendPosition::Left {
-                figure.translate(width + gap + space, 0.0);
-                figure.width += width + gap + space;
-                space
-            } else {
-                let x = figure.width - space + gap;
-                figure.width += width + gap;
-                x
-            };
-            let y = frame.top.max(space);
-            figure.height = figure.height.max(y + height + space);
-            (x, y)
+        LegendPosition::Left => {
+            let shift = (gap + width + gap - left).max(0.0);
+            figure.translate(shift, 0.0);
+            figure.width += shift;
+            figure.height = figure.height.max(level + height + gap);
+            (left + shift - gap - width, level)
+        }
+        LegendPosition::Right => {
+            let x = right + gap;
+            figure.width = figure.width.max(x + width + gap);
+            figure.height = figure.height.max(level + height + gap);
+            (x, level)
         }
         _ => {
-            let top = figure.height - 2.0;
-            figure.height += height + space - 2.0;
-            (centred, top)
+            let y = bottom + gap;
+            figure.height = figure.height.max(y + height + gap);
+            (centred, y)
         }
     }
 }
@@ -1979,6 +2053,80 @@ mod tests {
             serde_json::to_string(&LegendPosition::Right).unwrap(),
             "\"Right\""
         );
+    }
+
+    /// A legend outside the plot goes next to what is drawn, in the
+    /// margin the plot left, and the figure grows only when there is no
+    /// room; above and below, its rows may be as wide as the figure.
+    #[test]
+    fn outside_legends_are_close_to_the_plot_and_use_the_figures_width() {
+        // What is drawn (the plot with its names) and, narrower, the plot.
+        let (left, top, right, bottom) = (60.0, 40.0, 240.0, 160.0);
+        let frame = Frame {
+            left: 100.0,
+            top,
+            right: 200.0,
+            bottom,
+        };
+        let entries: Vec<(String, Color)> = ["Alpha", "Beta", "Gamma", "Delta"]
+            .iter()
+            .enumerate()
+            .map(|(i, name)| (name.to_string(), group_color(i)))
+            .collect();
+        let bounds = |figure: &Figure| {
+            let fold =
+                |pick: fn(&crate::figure::Region) -> f64, start: f64, f: fn(f64, f64) -> f64| {
+                    figure.legend.iter().map(pick).fold(start, f)
+                };
+            (
+                fold(|r| r.x, f64::INFINITY, f64::min),
+                fold(|r| r.y, f64::INFINITY, f64::min),
+                fold(|r| r.x + r.width, 0.0, f64::max),
+                fold(|r| r.y + r.height, 0.0, f64::max),
+            )
+        };
+        let gap = LEGEND_OUTSIDE_GAP;
+        for position in [
+            LegendPosition::Above,
+            LegendPosition::Below,
+            LegendPosition::Left,
+            LegendPosition::Right,
+        ] {
+            let mut figure = Figure::new(300.0, 200.0);
+            figure.rect(left, top, right - left, bottom - top, None, None);
+            outside_legend(&mut figure, &frame, &entries, None, position);
+            assert_eq!(
+                (figure.width, figure.height),
+                (300.0, 200.0),
+                "{position:?}"
+            );
+            let (l, t, r, b) = bounds(&figure);
+            let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+            match position {
+                LegendPosition::Above => assert!(close(b, top - gap), "{b}"),
+                LegendPosition::Below => assert!(close(t, bottom + gap), "{t}"),
+                LegendPosition::Left => assert!(close(r, left - gap), "{r}"),
+                _ => assert!(close(l, right + gap), "{l}"),
+            }
+            if matches!(position, LegendPosition::Above | LegendPosition::Below) {
+                // One row, wider than the plot and centred on it.
+                assert!(close(b - t, legend_line()), "{position:?}");
+                assert!(r - l > frame.width() && l >= gap && r <= 300.0 - gap);
+                assert!(close((l + r) / 2.0, 150.0), "{position:?}");
+            }
+        }
+        // With no margin, the figure grows by the legend and the space
+        // on either side of it.
+        let mut figure = Figure::new(300.0, 200.0);
+        figure.rect(0.0, 0.0, 300.0, 200.0, None, None);
+        outside_legend(&mut figure, &frame, &entries, None, LegendPosition::Below);
+        assert!((figure.height - (200.0 + gap + legend_line() + gap)).abs() < 1e-9);
+        // In a figure too narrow for one row, as few rows as fit.
+        let mut figure = Figure::new(120.0, 200.0);
+        outside_legend(&mut figure, &frame, &entries, None, LegendPosition::Below);
+        let (l, t, r, b) = bounds(&figure);
+        assert!(l >= 0.0 && r <= 120.0);
+        assert!((b - t - 2.0 * legend_line()).abs() < 1e-9);
     }
 
     #[test]

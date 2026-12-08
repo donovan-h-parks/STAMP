@@ -5,8 +5,9 @@ use stamp_core::stats::cluster::{cluster, Linkage};
 use stamp_core::{Counts, Profile};
 
 use crate::axes::{
-    fonts, group_color, legend_style, line_height, scaled_ticks, tick_style, x_axis, y_axis,
-    y_axis_width, Frame, LabelRotation, AXES_COLOR, INCH,
+    fonts, group_color, legend_grid, legend_line, legend_style, line_height, scaled_ticks,
+    tick_style, x_axis, y_axis, y_axis_width, Frame, LabelRotation, AXES_COLOR, INCH,
+    LEGEND_COLUMN_GAP, LEGEND_MARK, LEGEND_MARK_GAP,
 };
 use crate::axis::Ticks;
 use crate::figure::{Color, Figure, HAlign, Stroke, VAlign};
@@ -831,40 +832,40 @@ fn count_text(value: f64) -> String {
 /// The list of the features in the order the eye meets them in the bars:
 /// `entries` run from the bottom of the stack to its top, which is the
 /// order of horizontal bars, read left to right; upright bars are read
-/// from the top down, so they list the entries in reverse (`upright`). In
-/// `columns` of `column_width`, row by row, from (`x`, `top`) and no lower
-/// than `bottom`.
+/// from the top down, so they list the entries in reverse (`upright`). Row
+/// by row in columns that start `columns` to the right of `x` (one for
+/// each column), from `top` and no lower than `bottom`.
 fn draw_legend(
     figure: &mut Figure,
     entries: &[(String, Color)],
     upright: bool,
     (x, top, bottom): (f64, f64, f64),
-    columns: usize,
-    column_width: f64,
+    columns: &[f64],
 ) {
-    let line = fonts().legend + 3.0;
+    let line = legend_line();
     let listed: Vec<&(String, Color)> = if upright {
         entries.iter().rev().collect()
     } else {
         entries.iter().collect()
     };
+    let across = columns.len().max(1);
     for (i, (name, color)) in listed.into_iter().enumerate() {
-        let (row, column) = (i / columns.max(1), i % columns.max(1));
+        let (row, column) = (i / across, i % across);
         let centre = top + line * (row as f64 + 0.5);
         if centre + line / 2.0 > bottom {
             break;
         }
-        let x = x + column_width * column as f64;
+        let x = x + columns.get(column).copied().unwrap_or(0.0);
         figure.rect(
             x,
             centre - 3.0,
-            14.0,
+            LEGEND_MARK,
             6.0,
             Some(*color),
             Some(Stroke::solid(Color::BLACK, 0.5)),
         );
         figure.text(
-            x + 19.0,
+            x + LEGEND_MARK + LEGEND_MARK_GAP,
             centre,
             name.clone(),
             legend_style().align(HAlign::Left, VAlign::Middle),
@@ -1133,47 +1134,64 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
     // features as a legend.
     let sizes = fonts();
     let line = sizes.tick + 3.0;
-    let legend_line = sizes.legend + 3.0;
-    let entry_width = 14.0
-        + 5.0
-        + entries
+    let legend_line = legend_line();
+    // The entries in the order they are listed (see `draw_legend`).
+    let entry_widths: Vec<f64> = {
+        let widths = entries
             .iter()
-            .map(|(name, _)| text::width(name, sizes.legend))
-            .fold(0.0, f64::max);
+            .map(|(name, _)| LEGEND_MARK + LEGEND_MARK_GAP + text::width(name, sizes.legend));
+        if options.horizontal {
+            widths.collect()
+        } else {
+            widths.rev().collect()
+        }
+    };
+    let entry_width = entry_widths.iter().copied().fold(0.0, f64::max);
     // Above or beneath the plot the features are listed in as few rows as
-    // fit the width, the entries shared out evenly among the columns.
-    let column_width = entry_width + 16.0;
-    let fitting = (((figure.width - 2.0 * padding + 16.0) / column_width).floor() as usize)
-        .clamp(1, entries.len().max(1));
-    let legend_rows = entries.len().max(1).div_ceil(fitting);
-    let columns = entries.len().max(1).div_ceil(legend_rows);
-    let outside_height = legend_rows as f64 * legend_line + 8.0;
+    // fit the figure's width, each column as wide as its longest name.
+    let (legend_rows, _, grid_widths, grid_width) = legend_grid(
+        &entry_widths,
+        LEGEND_COLUMN_GAP,
+        figure.width - 2.0 * padding,
+    );
+    // Where each column starts.
+    let grid_columns: Vec<f64> = grid_widths
+        .iter()
+        .scan(0.0, |x, width| {
+            let start = *x;
+            *x += width + LEGEND_COLUMN_GAP;
+            Some(start)
+        })
+        .collect();
+    // Space between the list and the plot beside it, and above or below.
+    let (beside_gap, outside_gap) = (8.0, 5.0);
+    let outside_height = legend_rows as f64 * legend_line + outside_gap;
     // The room the list takes to the left, to the right, below and above.
     let (legend_left, legend_right, legend_below, legend_above) = match options.legend {
-        Legend::Right => (0.0, 12.0 + entry_width, 0.0, 0.0),
-        Legend::Left => (entry_width + 12.0, 0.0, 0.0, 0.0),
+        Legend::Right => (0.0, beside_gap + entry_width, 0.0, 0.0),
+        Legend::Left => (entry_width + beside_gap, 0.0, 0.0, 0.0),
         Legend::Below => (0.0, 0.0, outside_height, 0.0),
         Legend::Above => (0.0, 0.0, 0.0, outside_height),
         // In the plot the list takes no room of its own.
         _ => (0.0, 0.0, 0.0, 0.0),
     };
     // Centred across the figure.
-    let centred = ((figure.width - (columns as f64 * column_width - 16.0)) / 2.0).max(padding);
+    let centred = ((figure.width - grid_width) / 2.0).max(padding);
     let legend_at = |frame: &Frame, figure: &Figure| match options.legend {
-        Legend::Right => Some((frame.right + 12.0, frame.top, figure.height - padding)),
+        Legend::Right => Some((frame.right + beside_gap, frame.top, figure.height - padding)),
         Legend::Left => Some((padding, frame.top, figure.height - padding)),
         Legend::Below => Some((
             centred,
-            figure.height - padding - legend_below + 8.0,
+            figure.height - padding - legend_below + outside_gap,
             figure.height - padding + 1.0,
         )),
-        Legend::Above => Some((centred, padding, padding + legend_above - 7.0)),
+        Legend::Above => Some((centred, padding, padding + legend_above - outside_gap + 1.0)),
         _ => None,
     };
-    let legend_columns = if matches!(options.legend, Legend::Above | Legend::Below) {
-        columns
+    let legend_columns: &[f64] = if matches!(options.legend, Legend::Above | Legend::Below) {
+        &grid_columns
     } else {
-        1
+        &[0.0]
     };
     // With a bar for each sample, the groups are runs of bars, named once
     // each beside the middle of their run.
@@ -1228,14 +1246,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
     // the plot would cover bars. Drawn last.
     let finish = |mut figure: Figure, frame: &Frame, upright: bool| -> Figure {
         if let Some(place) = legend_at(frame, &figure) {
-            draw_legend(
-                &mut figure,
-                &entries,
-                upright,
-                place,
-                legend_columns,
-                column_width,
-            );
+            draw_legend(&mut figure, &entries, upright, place, legend_columns);
         } else if options.legend.is_inside() && !entries.is_empty() {
             let (width, height) = (entry_width, entries.len() as f64 * legend_line);
             let place = crate::axes::block_place(
@@ -1261,8 +1272,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
                 &entries,
                 upright,
                 (x, y, y + height + 1.0),
-                1,
-                column_width,
+                &[0.0],
             );
         }
         figure
@@ -2034,7 +2044,7 @@ mod tests {
                         width,
                         stroke: Some(_),
                         ..
-                    } if *width == 14.0 => Some((*x, *y)),
+                    } if *width == LEGEND_MARK => Some((*x, *y)),
                     _ => None,
                 })
                 .collect();
@@ -2055,7 +2065,7 @@ mod tests {
         assert!(right.iter().all(|&(x, _)| x > figure.width / 2.0));
         let (left, left_left, _, _) = at(Legend::Left);
         assert_eq!(left.len(), 4);
-        assert!(left.iter().all(|&(x, _)| x + 14.0 < left_left));
+        assert!(left.iter().all(|&(x, _)| x + LEGEND_MARK < left_left));
         assert!(left_left > right_left);
         // Below, the four names fit on one line, under the names of the
         // groups, and the bars are shorter for it.
@@ -2830,6 +2840,44 @@ mod tests {
         assert_eq!(bar_order(&figure), ["z", "a", "m", "b1"]);
     }
 
+    /// Beneath a narrow figure, each column of the list is as wide as its
+    /// longest name, so that one long name does not cost every column its
+    /// width: two rows here, where columns of one width would make four.
+    #[test]
+    fn a_list_beneath_has_columns_as_wide_as_their_names() {
+        let mut data = data();
+        data.features = vec![
+            "A feature with a long name here".into(),
+            "b".into(),
+            "c".into(),
+            "d".into(),
+        ];
+        let figure = plot(
+            &data,
+            &Options {
+                width: 3.5,
+                legend: Legend::Below,
+                ..Options::default()
+            },
+        );
+        let swatches: Vec<(f64, f64)> = rects(&figure)
+            .iter()
+            .filter(|r| r.2 == LEGEND_MARK && r.3 == 6.0)
+            .map(|r| (r.0, r.1))
+            .collect();
+        assert_eq!(swatches.len(), 4);
+        let mut rows: Vec<f64> = swatches.iter().map(|s| s.1).collect();
+        rows.dedup();
+        assert_eq!(rows.len(), 2, "{swatches:?}");
+        // The second column starts where the first one's names end, not
+        // a long name's width further in both rows.
+        let mut columns: Vec<f64> = swatches.iter().map(|s| s.0).collect();
+        columns.sort_by(f64::total_cmp);
+        columns.dedup();
+        assert_eq!(columns.len(), 2, "{swatches:?}");
+        assert!(swatches.iter().all(|s| s.0 >= 0.0 && s.0 < figure.width));
+    }
+
     #[test]
     fn the_axis_title_is_clear_of_a_list_beneath() {
         let large = crate::axes::Fonts {
@@ -2858,13 +2906,13 @@ mod tests {
                 _ => None,
             })
             .unwrap();
-        // The swatches of the list, 14 by 6 points.
+        // The swatches of the list, 6 points tall.
         let list_top = rects(&figure)
             .iter()
-            .filter(|r| r.2 == 14.0 && r.3 == 6.0)
+            .filter(|r| r.2 == LEGEND_MARK && r.3 == 6.0)
             .map(|r| r.1)
             .fold(f64::INFINITY, f64::min);
-        let line = 14.0 + 3.0;
+        let line = 14.0 + 2.0;
         assert!(
             title_bottom <= list_top - (line / 2.0 - 3.0),
             "{title_bottom} {list_top}"
