@@ -1814,8 +1814,8 @@ evenly represented.
 Rarefaction curves
 ^^^^^^^^^^^^^^^^^^
 
-*All analyses; needs counts.* The number of features expected if
-fewer sequences had been read. Each curve rises steeply at first, as common
+*All analyses; needs counts, except the curves by number of samples.* The
+number of features expected if fewer sequences had been read. Each curve rises steeply at first, as common
 features are found, and flattens as only rare ones remain to be found.
 
 .. figure:: images/mg_rarefaction.png
@@ -1841,6 +1841,24 @@ would be found with fewer samples.
 
 Here no curve has levelled off: more samples of any type would find more
 features.
+
+The axis of features names the profile level, for example *Expected
+features (Genus)*. Curves by number of samples only ask which features each
+sample has, so they are also drawn for a profile without counts of
+sequences (proportions, coverages); the curves against sequences are not,
+since a sample cannot be rarefied without them.
+
+**Truncate to the smallest sample** ends every curve against sequences at
+the number of sequences of the smallest sample (or pooled group), where the
+curves can be compared. Curves by number of samples have no such end: there
+the setting rarefies every sample to the number of sequences of the
+smallest before its features are counted, so that a deeply sequenced sample
+does not add more features than a shallow one. A feature then counts in a
+sample by the chance that it is still found at that depth, and the curves
+are lower. Either use needs counts of sequences: for a profile of
+fractional values the samples have no number of sequences to be brought
+to, so the setting is greyed and the curves by number of samples are drawn
+from the samples as they are.
 
 For curves against the number of sequences, *Configure plot* also offers:
 

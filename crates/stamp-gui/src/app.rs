@@ -5572,6 +5572,7 @@ impl StampApp {
             },
             pair_partner: self.pair_partner.clone(),
             fit: self.plot_fit(),
+            fractional: self.session.tree.is_some() && !self.session.holds_counts(),
         }
     }
 

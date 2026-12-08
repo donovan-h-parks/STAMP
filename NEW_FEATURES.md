@@ -1445,8 +1445,17 @@ Add an entry here whenever a feature is added that v2 did not have.
     sequences, Chao2 against samples; both in the bias-corrected form,
     which is defined when no feature is seen exactly twice); labels at the curve ends; and the
     legend position.
-  - A profile must hold counts of sequences. One with fractional values
-    (proportions, normalised counts) is refused with a message.
+  - A profile must hold counts of sequences for the curves against
+    sequences. One with fractional values (proportions, normalised counts)
+    is refused with a message, which names the curves by number of
+    samples: those only ask which features each sample has, and are drawn
+    for any profile (2026-12-09; `rarefaction::Data::counted`,
+    `Data::refusal`). Such a profile gives its samples no number of
+    sequences to be rarefied to, so "Truncate to the smallest sample" is
+    greyed in Configure plot and has no effect on its curves
+    (`Session::holds_counts`, `plot_config::Context::fractional`).
+  - The axis of features names the profile level: "Expected features
+    (Genus)" (2026-12-09).
   - On the command line: `--plot-type rarefaction`, with
     `--rarefaction-curves samples|pooled|accumulated`.
   - The idea follows the rarefaction plot of the GenomicaMicrob fork of

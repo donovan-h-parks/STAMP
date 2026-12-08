@@ -209,6 +209,10 @@ pub struct Session {
     pub profile_name: String,
     pub metadata_name: String,
     pub tree: Option<Arc<ProfileTree>>,
+    /// Whether every value of the profile is a whole number that is not
+    /// negative, so that it can hold counts of sequences; found once, as
+    /// the profile is loaded.
+    holds_counts: bool,
     pub metadata: Option<Metadata>,
     /// The fields added to the metadata in STAMP.
     pub added_fields: AddedFields,
@@ -515,6 +519,7 @@ impl Default for Session {
             profile_name: String::new(),
             metadata_name: String::new(),
             tree: None,
+            holds_counts: false,
             metadata: None,
             added_fields: AddedFields::default(),
             warnings: Vec::new(),
@@ -617,6 +622,7 @@ impl Session {
             profile_name: self.profile_name.clone(),
             metadata_name: self.metadata_name.clone(),
             tree: self.tree.clone(),
+            holds_counts: self.holds_counts,
             metadata: self.metadata.clone(),
             added_fields: self.added_fields.clone(),
             warnings: self.warnings.clone(),
@@ -694,8 +700,21 @@ impl Session {
         samples.sort();
         self.samples.sample1 = samples[0].clone();
         self.samples.sample2 = samples[1].clone();
+        self.holds_counts = tree.rows().all(|(_, counts)| {
+            counts
+                .nonzero_values()
+                .iter()
+                .all(|value| *value >= 0.0 && value.fract() == 0.0)
+        });
         self.tree = Some(Arc::new(tree));
         self.invalidate_all();
+    }
+
+    /// Whether the profile can hold counts of sequences: every value is a
+    /// whole number that is not negative. Rarefying takes such counts;
+    /// proportions and coverages cannot be rarefied.
+    pub fn holds_counts(&self) -> bool {
+        self.holds_counts
     }
 
     /// The plot the assistant drew that is shown when the custom plot is

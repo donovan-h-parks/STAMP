@@ -6,6 +6,42 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-09, main checkout, rust-port): rarefaction curves by
+number of samples without counts; level on the y-axis; truncation greyed
+without counts — done, checks pass (fmt, clippy on both targets, 1,247
+tests, Sphinx); committed and pushed, Windows zip rebuilt from it.** Asked later: "what does this do if samples don't have sequence
+counts and instead indicate relative proportions? ... this setting needs to
+be effectively disabled if there is no sequence count data." Done for
+that: `truncate_to_smallest` is ignored when `!Data::counted`
+(`plot_by_samples`; `refusal` no longer refuses it, `NOT_COUNTS_TO_TRUNCATE`
+removed); `Session::holds_counts()` (found once as the profile is set,
+carried by `snapshot`) feeds `plot_config::Context::fractional`, which
+greys the tick box and shows it unticked, with hover text saying why (the
+saved choice is kept); `check_hint` hints now show on disabled controls.
+Tests updated: the plot unit test and the ui test (greyed box does
+nothing on enterotypes; live box lowers the curves on coal). Docs:
+plots.rst, NEW_FEATURES. First asked: "For the Rarefaction curves, it is
+strictly necessary that there be count data? This doesn't seem necessary
+for the 'Each group, by number of samples'. When this is the setting, what
+does 'Truncate to the smallest sample' setting do? In this setting, the
+y-axis should reflect what the feature is: 'Expected features (<profile
+level>)'." Done: `rarefaction::Data` has `counted` (false for a profile of
+fractional values: each feature a sample has counts once) and
+`profile_level`; `Data::refusal(options)` says why curves cannot be drawn
+(against sequences: `NOT_COUNTS`, or `NOT_COUNTS_BUT_SAMPLES` where a
+group has two samples); `plot` shows it as the figure's message and the
+CLI as an error. The y-axis of all three kinds of curve reads "Expected
+features (Level)" (was "Expected number of features"). The truncation tick
+box has hover text saying what it does for the curves shown. Tests:
+`fractional_profiles_give_only_curves_by_number_of_samples` (plot),
+`curves_by_number_of_samples_need_no_counts` (ui), cli.rs. Docs:
+plots.rst (rarefaction), command_line.rst, NEW_FEATURES (rarefaction
+entry), figures `mg_rarefaction.png` and `mg_rarefaction_accumulated.png`
+regenerated (coal, `--field Environment --profile-level Genus
+--plot-dpi 110`).
+
+Before that:
+
 **Idle (2026-12-09, main checkout, rust-port): the alpha diversity
 plot's notes as one setting — done, checks pass (fmt, clippy on both
 targets, 1,246 tests, Sphinx); committed and pushed, Windows zip rebuilt

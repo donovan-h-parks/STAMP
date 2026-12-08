@@ -44,11 +44,26 @@ pub struct Data {
     pub groups: Vec<String>,
     /// Colour of each group; groups beyond the list use the default palette.
     pub group_colors: Vec<Color>,
+    /// The hierarchical level the features are of ("Genus"), which the
+    /// axis of features names; empty to name none.
+    pub profile_level: String,
+    /// Whether the samples' `counts` are numbers of sequences. A profile of
+    /// fractional values (proportions, coverages) says which features each
+    /// sample has and no more: every count is then one, and only the
+    /// curves that need nothing else can be drawn ([`Data::refusal`]).
+    pub counted: bool,
 }
 
 /// Why a profile cannot be rarefied.
 pub const NOT_COUNTS: &str = "Rarefaction needs counts of sequences, and this profile holds \
                               fractional values. Use a profile of raw counts.";
+
+/// As [`NOT_COUNTS`], where the curves of groups against their number of
+/// samples can be drawn instead.
+pub const NOT_COUNTS_BUT_SAMPLES: &str =
+    "Rarefaction needs counts of sequences, and this profile holds fractional values. Use a \
+     profile of raw counts, or draw the curves of each group by number of samples, which only \
+     need to know which features each sample has.";
 
 impl Data {
     /// Rarefaction data for the samples of `profile`, where sample `i`
@@ -59,7 +74,10 @@ impl Data {
     /// that uses them only for calculating proportions) are part of the
     /// sample and are drawn like any others, but are not counted.
     ///
-    /// Fails if the profile does not hold whole numbers of sequences.
+    /// A profile of fractional values gives the features each sample has
+    /// (those above zero), with `counted` false. Fails if the profile holds
+    /// a value that is negative or not a number, which is neither a count
+    /// nor a presence.
     pub fn from_profile(
         profile: &Profile,
         sample_groups: Vec<usize>,
@@ -77,23 +95,75 @@ impl Data {
                 total: 0,
             })
             .collect();
-        let totals = whole_counts(&profile.sample_totals()).ok_or(NOT_COUNTS)?;
-        for (sample, total) in samples.iter_mut().zip(totals) {
-            sample.total = total;
+        let counted = whole_counts(&profile.sample_totals()).is_some()
+            && profile
+                .features()
+                .iter()
+                .all(|feature| whole_counts(feature.counts.nonzero_values()).is_some());
+        if counted {
+            let totals = whole_counts(&profile.sample_totals()).ok_or(NOT_COUNTS)?;
+            for (sample, total) in samples.iter_mut().zip(totals) {
+                sample.total = total;
+            }
         }
         for (index, feature) in profile.features().iter().enumerate() {
-            let counts = whole_counts(feature.counts.nonzero_values()).ok_or(NOT_COUNTS)?;
+            let values = feature.counts.nonzero_values();
+            let counts = if counted {
+                whole_counts(values).ok_or(NOT_COUNTS)?
+            } else if values.iter().all(|value| value.is_finite() && *value > 0.0) {
+                // Present, which is all a fractional value says here.
+                vec![1; values.len()]
+            } else {
+                return Err(NOT_COUNTS);
+            };
             for (&sample, count) in feature.counts.nonzero_indices().iter().zip(counts) {
                 let sample = &mut samples[sample as usize];
                 sample.counts.push(count);
                 sample.features.push(index as u32);
+                if !counted {
+                    sample.total += count;
+                }
             }
         }
         Ok(Data {
             samples,
             groups,
             group_colors: Vec::new(),
+            profile_level: String::new(),
+            counted,
         })
+    }
+
+    /// Why the curves `options` asks for cannot be drawn from these data,
+    /// if they cannot: curves against the number of sequences rarefy the
+    /// samples, which takes counts of sequences. Curves by number of
+    /// samples only ask which features each sample has; without counts
+    /// they are drawn from the samples as they are, whatever
+    /// `truncate_to_smallest` says, since there is no depth to bring the
+    /// samples to.
+    pub fn refusal(&self, options: &Options) -> Option<&'static str> {
+        if self.counted {
+            return None;
+        }
+        match options.curves {
+            Curves::GroupsAccumulated => None,
+            // Named only where there is a group to draw such a curve for.
+            _ if (0..self.groups.len())
+                .any(|group| self.samples.iter().filter(|s| s.group == group).count() >= 2) =>
+            {
+                Some(NOT_COUNTS_BUT_SAMPLES)
+            }
+            _ => Some(NOT_COUNTS),
+        }
+    }
+
+    /// The label of the axis of features: what is counted, at which level.
+    fn features_label(&self) -> String {
+        if self.profile_level.is_empty() {
+            "Expected features".to_string()
+        } else {
+            format!("Expected features ({})", self.profile_level)
+        }
     }
 
     /// Rarefaction data for some samples of a profile tree at a
@@ -122,7 +192,10 @@ impl Data {
                 },
             )
             .map_err(|e| e.to_string())?;
-        Data::from_profile(&profile, sample_groups, groups).map_err(str::to_string)
+        let mut data =
+            Data::from_profile(&profile, sample_groups, groups).map_err(str::to_string)?;
+        data.profile_level = profile_level.to_string();
+        Ok(data)
     }
 
     /// The samples of each group taken together as one: their counts added
@@ -164,6 +237,8 @@ impl Data {
             samples,
             groups: self.groups.clone(),
             group_colors: self.group_colors.clone(),
+            profile_level: self.profile_level.clone(),
+            counted: self.counted,
         }
     }
 
@@ -218,7 +293,8 @@ pub struct Options {
     /// group), where they can be compared, instead of at each one's own
     /// depth. For curves by number of samples, every sample is first
     /// rarefied to the depth of the smallest, so that deeply sequenced
-    /// samples do not count for more.
+    /// samples do not count for more; this has no effect on data without
+    /// counts of sequences ([`Data::counted`]), which have no depth.
     pub truncate_to_smallest: bool,
     /// Draw the Chao estimate of total richness as a dashed line: Chao1
     /// for curves against sequences, Chao2 for curves against samples.
@@ -357,6 +433,9 @@ fn label_curve_ends(
 }
 
 pub fn plot(data: &Data, options: &Options) -> Figure {
+    if let Some(why) = data.refusal(options) {
+        return Figure::message(why);
+    }
     match options.curves {
         Curves::Samples => plot_by_sequences(data, options),
         Curves::GroupsPooled => {
@@ -401,7 +480,7 @@ fn plot_by_samples(data: &Data, options: &Options) -> Figure {
             let mut absent = vec![vec![1.0; members.len()]; features.len()];
             let mut incidence = vec![0usize; features.len()];
             for (column, sample) in members.iter().enumerate() {
-                let depth = if options.truncate_to_smallest {
+                let depth = if options.truncate_to_smallest && data.counted {
                     smallest
                 } else {
                     sample.total
@@ -528,7 +607,7 @@ fn plot_by_samples(data: &Data, options: &Options) -> Figure {
         &mut figure,
         &frame,
         &scaled_ticks(&y_ticks, &y),
-        Some("Expected number of features"),
+        Some(&data.features_label()),
         AXES_COLOR,
     );
     let entries: Vec<(String, Color)> = curves
@@ -783,7 +862,7 @@ fn plot_by_sequences(data: &Data, options: &Options) -> Figure {
         &mut figure,
         &frame,
         &scaled_ticks(&y_ticks, &y),
-        Some("Expected number of features"),
+        Some(&data.features_label()),
         AXES_COLOR,
     );
     let entries: Vec<(String, Color)> = data
@@ -854,16 +933,113 @@ mod tests {
         assert_eq!(data.samples[2].total, 30);
     }
 
+    /// A profile of fractional values cannot be rarefied, but says which
+    /// features each sample has, which is all the curves of groups by
+    /// number of samples need.
     #[test]
-    fn fractional_profiles_are_refused() {
-        let tree = ProfileTree::read("F\tS1\tS2\nx\t1.5\t2\ny\t3\t4\n").unwrap();
-        let profile = tree
-            .profile(&["S1", "S2"], None, "F", Unclassified::Retain)
-            .unwrap();
-        assert_eq!(
-            Data::from_profile(&profile, vec![0, 1], vec!["S1".into(), "S2".into()]),
-            Err(NOT_COUNTS)
+    fn fractional_profiles_give_only_curves_by_number_of_samples() {
+        let spf = "F\tA1\tA2\tA3\tB1\n\
+            v\t0.5\t0.25\t0\t1.5\n\
+            w\t0.25\t0\t0\t0\n\
+            x\t0.25\t0.5\t1\t0\n\
+            y\t0\t0.25\t0\t0\n";
+        let tree = ProfileTree::read(spf).unwrap();
+        let names = ["A1", "A2", "A3", "B1"].map(String::from);
+        let fractions = Data::from_tree(
+            &tree,
+            &names,
+            "F",
+            Unclassified::Retain,
+            vec![0, 0, 0, 1],
+            vec!["A".into(), "B".into()],
+        )
+        .unwrap();
+        assert!(!fractions.counted);
+        // Each feature a sample has, once.
+        assert_eq!(fractions.samples[0].features, [0, 1, 2]);
+        assert_eq!(fractions.samples[0].counts, [1, 1, 1]);
+        assert_eq!(fractions.samples[2].features, [2]);
+
+        // Against sequences: refused, naming the curves that can be drawn.
+        for curves in [Curves::Samples, Curves::GroupsPooled] {
+            let options = Options {
+                curves,
+                ..Options::default()
+            };
+            assert_eq!(fractions.refusal(&options), Some(NOT_COUNTS_BUT_SAMPLES));
+            assert_eq!(texts(&plot(&fractions, &options)), [NOT_COUNTS_BUT_SAMPLES]);
+        }
+        // By number of samples: the same curve as from counts of the same
+        // features, whatever the counts are.
+        let by_samples = Options {
+            curves: Curves::GroupsAccumulated,
+            ..Options::default()
+        };
+        assert_eq!(fractions.refusal(&by_samples), None);
+        let counts = "F\tA1\tA2\tA3\tB1\n\
+            v\t50\t2\t0\t7\n\
+            w\t1\t0\t0\t0\n\
+            x\t9\t300\t4\t0\n\
+            y\t0\t12\t0\t0\n";
+        let counted = Data::from_tree(
+            &ProfileTree::read(counts).unwrap(),
+            &names,
+            "F",
+            Unclassified::Retain,
+            vec![0, 0, 0, 1],
+            vec!["A".into(), "B".into()],
+        )
+        .unwrap();
+        assert!(counted.counted);
+        let (drawn, wanted) = (plot(&fractions, &by_samples), plot(&counted, &by_samples));
+        assert_eq!(drawn, wanted);
+        // A has v, w, x and y among three samples: 3, 3 and 1 of them, so
+        // one sample shows 7 / 3 on average.
+        let first = &drawn
+            .regions
+            .iter()
+            .find(|r| r.item == "A")
+            .unwrap()
+            .tooltip;
+        assert!(
+            first.contains("1 of 3 samples: 2.3 features expected"),
+            "{first}"
         );
+        assert!(texts(&drawn).contains(&"Expected features (F)".to_string()));
+        // Rarefying the samples to the smallest first needs their counts:
+        // without them the setting changes nothing, and with them it
+        // lowers the curve.
+        let even = Options {
+            truncate_to_smallest: true,
+            ..by_samples.clone()
+        };
+        assert_eq!(fractions.refusal(&even), None);
+        assert_eq!(plot(&fractions, &even), drawn);
+        assert_ne!(plot(&counted, &even), wanted);
+
+        // Two samples, each its own group: no such curve to point to.
+        let pair = Data::from_tree(
+            &tree,
+            &names[..2],
+            "F",
+            Unclassified::Retain,
+            vec![0, 1],
+            vec!["A1".into(), "A2".into()],
+        )
+        .unwrap();
+        assert_eq!(pair.refusal(&Options::default()), Some(NOT_COUNTS));
+
+        // A negative value is neither a count nor a presence.
+        let negative = ProfileTree::read("F\tS1\tS2\nx\t-1.5\t2\ny\t3\t4\n");
+        if let Ok(tree) = negative {
+            let profile = tree
+                .profile(&["S1", "S2"], None, "F", Unclassified::Retain)
+                .unwrap();
+            assert_eq!(
+                Data::from_profile(&profile, vec![0, 0], vec!["S".into()]),
+                Err(NOT_COUNTS)
+            );
+        }
     }
 
     #[test]
@@ -888,7 +1064,7 @@ mod tests {
             "A",
             "B",
             "Number of sequences",
-            "Expected number of features",
+            "Expected features",
         ] {
             assert!(texts.iter().any(|t| t == expected), "missing {expected}");
         }
@@ -1142,6 +1318,8 @@ mod tests {
             samples: vec![sample("one", 0), sample("two", 1), sample("three", 2)],
             groups: vec!["G".into()],
             group_colors: Vec::new(),
+            profile_level: String::new(),
+            counted: true,
         };
         let figure = plot(&close_together, &Options::default());
         let mut heights: Vec<f64> = figure
@@ -1174,6 +1352,8 @@ mod tests {
             }],
             groups: vec!["G".into()],
             group_colors: Vec::new(),
+            profile_level: String::new(),
+            counted: true,
         };
         assert!(texts(&plot(&empty, &Options::default()))[0].contains("No sample"));
     }

@@ -422,7 +422,7 @@ impl Rows<'_> {
             let label = egui::Label::new(text).sense(egui::Sense::click());
             let response = ui.add_enabled(enabled, label);
             match hint {
-                Some(hint) => response.on_hover_text(hint),
+                Some(hint) => response.on_hover_text(hint).on_disabled_hover_text(hint),
                 None => response,
             }
             .clicked()
@@ -435,7 +435,7 @@ impl Rows<'_> {
             .ui
             .add_enabled(enabled, egui::Checkbox::without_text(value));
         self.changed |= match hint {
-            Some(hint) => response.on_hover_text(hint),
+            Some(hint) => response.on_hover_text(hint).on_disabled_hover_text(hint),
             None => response,
         }
         .changed();
@@ -1641,6 +1641,9 @@ pub struct Context {
     /// The room for the plot and the size of the plot shown, for the "Fit
     /// to window" buttons; None if no plot is shown.
     pub fit: Option<Fit>,
+    /// The profile holds fractional values, not counts of sequences:
+    /// settings that rarefy the samples are greyed.
+    pub fractional: bool,
 }
 
 impl Context {
@@ -2548,10 +2551,39 @@ fn show_groups(
                 let by_samples =
                     mode != Mode::TwoSamples && o.curves == rarefaction::Curves::GroupsAccumulated;
                 rows.count_if(!by_samples, "Sampling points:", &mut o.points, 2..=1000);
-                rows.check(
-                    "Truncate to the smallest sample",
-                    &mut o.truncate_to_smallest,
-                );
+                // Against sequences the curves end there; by number of
+                // samples there is nothing to end, and the samples are
+                // rarefied to it instead. Either takes counts of sequences:
+                // without them the box is greyed and shown unticked, and
+                // the choice made is kept for a profile that has them.
+                let label = "Truncate to the smallest sample";
+                if context.fractional {
+                    let mut off = false;
+                    rows.when(false, |rows| {
+                        rows.check_hint(
+                            label,
+                            &mut off,
+                            Some(
+                                "Needs counts of sequences, and this profile holds fractional \
+                                 values: the samples have no number of sequences to be \
+                                 brought to",
+                            ),
+                        );
+                    });
+                } else {
+                    rows.check_hint(
+                        label,
+                        &mut o.truncate_to_smallest,
+                        Some(if by_samples {
+                            "Before its features are counted, rarefy every sample to the \
+                             number of sequences of the sample with the fewest, so that \
+                             deeply sequenced samples do not count for more"
+                        } else {
+                            "End every curve at the number of sequences of the smallest \
+                             sample (or group), where the curves can be compared"
+                        }),
+                    );
+                }
             });
             let by_samples =
                 mode != Mode::TwoSamples && o.curves == rarefaction::Curves::GroupsAccumulated;

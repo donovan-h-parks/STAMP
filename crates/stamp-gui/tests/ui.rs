@@ -3072,6 +3072,87 @@ fn names_are_ordered_alphabetically() {
     assert_eq!(alphabetical(["b", "", "A"]), ["", "A", "b"]);
 }
 
+/// A profile without counts of sequences (the enterotype example holds
+/// fractions) cannot be rarefied, but the curves of each group by number
+/// of samples are drawn from it: they only ask which features each sample
+/// has. The axis of features names the profile level.
+#[test]
+fn curves_by_number_of_samples_need_no_counts() {
+    use stamp_plot::rarefaction::Curves;
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Rarefaction);
+    harness.settle();
+    // Against sequences: refused, with the curves that can be drawn named.
+    let said = figure_texts(&harness.app).join(" ");
+    assert!(said.contains("Rarefaction needs counts"), "{said}");
+    assert!(said.contains("by number of samples"), "{said}");
+
+    let mut settings = harness.app.plot_settings().clone();
+    settings.rarefaction.curves = Curves::GroupsAccumulated;
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    let texts = figure_texts(&harness.app);
+    let level = harness.app.session.profile_level.clone();
+    assert!(
+        texts.contains(&format!("Expected features ({level})")),
+        "{texts:?}"
+    );
+    assert!(texts.contains(&"Number of samples".to_string()));
+    assert!(harness.app.figure().regions.len() > 10);
+    harness.screenshot("rarefaction_by_samples_fractions");
+
+    // Rarefying the samples to the smallest first does need counts:
+    // without them the setting changes nothing, and its box is greyed.
+    assert!(!harness.app.session.holds_counts());
+    let drawn = harness.app.figure().clone();
+    settings.rarefaction.truncate_to_smallest = true;
+    harness.app.set_plot_settings(settings);
+    harness.app.show_plot_config(true);
+    harness.settle();
+    assert_eq!(*harness.app.figure(), drawn);
+    let at = harness
+        .renderer
+        .text_rects("Truncate to the smallest sample:")[0]
+        .center();
+    click_at(&mut harness, at);
+    assert!(harness.app.plot_settings().rarefaction.truncate_to_smallest);
+    harness.screenshot("rarefaction_truncate_greyed");
+
+    // With counts the box is live, and ticking it lowers the curves.
+    let mut harness = Harness::new();
+    harness
+        .app
+        .load_profile("coal.spf", &example("CoalSeamGas/coal.spf"));
+    harness.app.load_metadata(
+        "coal.metadata.tsv",
+        &example("CoalSeamGas/coal.metadata.tsv"),
+    );
+    assert!(harness.app.session.holds_counts());
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Rarefaction);
+    let mut settings = harness.app.plot_settings().clone();
+    settings.rarefaction.curves = Curves::GroupsAccumulated;
+    harness.app.set_plot_settings(settings);
+    harness.app.session.profile_level = "Family".to_string();
+    harness.app.session.invalidate_all();
+    // Loading brings the profile's frame to the front; the settings go
+    // in front of it once that is done.
+    harness.settle();
+    harness.app.show_plot_config(true);
+    harness.settle();
+    let drawn = harness.app.figure().clone();
+    let at = harness
+        .renderer
+        .text_rects("Truncate to the smallest sample:")[0]
+        .center();
+    click_at(&mut harness, at);
+    harness.settle();
+    harness.screenshot("rarefaction_truncate_live");
+    assert!(harness.app.plot_settings().rarefaction.truncate_to_smallest);
+    assert_ne!(*harness.app.figure(), drawn);
+}
+
 #[test]
 fn rarefaction_curves_for_whole_groups() {
     use stamp_plot::rarefaction::Curves;

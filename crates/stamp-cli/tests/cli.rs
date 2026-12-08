@@ -1426,8 +1426,7 @@ fn every_plot_type_can_be_drawn() {
         "rarefaction",
     );
     assert!(
-        has(&rarefaction, "Expected number of features")
-            && has(&rarefaction, "Number of sequences")
+        rarefaction.contains(">Expected features (") && has(&rarefaction, "Number of sequences")
     );
     let pooled = svg_plot(
         "multi-groups",
@@ -1612,6 +1611,22 @@ fn every_plot_type_can_be_drawn() {
     ))
     .contains("Rarefaction needs counts"));
     assert!(!unwritten.exists());
+    // Curves of each group by number of samples only need to know which
+    // features each sample has, so fractional values will do.
+    let by_samples = svg_plot(
+        "multi-groups",
+        &multi,
+        &[
+            "--plot-type",
+            "rarefaction",
+            "--rarefaction-curves",
+            "accumulated",
+        ],
+        &directory,
+        "rarefaction-by-samples",
+    );
+    assert!(has(&by_samples, "Number of samples"));
+    assert!(by_samples.contains(">Expected features ("), "{by_samples}");
 
     // Plot types that do not apply are refused, with nothing written.
     let refused = directory.join("refused.svg");

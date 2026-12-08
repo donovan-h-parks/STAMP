@@ -365,6 +365,10 @@ A correlation also has plots of its samples:
    above the samples.
 ``--plot-type rarefaction``
    A rarefaction curve for each sample, coloured by ``--group-field``.
+   ``--rarefaction-curves pooled`` draws one for each group's pooled
+   sequences and ``--rarefaction-curves accumulated`` one for each group by
+   number of samples; the last is the only one drawn for a profile without
+   counts of sequences.
 
 ::
 

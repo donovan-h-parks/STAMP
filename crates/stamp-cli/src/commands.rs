@@ -3424,19 +3424,25 @@ fn rarefaction_figure(
         sample_groups,
         groups,
     )?;
-    Ok(rarefaction::plot(
-        &data,
-        &rarefaction::Options {
-            curves: match plot.rarefaction_curves {
-                RarefactionCurvesArg::Samples => rarefaction::Curves::Samples,
-                RarefactionCurvesArg::Pooled => rarefaction::Curves::GroupsPooled,
-                RarefactionCurvesArg::Accumulated => rarefaction::Curves::GroupsAccumulated,
-            },
-            width: plot.plot_width,
-            height: plot.plot_height.unwrap_or(5.0),
-            ..Default::default()
+    let options = rarefaction::Options {
+        curves: match plot.rarefaction_curves {
+            RarefactionCurvesArg::Samples => rarefaction::Curves::Samples,
+            RarefactionCurvesArg::Pooled => rarefaction::Curves::GroupsPooled,
+            RarefactionCurvesArg::Accumulated => rarefaction::Curves::GroupsAccumulated,
         },
-    ))
+        width: plot.plot_width,
+        height: plot.plot_height.unwrap_or(5.0),
+        ..Default::default()
+    };
+    // A profile without counts gives only the curves by number of samples.
+    if let Some(why) = data.refusal(&options) {
+        return Err(if why == rarefaction::NOT_COUNTS_BUT_SAMPLES {
+            format!("{why} (--rarefaction-curves accumulated)")
+        } else {
+            why.to_string()
+        });
+    }
+    Ok(rarefaction::plot(&data, &options))
 }
 
 /// Options of the extended error bar (and post-hoc) plot from the command line.
