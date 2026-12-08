@@ -6,6 +6,25 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-09, main checkout, rust-port): group colours and shapes
+by place in the Groups list — done, checks pass (fmt, clippy on both
+targets, 1,248 tests, Sphinx); committed and pushed, Windows zip rebuilt
+from it.** Asked: "I'd like both the color and shape assigned to a group
+to reflect their order in the Groups section. So, moving a group in this
+ordering should change its color and shape." Done: `Groups::position`
+(place in the listed order) replaces `alphabetical_position`;
+`Session::group_color`, `group_markers`, the swatches of the Groups list
+and the colours given to custom plots use it. Places are among all groups
+of the field, ticked or not, so unticking still changes nothing; a colour
+chosen for a group stays with it. Tests:
+`a_group_has_the_marker_and_colour_of_its_place_in_the_list` (session),
+`a_group_has_the_shape_and_colour_of_its_place_in_the_list` and
+`groups_are_put_in_order_by_dragging` (ui), metadata.rs. Docs:
+main_window.rst, plots.rst, CHANGES_FROM_PYTHON row 142 (and 87),
+NEW_FEATURES (groups in any order).
+
+Before that:
+
 **Idle (2026-12-09, main checkout, rust-port): short names for the
 panels — done, checks pass (fmt, clippy on both targets, 1,248 tests,
 Sphinx); committed and pushed with the assistant-panels change below,

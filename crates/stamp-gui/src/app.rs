@@ -6564,7 +6564,10 @@ impl StampApp {
                                 .sense(egui::Sense::drag()),
                         )
                         .on_hover_cursor(egui::CursorIcon::Grab)
-                        .on_hover_text("Drag to change the order of the groups");
+                        .on_hover_text(
+                            "Drag to change the order of the groups. A group has the colour and \
+                             the marker shape of its place in the list.",
+                        );
                     if handle.dragged() || handle.drag_stopped() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                         dragged = Some(index);
@@ -6572,9 +6575,9 @@ impl StampApp {
                     }
                 }
                 // The swatch opens a colour picker for the group. A group
-                // keeps its colour wherever it is in the list.
-                let alphabetical = groups.alphabetical_position(name).unwrap_or(index);
-                let color = self.session.group_color_at(name, alphabetical);
+                // has the palette's colour for its place in the list,
+                // unless one has been chosen for it.
+                let color = self.session.group_color_at(name, index);
                 let mut rgb = [color.r, color.g, color.b];
                 let picker = ui
                     .color_edit_button_srgb(&mut rgb)

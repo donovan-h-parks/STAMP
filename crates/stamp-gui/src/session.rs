@@ -823,7 +823,7 @@ impl Session {
     }
 
     /// The colour of the group at `position` among all groups of the field
-    /// in alphabetical order ([`Groups::alphabetical_position`]), as
+    /// in the order they are listed ([`Groups::position`]), as
     /// [`Session::group_color`] gives it, without grouping the samples
     /// again.
     pub fn group_color_at(&self, group: &str, position: usize) -> stamp_plot::Color {
@@ -834,7 +834,8 @@ impl Session {
     }
 
     /// Colour of a group: the one the user chose, or else one from the
-    /// group palette by the group's position among all groups of the field.
+    /// group palette by the group's place in the list of the groups of the
+    /// field (the Groups section), ticked or not.
     pub fn group_color(&self, group: &str) -> stamp_plot::Color {
         if let Some(color) = self.group_colors.get(group) {
             return *color;
@@ -842,21 +843,22 @@ impl Session {
         if group == stamp_core::ALL_OTHER_SAMPLES {
             return self.other_samples_color;
         }
-        // By its place in alphabetical order, so that a group keeps its
-        // colour when the groups are put in another order.
-        let position = self
-            .grouping()
-            .and_then(|groups| groups.alphabetical_position(group));
+        // By its place in the list, so that the first group listed has
+        // the first colour: moving a group gives it the colour of its new
+        // place. Unticked groups keep their places, so unticking one
+        // leaves the colours of the others as they were.
+        let position = self.grouping().and_then(|groups| groups.position(group));
         position.map_or(stamp_plot::Color::BLACK, |p| self.group_palette.color(p))
     }
 
     /// The marker shape of each of `groups` in the plots that give groups
-    /// shapes: by the group's place among all groups of the field in
-    /// alphabetical order, as its colour is, so that a group keeps its
-    /// shape when other groups are unticked or the groups are put in
-    /// another order. A name that is not a group of the field ("All other
-    /// samples", samples without a group) takes the first shape after the
-    /// last group's that none of `groups` has.
+    /// shapes: by the group's place in the list of all the groups of the
+    /// field (the Groups section), as its colour is. The first group
+    /// listed has the first shape, so moving a group gives it the shape of
+    /// its new place, while unticking other groups leaves it as it was. A
+    /// name that is not a group of the field ("All other samples", samples
+    /// without a group) takes the first shape after the last group's that
+    /// none of `groups` has.
     pub fn group_markers(&self, groups: &[String]) -> Vec<stamp_plot::axes::Marker> {
         use stamp_plot::axes::Marker;
         let grouping = self.grouping();
@@ -865,7 +867,7 @@ impl Session {
             .map(|group| {
                 grouping
                     .as_ref()
-                    .and_then(|g| g.alphabetical_position(group))
+                    .and_then(|g| g.position(group))
                     .map(Marker::for_group)
             })
             .collect();
@@ -1555,7 +1557,8 @@ impl Session {
     /// List the groups of the group field in this order, in the group
     /// list, the analyses, the tables and the plots. Groups that `order`
     /// does not name follow the others alphabetically; an empty order is
-    /// alphabetical. The groups keep their colours.
+    /// alphabetical. The groups take the colours and marker shapes of
+    /// their new places (a colour chosen for a group stays with it).
     pub fn set_group_order(&mut self, order: Vec<String>) {
         if order == self.group_order {
             return;
@@ -3357,10 +3360,12 @@ mod tests {
         );
     }
 
-    /// A group's marker goes by its place among all the groups of the
-    /// field in alphabetical order, as its colour does.
+    /// A group's marker and colour go by its place in the list of all the
+    /// groups of the field: unticking another group leaves them, and
+    /// moving the group gives it those of its new place.
     #[test]
-    fn a_group_keeps_its_marker_when_groups_are_left_out_or_moved() {
+    fn a_group_has_the_marker_and_colour_of_its_place_in_the_list() {
+        use stamp_plot::axes::GroupPalette;
         use stamp_plot::axes::Marker::{Circle, Diamond, Square, TriangleUp};
         let names = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
         let mut session = loaded();
@@ -3374,17 +3379,48 @@ mod tests {
             session.group_markers(&names(&["B", "C"])),
             [Square, TriangleUp]
         );
+        let palette = GroupPalette::Standard;
+        let colors = |session: &Session| -> Vec<stamp_plot::Color> {
+            ["A", "B", "C"]
+                .iter()
+                .map(|group| session.group_color(group))
+                .collect()
+        };
+        assert_eq!(
+            colors(&session),
+            [palette.color(0), palette.color(1), palette.color(2)]
+        );
+        // Moved to the end, A has the third shape and colour, and the
+        // groups it passed have moved up one.
         session.move_group("A", 2);
         assert_eq!(session.group_order(), ["B", "C", "A"]);
         assert_eq!(
             session.group_markers(&session.group_order()),
-            [Square, TriangleUp, Circle]
+            [Circle, Square, TriangleUp]
         );
+        assert_eq!(
+            session.group_markers(&names(&["A", "B", "C"])),
+            [TriangleUp, Circle, Square]
+        );
+        assert_eq!(
+            colors(&session),
+            [palette.color(2), palette.color(0), palette.color(1)]
+        );
+        // A colour chosen for a group stays with it wherever it goes.
+        let chosen = stamp_plot::Color::rgb(1, 2, 3);
+        session.set_group_color("B", chosen);
+        session.move_group("B", 1);
+        assert_eq!(session.group_order(), ["C", "B", "A"]);
+        assert_eq!(session.group_color("B"), chosen);
+        assert_eq!(session.group_color("C"), palette.color(0));
+        // Back as it was for what follows.
+        session.set_group_palette(palette);
+        session.set_group_order(vec!["B".to_string(), "C".to_string(), "A".to_string()]);
         // "All other samples" is no group of the field: the shape after
         // the last group's.
         assert_eq!(
             session.group_markers(&names(&["B", stamp_core::ALL_OTHER_SAMPLES])),
-            [Square, Diamond]
+            [Circle, Diamond]
         );
         assert_eq!(
             session.group_markers(&names(&["No group", "Samples"])),

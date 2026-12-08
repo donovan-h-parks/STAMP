@@ -69,9 +69,10 @@ are used in turn: circle, square, triangle, diamond, hexagon, inverted
 triangle, star, cross, plus, and triangles pointing left and right (STAMP v2
 had the first six, then a plus and a star). All are filled, so the group's
 colour shows in every one. Like its colour, a group's shape goes by its
-place among all the groups of the group field in alphabetical order, so a
-group keeps both when other groups are unticked or the groups are put in
-another order. Eleven shapes and a palette of 20, 18, 12, 9 or 8 colours
+place in the Groups list among all the groups of the group field, ticked or
+not: the first group listed has the first colour and a circle. A group
+keeps both when other groups are unticked, and takes those of its new place
+when the groups are put in another order. Eleven shapes and a palette of 20, 18, 12, 9 or 8 colours
 meet in the same pair only after every pair has been used, so more groups
 than colours can still be told apart; the *Pastel* palette has eleven
 colours, and with it the twelfth group looks like the first. *All other samples*, and

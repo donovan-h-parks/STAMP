@@ -5285,10 +5285,11 @@ fn constrained_ordinations_relate_samples_to_metadata() {
     );
 }
 
-/// A group keeps its marker shape, as it keeps its colour, when another
-/// group is unticked or the groups are put in another order.
+/// A group has the marker shape and the colour of its place in the Groups
+/// list: moving it gives it those of its new place (and the groups it
+/// passes theirs), and unticking another group leaves them as they are.
 #[test]
-fn a_group_keeps_its_shape_when_groups_are_unticked_or_moved() {
+fn a_group_has_the_shape_and_colour_of_its_place_in_the_list() {
     use stamp_plot::Shape;
     let mut harness = coal_with_pairs_and_depths();
     harness.app.session.set_group_field("Environment");
@@ -5297,52 +5298,77 @@ fn a_group_keeps_its_shape_when_groups_are_unticked_or_moved() {
     harness.app.set_mode(Mode::MultipleGroups);
     harness.app.set_plot_kind(PlotKind::Ordination);
     harness.settle();
-    // What the legend draws beside a group's name: the shape just before
-    // the last text that is the name.
-    fn key(app: &StampApp, name: &str) -> Shape {
+    // What the legend draws beside a group's name (the shape just before
+    // the last text that is the name): which shape, and its colour.
+    fn key(app: &StampApp, name: &str) -> (&'static str, Option<stamp_plot::Color>) {
         let shapes = &app.figure().shapes;
         let at = shapes
             .iter()
             .rposition(|s| matches!(s, Shape::Text { text, .. } if text == name))
             .unwrap_or_else(|| panic!("{name} is not in the legend"));
-        shapes[at - 1].clone()
-    }
-    // Core, Deep cutting, Produced water, Shallow cutting: a circle, a
-    // square, a triangle and a diamond.
-    let check = |app: &StampApp, core: bool| {
-        if core {
-            assert!(matches!(key(app, "Core"), Shape::Circle { .. }));
+        match &shapes[at - 1] {
+            Shape::Circle { fill, .. } => ("circle", *fill),
+            Shape::Rect {
+                width,
+                height,
+                fill,
+                ..
+            } if width == height => ("square", *fill),
+            Shape::Polygon { points, fill, .. } if points.len() == 3 => ("triangle", *fill),
+            Shape::Polygon { points, fill, .. } if points.len() == 4 => ("diamond", *fill),
+            other => panic!("{name} has {other:?}"),
         }
-        assert!(
-            matches!(key(app, "Deep cutting"), Shape::Rect { width, height, .. } if width == height),
-            "{:?}",
-            key(app, "Deep cutting")
+    }
+    // The shapes and colours of the first four places, as the groups
+    // have them in alphabetical order.
+    let listed = ["Core", "Deep cutting", "Produced water", "Shallow cutting"];
+    assert_eq!(harness.app.session.group_order(), listed);
+    let places: Vec<(&str, Option<stamp_plot::Color>)> = listed
+        .iter()
+        .map(|group| key(&harness.app, group))
+        .collect();
+    assert_eq!(
+        places.iter().map(|(shape, _)| *shape).collect::<Vec<_>>(),
+        ["circle", "square", "triangle", "diamond"]
+    );
+    for (place, group) in listed.iter().enumerate() {
+        assert_eq!(
+            Some(harness.app.session.group_color(group)),
+            places[place].1
         );
-        assert!(
-            matches!(key(app, "Produced water"), Shape::Polygon { ref points, .. } if points.len() == 3)
-        );
-        assert!(
-            matches!(key(app, "Shallow cutting"), Shape::Polygon { ref points, .. } if points.len() == 4)
-        );
-    };
-    check(&harness.app, true);
-    let color = |app: &StampApp| match key(app, "Deep cutting") {
-        Shape::Rect { fill, .. } => fill,
-        other => panic!("{other:?}"),
-    };
-    let before = color(&harness.app);
+    }
 
+    // The last group moved to the top takes the first shape and colour,
+    // and each group it passed those of the place below its old one.
     harness.app.move_group("Shallow cutting", 0);
     harness.settle();
-    assert_eq!(harness.app.session.group_order()[0], "Shallow cutting");
-    check(&harness.app, true);
+    let moved = ["Shallow cutting", "Core", "Deep cutting", "Produced water"];
+    assert_eq!(harness.app.session.group_order(), moved);
+    for (place, group) in moved.iter().enumerate() {
+        assert_eq!(key(&harness.app, group), places[place], "{group}");
+    }
+    // The swatches of the Groups list show the same colours.
+    harness.screenshot("groups_moved_take_colours_of_their_places");
 
+    // Unticked, a group keeps its place: the others keep their shapes
+    // and colours.
     harness.app.session.set_group_ticked("Core", false);
     harness.settle();
     assert!(!figure_texts(&harness.app).contains(&"Core".to_string()));
-    check(&harness.app, false);
-    assert_eq!(color(&harness.app), before);
+    for (place, group) in moved.iter().enumerate() {
+        if *group != "Core" {
+            assert_eq!(key(&harness.app, group), places[place], "{group}");
+        }
+    }
     harness.screenshot("ordination_shapes_without_core");
+
+    // Undo puts the groups, and so their shapes and colours, back.
+    harness.app.session.set_group_ticked("Core", true);
+    harness.app.session.set_group_order(Vec::new());
+    harness.settle();
+    for (place, group) in listed.iter().enumerate() {
+        assert_eq!(key(&harness.app, group), places[place], "{group}");
+    }
 }
 
 /// PCoA and NMDS plots coloured by a metadata field (a number or a
@@ -7879,7 +7905,7 @@ fn the_help_menu_links_to_the_documentation_and_the_forum() {
 
 /// The groups can be put in another order, by dragging a group's handle
 /// in the group list: the analyses and plots list them in that order, and
-/// each group keeps its colour.
+/// each group takes the colour of its new place.
 #[test]
 fn groups_are_put_in_order_by_dragging() {
     let mut harness = Harness::enterotypes();
@@ -7888,7 +7914,8 @@ fn groups_are_put_in_order_by_dragging() {
     let alphabetical = harness.app.session.group_order();
     assert_eq!(alphabetical[0], "Enterotype 1");
     assert_eq!(alphabetical[4], "Infant");
-    let infant = harness.app.session.group_color("Infant");
+    let first = harness.app.session.group_color("Enterotype 1");
+    let second = harness.app.session.group_color("Enterotype 2");
     let before = harness.screenshot("group_order_before");
 
     harness.app.move_group("Infant", 0);
@@ -7897,7 +7924,10 @@ fn groups_are_put_in_order_by_dragging() {
     assert_eq!(order[0], "Infant");
     assert_eq!(order[1], "Enterotype 1");
     assert_eq!(harness.app.session.multi.active_groups[0], "Infant");
-    assert_eq!(harness.app.session.group_color("Infant"), infant);
+    // The colours stay with the places: the group now first has the
+    // first, and the one it displaced the second.
+    assert_eq!(harness.app.session.group_color("Infant"), first);
+    assert_eq!(harness.app.session.group_color("Enterotype 1"), second);
     let moved = harness.screenshot("group_order_moved");
     assert!(
         (0..before.pixels.len()).any(|i| before.pixels[i] != moved.pixels[i]),

@@ -649,10 +649,11 @@ impl Groups {
         self
     }
 
-    /// The place of a group among the groups in alphabetical order,
-    /// whatever order they are listed in.
-    pub fn alphabetical_position(&self, group: &str) -> Option<usize> {
-        self.groups.keys().position(|name| name == group)
+    /// The place of a group in the order the groups are listed in
+    /// ([`Groups::names`]): alphabetical, unless [`Groups::in_order`] has
+    /// put them in another.
+    pub fn position(&self, group: &str) -> Option<usize> {
+        self.order.iter().position(|name| name == group)
     }
 
     /// Samples of a group, sorted.
@@ -900,7 +901,10 @@ mod tests {
         let ordered = groups.clone().in_order(&order);
         assert_eq!(ordered.names().collect::<Vec<_>>(), ["mid", "low", "high"]);
         assert_eq!(ordered.samples("mid").unwrap(), ["S2".to_string()]);
-        assert_eq!(ordered.alphabetical_position("mid"), Some(2));
+        assert_eq!(groups.position("mid"), Some(2));
+        assert_eq!(ordered.position("mid"), Some(0));
+        assert_eq!(ordered.position("high"), Some(2));
+        assert_eq!(ordered.position("none"), None);
         assert_eq!(ordered.len(), 3);
         let partly = groups.in_order(&["mid".to_string()]);
         assert_eq!(partly.names().collect::<Vec<_>>(), ["mid", "high", "low"]);

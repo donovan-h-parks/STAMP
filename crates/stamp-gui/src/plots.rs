@@ -1572,7 +1572,7 @@ impl CustomPlot {
         let mut colors = std::collections::HashMap::new();
         if let Some(groups) = session.grouping() {
             for name in groups.names() {
-                let position = groups.alphabetical_position(name).unwrap_or(0);
+                let position = groups.position(name).unwrap_or(0);
                 colors.insert(name.to_string(), session.group_color_at(name, position));
             }
         }

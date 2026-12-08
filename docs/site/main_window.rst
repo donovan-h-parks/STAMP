@@ -55,8 +55,13 @@ share the left of the window as tabs: click a tab to bring it to the front.
   used in every plot, and **Palette** then shows *Custom*. The groups are listed alphabetically; to put them in
   another order (*low*, *medium*, *high*, say), drag a group by the handle
   of six dots at the left of its row and let it go where the line shows.
-  Tables, legends and plots then list the groups in that order, each with
-  the colour and the marker shape it had. Nothing is computed again: no test depends on the
+  Tables, legends and plots then list the groups in that order. A group
+  has the colour and the marker shape of its place in the list (the first
+  group listed the first colour of the palette and a circle, the second the
+  second colour and a square, and so on), so a group that is moved takes
+  those of its new place, and so do the groups it passes. A colour you
+  chose for a group by clicking its swatch stays with that group. Nothing
+  is computed again: no test depends on the
   order of the groups, and the community tests and ordinations take the
   samples with the groups in alphabetical order whatever order they are
   listed in, so their results (and the samples' places in a PCoA or
@@ -69,8 +74,8 @@ share the left of the window as tabs: click a tab to bring it to the front.
   the composition bar plot offers for features (*Classic*, *Classic muted*,
   *Paired*, *Pastel*, *Vivid*, *Colour-blind safe*; see
   :ref:`composition bar plot <composition-palettes>`), each listed with its
-  number of colours. The groups take the colours in alphabetical order,
-  whatever order they are listed in, and start again from the first after
+  number of colours. The groups take the colours in the order they are listed in,
+  and start again from the first after
   the last. Once a group's colour has been chosen by hand the palette shows
   *Custom*, which cannot be chosen from the list; choosing a palette again
   colours every group from it and sets aside the colours chosen. The

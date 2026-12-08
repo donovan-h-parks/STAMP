@@ -806,8 +806,12 @@ Add an entry here whenever a feature is added that v2 did not have.
 - **The groups can be put in any order.** Each row of the group list has
   a handle to drag it by; a line shows where it will go. The
   multiple-group analysis, its tables and every plot list the groups in
-  that order (v2 and earlier builds: always alphabetical), and a group
-  keeps its colour. Undo covers it; another group field starts
+  that order (v2 and earlier builds: always alphabetical). A group has
+  the colour and the marker shape of its place in the list (2026-12-09;
+  before, of its place in alphabetical order, so that moving a group left
+  them as they were): moving a group gives it those of its new place, and
+  a colour chosen for a group stays with it (`Groups::position`,
+  `Session::group_color`, `group_markers`). Undo covers it; another group field starts
   alphabetically (`Session::set_group_order`, `move_group`,
   `Groups::in_order`). Not on the command line.
 - **Help > Documentation and Help > Forum** open the user guide
