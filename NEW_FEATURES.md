@@ -629,6 +629,11 @@ Add an entry here whenever a feature is added that v2 did not have.
   `shared_features::Options::show_notes`; `Rows::font_check`). The map of
   sample locations has the same tick box, *Notes above the map*
   (2026-12-09; `map_plot::Options::show_notes`).
+  The alpha diversity plot has it too, in place of *Show p-value* and the
+  size *Titles and p-values*: its notes are the p-value with its test and
+  the note that the samples were rarefied (2026-12-09; the plot's
+  `BoxOptions::show_p_value` and `title_font_size`, read by
+  `community_plots::alpha_plot` as the switch and size of both).
 - **Restore defaults in the Statistics frame** (2026-12-05), below its
   scrolled sections, for the analysis shown: its test and options, the
   post-hoc test (multiple groups), the filters and the community

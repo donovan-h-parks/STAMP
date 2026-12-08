@@ -5723,6 +5723,66 @@ fn samples_are_placed_on_a_map() {
     );
 }
 
+/// The alpha diversity plot has one setting for what is written above it
+/// (the p-value of the test and the note that the samples were rarefied):
+/// "Notes above the plot", a tick box and a size, as on the ordination
+/// plot, in place of "Show p-value" and "Titles and p-values".
+#[test]
+fn alpha_diversity_notes_have_one_setting() {
+    use stamp_gui::plot_config::{show, Context};
+    use stamp_gui::plots::PlotSettings;
+    let context = Context::default();
+    let mut settings = PlotSettings::default();
+    assert!(settings.alpha_box.show_p_value);
+    let mut renderer = Renderer::new(420.0, 1600.0, 1.0);
+    let mut ui = |ui: &mut egui::Ui| {
+        show(
+            ui,
+            Mode::MultipleGroups,
+            PlotKind::AlphaDiversity,
+            &mut settings,
+            &context,
+        );
+    };
+    renderer.run(2, &mut ui);
+    let shown: Vec<String> = renderer
+        .texts()
+        .iter()
+        .map(|(text, _)| text.clone())
+        .collect();
+    assert!(
+        !shown
+            .iter()
+            .any(|t| t.starts_with("Show p-value") || t.starts_with("Titles and p-values")),
+        "{shown:?}"
+    );
+    // The brackets between groups keep their own switch.
+    assert!(shown
+        .iter()
+        .any(|t| t.starts_with("Show brackets between groups")));
+    let at = renderer.text_rects("Notes above the plot")[0].center();
+    renderer.click(at, &mut ui);
+    assert!(!settings.alpha_box.show_p_value);
+
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::AlphaDiversity);
+    harness.settle();
+    let noted = |harness: &Harness| {
+        figure_texts(&harness.app)
+            .iter()
+            .any(|t| t.starts_with("p = ") || t.starts_with("p < "))
+    };
+    assert!(noted(&harness), "{:?}", figure_texts(&harness.app));
+    harness.screenshot("alpha_with_notes");
+    let mut settings = harness.app.plot_settings().clone();
+    settings.alpha_box.show_p_value = false;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert!(!noted(&harness));
+    harness.screenshot("alpha_without_notes");
+}
+
 /// The label of the font size of the map's notes is a tick box that shows
 /// or hides them, as on the ordination plot; without them the map moves up
 /// into their room.

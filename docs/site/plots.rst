@@ -781,7 +781,10 @@ measure (observed features, Shannon, Simpson, Chao1) is chosen in
 *Configure plot*; see :doc:`statistics` for what each means. Whether the
 samples are rarefied is chosen in the Community statistics section (``--rarefy``). The
 value axis names the measure and the profile level it is of, for example
-*Shannon index (Genus)*.
+*Shannon index (Genus)*. The p-value and its test, and the note that the
+samples were rarefied, are the notes above the plot: **Notes above the
+plot**, under *Font sizes* in *Configure plot*, sets their size or,
+unticked, hides them, as on the ordination plot.
 
 .. figure:: images/mg_alpha_diversity.png
    :width: 80%

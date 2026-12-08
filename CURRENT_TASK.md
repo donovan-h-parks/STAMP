@@ -6,6 +6,24 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle (2026-12-09, main checkout, rust-port): the alpha diversity
+plot's notes as one setting — done, checks pass (fmt, clippy on both
+targets, 1,246 tests, Sphinx); committed and pushed, Windows zip rebuilt
+from it.** Asked: "For the Alpha diversity plot, 'Titles and p-values'
+and 'Show p-value' settings should be removed and replaced with a single
+'Notes above the plot' setting analogous to the Ordination plot." Done:
+Configure plot of the alpha diversity plot has
+`rows.font_check("Notes above the plot", show_p_value, title_font_size)`
+under Font sizes and no "Show p-value" under Significance (the brackets
+stay there); `community_plots::alpha_plot` leaves out the rarefying note
+as well as the p-value when `show_p_value` is off. The same two settings
+of the distance box plot (and the box plots of features) are unchanged:
+not asked. Tests: the rarefied case of the alpha plot's unit test,
+`alpha_diversity_notes_have_one_setting` (ui). Docs: plots.rst (alpha),
+NEW_FEATURES (font-size tick boxes entry). No default changed.
+
+Before that:
+
 **Idle (2026-12-09, main checkout, rust-port): three changes — done,
 checks pass (fmt, clippy on both targets, 1,245 tests, Sphinx); committed
 together and pushed, Windows zip rebuilt from it.**

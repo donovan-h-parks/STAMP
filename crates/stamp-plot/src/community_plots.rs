@@ -308,6 +308,10 @@ pub fn alpha_test(
 /// of the community analysis's test of a difference between the groups
 /// (see [`alpha_test`]). For two paired groups (`subjects`, the samples of
 /// each group listed pair by pair) the plot can join the pairs.
+///
+/// The p-value and the note that the samples were rarefied are the plot's
+/// notes: `options.show_p_value` shows or hides both, and
+/// `options.title_font_size` is their size.
 pub fn alpha_plot(
     community: &Community,
     metric: AlphaMetric,
@@ -361,14 +365,17 @@ pub fn alpha_plot(
     };
     // The value axis names the measure and the level it is of ("Simpson
     // index (Genus)"). A title would only repeat it, so there is one only
-    // to say that the samples were rarefied.
+    // to say that the samples were rarefied, which is one of the notes.
     let label = if community.profile_level.is_empty() {
         metric.name().to_string()
     } else {
         format!("{} ({})", metric.name(), community.profile_level)
     };
     let data = FeatureData {
-        feature: community.depth_note().unwrap_or_default(),
+        feature: community
+            .depth_note()
+            .filter(|_| options.show_p_value)
+            .unwrap_or_default(),
         field: Field::Proportion,
         groups,
         p_value,
@@ -2066,6 +2073,28 @@ mod tests {
             .iter()
             .any(|t| t == "Samples rarefied to 95 sequences"));
         assert_eq!(texts.iter().filter(|t| t.contains("Chao1")).count(), 1);
+        assert!(texts.iter().any(|t| t.starts_with("p = ")), "{texts:?}");
+        // Without the notes above the plot, neither that nor the p-value.
+        let bare = alpha_plot(
+            &rarefied,
+            AlphaMetric::Chao1,
+            &Covariates::none(),
+            &settings(DiversityTest::Rank),
+            None,
+            &BoxOptions {
+                show_p_value: false,
+                ..BoxOptions::default()
+            },
+        );
+        let without = self::texts(&bare);
+        assert!(
+            !without
+                .iter()
+                .any(|t| t.contains("rarefied") || t.starts_with("p = ")),
+            "{without:?}"
+        );
+        assert_eq!(without.len(), texts.len() - 2);
+        assert_eq!(bare.regions.len(), figure.regions.len());
     }
 
     /// Three groups of three samples whose diversity differs.

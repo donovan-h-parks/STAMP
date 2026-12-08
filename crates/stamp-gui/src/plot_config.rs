@@ -2764,7 +2764,6 @@ fn show_groups(
             dialog.group("Groups", |rows| rows.box_groups(o));
             dialog.group(BOXES, |rows| rows.boxes(o, Some(mode == Mode::TwoGroups)));
             dialog.group(SIGNIFICANCE, |rows| {
-                rows.check("Show p-value", &mut o.show_p_value);
                 // Between pairs of groups: the diversity test of two
                 // groups, the post-hoc test that goes with it for more.
                 rows.check("Show brackets between groups", &mut o.show_brackets);
@@ -2776,8 +2775,14 @@ fn show_groups(
                     0.0..=1.0,
                 );
             });
+            // The p-value of the test and the note that the samples were
+            // rarefied: one switch and one size, as on the ordination plot.
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Titles and p-values:", &mut o.title_font_size);
+                rows.font_check(
+                    "Notes above the plot",
+                    &mut o.show_p_value,
+                    &mut o.title_font_size,
+                );
             });
             dialog.group(STYLING, |rows| rows.box_angle(o));
         }
