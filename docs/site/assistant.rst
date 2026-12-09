@@ -295,7 +295,7 @@ of STAMP's (OpenCode names them ``stamp_get_session`` and so on):
        distances of the distance heatmap, the sample dendrogram, the
        distance box plot, the ordinations and the community tests, by the
        distance of the Community statistics section or another you name
-       (Bray-Curtis, Jaccard, Aitchison, Euclidean), as a table of samples
+       (Bray-Curtis, Jaccard, Sørensen, Aitchison, Euclidean), as a table of samples
        by samples or with a row for each pair and the groups of its two
        samples. It can be limited to the samples you name. More than 5,000
        pairs (100 samples) are returned only when the assistant asks for

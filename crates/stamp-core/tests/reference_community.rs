@@ -262,6 +262,7 @@ fn distances_between_samples() {
     for (method, metric) in [
         ("distance_bray_curtis", Distance::BrayCurtis),
         ("distance_jaccard", Distance::Jaccard),
+        ("distance_sorensen", Distance::Sorensen),
         ("distance_euclidean", Distance::Euclidean),
     ] {
         suite.each(method, |suite, case| {
@@ -1948,6 +1949,7 @@ fn glacier_data_set() {
         for (metric, name) in [
             (Distance::BrayCurtis, "bray_curtis"),
             (Distance::Jaccard, "jaccard"),
+            (Distance::Sorensen, "sorensen"),
             (Distance::Euclidean, "euclidean"),
         ] {
             let matrix = glacier.table.distances(metric);
@@ -2299,6 +2301,7 @@ fn every_reference_method_is_tested() {
         "alpha_diversity",
         "distance_bray_curtis",
         "distance_jaccard",
+        "distance_sorensen",
         "distance_euclidean",
         "pcoa",
         "pca",

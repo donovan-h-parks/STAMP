@@ -553,6 +553,26 @@ fn distances_between_samples_are_returned() {
     );
     assert_ne!(table(&said)[1][4].parse::<f64>().unwrap(), value(0, 1));
     assert_eq!(h.app.session.community.distance, distance);
+    // Sørensen by its name or in plain letters: J / (2 - J) of the
+    // Jaccard distance J.
+    let jaccard = table(&said)[1][4].parse::<f64>().unwrap();
+    for name in ["Sorensen", "Sørensen", "sorensen"] {
+        let outcome = h.call(
+            "get_distances",
+            json!({"distance": name, "format": "pairs"}),
+        );
+        let said = text(&outcome);
+        assert!(
+            said.starts_with("# Distances between samples (Sørensen)"),
+            "{name}: {said}"
+        );
+        let sorensen = table(&said)[1][4].parse::<f64>().unwrap();
+        assert!(
+            (sorensen - jaccard / (2.0 - jaccard)).abs() < 1e-5,
+            "{sorensen} {jaccard}"
+        );
+    }
+    assert_eq!(h.app.session.community.distance, distance);
     assert!(!h.app.can_undo_assistant_change() || h.app.plot_kind() == PlotKind::DistanceHeatmap);
 
     // Too many pairs are not cut short without saying: nothing is

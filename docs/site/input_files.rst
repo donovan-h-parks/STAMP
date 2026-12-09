@@ -91,7 +91,7 @@ rarefaction, shared features and rank abundance). Two consequences of
   named features as proportions of the whole sample, so the proportions of
   a sample add up to less than 100% and two samples with the same named
   features in the same ratios, but different unclassified shares, are some
-  distance apart. Jaccard and Aitchison distances do not depend on the
+  distance apart. Jaccard, Sørensen and Aitchison distances do not depend on the
   unclassified share.
 * **Alpha diversity and rarefaction** describe a whole sample, so here the
   unclassified sequences count as one more category, exactly as with *Pool

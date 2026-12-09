@@ -202,7 +202,8 @@ pub fn list() -> Vec<ToolInfo> {
                 "type": "object",
                 "properties": {
                     "distance": {"type": "string",
-                                 "description": "'Bray-Curtis', 'Jaccard', 'Aitchison' or \
+                                 "description": "'Bray-Curtis', 'Jaccard', 'Sorensen', \
+                                                 'Aitchison' or \
                                                  'Euclidean'; the distance of the analysis \
                                                  (get_session) if left out. Does not \
                                                  change the analysis."},
@@ -304,7 +305,9 @@ pub fn list() -> Vec<ToolInfo> {
                                                    a multi-factor PERMANOVA."},
                     "distance": {"type": "string",
                                  "description": "Distance of the community tests and plots: \
-                                                 'Bray-Curtis', 'Jaccard', 'Aitchison' or \
+                                                 'Bray-Curtis', 'Jaccard', 'Sorensen' \
+                                                 (Sørensen-Dice: Bray-Curtis of presence \
+                                                 and absence), 'Aitchison' or \
                                                  'Euclidean'."},
                     "rarefy": {"type": "boolean",
                                "description": "Rarefy every sample to the smallest before \
@@ -1133,9 +1136,7 @@ fn distance_text(value: f64) -> String {
 
 fn get_distances(app: &StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
     let distance = match optional_str(args, "distance")? {
-        Some(name) => Some(choose("distance", name, &Distance::ALL, |d| {
-            d.name().to_string()
-        })?),
+        Some(name) => Some(choose_distance(name)?),
         None => None,
     };
     let format = optional_str(args, "format")?.unwrap_or("matrix");
@@ -1856,6 +1857,16 @@ fn choose<T: Copy>(
         })
 }
 
+/// The distance named: as the window names it, or with plain letters
+/// ("Sorensen" for Sørensen), since names are compared by their ASCII
+/// letters and digits.
+fn choose_distance(wanted: &str) -> Result<Distance, String> {
+    let plain = |name: &str| name.replace('ø', "o").replace('Ø', "O");
+    choose("distance", &plain(wanted), &Distance::ALL, |d| {
+        plain(d.name())
+    })
+}
+
 fn choose_string(what: &str, wanted: &str, choices: &[String]) -> Result<String, String> {
     let simple = simplified(wanted);
     choices
@@ -2254,7 +2265,7 @@ fn set_analysis(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome
         Some(_) => return Err("'adjust_for' must be a list of field names.".to_string()),
     };
     let distance = optional_str(args, "distance")?
-        .map(|d| choose("distance", d, &Distance::ALL, |d| d.name().to_string()))
+        .map(choose_distance)
         .transpose()?;
     let rarefy = match args.get("rarefy") {
         None | Some(Value::Null) => None,

@@ -333,7 +333,8 @@ pub fn about(mode: Mode, kind: PlotKind) -> About {
         },
         PlotKind::RankAbundance => About {
             shows: "Each sample's features from the most abundant to the least, against \
-                    their proportion on a logarithmic scale.",
+                    their proportion on a logarithmic scale. Either axis is linear, log2 \
+                    or log10 (x_scale, y_scale).",
             also_called: &[
                 "rank abundance curve",
                 "rank-abundance plot",
@@ -349,6 +350,16 @@ pub fn about(mode: Mode, kind: PlotKind) -> About {
                     names: &["rank-abundance curves of groups"],
                     what: "a curve for each group",
                     options: r#"{"rank_abundance": {"curves": "Groups"}}"#,
+                },
+                Form {
+                    names: &[
+                        "log-log rank-abundance curves",
+                        "rank-abundance curves with a logarithmic x-axis",
+                    ],
+                    what: "ranks on a logarithmic scale too ('Log2' or 'Log10'; 'Linear' \
+                           as it starts), which spreads out the most abundant features of \
+                           a community with a long tail",
+                    options: r#"{"rank_abundance": {"x_scale": "Log10", "y_scale": "Log10"}}"#,
                 },
             ],
         },

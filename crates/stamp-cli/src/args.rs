@@ -207,6 +207,7 @@ impl CommunityArgs {
             distance: match self.distance {
                 DistanceArg::BrayCurtis => Distance::BrayCurtis,
                 DistanceArg::Jaccard => Distance::Jaccard,
+                DistanceArg::Sorensen => Distance::Sorensen,
                 DistanceArg::Aitchison => Distance::Aitchison,
                 DistanceArg::Euclidean => Distance::Euclidean,
             },
@@ -464,6 +465,12 @@ pub struct PlotArgs {
     /// What each curve of a rank-abundance plot stands for
     #[arg(long, value_enum, default_value_t = RankCurvesArg::Samples)]
     pub rank_curves: RankCurvesArg,
+    /// Scale of the ranks, the x-axis of a rank-abundance plot
+    #[arg(long, value_enum, default_value_t = AxisScaleArg::Linear)]
+    pub rank_x_scale: AxisScaleArg,
+    /// Scale of the proportions, the y-axis of a rank-abundance plot
+    #[arg(long, value_enum, default_value_t = AxisScaleArg::Log10)]
+    pub rank_y_scale: AxisScaleArg,
     /// Style of the shared-features plot (Venn: two or three groups)
     #[arg(long, value_enum, default_value_t = SharedStyleArg::Upset)]
     pub shared_style: SharedStyleArg,
@@ -522,6 +529,27 @@ pub enum RankCurvesArg {
     Groups,
 }
 
+/// The scale of an axis of the rank-abundance plot.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
+pub enum AxisScaleArg {
+    Linear,
+    /// Logarithmic, with ticks at the powers of two
+    Log2,
+    /// Logarithmic, with ticks at the powers of ten
+    Log10,
+}
+
+impl AxisScaleArg {
+    pub fn scale(self) -> stamp_plot::rank_abundance::AxisScale {
+        use stamp_plot::rank_abundance::AxisScale;
+        match self {
+            AxisScaleArg::Linear => AxisScale::Linear,
+            AxisScaleArg::Log2 => AxisScale::Log2,
+            AxisScaleArg::Log10 => AxisScale::Log10,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
 pub enum SharedStyleArg {
     Upset,
@@ -563,6 +591,8 @@ pub enum AlphaMetricArg {
 pub enum DistanceArg {
     BrayCurtis,
     Jaccard,
+    /// Sørensen (Dice) dissimilarity: Bray-Curtis of presence and absence
+    Sorensen,
     Aitchison,
     /// Euclidean distance between proportions (a PCoA of it is a PCA)
     Euclidean,

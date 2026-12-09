@@ -2748,8 +2748,9 @@ fn communities(comparison: Comparison) -> Recommendation {
                 None,
             );
             recommendation.alternatives = vec![
-                "Another distance (Statistics > Community statistics): Jaccard looks only at which \
-                 features are present, Aitchison allows for a few features dominating.",
+                "Another distance (Statistics > Community statistics): Jaccard and Sørensen look \
+                 only at which features are present, Aitchison allows for a few features \
+                 dominating.",
                 "NMDS (Method, in the Plot panel): another ordination of the same distances, as \
                  a check that does not assume they are Euclidean.",
                 "db-RDA or CCA (Method, in the Plot panel): how much several metadata fields \

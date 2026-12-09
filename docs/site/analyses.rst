@@ -296,7 +296,7 @@ again. There are none for two samples, which have one sample on each side.
 
 Distance
    The distance between samples of the tests of composition and of the
-   plots of whole communities: Bray-Curtis, Jaccard, Aitchison or
+   plots of whole communities: Bray-Curtis, Jaccard, Sørensen, Aitchison or
    Euclidean (see :doc:`statistics`).
 
 Samples

@@ -389,6 +389,13 @@ pub enum Distance {
     /// Jaccard distance: the share of the features found in either sample
     /// that are found in only one. Abundances are ignored.
     Jaccard,
+    /// Sørensen (Sørensen-Dice) dissimilarity: Bray-Curtis of presence and
+    /// absence, the number of features found in only one of the two
+    /// samples over the sum of the numbers of features of each. Like
+    /// Jaccard (J) it ignores abundances and puts the pairs of samples in
+    /// the same order, being J / (2 - J), but a shared feature counts
+    /// twice, so it is the smaller of the two.
+    Sorensen,
     /// Aitchison distance: Euclidean distance after the centred log-ratio
     /// transform, which respects that proportions are compositional.
     Aitchison,
@@ -399,9 +406,10 @@ pub enum Distance {
 }
 
 impl Distance {
-    pub const ALL: [Distance; 4] = [
+    pub const ALL: [Distance; 5] = [
         Distance::BrayCurtis,
         Distance::Jaccard,
+        Distance::Sorensen,
         Distance::Aitchison,
         Distance::Euclidean,
     ];
@@ -410,18 +418,19 @@ impl Distance {
         match self {
             Distance::BrayCurtis => "Bray-Curtis",
             Distance::Jaccard => "Jaccard",
+            Distance::Sorensen => "Sørensen",
             Distance::Aitchison => "Aitchison",
             Distance::Euclidean => "Euclidean",
         }
     }
 
     /// The largest the distance can be, if it has a bound: 1 for
-    /// Bray-Curtis and Jaccard, √2 for the Euclidean distance between
+    /// Bray-Curtis, Jaccard and Sørensen, √2 for the Euclidean distance between
     /// proportions (two samples with nothing in common, each all of one
     /// feature). The Aitchison distance has none.
     pub fn upper_bound(self) -> Option<f64> {
         match self {
-            Distance::BrayCurtis | Distance::Jaccard => Some(1.0),
+            Distance::BrayCurtis | Distance::Jaccard | Distance::Sorensen => Some(1.0),
             Distance::Euclidean => Some(std::f64::consts::SQRT_2),
             Distance::Aitchison => None,
         }
@@ -520,7 +529,7 @@ pub fn distances(samples: &[Vec<f64>], metric: Distance) -> DistanceMatrix {
 #[derive(Debug, Clone)]
 pub struct DistanceRun {
     metric: Distance,
-    /// Each sample as Bray-Curtis, Jaccard and Euclidean distances use it
+    /// Each sample as Bray-Curtis, Jaccard, Sørensen and Euclidean distances use it
     /// (proportions or presence), of which only what is not zero is kept:
     /// profiles are mostly zeros, and a feature neither sample has adds
     /// nothing to any of their sums, so only the features present in one or
@@ -563,7 +572,7 @@ impl DistanceRun {
                     sample,
                     set_aside.get(index).copied().unwrap_or(0.0),
                 )),
-                Distance::Jaccard => sparse.push(Counts::from_nonzero(
+                Distance::Jaccard | Distance::Sorensen => sparse.push(Counts::from_nonzero(
                     sample.len(),
                     sample
                         .nonzero()
@@ -641,6 +650,9 @@ impl DistanceRun {
             Distance::BrayCurtis if second > 0.0 => first / second,
             // first: in either, second: in both
             Distance::Jaccard if first > 0.0 => 1.0 - second / first,
+            // In only one, over the features of the one and of the other:
+            // whole numbers, so the quotient is exact however it is put.
+            Distance::Sorensen if first > 0.0 => (first - second) / (first + second),
             _ => 0.0,
         }
     }
@@ -1517,6 +1529,13 @@ pub(crate) mod tests {
                 ],
             ),
             (Distance::Jaccard, [0.0, 0.4, 0.2, 0.4, 0.2, 0.4, 0.2]),
+            // Sørensen is J / (2 - J) of the Jaccard distances J above
+            // (SciPy's `pdist(x > 0, "dice")`): 0.4 gives a quarter and
+            // 0.2 a ninth.
+            (
+                Distance::Sorensen,
+                [0.0, 0.25, 1.0 / 9.0, 0.25, 1.0 / 9.0, 0.25, 1.0 / 9.0],
+            ),
             (
                 Distance::Aitchison,
                 [
@@ -1554,8 +1573,22 @@ pub(crate) mod tests {
             }
         }
         // Samples with nothing in them are no distance from each other.
-        let empty = distances(&[vec![0.0, 0.0], vec![0.0, 0.0]], Distance::Jaccard);
-        assert_eq!(empty.get(0, 1), 0.0);
+        for metric in [Distance::Jaccard, Distance::Sorensen] {
+            let empty = distances(&[vec![0.0, 0.0], vec![0.0, 0.0]], metric);
+            assert_eq!(empty.get(0, 1), 0.0);
+            // Nothing in common: as far apart as can be. The same
+            // features, whatever their abundances: no distance.
+            let apart = distances(&[vec![3.0, 0.0], vec![0.0, 8.0]], metric);
+            assert_eq!(apart.get(0, 1), 1.0);
+            let same = distances(&[vec![3.0, 1.0], vec![40.0, 8.0]], metric);
+            assert_eq!(same.get(0, 1), 0.0);
+        }
+        // Three features, one shared and one each of their own: two of
+        // the three are in only one sample (Jaccard), and two of the four
+        // counted sample by sample (Sørensen).
+        let pair = [vec![5.0, 2.0, 0.0], vec![1.0, 0.0, 7.0]];
+        close(distances(&pair, Distance::Jaccard).get(0, 1), 2.0 / 3.0);
+        close(distances(&pair, Distance::Sorensen).get(0, 1), 0.5);
         // A centred log-ratio sums to zero.
         let clr = centred_log_ratio(&[4.0, 0.0, 1.0]);
         assert!(clr.iter().sum::<f64>().abs() < 1e-12);
@@ -1811,7 +1844,7 @@ pub(crate) mod tests {
         assert!((bray(&retained) - 0.5).abs() < 1e-12);
         // Presence and log-ratios of the features do not depend on what is
         // set aside.
-        for metric in [Distance::Jaccard, Distance::Aitchison] {
+        for metric in [Distance::Jaccard, Distance::Sorensen, Distance::Aitchison] {
             assert_eq!(
                 set_aside.distances(metric).get(0, 1),
                 removed.distances(metric).get(0, 1)
@@ -2108,7 +2141,7 @@ pub(crate) mod tests {
             .iter()
             .map(|sample| match metric {
                 Distance::BrayCurtis | Distance::Euclidean => as_proportions(sample, 0.0),
-                Distance::Jaccard => sample
+                Distance::Jaccard | Distance::Sorensen => sample
                     .iter()
                     .map(|&a| if a > 0.0 { 1.0 } else { 0.0 })
                     .collect(),
@@ -2133,6 +2166,16 @@ pub(crate) mod tests {
                     });
                     if either > 0.0 {
                         1.0 - both / either
+                    } else {
+                        0.0
+                    }
+                }
+                Distance::Sorensen => {
+                    // Bray-Curtis of presence and absence.
+                    let (difference, sum) =
+                        pairs.fold((0.0, 0.0), |(d, s), (a, b)| (d + (a - b).abs(), s + a + b));
+                    if sum > 0.0 {
+                        difference / sum
                     } else {
                         0.0
                     }

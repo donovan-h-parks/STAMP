@@ -191,8 +191,8 @@ has it:
   (``--color-range``):
 
   - the **full range** (the default): for the distance heatmap, from 0 to
-    the largest distance the measure can take (1 for Bray-Curtis and
-    Jaccard, √2 for Euclidean distances between proportions; Aitchison
+    the largest distance the measure can take (1 for Bray-Curtis, Jaccard
+    and Sørensen, √2 for Euclidean distances between proportions; Aitchison
     distances have no upper bound, so the scale runs to a round number
     above the largest distance); for the heatmaps, from zero (*From
     zero*; centred on zero for z-scores); for the co-occurrence heatmap,
@@ -977,6 +977,8 @@ The distance, chosen in the Community statistics section of the Statistics panel
   not have in common; driven by the abundant features.
 * **Jaccard**: the share of features found in only one of the two; who is
   there, not how many.
+* **Sørensen**: as Jaccard, with a shared feature counted twice (Bray-Curtis
+  of presence and absence); see :doc:`statistics`.
 * **Aitchison**: Euclidean distance between centred log-ratios; respects the
   compositional nature of the data, so that rare features count too.
 * **Euclidean**: Euclidean distance between proportions. A PCoA of it is
@@ -1277,7 +1279,7 @@ neighbour (UPGMA)** (the default; the mean distance between their samples),
 chain samples one after another), **Furthest neighbour** (complete linkage:
 the furthest pair, which gives compact clusters), **Centroid** and **Ward**.
 Centroid and Ward linkage are defined for Euclidean distances; for
-Bray-Curtis and Jaccard distances they are computed by the same formulas,
+Bray-Curtis, Jaccard and Sørensen distances they are computed by the same formulas,
 as SciPy and R's ``hclust`` compute them, and can then join clusters below
 an earlier join. The linkage is written above the tree; *Notes above the
 plot*, under *Font sizes*, sets the size of that note or, unticked, hides
@@ -1799,6 +1801,20 @@ Rank-abundance curves
 *All analyses.* Each sample's (or group's) features ordered from
 the most abundant to the least, against their proportion on a logarithmic
 scale. A correlation has no groups, so it draws a curve for each sample.
+
+Each axis has a scale of its own, *X-axis scale* and *Y-axis scale* under
+*Axes* (``--rank-x-scale`` and ``--rank-y-scale`` on the command line):
+**Linear**, **Log2** or **Log10**. The plot starts with the ranks on a
+linear scale and the proportions on a log10 scale. A logarithmic scale of
+the ranks spreads out the few most abundant features and draws the long
+tail of rare ones together, which suits profiles of hundreds or thousands
+of features; with both axes logarithmic, a community whose abundances
+follow a power law is a straight line. Log2 and log10 give curves of the
+same shape and differ in their ticks, at powers of two or of ten (a log10
+scale of the ranks also has ticks at 2 and 5 times each power, and ends at
+the first of them beyond the last rank). The axis title names the scale. A
+linear scale of the proportions starts at zero; a logarithmic one has no
+zero and starts below the smallest proportion drawn.
 
 .. figure:: images/mg_rank_abundance.png
    :width: 80%

@@ -7506,6 +7506,185 @@ fn adjusted_tests_keep_every_plot_usable() {
     assert!(results.adjustment.is_some());
 }
 
+/// The rank-abundance plot has a scale for each axis, chosen from two
+/// lists: linear, log2 or log10. They are remembered between runs, and
+/// what an earlier build saved, a switch between a linear and a log10
+/// y-axis, is read as the scale it stood for.
+#[test]
+fn rank_abundance_axes_have_a_scale_each() {
+    use stamp_gui::layout::Frame;
+    use stamp_plot::rank_abundance::AxisScale;
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::RankAbundance);
+    harness.app.open_frame(Frame::ConfigurePlot);
+    harness.settle();
+    let has = |harness: &Harness, text: &str| figure_texts(&harness.app).iter().any(|t| t == text);
+    // As it starts: ranks as they are, proportions on a log10 scale.
+    assert!(has(&harness, "Rank"));
+    assert!(has(&harness, "Proportions (%) (log10 scale)"));
+    assert!(harness.renderer.text_rects("Log10 y-axis").is_empty());
+
+    // Each list offers the three scales.
+    for (label, shown) in [("X-axis scale:", "Linear"), ("Y-axis scale:", "Log10")] {
+        open_list(&mut harness, label, shown);
+        for scale in ["Linear", "Log2", "Log10"] {
+            assert!(
+                !harness.renderer.text_rects(scale).is_empty(),
+                "{label} offers {scale}"
+            );
+        }
+        if label == "X-axis scale:" {
+            harness.screenshot("rank_abundance_scale_list");
+        }
+        // Log2 for the ranks; linear for the proportions.
+        let choice = if label == "X-axis scale:" {
+            "Log2"
+        } else {
+            "Linear"
+        };
+        let entry = harness.renderer.text_rects(choice);
+        click_at(&mut harness, entry.last().unwrap().center());
+        harness.settle();
+    }
+    let options = harness.app.plot_settings().rank_abundance.clone();
+    assert_eq!(
+        (options.x_scale, options.y_scale),
+        (AxisScale::Log2, AxisScale::Linear)
+    );
+    assert!(has(&harness, "Rank (log2 scale)"));
+    assert!(has(&harness, "Proportions (%)"));
+    harness.screenshot("rank_abundance_log2_ranks");
+
+    // Both logarithmic: the log-log plot.
+    let mut settings = harness.app.plot_settings().clone();
+    settings.rank_abundance.x_scale = AxisScale::Log10;
+    settings.rank_abundance.y_scale = AxisScale::Log10;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert!(has(&harness, "Rank (log10 scale)"));
+    assert!(has(&harness, "Proportions (%) (log10 scale)"));
+    harness.screenshot("rank_abundance_log_log");
+
+    // Saved as the application saves them, and read back.
+    #[derive(Default)]
+    struct Memory(std::collections::HashMap<String, String>);
+    impl eframe::Storage for Memory {
+        fn get_string(&self, key: &str) -> Option<String> {
+            self.0.get(key).cloned()
+        }
+        fn set_string(&mut self, key: &str, value: String) {
+            self.0.insert(key.to_string(), value);
+        }
+        fn remove_string(&mut self, key: &str) {
+            self.0.remove(key);
+        }
+        fn flush(&mut self) {}
+    }
+    let mut memory = Memory::default();
+    eframe::set_value(&mut memory, "saved", &harness.app.saved());
+    let read: stamp_gui::app::Saved = eframe::get_value(&memory, "saved").expect("read back");
+    assert_eq!(read, harness.app.saved());
+    // What a build with the "Log10 y-axis" switch saved.
+    let stored = memory.0["saved"].clone();
+    let now = "x_scale:Log10,y_scale:Log10";
+    assert_eq!(stored.matches(now).count(), 1, "{stored}");
+    for (switch, scale) in [("false", AxisScale::Linear), ("true", AxisScale::Log10)] {
+        let earlier = stored.replace(now, &format!("log_scale:{switch}"));
+        memory.0.insert("saved".to_string(), earlier);
+        let read: stamp_gui::app::Saved =
+            eframe::get_value(&memory, "saved").expect("an earlier build's settings are read");
+        let options = &read.plots.rank_abundance;
+        assert_eq!(
+            (options.x_scale, options.y_scale),
+            (AxisScale::Linear, scale)
+        );
+    }
+}
+
+/// Sørensen is one of the distances of the community tests: chosen from
+/// the Distance list, it runs them again and the plots name it. It puts
+/// the pairs of samples in the order Jaccard does (it is J / (2 - J)), so
+/// ANOSIM, which looks only at that order, gives the same R, while
+/// PERMANOVA, which looks at the distances, does not.
+#[test]
+fn sorensen_is_a_distance_of_the_community_tests() {
+    use stamp_core::stats::community::CommunityTest;
+    use stamp_core::stats::diversity::Distance;
+    use stamp_gui::layout::Frame;
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    harness.app.open_frame(Frame::Statistics);
+    // Tall enough for the Community statistics section, below the
+    // feature statistics and their filters, to be in view.
+    harness.renderer.resize(1280.0, 1500.0);
+    harness.settle();
+    let statistics = |harness: &Harness, test: CommunityTest| {
+        harness
+            .app
+            .session
+            .community_results(Mode::MultipleGroups)
+            .unwrap()
+            .groups_test(test)
+            .unwrap()
+            .result
+            .statistic
+    };
+    harness.app.session.community.distance = Distance::Jaccard;
+    harness.settle();
+    let jaccard = (
+        statistics(&harness, CommunityTest::Anosim),
+        statistics(&harness, CommunityTest::Permanova),
+    );
+
+    // The list offers it after Jaccard, the other measure of presence.
+    assert_eq!(
+        Distance::ALL.map(Distance::name),
+        [
+            "Bray-Curtis",
+            "Jaccard",
+            "Sørensen",
+            "Aitchison",
+            "Euclidean"
+        ]
+    );
+    open_list(&mut harness, "Distance:", "Jaccard");
+    let entry = harness.renderer.text_rects("Sørensen");
+    assert_eq!(entry.len(), 1, "the list offers Sørensen");
+    harness.screenshot("distance_list_with_sorensen");
+    click_at(&mut harness, entry[0].center());
+    harness.settle();
+    assert_eq!(harness.app.session.community.distance, Distance::Sorensen);
+    let results = harness
+        .app
+        .session
+        .community_results(Mode::MultipleGroups)
+        .unwrap()
+        .clone();
+    assert_eq!(results.settings.distance, Distance::Sorensen);
+    assert!(
+        figure_texts(&harness.app)
+            .iter()
+            .any(|t| t == "Sørensen distance"),
+        "{:?}",
+        figure_texts(&harness.app)
+    );
+    let sorensen = (
+        statistics(&harness, CommunityTest::Anosim),
+        statistics(&harness, CommunityTest::Permanova),
+    );
+    assert!(
+        (sorensen.0 - jaccard.0).abs() < 1e-12,
+        "{sorensen:?} {jaccard:?}"
+    );
+    assert!(
+        (sorensen.1 - jaccard.1).abs() > 1e-6,
+        "{sorensen:?} {jaccard:?}"
+    );
+    harness.screenshot("ordination_sorensen");
+}
+
 /// The community tests have a section of their own in the Statistics frame
 /// and a table of their own: run for the samples and groups of the analysis
 /// whatever plot is shown, again when their settings change, shown by the

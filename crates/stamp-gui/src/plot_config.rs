@@ -2779,7 +2779,14 @@ fn show_groups(
                     );
                 });
             }
-            dialog.group(AXES, |rows| rows.check("Log10 y-axis", &mut o.log_scale));
+            dialog.group(AXES, |rows| {
+                let scales: Vec<(rank_abundance::AxisScale, &str)> = rank_abundance::AxisScale::ALL
+                    .iter()
+                    .map(|&s| (s, s.name()))
+                    .collect();
+                rows.choice("X-axis scale:", &mut o.x_scale, &scales);
+                rows.choice("Y-axis scale:", &mut o.y_scale, &scales);
+            });
             dialog.legend(&mut o.legend);
             dialog.group(STYLING, |rows| {
                 rows.number("Line width:", &mut o.line_width, 0.1, 0.25..=10.0);

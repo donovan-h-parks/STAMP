@@ -103,7 +103,12 @@ fn distances_are_the_same_wherever_they_pause() {
 
 fn distances_are_the_same_wherever_they_pause_on_one_thread() {
     let (samples, _) = table(40, 25);
-    for metric in [Distance::BrayCurtis, Distance::Jaccard, Distance::Aitchison] {
+    for metric in [
+        Distance::BrayCurtis,
+        Distance::Jaccard,
+        Distance::Sorensen,
+        Distance::Aitchison,
+    ] {
         let whole = distances(&samples, metric);
         let mut run = DistanceRun::new(&samples, metric);
         assert_eq!(run.rows(), 40);

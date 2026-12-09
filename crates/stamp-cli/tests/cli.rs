@@ -1498,6 +1498,21 @@ fn every_plot_type_can_be_drawn() {
         "pcoa",
     );
     assert!(has(&pcoa, "Jaccard distance") && pcoa.contains("PERMANOVA: pseudo-F = "));
+    // Sørensen, written `sorensen` on the command line, is named with its
+    // letter in the plot.
+    let sorensen = svg_plot(
+        "multi-groups",
+        &coal,
+        &["--plot-type", "ordination", "--distance", "sorensen"],
+        &directory,
+        "pcoa_sorensen",
+    );
+    assert!(
+        has(&sorensen, "Sørensen distance") && sorensen.contains("PERMANOVA: pseudo-F = "),
+        "{}",
+        &sorensen[..sorensen.len().min(2000)]
+    );
+    assert_ne!(sorensen, pcoa);
     // Each group within an ellipse, or within its convex hull.
     for outline in ["ellipses", "hulls"] {
         let outlined = svg_plot(
@@ -2306,6 +2321,38 @@ fn ancom_matches_scikit_bio_and_new_plots_are_drawn() {
         "ranks",
     );
     assert!(has(&ranks, "Rank") && has(&ranks, "C"));
+    // As it starts: ranks as they are, proportions on a log10 scale. Each
+    // axis takes a scale of its own.
+    assert!(has(&ranks, "Proportions (%) (log10 scale)"), "{ranks}");
+    let scaled = svg_plot(
+        "multi-groups",
+        &base,
+        &[
+            "--plot-type",
+            "rank-abundance",
+            "--rank-curves",
+            "groups",
+            "--rank-x-scale",
+            "log2",
+            "--rank-y-scale",
+            "linear",
+        ],
+        &directory,
+        "ranks-scaled",
+    );
+    assert!(has(&scaled, "Rank (log2 scale)"), "{scaled}");
+    assert!(has(&scaled, "Proportions (%)"), "{scaled}");
+    let log_log = svg_plot(
+        "multi-groups",
+        &base,
+        &["--plot-type", "rank-abundance", "--rank-x-scale", "log10"],
+        &directory,
+        "ranks-log-log",
+    );
+    assert!(
+        has(&log_log, "Rank (log10 scale)") && has(&log_log, "Proportions (%) (log10 scale)"),
+        "{log_log}"
+    );
     let ancom_groups = svg_plot(
         "two-groups",
         &base,

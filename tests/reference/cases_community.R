@@ -118,6 +118,8 @@ D <- list(
 for (name in names(D)) { x <- D[[name]][[2]]; input <- list(counts = rows(x))
   case("distance_bray_curtis", D[[name]][[1]], name, "p <- x / rowSums(x) (zero for an empty sample); vegdist(p, 'bray')", input, list(distances = rows(vegdist(props(x), "bray"))))
   case("distance_jaccard", D[[name]][[1]], name, "vegdist(x, 'jaccard', binary = TRUE)", input, list(distances = rows(vegdist(x, "jaccard", binary = TRUE))))
+  # Sørensen (Dice): Bray-Curtis of presence and absence, as vegan's help for vegdist gives it.
+  case("distance_sorensen", D[[name]][[1]], name, "vegdist(x, 'bray', binary = TRUE)", input, list(distances = rows(vegdist(x, "bray", binary = TRUE))))
   case("distance_euclidean", D[[name]][[1]], name, "p <- x / rowSums(x) (zero for an empty sample); dist(p)", input, list(distances = rows(dist(props(x))))) }
 
 # ----------------------------------------------------------------------- PCoA
@@ -763,8 +765,8 @@ local({
        list(observed = v(sapply(1:n, function(i) specnumber(whole(i)))), shannon = v(sapply(1:n, function(i) diversity(whole(i), "shannon"))),
             simpson = v(sapply(1:n, function(i) diversity(whole(i), "simpson")))))
   d <- vegdist(p, "bray")
-  case("glacier_distances", "dataset", "families", "p <- x / totals; vegdist(p, 'bray'); vegdist(x, 'jaccard', binary = TRUE); dist(p)", list(samples = I(samples)),
-       list(bray_curtis = v(d), jaccard = v(vegdist(x, "jaccard", binary = TRUE)), euclidean = v(dist(p))))
+  case("glacier_distances", "dataset", "families", "p <- x / totals; vegdist(p, 'bray'); vegdist(x, 'jaccard', binary = TRUE); vegdist(x, 'bray', binary = TRUE); dist(p)", list(samples = I(samples)),
+       list(bray_curtis = v(d), jaccard = v(vegdist(x, "jaccard", binary = TRUE)), sorensen = v(vegdist(x, "bray", binary = TRUE)), euclidean = v(dist(p))))
   case("glacier_pcoa", "dataset", "bray_curtis", "cmdscale(d, k = 3, eig = TRUE): $eig / sum(positive $eig), $points", list(samples = I(samples)),
        { cm <- cmdscale(d, k = 3, eig = TRUE); positive <- sum(pmax(cm$eig, 0)); keep <- cm$eig > 1e-12 * positive
          list(axes = sum(keep), fractions = v(cm$eig[keep] / positive), fractions_all = v(cm$eig[keep] / sum(cm$eig)), points = rows(cm$points)) })

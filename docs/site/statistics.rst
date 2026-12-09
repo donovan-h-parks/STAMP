@@ -902,6 +902,21 @@ Jaccard
    Ignores abundance, so rare features count as much as dominant ones: it
    asks *who* is there, not *how many*.
 
+Sørensen
+   The Sørensen (or Sørensen-Dice) dissimilarity: the number of features
+   found in only one of the two samples, over the number of features of
+   the one plus the number of features of the other. With *a* features
+   shared and *b* and *c* found in only one sample each, it is
+   (*b* + *c*) / (2\ *a* + *b* + *c*), where Jaccard is
+   (*b* + *c*) / (*a* + *b* + *c*). It is Bray-Curtis of presence and
+   absence, and like Jaccard it ignores abundance; a shared feature counts
+   twice, so two samples are never further apart than by Jaccard. Because
+   it is *J* / (2 − *J*) of the Jaccard distance *J*, the two put the
+   pairs of samples in the same order: tests that use only that order
+   (ANOSIM, the Mantel test with Spearman's correlation) give the same
+   statistic for both, while tests and plots that use the distances
+   themselves (PERMANOVA, PERMDISP, PCoA, the clustering) differ.
+
 Aitchison
    The Euclidean distance between the CLR-transformed samples (see
    :ref:`clr`). Respects the compositional nature of the data.

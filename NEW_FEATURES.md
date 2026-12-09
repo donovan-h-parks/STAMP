@@ -678,6 +678,18 @@ Add an entry here whenever a feature is added that v2 did not have.
 - **Distances between samples**: Bray-Curtis (on proportions), Jaccard (on
   which features are present) and Aitchison (Euclidean distance after the
   centred log-ratio transform, with zeros replaced multiplicatively).
+  **Sørensen** (asked by the user, 2026-12-10; `Distance::Sorensen`,
+  `--distance sorensen`, "Sorensen" or "Sørensen" for the assistant): the
+  Sørensen-Dice dissimilarity, Bray-Curtis of presence and absence,
+  (b + c) / (2a + b + c) for a shared features and b and c in only one
+  sample each. It is J / (2 - J) of the Jaccard distance J, so the two
+  order the pairs of samples alike (the same ANOSIM R) but give
+  different PERMANOVA, PERMDISP, PCoA and clustering. Every test, plot
+  and table of the community analysis takes it; two empty samples are at
+  no distance, as with the others. Checked against vegan's
+  `vegdist(x, "bray", binary = TRUE)` on the four kinds of data and the
+  glacier example (`tests/reference/cases_community.R`,
+  `distance_sorensen`).
 - **Alpha diversity** of each sample: observed features, the Shannon index
   (natural logarithm), the Simpson index (1 - sum of squared proportions)
   and the Chao1 estimate, compared between groups with the Kruskal-Wallis
@@ -1349,6 +1361,20 @@ Add an entry here whenever a feature is added that v2 did not have.
   (or each group's mean) features from the most abundant to the least,
   against their proportion on a logarithmic scale. On the command line:
   `--plot-type rank-abundance`, with `--rank-curves samples|groups`.
+  **A scale for each axis** (asked by the user, 2026-12-10): *X-axis
+  scale* and *Y-axis scale* under Axes, each a list of Linear, Log2 and
+  Log10 (`rank_abundance::AxisScale`; `Options::x_scale`, linear to begin
+  with, and `y_scale`, log10; `--rank-x-scale` and `--rank-y-scale`
+  `linear|log2|log10`). They replace the *Log10 y-axis* tick box, and
+  settings saved with it are read as the scale it stood for
+  (`log_scale`). A logarithmic axis has ticks at the powers of its base,
+  labelled with the values (every second or third power over a long
+  range; powers of two below one to three significant digits), and its
+  title names the base, "Rank (log2 scale)", "Proportions (%) (log10
+  scale)" (the title of the default plot was "(log scale)"). A log10 axis
+  of ranks ends at the first of 1, 2 and 5 times a power of ten beyond the
+  last rank, with ticks at those steps, rather than at the next power of
+  ten, which could leave half the plot empty.
 - **Mantel test plot** (correlation tab): the community distance of every
   pair of samples against their difference in the numeric field, with
   the Mantel test above it. On the command line: `stamp-cli correlation

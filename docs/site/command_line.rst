@@ -359,6 +359,11 @@ A correlation also has plots of its samples:
 ``--plot-type composition``, ``rank-abundance``
    Each sample's composition as a stacked bar, in the order of the field,
    smallest first; each sample's rank-abundance curve.
+``--rank-curves``, ``--rank-x-scale``, ``--rank-y-scale``
+   For ``--plot-type rank-abundance``: a curve for each of the ``samples``
+   (default) or for the mean of each of the ``groups``; and the scale of
+   the ranks (default ``linear``) and of the proportions (default
+   ``log10``), each ``linear``, ``log2`` or ``log10``.
 ``--plot-type heatmap``
    The heatmap of the features, with the options of the heatmap of groups
    (clustering, colours, labels); ``--group-field`` gives the colour strip
@@ -617,7 +622,7 @@ features left after the filters.
    The settings of the community tests, which the plots of whole
    communities use and show (the Community statistics section of the Statistics
    panel): the distance, ``bray-curtis`` (default), ``jaccard``,
-   ``aitchison`` or ``euclidean`` (a PCoA of Euclidean distances is a PCA
+   ``sorensen`` (Sørensen), ``aitchison`` or ``euclidean`` (a PCoA of Euclidean distances is a PCA
    of the proportions); rarefying every sample to the smallest before
    distances and diversity are measured; the permutations of each test
    (default 999, at least 1; also those of db-RDA and CCA); and the test of the alpha

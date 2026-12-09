@@ -6,6 +6,51 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle. Last finished (2026-12-10, main checkout, rust-port): a scale for
+each axis of the rank-abundance curves, and the Sørensen distance below —
+fmt, clippy (Linux, Windows), 1253 tests and Sphinx pass on the two
+together; committed together and pushed, Windows zip rebuilt from it.** Asked: "The Rank-abundance curves plots
+needs a setting to put the x-axis on a log scale. Make both the y-axis and
+x-axis a drop-down box with the options: linear, log2, and log10." Done:
+`rank_abundance::AxisScale` (Linear, Log2, Log10), `Options::x_scale`
+(Linear) and `y_scale` (Log10) in place of `log_scale` (still read from
+saved settings through the `Read` shadow struct; `given` reads the bare
+values RON writes); `Axis::covering` and `Axis::ranks` (a log10 rank axis
+ends at 1/2/5 times a power of ten); titles "(log2 scale)"/"(log10
+scale)". Dialog: *X-axis scale*, *Y-axis scale* lists under Axes
+(plot_config.rs). CLI: `--rank-x-scale`, `--rank-y-scale`
+(`AxisScaleArg`). Assistant catalogue form. Tests: rank_abundance.rs unit
+tests, `rank_abundance_axes_have_a_scale_each` (ui), cli.rs. Docs:
+plots.rst, command_line.rst, NEW_FEATURES; figure
+`docs/site/images/mg_rank_abundance.png` remade (coal, `--field
+Environment --profile-level Phylum --rank-curves groups --plot-dpi 110`;
+its title now says log10). No default changed, so `DEFAULTS_VERSION` stays. Sørensen (below)
+is finished apart from the same full checks; neither is committed.
+
+Before that:
+
+**Done, committed with the above (2026-12-10, main checkout, rust-port):
+Sørensen as a distance of the community statistics; `values/community.json.gz`
+regenerated (15 `distance_sorensen` cases and `sorensen` in
+`glacier_distances` added, nothing else changed).** Asked: "Add
+Sørensen as a community statistics Distance measure." Done:
+`Distance::Sorensen` (name "Sørensen", after Jaccard in `Distance::ALL`;
+(either - both) / (either + both) of the presence vectors, bound 1) in
+`stats/diversity.rs`; `--distance sorensen` (args.rs); the assistant's
+`choose_distance` takes "Sorensen" or "Sørensen" (names are compared by
+ASCII letters, so ø is mapped to o); wizard text. Tests: diversity.rs
+unit tests, resumable.rs, `sorensen_is_a_distance_of_the_community_tests`
+(ui), assistant `distances_between_samples_are_returned`, cli.rs
+(ordination). Reference: `distance_sorensen` cases and `sorensen` in
+`glacier_distances` added to `tests/reference/cases_community.R`
+(`vegdist(x, "bray", binary = TRUE)`); `values/community.json.gz` is being
+regenerated (the old one is saved as
+`<scratchpad>/community_before.json.gz` to check that nothing else in it
+changes). Docs: statistics.rst, plots.rst, input_files.rst,
+command_line.rst, analyses.rst, changes.rst, assistant.rst, NEW_FEATURES.
+
+Before that:
+
 **Idle (2026-12-09, main checkout, rust-port): group colours and shapes
 by place in the Groups list — done, checks pass (fmt, clippy on both
 targets, 1,248 tests, Sphinx); committed and pushed, Windows zip rebuilt

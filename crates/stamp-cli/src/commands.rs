@@ -3293,6 +3293,8 @@ fn proportion_figure(
                     RankCurvesArg::Samples => rank_abundance::Curves::Samples,
                     RankCurvesArg::Groups => rank_abundance::Curves::Groups,
                 },
+                x_scale: plot.rank_x_scale.scale(),
+                y_scale: plot.rank_y_scale.scale(),
                 ..Default::default()
             },
         ),
