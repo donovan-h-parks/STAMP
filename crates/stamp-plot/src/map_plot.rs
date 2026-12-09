@@ -464,6 +464,12 @@ pub struct Options {
     pub show_notes: bool,
     /// Size of the notes above the map, in points.
     pub note_font_size: f64,
+    /// Write the number of located samples after the name of each group,
+    /// and of each value of a field that colours or shapes the samples, in
+    /// the legend: "Greenland (7)".
+    pub show_group_sizes: bool,
+    /// Shorten those names to this many characters.
+    pub truncate_names: Option<usize>,
 }
 
 impl Default for Options {
@@ -495,6 +501,8 @@ impl Default for Options {
             size_legend_position: Legend::Right,
             show_notes: true,
             note_font_size: crate::axes::NOTE_SIZE,
+            show_group_sizes: true,
+            truncate_names: Some(50),
         }
     }
 }
@@ -1180,6 +1188,14 @@ fn marks(
     let styling = &data.styling;
     let sample = |i: usize| &data.samples[i];
     let mut color_items = Vec::new();
+    // A group, or a value of a field, as the legend names it.
+    let named = |name: &str, samples: usize| {
+        crate::axes::group_label(
+            name,
+            options.truncate_names,
+            options.show_group_sizes.then_some(samples),
+        )
+    };
 
     // The colour of each located sample, as a category or a number.
     enum Paint {
@@ -1208,7 +1224,7 @@ fn marks(
                         shape: Marker::Circle,
                         fill: Some(data.group_color(g)),
                         edge: Color::BLACK,
-                        label: format!("{name} ({})", counts[g]),
+                        label: named(name, counts[g]),
                     });
                 }
             }
@@ -1231,7 +1247,7 @@ fn marks(
                     shape: Marker::Circle,
                     fill: Some(group_color(k)),
                     edge: Color::BLACK,
-                    label: format!("{name} ({count})"),
+                    label: named(name, *count),
                 });
             }
             if let Some(note) = crate::axes::repeated_colors_note(counts.len()) {
@@ -1272,7 +1288,7 @@ fn marks(
             }
         }
         let plan = ShapePlan::new(&counts, missing);
-        shape_items = plan.legend(&field.label, &counts, missing);
+        shape_items = plan.legend(&field.label, &counts, missing, &named);
         plan
     });
     let shape_of = |i: usize| -> (Marker, Option<String>) {
@@ -2286,5 +2302,29 @@ mod tests {
             texts(&figure),
             vec!["No samples to show on the map".to_string()]
         );
+    }
+
+    #[test]
+    fn group_sizes_and_long_names_are_settings() {
+        let written = |options: &Options| texts(&plot(&data(), options));
+        // As before the settings existed: each group with its samples
+        // that have a place on the map.
+        let sized = written(&Options::default());
+        assert!(sized.iter().any(|t| t.starts_with("ape (")), "{sized:?}");
+        assert!(sized.iter().any(|t| t.starts_with("human (")), "{sized:?}");
+        let plain = written(&Options {
+            show_group_sizes: false,
+            ..Options::default()
+        });
+        assert!(plain.contains(&"ape".to_string()), "{plain:?}");
+        assert!(plain.contains(&"human".to_string()), "{plain:?}");
+        assert!(!plain.iter().any(|t| t.starts_with("ape (")), "{plain:?}");
+        // Long names are cut short, before the size.
+        let short = written(&Options {
+            truncate_names: Some(1),
+            ..Options::default()
+        });
+        assert!(short.iter().any(|t| t.starts_with("h... (")), "{short:?}");
+        assert!(!short.iter().any(|t| t.starts_with("human")), "{short:?}");
     }
 }

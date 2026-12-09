@@ -6,6 +6,101 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle. The three pieces of work below (2026-12-10) were committed
+together and pushed, and the Windows zip rebuilt from the commit: fmt,
+clippy (Linux, Windows), 1276 tests and Sphinx pass on the combined
+tree.**
+
+**Done, committed and pushed (2026-12-10, another fork of the session below,
+same checkout, rust-port): a Styling group for the shared-features plot.**
+Asked: "For the Shared feature plot, add a Styling group box with the
+settings: Show number of shared features: a checkbox that shows or hides
+the numbers on the top of each column; Show number of group features: a
+checkbox that shows or hides the number of features in a group that is in
+parenthesis next to the group label." Done:
+`shared_features::Options::show_shared_counts` and `show_group_counts`
+(both true, as the plot was, so `DEFAULTS_VERSION` stays); the first also
+hides the counts in the areas of a Venn diagram, and an UpSet plot gives
+the room above its bars to the bars; Styling group after Font sizes in
+the dialog (plot_config.rs); CLI `--no-shared-counts`,
+`--no-shared-group-counts`. Tests:
+`the_numbers_of_features_can_be_left_out` (shared_features.rs),
+`shared_feature_counts_are_styling_settings` (ui), cli.rs (in the test
+that draws the Venn diagram). Docs: plots.rst, command_line.rst,
+NEW_FEATURES. fmt, clippy (Linux, Windows), 1276 tests and Sphinx pass
+over the tree with the two tasks below in it.
+
+Committed with it (each its own session's work):
+
+**Done, committed and pushed (2026-12-10, a fork of the session below, same
+checkout, rust-port): "Each group (median)" for the rank-abundance curves.
+fmt, clippy (Linux, Windows), Sphinx and the tests pass over the combined
+tree (1275 of 1276 in the full run; the one failure,
+`the_claude_code_panel_runs_a_terminal`, is a timing test of the terminal
+panel that failed under load and passes when the assistant tests are run
+again on their own).** Asked: "Add an "Each group
+(median)" option to the Rank-abundance curves". Done:
+`rank_abundance::Curves::GroupMedians` (the list *Curves for* gains "Each
+group (median)"; `--rank-curves group-medians`; an assistant catalogue
+form), drawn from `composition::Data::by_group_median`: the median of each
+feature over every sample of the group, zeros counted as in the mean
+(`median_with_zeros`, which works on the values that are not zero), so a
+feature in fewer than half of a group's samples is not on its curve; the
+tooltip of a median curve reads "Features in at least half of its
+samples". No default changed (`DEFAULTS_VERSION` stays). Tests:
+`composition::tests::group_medians_count_the_samples_without_a_feature`,
+`rank_abundance::tests::group_curves_can_be_of_medians`, ui
+`rank_abundance_curves_are_of_samples_or_of_group_means_or_medians` and
+the shared-features/rank-abundance test, cli (`rank-medians`). Docs:
+`plots.rst` (Rank-abundance curves), `command_line.rst`,
+`NEW_FEATURES.md`. These edits sit on top of the uncommitted work of the
+entry below and are to be committed with or after it, never before.
+
+Before that:
+
+**Done, committed and pushed (2026-12-10, main checkout, rust-port): "Show
+samples in group" for every plot that names groups, a Styling group for
+the map, and rank-abundance curves of the selected samples drawn on top.
+fmt, clippy (Linux, Windows), 1271 tests and Sphinx pass (run before the
+forked session's "Each group (median)" rank-abundance edits landed in
+this checkout; those are that session's, uncommitted too).** Asked: (1) "All plots
+that support showing group labels should have Styling option "Show
+samples in group" checkbox that when checked means the number of samples
+in the group is shown in parenthesis, e.g. Greenland (7). The Map of
+sample locations appears to show the number of samples by default. This
+should be an option in a Styling group. This Styling group for the Map
+plot should also have a "Truncate group names to" setting." (2) "Clicking
+on a group in the legend of the Rank-abundance curves plot should cause
+all samples in the group to be drawn on top." Done: (1)
+`axes::group_label(name, truncate, size)` and `show_group_sizes` in the
+options of every plot that names groups (extended error bar/post-hoc,
+bar, box, multi-box, scatter, volcano, correlation scatter, heatmap,
+composition, rarefaction, rank-abundance, ordination, dendrogram,
+distance heatmap, distance box, alpha plots, group heatmap, prevalence,
+map); "(n=7)" is now "(7)"; `show_counts` of the box and composition
+options is read as an alias; defaults unchanged where a plot already
+wrote the numbers (map, group heatmap, prevalence: on), off elsewhere, so
+`DEFAULTS_VERSION` stays; ordination and map field values follow the
+option ("No value (n)" always counted). Dialogs: `Rows::group_sizes`
+under Styling (hidden for two samples; volcano only for two groups); the
+old "Show number of samples" rows removed; map: new Styling group with it
+and "Truncate group names to:" (`map_plot::Options::truncate_names`, 50).
+CLI: `--group-sizes`, `--no-group-sizes` (`PlotArgs::group_sizes`).
+`axes::group_of_label` lets a legend entry written with its size stand
+for its group (tooltip in `describe_group_legends`, click in
+`legend_entry_samples`). (2) `rank_abundance::Options::on_top` (not
+saved), filled from `PlotSettings::raised_samples` = the samples selected
+by clicking, when the plot is the rank-abundance curves. Tests: one per
+plot module, `plots_that_name_groups_can_show_their_sizes` and
+`a_legend_click_raises_the_curves_of_a_group` (ui),
+`plots_give_the_sizes_of_their_groups_when_asked` (cli). Docs: plots.rst
+(common settings, map Styling, rank-abundance), command_line.rst,
+main_window.rst, NEW_FEATURES; figures mg_group_heatmap,
+glacier_group_heatmap, mg_prevalence_abundance (`--plot-height 6.5`),
+mg_prevalence_specificity (`--plot-height 5`) redrawn (dpi 100).
+
+Before that:
+
 **Idle. Last finished (2026-12-10, main checkout, rust-port): a scale for
 each axis of the rank-abundance curves, and the Sørensen distance below —
 fmt, clippy (Linux, Windows), 1253 tests and Sphinx pass on the two

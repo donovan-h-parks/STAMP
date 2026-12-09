@@ -245,6 +245,17 @@ impl Community {
     }
 
     /// The samples of each group, as indices.
+    /// The name of a group as a legend writes it: with the number of its
+    /// samples after it, "Greenland (7)", if `with_size`.
+    pub fn group_name(&self, group: usize, with_size: bool) -> String {
+        let size = self.sample_groups.iter().filter(|&&g| g == group).count();
+        crate::axes::group_label(
+            self.groups.get(group).map_or("", String::as_str),
+            None,
+            with_size.then_some(size),
+        )
+    }
+
     fn members(&self) -> Vec<Vec<usize>> {
         (0..self.groups.len())
             .map(|group| {
@@ -1374,7 +1385,13 @@ pub fn draw_distance_box(
             Group {
                 // The title says these are distances within the group; the
                 // bare name keeps the labels of neighbouring boxes apart.
-                name: community.groups[group].clone(),
+                // The size of a group is the number of its samples, not of
+                // the distances between them, which the box holds.
+                name: crate::axes::group_label(
+                    &community.groups[group],
+                    options.truncate_names,
+                    options.show_group_sizes.then_some(members.len()),
+                ),
                 color: community.group_color(group),
                 samples: pairs.iter().map(|&(a, b)| pair(a, b)).collect(),
                 values: pairs.iter().map(|&(a, b)| matrix.get(a, b)).collect(),
@@ -1418,7 +1435,13 @@ pub fn draw_distance_box(
         paired: false,
         comparisons: Vec::new(),
     };
-    // A point is a pair of samples, not one.
+    // A point is a pair of samples, not one. The names are already as
+    // they are to be written.
+    let options = &BoxOptions {
+        truncate_names: None,
+        show_group_sizes: false,
+        ..options.clone()
+    };
     let mut figure = feature_plots::box_plot(&data, options);
     figure.regions_not_samples();
     figure
@@ -2766,5 +2789,29 @@ mod tests {
         let (output, _) = run_paused(CommunityJob::Distances);
         let matrix = community.table.distances(Distance::BrayCurtis);
         assert_eq!(output, CommunityOutput::Distances(matrix.clone()));
+    }
+
+    #[test]
+    fn the_distance_boxes_can_give_the_samples_of_their_groups() {
+        let community = three_groups();
+        let written = |show_group_sizes| {
+            texts(&distance_box_plot(
+                &community,
+                Distance::BrayCurtis,
+                &BoxOptions {
+                    show_group_sizes,
+                    ..BoxOptions::default()
+                },
+            ))
+        };
+        let plain = written(false);
+        let sized = written(true);
+        // The number of samples of a group, not of the distances in its box.
+        for (g, name) in community.groups.iter().enumerate() {
+            let size = community.sample_groups.iter().filter(|&&s| s == g).count();
+            assert!(plain.contains(name), "{plain:?}");
+            assert!(sized.contains(&format!("{name} ({size})")), "{sized:?}");
+        }
+        assert!(sized.contains(&"Between groups".to_string()), "{sized:?}");
     }
 }

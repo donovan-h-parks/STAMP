@@ -597,6 +597,9 @@ pub struct Options {
     pub truncate_labels: Option<usize>,
     /// Shorten the sample and group names to this many characters.
     pub truncate_names: Option<usize>,
+    /// Write the number of samples of each group after its name, as in
+    /// "Greenland (7)".
+    pub show_group_sizes: bool,
     /// Size of the names of the features and samples, in points.
     pub label_font_size: f64,
     /// What the names beneath the columns name: each sample, each group
@@ -650,6 +653,7 @@ impl Default for Options {
             row_cluster_threshold: 0.75,
             truncate_labels: Some(50),
             truncate_names: Some(50),
+            show_group_sizes: false,
             label_font_size: NOTE_SIZE,
             labels: Labels::Samples,
             label_angle: None,
@@ -933,6 +937,16 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     // names from the left and how many columns it spans: a sample's name,
     // or a group's beneath each run of its samples.
     let group_of = |c: usize| data.sample_groups.get(c).copied().unwrap_or(0);
+    // A group's name, with the number of its samples (its columns) where
+    // asked.
+    let group_name = |group: usize| {
+        let size = data.sample_groups.iter().filter(|&&g| g == group).count();
+        crate::axes::group_label(
+            data.groups.get(group).map_or("", String::as_str),
+            options.truncate_names,
+            options.show_group_sizes.then_some(size),
+        )
+    };
     let column_names: Vec<(usize, usize, String)> = match options.labels {
         Labels::Samples => column_order
             .iter()
@@ -948,10 +962,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 }
             }
             runs.into_iter()
-                .map(|(group, first, count)| {
-                    let name = data.groups.get(group).map_or("", String::as_str);
-                    (first, count, shorten_name(name))
-                })
+                .map(|(group, first, count)| (first, count, group_name(group)))
                 .collect()
         }
         Labels::None => Vec::new(),
@@ -1240,7 +1251,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         .groups
         .iter()
         .enumerate()
-        .map(|(g, name)| (shorten_name(name), data.group_color(g)))
+        .map(|(g, _)| (group_name(g), data.group_color(g)))
         .collect();
     if let Some((_, explained)) = &annotation {
         entries.extend(explained.iter().cloned());
@@ -2039,5 +2050,25 @@ mod tests {
         assert!(shown.contains(&"2.00".to_string()), "{shown:?}");
         assert!(shown.contains(&"5.00".to_string()), "{shown:?}");
         assert!(!shown.contains(&"9.50".to_string()), "{shown:?}");
+    }
+
+    #[test]
+    fn groups_can_be_named_with_their_sizes() {
+        let written = |show_group_sizes| {
+            texts(&plot(
+                &data(),
+                &Options {
+                    legend: LegendPosition::Right,
+                    show_group_sizes,
+                    ..Options::default()
+                },
+            ))
+        };
+        let plain = written(false);
+        assert!(plain.contains(&"Lean".to_string()), "{plain:?}");
+        assert!(!plain.contains(&"Lean (2)".to_string()), "{plain:?}");
+        let sized = written(true);
+        assert!(sized.contains(&"Lean (2)".to_string()), "{sized:?}");
+        assert!(sized.contains(&"Obese (2)".to_string()), "{sized:?}");
     }
 }

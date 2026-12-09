@@ -1357,10 +1357,68 @@ Add an entry here whenever a feature is added that v2 did not have.
   diagram's circles are filled with their group's colour, half
   see-through, and sized to fit the figure with the group names above and
   below them.
+  **A Styling group for its numbers** (asked by the user, 2026-12-10):
+  *Show number of shared features* (the number of each combination of
+  groups, above its column of the UpSet plot or in its area of the Venn
+  diagram; `shared_features::Options::show_shared_counts`,
+  `--no-shared-counts`) and *Show number of group features* (the number
+  in parentheses after each group's name; `show_group_counts`,
+  `--no-shared-group-counts`). Both are ticked to begin with, as the plot
+  was; without the numbers above them the bars take their room, and the
+  tooltips still give the numbers and the features.
+- **The number of samples after a group's name, in every plot that names
+  groups** (asked by the user, 2026-12-10). *Show samples in group*, a
+  tick box under Styling, writes each group's number of samples in
+  parentheses after its name, *Greenland (7)*, wherever the plot names the
+  group: the legends of the extended error bar, volcano, correlation
+  scatter, alpha scatter, ordination, dendrogram, distance heatmap,
+  rarefaction, rank-abundance, heatmap and bar plots, the pairs of the
+  post-hoc plot, the axis titles of the scatter plot of two groups, the
+  names beneath boxes (box, alpha diversity and distance box plots, the
+  last giving samples, not distances) and bars (bar and composition
+  plots), the columns of the heatmap of groups and the panel titles and
+  legend of the prevalence-abundance plot. One option per plot
+  (`show_group_sizes` in each plot's options; `axes::group_label` writes
+  the name, shortened first, then the size). It replaces the *Show number
+  of samples* boxes of the box, composition and group-heatmap dialogs and
+  their "(n=7)" form; settings saved with those are still read. Off to
+  begin with, except where the numbers were already written: the map, the
+  heatmap of groups and the prevalence-abundance plot. In an ordination
+  or a map coloured or shaped by another field it gives the samples with
+  each value (which the ordination always wrote before; "No value (n)"
+  still counts). Plots of two samples have no row. Command line:
+  `--group-sizes` for every plot, `--no-group-sizes` for the three that
+  write them unasked (`PlotArgs::group_sizes`); `--box-counts` stays.
+  A legend entry written with its size still stands for its group
+  (`axes::group_of_label`): its tooltip and the click that selects the
+  group's samples.
+- **A Styling group for the map of sample locations** (asked by the user,
+  2026-12-10): *Show samples in group* (ticked, as the map always gave the
+  numbers) and *Truncate group names to* (50 characters;
+  `map_plot::Options::truncate_names`), for the names in the legend of
+  colours and shapes.
 - **Rank-abundance curves**, in all three analysis types: each sample's
   (or each group's mean) features from the most abundant to the least,
   against their proportion on a logarithmic scale. On the command line:
   `--plot-type rank-abundance`, with `--rank-curves samples|groups`.
+  **Each group (median)** (asked by the user, 2026-12-10): a third choice
+  of *Curves for*, beside *Each sample* and *Each group (mean)*: the
+  median proportion of each feature over every sample of the group, a
+  sample without the feature counting as zero, as it does in the mean
+  (`rank_abundance::Curves::GroupMedians`,
+  `composition::Data::by_group_median`; `--rank-curves group-medians`). A
+  feature that fewer than half of a group's samples have has a median of
+  zero and is not on the group's curve, so the curve shows the features
+  typical of the group; the tooltip of a median curve says so ("Features
+  in at least half of its samples").
+  **Selected samples on top** (asked by the user, 2026-12-10): clicking a
+  group in the legend selects its samples, as in every plot, and the
+  curves of the samples selected (also by a click on the end of a curve or
+  in the Metadata table) are drawn last, above the others; a group's mean
+  curve when any of its samples is selected
+  (`rank_abundance::Options::on_top`, filled from
+  `PlotSettings::raised_samples`; not saved). Clicking the group again
+  puts the curves back.
   **A scale for each axis** (asked by the user, 2026-12-10): *X-axis
   scale* and *Y-axis scale* under Axes, each a list of Linear, Log2 and
   Log10 (`rank_abundance::AxisScale`; `Options::x_scale`, linear to begin
@@ -1457,7 +1515,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   set apart by a space (an option, in points) and named once each beneath
   their bars at 30 degrees, or every bar is named, at an angle that can
   be chosen. A bar for each group can carry the group's number of samples
-  after its name (*Show number of samples*). Horizontal bars list the
+  after its name (*Show samples in group*). Horizontal bars list the
   features from the most abundant down, as their stacks run from the
   left. On
   the command line: `--plot-type composition`.

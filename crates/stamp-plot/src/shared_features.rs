@@ -322,6 +322,12 @@ pub struct Options {
     pub show_notes: bool,
     /// Size of the note on prevalence above the plot.
     pub note_font_size: f64,
+    /// Write the number of features of each combination of groups: above
+    /// its bar in an UpSet plot, in its area of a Venn diagram.
+    pub show_shared_counts: bool,
+    /// Write the number of features present in each group in parentheses
+    /// after the group's name, as in "Core (8)".
+    pub show_group_counts: bool,
 }
 
 impl Default for Options {
@@ -340,6 +346,8 @@ impl Default for Options {
             count_font_size: 11.0,
             show_notes: true,
             note_font_size: NOTE_SIZE,
+            show_shared_counts: true,
+            show_group_counts: true,
         }
     }
 }
@@ -352,6 +360,17 @@ impl Options {
             present,
             absent: present.and(self.absence_filter.then_some(self.absence_threshold)),
         }
+    }
+}
+
+/// The name of group `g` as the plot writes it: with the number of
+/// features present in the group after it, unless that is turned off.
+fn group_label(data: &Data, options: &Options, g: usize) -> String {
+    if options.show_group_counts {
+        let size = data.presence.iter().filter(|p| p[g]).count();
+        format!("{} ({size})", data.groups[g])
+    } else {
+        data.groups[g].clone()
     }
 }
 
@@ -394,10 +413,7 @@ fn upset(data: &Data, options: &Options) -> Figure {
     let padding = 0.2 * INCH;
     let row = (options.label_font_size + 6.0).max(14.0);
     let labels: Vec<String> = (0..data.groups.len())
-        .map(|g| {
-            let size = data.presence.iter().filter(|p| p[g]).count();
-            format!("{} ({size})", data.groups[g])
-        })
+        .map(|g| group_label(data, options, g))
         .collect();
     let label_width = labels
         .iter()
@@ -405,9 +421,15 @@ fn upset(data: &Data, options: &Options) -> Figure {
         .fold(0.0, f64::max);
     let left = padding + label_width.max(y_axis_width(&y_ticks, true)) + 8.0;
     let matrix_height = row * data.groups.len() as f64;
+    // Room above the tallest bar for its count, if the counts are written.
+    let count_room = if options.show_shared_counts {
+        options.label_font_size
+    } else {
+        0.0
+    };
     let frame = Frame {
         left,
-        top: padding + note_room(options) + options.label_font_size + 8.0,
+        top: padding + note_room(options) + count_room + 8.0,
         right: figure.width - padding,
         bottom: figure.height - padding - matrix_height - 8.0,
     };
@@ -431,12 +453,14 @@ fn upset(data: &Data, options: &Options) -> Figure {
             Some(fill),
             Some(Stroke::solid(Color::BLACK, 0.5)),
         );
-        figure.text(
-            centre,
-            top - 3.0,
-            names.len().to_string(),
-            style.align(HAlign::Center, VAlign::Baseline),
-        );
+        if options.show_shared_counts {
+            figure.text(
+                centre,
+                top - 3.0,
+                names.len().to_string(),
+                style.align(HAlign::Center, VAlign::Baseline),
+            );
+        }
         figure.region(
             centre - bar / 2.0,
             top,
@@ -585,7 +609,6 @@ fn venn(data: &Data, options: &Options) -> Figure {
     }
     for (g, &(x, y)) in centres.iter().enumerate() {
         figure.circle(x, y, radius, None, Some(Stroke::solid(data.color(g), 2.5)));
-        let size = data.presence.iter().filter(|p| p[g]).count();
         let (label_x, label_y, v) = if g < 2 {
             (
                 x + if g == 0 { -0.4 } else { 0.4 } * radius,
@@ -598,14 +621,16 @@ fn venn(data: &Data, options: &Options) -> Figure {
         figure.text(
             label_x,
             label_y,
-            format!("{} ({size})", data.groups[g]),
+            group_label(data, options, g),
             TextStyle::new(options.label_font_size).align(HAlign::Center, v),
         );
     }
     let big = TextStyle::new(options.count_font_size).align(HAlign::Center, VAlign::Middle);
     for (k, (set, names)) in data.intersections().iter().enumerate() {
         let (x, y) = place(set);
-        figure.text(x, y, names.len().to_string(), big);
+        if options.show_shared_counts {
+            figure.text(x, y, names.len().to_string(), big);
+        }
         figure.region(
             x - 14.0,
             y - 9.0,
@@ -970,5 +995,87 @@ mod tests {
             },
         );
         assert!(venn.regions.is_empty());
+    }
+
+    #[test]
+    fn the_numbers_of_features_can_be_left_out() {
+        let data = Data::from_composition(&composition(), at(50.0));
+        for style in [Style::UpSet, Style::Venn] {
+            let drawn = |show_shared_counts, show_group_counts| {
+                plot(
+                    &data,
+                    &Options {
+                        style,
+                        show_shared_counts,
+                        show_group_counts,
+                        ..Options::default()
+                    },
+                )
+            };
+            let all = drawn(true, true);
+            assert_eq!(
+                all,
+                plot(
+                    &data,
+                    &Options {
+                        style,
+                        ..Options::default()
+                    }
+                )
+            );
+            let combinations = all.regions.len();
+            assert!(combinations > 1, "{style:?}");
+            assert!(texts(&all).contains(&"A (3)".to_string()), "{style:?}");
+
+            // Without the features of each group: its name alone.
+            let named = texts(&drawn(true, false));
+            assert!(named.contains(&"A".to_string()), "{style:?} {named:?}");
+            assert!(named.contains(&"C".to_string()), "{style:?} {named:?}");
+            assert!(
+                !named.iter().any(|t| t.ends_with(')')),
+                "{style:?} {named:?}"
+            );
+            assert_eq!(named.len(), texts(&all).len(), "{style:?}");
+
+            // Without the features of each combination: one piece of text
+            // fewer for each, the groups as they were, and every
+            // combination still there to point at.
+            let bare = drawn(false, true);
+            assert_eq!(
+                texts(&bare).len() + combinations,
+                texts(&all).len(),
+                "{style:?}"
+            );
+            assert!(texts(&bare).contains(&"A (3)".to_string()), "{style:?}");
+            assert_eq!(bare.regions.len(), combinations, "{style:?}");
+            let tooltips = |figure: &Figure| -> Vec<String> {
+                figure.regions.iter().map(|r| r.tooltip.clone()).collect()
+            };
+            assert_eq!(tooltips(&bare), tooltips(&all), "{style:?}");
+
+            let neither = texts(&drawn(false, false));
+            assert_eq!(neither.len() + combinations, texts(&all).len());
+            assert!(neither.contains(&"A".to_string()), "{style:?}");
+        }
+        // An UpSet plot gives the room of the numbers above its bars to
+        // the bars.
+        let tallest = |show_shared_counts| {
+            let figure = plot(
+                &data,
+                &Options {
+                    show_shared_counts,
+                    ..Options::default()
+                },
+            );
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Rect { height, .. } => Some(*height),
+                    _ => None,
+                })
+                .fold(0.0, f64::max)
+        };
+        assert!(tallest(false) > tallest(true));
     }
 }

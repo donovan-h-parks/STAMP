@@ -162,6 +162,10 @@ pub struct Options {
     pub label_font_size: f64,
     /// Shorten the names of the samples to this many characters.
     pub truncate_labels: Option<usize>,
+    /// Write the number of samples after the name of each group, and of
+    /// each value of a field that colours or shapes the samples, in the
+    /// legend: "Greenland (7)".
+    pub show_group_sizes: bool,
 }
 
 /// What is drawn around the samples of each group, in each panel.
@@ -318,6 +322,7 @@ impl Default for Options {
             label_samples: false,
             label_font_size: crate::axes::NOTE_SIZE,
             truncate_labels: Some(20),
+            show_group_sizes: false,
         }
     }
 }
@@ -356,6 +361,10 @@ fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendIt
             .map(|s| s.name.clone())
             .collect()
     };
+    // A group, or a value of a field, as the legend names it.
+    let named = |name: &str, samples: usize| {
+        crate::axes::group_label(name, None, options.show_group_sizes.then_some(samples))
+    };
     let no_value_entry = |count: usize, shape: Marker| LegendItem::Entry {
         shape,
         fill: None,
@@ -377,13 +386,15 @@ fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendIt
                 .collect();
             color_items.push(LegendItem::Title(styling.group_label().to_string()));
             for (i, group) in data.groups.iter().enumerate() {
+                let samples = samples_where(&|s| s.group == i);
+                let label = named(group, samples.len());
                 color_items.push(LegendItem::Entry {
                     shape: Marker::Circle,
                     fill: Some(data.group_color(i)),
                     edge: Color::BLACK,
-                    label: group.clone(),
+                    label: label.clone(),
                 });
-                color_members.push((group.clone(), samples_where(&|s| s.group == i)));
+                color_members.push((label, samples));
             }
         }
         SampleColors::Categories { label, values } => {
@@ -408,10 +419,10 @@ fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendIt
                     shape: Marker::Circle,
                     fill: Some(group_color(i)),
                     edge: Color::BLACK,
-                    label: format!("{category} ({count})"),
+                    label: named(category, *count),
                 });
                 color_members.push((
-                    format!("{category} ({count})"),
+                    named(category, *count),
                     samples_where(&|s| values.get(&s.name) == Some(category)),
                 ));
             }
@@ -484,7 +495,7 @@ fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendIt
             if samples.is_empty() {
                 continue;
             }
-            let label = format!("{name} ({})", samples.len());
+            let label = named(name, samples.len());
             shape_items.push(LegendItem::Entry {
                 shape: data.group_markers[group],
                 fill: Some(crate::ordination_style::SHAPE_FILL),
@@ -511,7 +522,7 @@ fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendIt
                 ));
             }
         }
-        shape_items = plan.legend(&field.label, &counts, missing);
+        shape_items = plan.legend(&field.label, &counts, missing, &named);
         for item in &shape_items {
             if let LegendItem::Entry { shape, label, .. } = item {
                 let samples = samples_where(&|s| plan.shape(field.values.get(&s.name)) == *shape);
@@ -1063,7 +1074,12 @@ pub fn plot_ordination(
             .groups
             .iter()
             .enumerate()
-            .map(|(i, g)| (g.clone(), data.group_color(i)))
+            .map(|(i, g)| {
+                let samples = data.samples.iter().filter(|s| s.group == i).count();
+                let name =
+                    crate::axes::group_label(g, None, options.show_group_sizes.then_some(samples));
+                (name, data.group_color(i))
+            })
             .collect();
         // Each group's shape beside its colour, when the groups have their
         // own shapes.
@@ -1648,6 +1664,7 @@ mod tests {
             &by_number,
             &Options {
                 legend: LegendPosition::Right,
+                show_group_sizes: true,
                 ..two_panels()
             },
         );
@@ -1669,6 +1686,7 @@ mod tests {
             &shared,
             &Options {
                 legend: LegendPosition::Right,
+                show_group_sizes: true,
                 ..two_panels()
             },
         );
@@ -1864,7 +1882,19 @@ mod tests {
             },
             Some(&[("a1", "North"), ("a2", "South"), ("a3", "North")]),
         );
-        let figure = plot(&data, &two_panels());
+        // With the sizes asked for: the number of samples with each value.
+        let sized = Options {
+            show_group_sizes: true,
+            ..two_panels()
+        };
+        let plain = self::texts(&plot(&data, &two_panels()));
+        for wanted in ["Host", "x", "y", "z", "Site", "North", "South"] {
+            assert!(plain.contains(&wanted.to_string()), "missing {wanted}");
+        }
+        // Samples without a value are counted either way.
+        assert!(plain.contains(&"No value (1)".to_string()));
+        assert!(!plain.iter().any(|t| t == "x (1)" || t == "North (2)"));
+        let figure = plot(&data, &sized);
         let texts = texts(&figure);
         for wanted in [
             "Host",

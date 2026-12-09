@@ -48,6 +48,9 @@ pub struct Data {
     pub points: Vec<Point>,
     pub x_label: String,
     pub y_label: String,
+    /// The two labels with the number of samples of each group after its
+    /// name, "Greenland (7) (%)"; `None` for two samples.
+    pub sized_labels: Option<(String, String)>,
     /// Colours of the x and y sample or group.
     pub x_color: Color,
     pub y_color: Color,
@@ -143,6 +146,7 @@ impl Data {
             points,
             x_label: format!("{} (%)", profile.profile.sample_names[0]),
             y_label: format!("{} (%)", profile.profile.sample_names[1]),
+            sized_labels: None,
             x_color: group_color(0),
             y_color: group_color(1),
         }
@@ -186,6 +190,14 @@ impl Data {
             points,
             x_label: format!("{} (%)", profile.group_name1),
             y_label: format!("{} (%)", profile.group_name2),
+            sized_labels: Some((
+                format!("{} ({}) (%)", profile.group_name1, profile.size1()),
+                format!(
+                    "{} ({}) (%)",
+                    profile.group_name2,
+                    profile.profile.sample_names.len() - profile.size1()
+                ),
+            )),
             x_color: group_color(0),
             y_color: group_color(1),
         }
@@ -236,6 +248,9 @@ pub struct Options {
     pub highlighted: Vec<String>,
     /// Opacity of the markers, from 0 to 1.
     pub opacity: f64,
+    /// Write the number of samples of each group after its name in the
+    /// titles of the axes, as in "Greenland (7) (%)".
+    pub show_group_sizes: bool,
     /// Both axes on a logarithmic scale.
     pub log_scale: bool,
     /// Limits of both axes; `None` fits them to the features. Features
@@ -266,6 +281,7 @@ impl Default for Options {
             note_font_size: NOTE_SIZE,
             highlighted: Vec::new(),
             opacity: 1.0,
+            show_group_sizes: false,
             log_scale: false,
             limits: None,
             fold_lines: None,
@@ -510,11 +526,16 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         options.label_font_size,
     );
 
+    // The titles of the axes, with the sizes of the groups where asked.
+    let (x_title, y_title) = match &data.sized_labels {
+        Some((x, y)) if options.show_group_sizes => (x.as_str(), y.as_str()),
+        _ => (data.x_label.as_str(), data.y_label.as_str()),
+    };
     x_axis(
         &mut figure,
         &frame,
         &axis.scaled(&x),
-        Some(&crate::axes::scale_label(&data.x_label, axis.log)),
+        Some(&crate::axes::scale_label(x_title, axis.log)),
         LabelRotation::Horizontal,
         AXES_COLOR,
     );
@@ -522,7 +543,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         &mut figure,
         &frame,
         &axis.scaled(&y),
-        Some(&crate::axes::scale_label(&data.y_label, axis.log)),
+        Some(&crate::axes::scale_label(y_title, axis.log)),
         AXES_COLOR,
     );
     axis.draw_break(&mut figure, &frame, &x, true);
@@ -664,6 +685,7 @@ mod tests {
             ],
             x_label: "Australia (%)".to_string(),
             y_label: "USA (%)".to_string(),
+            sized_labels: Some(("Australia (4) (%)".to_string(), "USA (6) (%)".to_string())),
             x_color: group_color(0),
             y_color: group_color(1),
         }
@@ -1036,6 +1058,33 @@ mod tests {
             .len(),
             1
         );
+    }
+
+    #[test]
+    fn the_axes_can_give_the_sizes_of_the_groups() {
+        let written = |show_group_sizes, data: &Data| {
+            texts(&plot(
+                data,
+                &Options {
+                    show_group_sizes,
+                    ..bare()
+                },
+            ))
+        };
+        let plain = written(false, &data());
+        assert!(plain.contains(&"Australia (%)".to_string()), "{plain:?}");
+        let sized = written(true, &data());
+        assert!(
+            sized.contains(&"Australia (4) (%)".to_string()),
+            "{sized:?}"
+        );
+        assert!(sized.contains(&"USA (6) (%)".to_string()), "{sized:?}");
+        // Two samples have no sizes to give.
+        let samples = Data {
+            sized_labels: None,
+            ..data()
+        };
+        assert_eq!(written(true, &samples), plain);
     }
 }
 

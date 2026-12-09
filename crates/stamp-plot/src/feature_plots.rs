@@ -188,6 +188,9 @@ pub struct BarOptions {
     pub truncate_labels: Option<usize>,
     /// Shorten the group and sample names to this many characters.
     pub truncate_names: Option<usize>,
+    /// Write the number of samples of each group after its name, as in
+    /// "Greenland (7)".
+    pub show_group_sizes: bool,
     /// Size of the title (the feature's name) and the p-value, in points.
     pub title_font_size: f64,
     /// Logarithmic (base 10) value axis; samples without the feature get no
@@ -255,6 +258,7 @@ impl Default for BarOptions {
             legend: LegendPosition::None,
             truncate_labels: Some(50),
             truncate_names: Some(50),
+            show_group_sizes: false,
             title_font_size: TITLE_SIZE,
             log_scale: false,
             labels: Labels::Samples,
@@ -354,7 +358,11 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
         data.groups
             .iter()
             .map(|g| {
-                let name = shorten(&g.name, options.truncate_names);
+                let name = axes::group_label(
+                    &g.name,
+                    options.truncate_names,
+                    options.show_group_sizes.then_some(g.values.len()),
+                );
                 let middle = column * (first as f64 + g.values.len() as f64 / 2.0);
                 first += g.values.len();
                 let width = text::width(&name, fonts().tick);
@@ -580,7 +588,14 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
     let entries: Vec<(String, Color)> = data
         .groups
         .iter()
-        .map(|g| (shorten(&g.name, options.truncate_names), g.color))
+        .map(|g| {
+            let name = axes::group_label(
+                &g.name,
+                options.truncate_names,
+                options.show_group_sizes.then_some(g.values.len()),
+            );
+            (name, g.color)
+        })
         .collect();
     legend(&mut figure, &frame, &entries, options.legend);
     figure
@@ -664,8 +679,10 @@ pub struct BoxOptions {
     /// Area of those points, in square points, as of the markers of other
     /// plots.
     pub marker_size: f64,
-    /// Write the number of samples of each group after its name.
-    pub show_counts: bool,
+    /// Write the number of samples of each group after its name, as in
+    /// "Greenland (7)".
+    #[serde(alias = "show_counts")]
+    pub show_group_sizes: bool,
     /// Boxes lying along a horizontal value axis.
     pub horizontal: bool,
     /// Angle of the names beneath the boxes, in degrees from level (0) to
@@ -710,11 +727,12 @@ impl Default for BoxOptions {
             show_p_value: true,
             truncate_labels: Some(50),
             truncate_names: Some(50),
+            show_group_sizes: false,
             title_font_size: TITLE_SIZE,
             log_scale: false,
             show_points: false,
             marker_size: 14.0,
-            show_counts: false,
+
             horizontal: false,
             label_angle: None,
             layout: BoxLayout::Grouped,
@@ -1430,5 +1448,32 @@ mod tests {
         assert_eq!(size(&figure, "Bacteroides"), crate::axes::TITLE_SIZE);
         assert_eq!(size(&figure, data().axis_label()), 12.0);
         assert_eq!(size(&figure, &data().groups[0].name), 10.0);
+    }
+
+    #[test]
+    fn the_bar_plot_can_give_the_sizes_of_its_groups() {
+        let written = |show_group_sizes, (labels, legend)| {
+            texts(&bar_plot(
+                &data(),
+                &BarOptions {
+                    show_group_sizes,
+                    labels,
+                    legend,
+                    ..BarOptions::default()
+                },
+            ))
+        };
+        // The groups are named beneath their bars, or in the legend.
+        for named in [
+            (Labels::Groups, LegendPosition::None),
+            (Labels::Samples, LegendPosition::Right),
+        ] {
+            let plain = written(false, named);
+            assert!(plain.contains(&"Lean".to_string()), "{plain:?}");
+            assert!(!plain.contains(&"Lean (3)".to_string()), "{plain:?}");
+            let sized = written(true, named);
+            assert!(sized.contains(&"Lean (3)".to_string()), "{sized:?}");
+            assert!(sized.contains(&"Obese (2)".to_string()), "{sized:?}");
+        }
     }
 }

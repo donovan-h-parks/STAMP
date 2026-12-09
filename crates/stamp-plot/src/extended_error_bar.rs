@@ -44,6 +44,10 @@ pub struct Data {
     /// Names and colours of the two samples or groups.
     pub name1: String,
     pub name2: String,
+    /// The number of samples in each of the two groups; `None` for two
+    /// samples, or where the rows name their own groups (the post-hoc
+    /// plot).
+    pub sizes: Option<(usize, usize)>,
     pub color1: Color,
     pub color2: Color,
     /// Label under the bars, for example `Proportion (%)`.
@@ -112,6 +116,9 @@ pub struct Options {
     /// Shorten the sample or group names (in the legend, and the pairs of
     /// groups of the post-hoc plot) to this many characters.
     pub truncate_names: Option<usize>,
+    /// Write the number of samples of each group after its name, as in
+    /// "Greenland (7)".
+    pub show_group_sizes: bool,
     /// Features whose names are drawn in red.
     pub highlighted: Vec<String>,
     pub axes_color: Color,
@@ -140,6 +147,7 @@ impl Default for Options {
             legend: Legend::None,
             truncate_labels: Some(50),
             truncate_names: Some(50),
+            show_group_sizes: false,
             highlighted: Vec::new(),
             axes_color: Color::rgb(0x7f, 0x7f, 0x7f),
             min_p_value_exponent: -15,
@@ -182,6 +190,7 @@ impl Data {
                 .collect(),
             name1: profile.profile.sample_names[0].clone(),
             name2: profile.profile.sample_names[1].clone(),
+            sizes: None,
             color1: SAMPLE1_COLOR,
             color2: SAMPLE2_COLOR,
             bar_label: "Proportions (%)".to_string(),
@@ -234,6 +243,10 @@ impl Data {
                 .collect(),
             name1: profile.group_name1.clone(),
             name2: profile.group_name2.clone(),
+            sizes: Some((
+                profile.size1(),
+                profile.profile.sample_names.len() - profile.size1(),
+            )),
             color1: SAMPLE1_COLOR,
             color2: SAMPLE2_COLOR,
             bar_label: "Mean proportion (%)".to_string(),
@@ -675,13 +688,16 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         );
     }
     // The legend, last: outside the plot it moves what is drawn.
-    let shorten = |name: &str| match options.truncate_names {
-        Some(length) => text::truncate(name, length),
-        None => name.to_string(),
-    };
+    let sizes = data.sizes.filter(|_| options.show_group_sizes);
     let entries = [
-        (shorten(&data.name1), data.color1),
-        (shorten(&data.name2), data.color2),
+        (
+            crate::axes::group_label(&data.name1, options.truncate_names, sizes.map(|s| s.0)),
+            data.color1,
+        ),
+        (
+            crate::axes::group_label(&data.name2, options.truncate_names, sizes.map(|s| s.1)),
+            data.color2,
+        ),
     ];
     // Outside, the legend is placed by the bars and the intervals
     // together; in the plot, among the intervals.
@@ -759,6 +775,7 @@ mod tests {
             ],
             name1: "Red".to_string(),
             name2: "Black".to_string(),
+            sizes: Some((4, 6)),
             color1: SAMPLE1_COLOR,
             color2: SAMPLE2_COLOR,
             bar_label: "Proportions (%)".to_string(),
@@ -1271,5 +1288,31 @@ mod tests {
             },
         );
         assert!(texts(&full).iter().any(|t| t.len() == 80));
+    }
+
+    #[test]
+    fn the_legend_can_give_the_sizes_of_the_groups() {
+        let legend = |show_group_sizes, data: &Data| {
+            let figure = plot(
+                data,
+                &Options {
+                    legend: Legend::Below,
+                    show_group_sizes,
+                    ..Options::default()
+                },
+            );
+            texts_of(&figure)
+        };
+        let plain = legend(false, &data());
+        assert!(plain.contains(&"Red".to_string()) && plain.contains(&"Black".to_string()));
+        let sized = legend(true, &data());
+        assert!(sized.contains(&"Red (4)".to_string()), "{sized:?}");
+        assert!(sized.contains(&"Black (6)".to_string()), "{sized:?}");
+        // Two samples are not groups: nothing to count.
+        let samples = Data {
+            sizes: None,
+            ..data()
+        };
+        assert_eq!(legend(true, &samples), legend(false, &samples));
     }
 }

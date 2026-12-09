@@ -361,7 +361,9 @@ A correlation also has plots of its samples:
    smallest first; each sample's rank-abundance curve.
 ``--rank-curves``, ``--rank-x-scale``, ``--rank-y-scale``
    For ``--plot-type rank-abundance``: a curve for each of the ``samples``
-   (default) or for the mean of each of the ``groups``; and the scale of
+   (default), for the mean of each of the ``groups``, or for the median of
+   each group (``group-medians``: the features that at least half of a
+   group's samples have); and the scale of
    the ranks (default ``linear``) and of the proportions (default
    ``log10``), each ``linear``, ``log2`` or ``log10``.
 ``--plot-type heatmap``
@@ -594,6 +596,15 @@ features left after the filters.
    ``p-values``, ``effect-sizes``, ``feature-labels`` or ``given``: the
    features in the order of the profile, and in the post-hoc plot the
    pairs of groups in the order of the groups.
+``--group-sizes``, ``--no-group-sizes``
+   Write the number of samples of each group in parentheses after its
+   name, as in *Greenland (7)*, in every plot that names groups (in its
+   legend, along an axis or above a panel; see :doc:`plots`). The map, the
+   prevalence-abundance plot and the heatmap of groups write the numbers
+   unless ``--no-group-sizes`` is given; the other plots only with
+   ``--group-sizes``. In an ordination plot or a map coloured or shaped by
+   another field (``--color-by``, ``--shape-by``) it gives the number of
+   samples with each value.
 ``--plot-legend``
    Where to put the legend of the extended error bar plot: outside the
    plot, ``above``, ``below``, ``left`` or ``right``; in it (among the
@@ -644,6 +655,11 @@ features left after the filters.
    UpSet plot, the circles of a Venn diagram): ``given`` (default),
    ``alphabetical`` or ``most-features`` (the group with the most features
    present first).
+``--no-shared-counts``, ``--no-shared-group-counts``
+   Leave out of the shared-features plot the number of features of each
+   combination of groups (above its column of an UpSet plot, in its area
+   of a Venn diagram), and the number of features of each group, written
+   in parentheses after its name.
 ``--composition-group-order``
    The order of the groups of the composition bar plot: ``given``
    (default), ``alphabetical``, ``composition`` (groups with similar mean
@@ -813,7 +829,8 @@ axis, with every sample as a point, the groups ordered by their median::
    point, spread so that points do not overlap, with a line at the median).
    See :doc:`plots`.
 ``--box-points``, ``--box-counts``, ``--box-horizontal``
-   Every sample as a point; the number of samples after each group's name;
+   Every sample as a point; the number of samples after each group's name
+   (as ``--group-sizes`` does for every plot);
    horizontal boxes.
 ``--box-pairs``
    For ``two-groups`` with a paired test (``--test paired-t`` or

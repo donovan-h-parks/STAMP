@@ -134,6 +134,34 @@ pub fn tick_style() -> TextStyle {
 }
 
 /// The name of an axis.
+/// The name of a group as a plot writes it: shortened to `truncate`
+/// characters (see [`text::truncate`]) and, when `size` is given, followed
+/// by the number of its samples in parentheses, "Greenland (7)". Plots
+/// give the size when their *Show samples in group* option is on.
+pub fn group_label(name: &str, truncate: Option<usize>, size: Option<usize>) -> String {
+    let name = match truncate {
+        Some(length) => text::truncate(name, length),
+        None => name.to_string(),
+    };
+    match size {
+        Some(samples) => format!("{name} ({samples})"),
+        None => name,
+    }
+}
+
+/// The group an entry of a legend names, where the entry may be a name
+/// written by [`group_label`] with the group's size after it: the entry
+/// itself if `is_group` knows it, else the entry without its " (7)" if
+/// that is a group. (A group whose own name ends in a number in
+/// parentheses is found first, as itself.)
+pub fn group_of_label(entry: &str, is_group: impl Fn(&str) -> bool) -> Option<&str> {
+    if is_group(entry) {
+        return Some(entry);
+    }
+    let (name, size) = entry.strip_suffix(')')?.rsplit_once(" (")?;
+    (!size.is_empty() && size.bytes().all(|b| b.is_ascii_digit()) && is_group(name)).then_some(name)
+}
+
 /// An axis title, marked as logarithmic when the axis is.
 pub fn scale_label(label: &str, log: bool) -> String {
     if log {
@@ -2458,5 +2486,26 @@ mod tests {
         assert_eq!(size_of(&plain, "1.5"), 8.0);
         assert!(x_axis_room() >= 0.4 * INCH);
         assert!(with_fonts(chosen, x_axis_room) > x_axis_room());
+    }
+
+    #[test]
+    fn group_names_can_carry_their_sizes() {
+        assert_eq!(group_label("Greenland", None, Some(7)), "Greenland (7)");
+        assert_eq!(group_label("Greenland", None, None), "Greenland");
+        // The size follows the shortened name, and is never cut off.
+        assert_eq!(group_label("Greenland", Some(4), Some(7)), "Gree... (7)");
+        assert_eq!(group_label("Greenland", Some(4), None), "Gree...");
+
+        // An entry of a legend names its group with or without the size.
+        let groups = ["Greenland", "Core (2)"];
+        let is_group = |name: &str| groups.contains(&name);
+        assert_eq!(group_of_label("Greenland", is_group), Some("Greenland"));
+        assert_eq!(group_of_label("Greenland (7)", is_group), Some("Greenland"));
+        // A group whose own name ends like a size.
+        assert_eq!(group_of_label("Core (2)", is_group), Some("Core (2)"));
+        assert_eq!(group_of_label("Core (2) (5)", is_group), Some("Core (2)"));
+        for other in ["Iceland (7)", "Greenland (many)", "Greenland ()", "Core"] {
+            assert_eq!(group_of_label(other, is_group), None, "{other}");
+        }
     }
 }

@@ -66,6 +66,16 @@ pub const NOT_COUNTS_BUT_SAMPLES: &str =
      need to know which features each sample has.";
 
 impl Data {
+    /// The name of a group as the plot writes it: with the number of its
+    /// samples after it, "Greenland (7)", if `with_size`. A pair of samples
+    /// are groups of their own and have no size to give.
+    fn group_name(&self, group: usize, with_size: bool) -> String {
+        let members = || self.samples.iter().filter(|s| s.group == group);
+        let name = self.groups.get(group).map_or("", String::as_str);
+        let own = members().count() == 1 && members().all(|s| s.name == name);
+        crate::axes::group_label(name, None, (with_size && !own).then(|| members().count()))
+    }
+
     /// Rarefaction data for the samples of `profile`, where sample `i`
     /// belongs to group `sample_groups[i]`.
     ///
@@ -304,6 +314,9 @@ pub struct Options {
     /// Size of the names at the ends of the curves, in points.
     pub label_font_size: f64,
     pub legend: LegendPosition,
+    /// Write the number of samples of each group after its name, as in
+    /// "Greenland (7)".
+    pub show_group_sizes: bool,
     /// Width of the curves, in points.
     pub line_width: f64,
     /// A logarithmic axis for the number of sequences, which spreads out
@@ -331,6 +344,7 @@ impl Default for Options {
             label_samples: true,
             label_font_size: NOTE_SIZE,
             legend: LegendPosition::Best,
+            show_group_sizes: false,
             line_width: 1.25,
             log_depth: false,
             show_band: false,
@@ -524,7 +538,13 @@ fn plot_by_samples(data: &Data, options: &Options) -> Figure {
         6.0 + data
             .groups
             .iter()
-            .map(|g| text::width(g, options.label_font_size))
+            .enumerate()
+            .map(|(g, _)| {
+                text::width(
+                    &data.group_name(g, options.show_group_sizes),
+                    options.label_font_size,
+                )
+            })
             .fold(0.0, f64::max)
     } else {
         0.0
@@ -590,7 +610,8 @@ fn plot_by_samples(data: &Data, options: &Options) -> Figure {
             );
         }
         if let (true, Some(&(px, py))) = (options.label_samples, points.last()) {
-            ends.push((px + 6.0, py, name.clone()));
+            let name = data.group_name(curve.group, options.show_group_sizes);
+            ends.push((px + 6.0, py, name));
         }
     }
     label_curve_ends(&mut figure, &frame, ends, options.label_font_size);
@@ -612,7 +633,12 @@ fn plot_by_samples(data: &Data, options: &Options) -> Figure {
     );
     let entries: Vec<(String, Color)> = curves
         .iter()
-        .map(|c| (data.groups[c.group].clone(), data.group_color(c.group)))
+        .map(|c| {
+            (
+                data.group_name(c.group, options.show_group_sizes),
+                data.group_color(c.group),
+            )
+        })
         .collect();
     legend(&mut figure, &frame, &entries, options.legend);
     figure
@@ -869,7 +895,12 @@ fn plot_by_sequences(data: &Data, options: &Options) -> Figure {
         .groups
         .iter()
         .enumerate()
-        .map(|(i, name)| (name.clone(), data.group_color(i)))
+        .map(|(i, _)| {
+            (
+                data.group_name(i, options.show_group_sizes),
+                data.group_color(i),
+            )
+        })
         .collect();
     legend(&mut figure, &frame, &entries, options.legend);
     figure
@@ -1463,5 +1494,24 @@ mod tests {
         let mut single = data();
         single.samples.remove(1);
         assert!(self::texts(&plot(&single, &options))[0].contains("at least two samples"));
+    }
+
+    #[test]
+    fn the_legend_can_give_the_sizes_of_the_groups() {
+        let written = |show_group_sizes| {
+            texts(&plot(
+                &data(),
+                &Options {
+                    legend: LegendPosition::Right,
+                    show_group_sizes,
+                    ..Options::default()
+                },
+            ))
+        };
+        let plain = written(false);
+        assert!(plain.contains(&"A".to_string()) && !plain.contains(&"A (2)".to_string()));
+        let sized = written(true);
+        assert!(sized.contains(&"A (2)".to_string()), "{sized:?}");
+        assert!(sized.contains(&"B (1)".to_string()), "{sized:?}");
     }
 }

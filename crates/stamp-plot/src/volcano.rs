@@ -38,6 +38,9 @@ pub struct Data {
     /// that is more abundant in the first lies to the right. `None` when
     /// the effect size has no direction, as for several groups.
     pub sides: Option<[(String, Color); 2]>,
+    /// The number of samples in each of two groups; `None` for two
+    /// samples.
+    pub side_sizes: Option<[usize; 2]>,
     /// What the corrected p-values are, which names them.
     pub corrected_kind: PValueKind,
     /// For a ratio, plotted as its base-2 logarithm, the name of the ratio,
@@ -84,6 +87,7 @@ impl Data {
                 (names[0].clone(), SAMPLE1_COLOR),
                 (names[1].clone(), SAMPLE2_COLOR),
             ]),
+            side_sizes: None,
             corrected_kind: PValueKind::of(results.correction.method),
         }
     }
@@ -116,6 +120,10 @@ impl Data {
             sides: Some([
                 (profile.group_name1.clone(), group_color(0)),
                 (profile.group_name2.clone(), group_color(1)),
+            ]),
+            side_sizes: Some([
+                profile.size1(),
+                profile.profile.sample_names.len() - profile.size1(),
             ]),
             corrected_kind: PValueKind::of(results.correction.method),
             log2_of: ratio.then(|| ODDS_RATIO.to_string()),
@@ -159,6 +167,7 @@ impl Data {
                     NEGATIVE,
                 ),
             ]),
+            side_sizes: None,
             corrected_kind: PValueKind::of(results.correction.method),
             log2_of: None,
         }
@@ -183,6 +192,7 @@ impl Data {
             },
             no_effect: 0.0,
             sides: None,
+            side_sizes: None,
             corrected_kind: PValueKind::of(results.correction.method),
             log2_of: None,
         }
@@ -230,6 +240,9 @@ pub struct Options {
     /// Shorten the sample or group names (in the legend) to this many
     /// characters.
     pub truncate_names: Option<usize>,
+    /// Write the number of samples of each group after its name, as in
+    /// "Greenland (7)".
+    pub show_group_sizes: bool,
 }
 
 /// The scale of the y axis of the volcano plot. Either way the most
@@ -277,6 +290,7 @@ impl Default for Options {
             label_font_size: NOTE_SIZE,
             truncate_labels: Some(40),
             truncate_names: Some(40),
+            show_group_sizes: false,
         }
     }
 }
@@ -547,8 +561,11 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         // Named for what a feature on each side has more of.
         let entries: Vec<(String, Color)> = sides
             .iter()
-            .map(|(name, color)| {
-                let name = crate::feature_plots::shorten(name, options.truncate_names);
+            .enumerate()
+            .map(|(side, (name, color))| {
+                let size = data.side_sizes.filter(|_| options.show_group_sizes);
+                let name =
+                    crate::axes::group_label(name, options.truncate_names, size.map(|s| s[side]));
                 (format!("More in {name}"), *color)
             })
             .collect();
@@ -573,6 +590,7 @@ mod tests {
 
     fn data() -> Data {
         Data {
+            side_sizes: Some([4, 6]),
             points: vec![
                 point("up", 4.0, 0.0001, 0.001),
                 point("down", -3.0, 0.002, 0.01),
@@ -1006,5 +1024,33 @@ mod tests {
             .shapes
             .iter()
             .any(|s| matches!(s, Shape::Text { text, .. } if text.contains("log10"))));
+    }
+
+    #[test]
+    fn the_legend_can_give_the_sizes_of_the_groups() {
+        let written = |show_group_sizes, data: &Data| {
+            texts(&plot(
+                data,
+                &Options {
+                    legend: LegendPosition::Right,
+                    show_group_sizes,
+                    ..Options::default()
+                },
+            ))
+        };
+        let plain = written(false, &data());
+        assert!(plain.contains(&"More in Lean".to_string()), "{plain:?}");
+        let sized = written(true, &data());
+        assert!(sized.contains(&"More in Lean (4)".to_string()), "{sized:?}");
+        assert!(
+            sized.contains(&"More in Obese (6)".to_string()),
+            "{sized:?}"
+        );
+        // Sides that are not groups of samples have no size.
+        let ungrouped = Data {
+            side_sizes: None,
+            ..data()
+        };
+        assert_eq!(written(true, &ungrouped), plain);
     }
 }

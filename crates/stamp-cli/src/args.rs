@@ -198,6 +198,14 @@ pub struct CommunityArgs {
     pub diversity_test: DiversityTestArg,
 }
 
+impl PlotArgs {
+    /// Whether a plot writes the number of samples after the names of its
+    /// groups: as asked, or else as the plot does by `default`.
+    pub fn group_sizes(&self, default: bool) -> bool {
+        (default || self.group_sizes) && !self.no_group_sizes
+    }
+}
+
 impl CommunityArgs {
     /// The settings of the community analysis, with `correlation` for a
     /// numeric field.
@@ -417,6 +425,16 @@ pub struct PlotArgs {
     /// Order of the features in the plot, top to bottom
     #[arg(long, value_enum, default_value_t = PlotSortArg::PValues)]
     pub plot_sort_by: PlotSortArg,
+    /// Write the number of samples of each group after its name, as in
+    /// "Greenland (7)", in the plots that name groups (the map, the
+    /// prevalence-abundance plot and the heatmap of groups do so unless
+    /// --no-group-sizes is given)
+    #[arg(long, conflicts_with = "no_group_sizes")]
+    pub group_sizes: bool,
+    /// Leave the number of samples out after the names of groups, in the
+    /// plots that write it unasked
+    #[arg(long)]
+    pub no_group_sizes: bool,
     /// Where to put a legend naming the two samples or groups: above,
     /// below, left or right of the plot, or in it (best, upper-right, ...)
     #[arg(long, value_enum, default_value_t = PlotLegendArg::None)]
@@ -478,6 +496,15 @@ pub struct PlotArgs {
     /// UpSet plot, the circles of a Venn diagram)
     #[arg(long, value_enum, default_value_t = SharedGroupOrderArg::Given)]
     pub shared_group_order: SharedGroupOrderArg,
+    /// For the shared-features plot: leave out the number of features of
+    /// each combination of groups (above its bar, or in its area of a Venn
+    /// diagram)
+    #[arg(long)]
+    pub no_shared_counts: bool,
+    /// For the shared-features plot: leave out the number of features of
+    /// each group, written in parentheses after its name
+    #[arg(long)]
+    pub no_shared_group_counts: bool,
     /// Order of the groups of the composition bar plot
     #[arg(long, value_enum, default_value_t = CompositionGroupOrderArg::Given)]
     pub composition_group_order: CompositionGroupOrderArg,
@@ -527,6 +554,9 @@ pub enum RankCurvesArg {
     Samples,
     /// The mean proportions of each group
     Groups,
+    /// The median proportions of each group: the features that at least
+    /// half of a group's samples have
+    GroupMedians,
 }
 
 /// The scale of an axis of the rank-abundance plot.

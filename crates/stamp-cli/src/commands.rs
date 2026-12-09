@@ -1042,6 +1042,7 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
             PlotTypeArg::Bar => feature_plots::bar_plot(
                 &feature_data(&bar_feature(plot, &ranked)?)?,
                 &feature_plots::BarOptions {
+                    show_group_sizes: plot.group_sizes(false),
                     height: size(6.0),
                     log_scale: args.boxes.bar_log,
                     labels: args.boxes.bar_labels.into(),
@@ -1082,6 +1083,7 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
             PlotTypeArg::Scatter => scatter::plot(
                 &scatter::Data::from_group_profile(&profile, scatter::Spread::Percentiles2And98),
                 &scatter::Options {
+                    show_group_sizes: plot.group_sizes(false),
                     width: plot.plot_width,
                     height: size(7.0),
                     ..Default::default()
@@ -1152,6 +1154,7 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
             PlotTypeArg::Volcano => volcano::plot(
                 &volcano::Data::from_group_results(&profile, &results),
                 &volcano::Options {
+                    show_group_sizes: plot.group_sizes(false),
                     width: plot.plot_width,
                     height: size(6.0),
                     corrected: !plot.plot_uncorrected_p_values,
@@ -1172,6 +1175,7 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
                         vec![profile.group_name1.clone(), profile.group_name2.clone()],
                     ),
                     &composition::Options {
+                        show_group_sizes: plot.group_sizes(false),
                         width: plot.plot_width,
                         height: size(5.0),
                         group_order: plot.composition_group_order.into(),
@@ -1615,6 +1619,7 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
             PlotTypeArg::Bar => feature_plots::bar_plot(
                 &feature_data(&bar_feature(plot, &ranked)?)?,
                 &feature_plots::BarOptions {
+                    show_group_sizes: plot.group_sizes(false),
                     height: size(6.0),
                     log_scale: args.boxes.bar_log,
                     labels: args.boxes.bar_labels.into(),
@@ -1701,6 +1706,7 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
                     profile.group_names.clone(),
                 ),
                 &composition::Options {
+                    show_group_sizes: plot.group_sizes(false),
                     width: plot.plot_width,
                     height: plot.plot_height.unwrap_or(5.0),
                     group_order: plot.composition_group_order.into(),
@@ -1969,6 +1975,7 @@ fn correlation(args: CorrelationArgs) -> CliResult {
                 correlation_plot::plot(
                     &data,
                     &correlation_plot::Options {
+                        show_group_sizes: plot.group_sizes(false),
                         width: plot.plot_width,
                         height,
                         ..Default::default()
@@ -2023,6 +2030,7 @@ fn correlation(args: CorrelationArgs) -> CliResult {
                 correlation_plot::plot(
                     &data,
                     &correlation_plot::Options {
+                        show_group_sizes: plot.group_sizes(false),
                         width: plot.plot_width,
                         height,
                         ..Default::default()
@@ -2082,6 +2090,7 @@ fn correlation(args: CorrelationArgs) -> CliResult {
                     &community_plots::differences_of(&profile.values),
                     test.as_ref(),
                     &correlation_plot::Options {
+                        show_group_sizes: plot.group_sizes(false),
                         width: plot.plot_width,
                         height,
                         unique_shapes: false,
@@ -2325,7 +2334,7 @@ fn box_figure(
         style: plot.box_style.into(),
         log_scale: args.box_log,
         show_points: args.box_points,
-        show_counts: args.box_counts,
+        show_group_sizes: args.box_counts || plot.group_sizes(false),
         horizontal: args.box_horizontal,
         layout: match args.box_layout {
             BoxLayoutArg::Grouped => BoxLayout::Grouped,
@@ -2390,6 +2399,7 @@ fn prevalence_figure(
         write_table(Some(path), &table)?;
     }
     let options = Options {
+        show_group_sizes: plot.group_sizes(true),
         width: plot.plot_width,
         height: plot.plot_height.unwrap_or(7.0),
         view: match args.prevalence_view {
@@ -2435,6 +2445,7 @@ fn heatmap_options(
         }
     };
     Ok(Options {
+        show_group_sizes: plot.group_sizes(false),
         width: plot.plot_width,
         height,
         row_order,
@@ -2525,6 +2536,7 @@ fn group_heatmap_figure(
         None => ColumnOrder::Cluster(linkage),
     };
     let options = Options {
+        show_group_sizes: plot.group_sizes(true),
         width: plot.plot_width,
         height: plot.plot_height.unwrap_or(6.0),
         fit_to_cells: !args.heatmap_fixed_size,
@@ -2705,6 +2717,7 @@ fn co_occurrence(args: CoOccurrenceArgs) -> CliResult {
                         stamp_plot::correlation_plot::plot(
                             &data,
                             &stamp_plot::correlation_plot::Options {
+                                show_group_sizes: args.plot.group_sizes(false),
                                 width: args.plot.plot_width,
                                 height: args.plot.plot_height.unwrap_or(6.0),
                                 ..Default::default()
@@ -2848,6 +2861,7 @@ fn community_figure(
     let settings = plot.community.settings(correlation);
     let method = OrdinationMethod::from(ordination.ordination);
     let boxes = feature_plots::BoxOptions {
+        show_group_sizes: plot.group_sizes(false),
         width: plot.plot_width,
         height: plot.plot_height.unwrap_or(6.0),
         style: plot.box_style.into(),
@@ -3015,6 +3029,7 @@ fn community_figure(
                 }
                 CommunityOutput::Distances(matrix) if kind == PlotTypeArg::Dendrogram => {
                     let options = stamp_plot::dendrogram_plot::Options {
+                        show_group_sizes: plot.group_sizes(false),
                         width: plot.plot_width,
                         height: plot.plot_height.unwrap_or(7.0),
                         linkage: ordination.dendrogram_linkage.into(),
@@ -3028,6 +3043,7 @@ fn community_figure(
                 CommunityOutput::Distances(matrix) if kind == PlotTypeArg::DistanceHeatmap => {
                     use stamp_plot::distance_heatmap::{self, Cells, Order};
                     let options = distance_heatmap::Options {
+                        show_group_sizes: plot.group_sizes(false),
                         color_range: plot.color_range.into(),
                         color_limits: plot.color_limits,
                         width: plot.plot_width,
@@ -3137,6 +3153,7 @@ fn map_figure(
         return Err("--map-max-marker-size must be above 0".into());
     }
     let options = map_plot::Options {
+        show_group_sizes: plot.group_sizes(true),
         width: plot.plot_width,
         projection: match args.map_projection {
             MapProjectionArg::EqualEarth => Projection::EqualEarth,
@@ -3189,6 +3206,7 @@ fn ordination_options(
         return Err("--marker-size must be above 0".into());
     }
     Ok(stamp_plot::ordination_plot::Options {
+        show_group_sizes: plot.group_sizes(false),
         width: plot.plot_width,
         height: plot.plot_height.unwrap_or(6.0),
         // A legend of the groups, placed where it is clearest, as in the
@@ -3277,6 +3295,8 @@ fn proportion_figure(
                 min_prevalence: plot.min_prevalence,
                 absence_filter: plot.absent_below.is_some(),
                 absence_threshold: plot.absent_below.unwrap_or(50.0),
+                show_shared_counts: !plot.no_shared_counts,
+                show_group_counts: !plot.no_shared_group_counts,
                 ..Default::default()
             };
             shared_features::plot(
@@ -3287,11 +3307,13 @@ fn proportion_figure(
         _ => rank_abundance::plot(
             data,
             &rank_abundance::Options {
+                show_group_sizes: plot.group_sizes(false),
                 width: plot.plot_width,
                 height: plot.plot_height.unwrap_or(5.0),
                 curves: match plot.rank_curves {
                     RankCurvesArg::Samples => rank_abundance::Curves::Samples,
                     RankCurvesArg::Groups => rank_abundance::Curves::Groups,
+                    RankCurvesArg::GroupMedians => rank_abundance::Curves::GroupMedians,
                 },
                 x_scale: plot.rank_x_scale.scale(),
                 y_scale: plot.rank_y_scale.scale(),
@@ -3427,6 +3449,7 @@ fn rarefaction_figure(
         groups,
     )?;
     let options = rarefaction::Options {
+        show_group_sizes: plot.group_sizes(false),
         curves: match plot.rarefaction_curves {
             RarefactionCurvesArg::Samples => rarefaction::Curves::Samples,
             RarefactionCurvesArg::Pooled => rarefaction::Curves::GroupsPooled,
@@ -3450,6 +3473,7 @@ fn rarefaction_figure(
 /// Options of the extended error bar (and post-hoc) plot from the command line.
 fn error_bar_options(args: &PlotArgs) -> extended_error_bar::Options {
     extended_error_bar::Options {
+        show_group_sizes: args.group_sizes(false),
         width: args.plot_width,
         row_height: args.plot_row_height,
         sort_by: match args.plot_sort_by {

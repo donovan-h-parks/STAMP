@@ -20,6 +20,17 @@ pub enum Curves {
     Samples,
     /// The mean proportions of each group's samples.
     Groups,
+    /// The median proportions of each group's samples: of every sample of
+    /// the group, so a feature that fewer than half of them have has a
+    /// median of zero and is not on the group's curve.
+    GroupMedians,
+}
+
+impl Curves {
+    /// Whether a curve stands for a group rather than a sample.
+    pub fn of_groups(self) -> bool {
+        self != Curves::Samples
+    }
 }
 
 /// How the values of an axis are spaced along it.
@@ -84,6 +95,15 @@ pub struct Options {
     pub y_scale: AxisScale,
     pub line_width: f64,
     pub legend: LegendPosition,
+    /// Write the number of samples of each group after its name in the
+    /// legend, as in "Greenland (7)".
+    pub show_group_sizes: bool,
+    /// Samples whose curves are drawn last, above the others, in the order
+    /// the curves otherwise have; the curve of a group's mean is drawn
+    /// above the others if any of its samples is named. Not a setting:
+    /// the window fills it with the samples selected.
+    #[serde(skip)]
+    pub on_top: Vec<String>,
 }
 
 impl Default for Options {
@@ -96,6 +116,8 @@ impl Default for Options {
             y_scale: AxisScale::Log10,
             line_width: 1.5,
             legend: LegendPosition::Best,
+            show_group_sizes: false,
+            on_top: Vec::new(),
         }
     }
 }
@@ -117,6 +139,7 @@ struct Read {
     log_scale: Option<bool>,
     line_width: f64,
     legend: LegendPosition,
+    show_group_sizes: bool,
 }
 
 /// A value that is there, read as it is written (`Log10`, not
@@ -142,6 +165,7 @@ impl Default for Read {
             log_scale: None,
             line_width: options.line_width,
             legend: options.legend,
+            show_group_sizes: options.show_group_sizes,
         }
     }
 }
@@ -163,6 +187,8 @@ impl From<Read> for Options {
                 .unwrap_or(Options::default().y_scale),
             line_width: read.line_width,
             legend: read.legend,
+            show_group_sizes: read.show_group_sizes,
+            on_top: Vec::new(),
         }
     }
 }
@@ -317,6 +343,7 @@ pub fn plot(data: &composition::Data, options: &Options) -> Figure {
     let shown = match options.curves {
         Curves::Samples => data.clone(),
         Curves::Groups => data.by_group(),
+        Curves::GroupMedians => data.by_group_median(),
     };
     // Every feature of the data (unclassified ones are among them or not
     // as the data was made) that each sample has, in the order of the
@@ -332,7 +359,7 @@ pub fn plot(data: &composition::Data, options: &Options) -> Figure {
         }
     }
     // Each curve: its name, its group, and its proportions largest first.
-    let curves: Vec<(String, usize, Vec<f64>)> = present
+    let mut curves: Vec<(String, usize, Vec<f64>)> = present
         .into_iter()
         .enumerate()
         .map(|(s, mut values)| {
@@ -347,6 +374,25 @@ pub fn plot(data: &composition::Data, options: &Options) -> Figure {
         .collect();
     if curves.is_empty() {
         return Figure::message("No features to show");
+    }
+    // The curves asked to be on top are drawn last, each set in the order
+    // it had: a sample's by its name, a group's by any of its samples.
+    if !options.on_top.is_empty() {
+        let named = |sample: &String| options.on_top.contains(sample);
+        let raised_groups: Vec<usize> = match options.curves {
+            Curves::Samples => Vec::new(),
+            Curves::Groups | Curves::GroupMedians => data
+                .samples
+                .iter()
+                .zip(&data.sample_groups)
+                .filter(|(sample, _)| named(sample))
+                .map(|(_, &group)| group)
+                .collect(),
+        };
+        curves.sort_by_key(|(name, group, _)| match options.curves {
+            Curves::Samples => named(name),
+            Curves::Groups | Curves::GroupMedians => raised_groups.contains(group),
+        });
     }
     let longest = curves.iter().map(|c| c.2.len()).max().unwrap_or(1);
     let highest = curves.iter().map(|c| c.2[0]).fold(0.0, f64::max);
@@ -400,17 +446,28 @@ pub fn plot(data: &composition::Data, options: &Options) -> Figure {
                 .get(*group)
                 .map(|g| format!("\nGroup: {g}"))
                 .unwrap_or_default(),
-            Curves::Groups => String::new(),
+            Curves::Groups | Curves::GroupMedians => String::new(),
         };
-        let tooltip = format!(
-            "{name}{group_name}\n\nFeatures present: {}\nMost abundant: {:.3}%",
-            values.len(),
-            values[0]
-        );
-        // A curve of a sample, or of a group's mean.
-        match options.curves {
-            Curves::Samples => figure.sample_region(cx - 4.0, cy - 4.0, 8.0, 8.0, name, tooltip),
-            Curves::Groups => figure.region(cx - 4.0, cy - 4.0, 8.0, 8.0, name, tooltip),
+        // A median curve has the features that at least half of the
+        // group's samples have: the others have a median of zero.
+        let tooltip = match options.curves {
+            Curves::GroupMedians => format!(
+                "{name} (median of its samples)\n\nFeatures in at least half of its samples: \
+                 {}\nHighest median: {:.3}%",
+                values.len(),
+                values[0]
+            ),
+            _ => format!(
+                "{name}{group_name}\n\nFeatures present: {}\nMost abundant: {:.3}%",
+                values.len(),
+                values[0]
+            ),
+        };
+        // A curve of a sample, or of a group's mean or median.
+        if options.curves.of_groups() {
+            figure.region(cx - 4.0, cy - 4.0, 8.0, 8.0, name, tooltip);
+        } else {
+            figure.sample_region(cx - 4.0, cy - 4.0, 8.0, 8.0, name, tooltip);
         }
     }
 
@@ -434,7 +491,15 @@ pub fn plot(data: &composition::Data, options: &Options) -> Figure {
     used.dedup();
     let entries: Vec<(String, Color)> = used
         .iter()
-        .filter_map(|&g| Some((shown.groups.get(g)?.clone(), shown.group_color(g))))
+        .filter(|&&g| g < shown.groups.len())
+        .map(|&g| {
+            // The samples of the group, whether its curve is theirs or
+            // that of their mean or median.
+            (
+                data.group_name(g, options.show_group_sizes),
+                shown.group_color(g),
+            )
+        })
         .collect();
     legend(&mut figure, &frame, &entries, options.legend);
     figure
@@ -738,5 +803,143 @@ mod tests {
         let mut empty = data();
         empty.values = vec![stamp_core::Counts::zeros(3); 4];
         assert!(plot(&empty, &Options::default()).regions.is_empty());
+    }
+
+    /// The colour of each curve, in the order the curves are drawn: the
+    /// lines in the colour of a group.
+    fn curve_colors(figure: &Figure) -> Vec<Color> {
+        let groups = [crate::axes::group_color(0), crate::axes::group_color(1)];
+        figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Line { stroke, .. } if groups.contains(&stroke.color) => Some(stroke.color),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_legend_can_give_the_sizes_of_the_groups() {
+        let written = |show_group_sizes| {
+            texts(&plot(
+                &data(),
+                &Options {
+                    legend: LegendPosition::Right,
+                    show_group_sizes,
+                    ..Options::default()
+                },
+            ))
+        };
+        let plain = written(false);
+        assert!(plain.contains(&"A".to_string()) && !plain.contains(&"A (2)".to_string()));
+        let sized = written(true);
+        assert!(sized.contains(&"A (2)".to_string()), "{sized:?}");
+        assert!(sized.contains(&"B (1)".to_string()), "{sized:?}");
+    }
+
+    #[test]
+    fn chosen_samples_are_drawn_above_the_others() {
+        let drawn = |curves, on_top: &[&str]| {
+            let figure = plot(
+                &data(),
+                &Options {
+                    curves,
+                    legend: LegendPosition::None,
+                    on_top: on_top.iter().map(|s| s.to_string()).collect(),
+                    ..Options::default()
+                },
+            );
+            curve_colors(&figure)
+        };
+        // A curve per sample: S1 and S2 of group A, then S3 of group B.
+        let (a, b) = (crate::axes::group_color(0), crate::axes::group_color(1));
+        assert_eq!(drawn(Curves::Samples, &[]), [a, a, b]);
+        // The samples of A are drawn last, above that of B; one of them
+        // alone likewise.
+        assert_eq!(drawn(Curves::Samples, &["S1", "S2"]), [b, a, a]);
+        assert_eq!(drawn(Curves::Samples, &["S1"]), [a, b, a]);
+        // Those of B are last already; an unknown sample changes nothing.
+        assert_eq!(drawn(Curves::Samples, &["S3"]), [a, a, b]);
+        assert_eq!(drawn(Curves::Samples, &["nobody"]), [a, a, b]);
+        // A curve per group: a group is raised by any of its samples.
+        assert_eq!(drawn(Curves::Groups, &[]), [a, b]);
+        assert_eq!(drawn(Curves::Groups, &["S2"]), [b, a]);
+        assert_eq!(drawn(Curves::GroupMedians, &[]), [a, b]);
+        assert_eq!(drawn(Curves::GroupMedians, &["S2"]), [b, a]);
+    }
+
+    /// A curve for each group can be of the medians of its samples: of
+    /// every sample, so a feature that fewer than half of them have is not
+    /// on the curve.
+    #[test]
+    fn group_curves_can_be_of_medians() {
+        // Group A has S1 to S3, group B has S4.
+        let four = |values: [[f64; 4]; 3]| composition::Data {
+            samples: ["S1", "S2", "S3", "S4"].map(String::from).to_vec(),
+            values: values
+                .iter()
+                .map(|row| stamp_core::Counts::from(row.to_vec()))
+                .collect(),
+            sample_groups: vec![0, 0, 0, 1],
+            ..data()
+        };
+        let about = |data: &composition::Data, curves| {
+            let figure = plot(
+                data,
+                &Options {
+                    curves,
+                    legend: LegendPosition::Right,
+                    ..Options::default()
+                },
+            );
+            let tooltips: Vec<(String, String)> = figure
+                .regions
+                .iter()
+                .map(|r| (r.item.clone(), r.tooltip.clone()))
+                .collect();
+            (tooltips, texts(&figure))
+        };
+        // The medians in A: 20, 0 and 80; its means: 30, 10 and 60.
+        let data = four([
+            [60.0, 10.0, 20.0, 50.0],
+            [30.0, 0.0, 0.0, 50.0],
+            [10.0, 90.0, 80.0, 0.0],
+        ]);
+        let (medians, _) = about(&data, Curves::GroupMedians);
+        assert_eq!(medians.len(), 2);
+        assert_eq!(medians[0].0, "A");
+        assert_eq!(
+            medians[0].1,
+            "A (median of its samples)\n\nFeatures in at least half of its samples: 2\n\
+             Highest median: 80.000%"
+        );
+        // A group of one sample: its medians are its proportions.
+        assert!(
+            medians[1].1.ends_with(": 2\nHighest median: 50.000%"),
+            "{}",
+            medians[1].1
+        );
+        let (means, _) = about(&data, Curves::Groups);
+        assert_eq!(
+            means[0].1,
+            "A\n\nFeatures present: 3\nMost abundant: 60.000%"
+        );
+
+        // No feature is in half of the samples of A: it has no curve, and
+        // the legend does not name it.
+        let apart = four([
+            [100.0, 0.0, 0.0, 50.0],
+            [0.0, 100.0, 0.0, 50.0],
+            [0.0, 0.0, 100.0, 0.0],
+        ]);
+        let (medians, written) = about(&apart, Curves::GroupMedians);
+        assert_eq!(medians.len(), 1);
+        assert_eq!(medians[0].0, "B");
+        assert!(written.contains(&"B".to_string()), "{written:?}");
+        assert!(!written.contains(&"A".to_string()), "{written:?}");
+        let (means, written) = about(&apart, Curves::Groups);
+        assert_eq!(means.len(), 2);
+        assert!(written.contains(&"A".to_string()), "{written:?}");
     }
 }

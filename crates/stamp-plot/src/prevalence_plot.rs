@@ -88,6 +88,9 @@ pub struct Options {
     /// Shorten the group names (panel titles and legend) to this many
     /// characters.
     pub truncate_names: Option<usize>,
+    /// Write the number of samples of each group, of which the prevalence
+    /// is a share, after its name: "Greenland (7)".
+    pub show_group_sizes: bool,
 }
 
 impl Default for Options {
@@ -108,6 +111,7 @@ impl Default for Options {
             label_font_size: NOTE_SIZE,
             truncate_labels: Some(40),
             truncate_names: Some(40),
+            show_group_sizes: true,
         }
     }
 }
@@ -263,6 +267,17 @@ fn describe(feature: &FeatureOccupancy, group: &str, o: &Occupancy) -> String {
     )
 }
 
+/// A group's name as the plot writes it: shortened, and with the number
+/// of its samples where asked.
+fn group_name(data: &Data, options: &Options, group: usize) -> String {
+    let samples = data.features.first().map_or(0, |f| f.groups[group].samples);
+    crate::axes::group_label(
+        &data.groups[group],
+        options.truncate_names,
+        options.show_group_sizes.then_some(samples),
+    )
+}
+
 /// The panels to draw: their titles and points.
 /// The groups with samples, `groups`, in `order`.
 fn panel_order(data: &Data, mut groups: Vec<usize>, order: GroupOrder) -> Vec<usize> {
@@ -318,11 +333,7 @@ fn panels_of(data: &Data, options: &Options) -> Vec<(Option<String>, Vec<Point>)
         View::Panels => panel_order(data, groups_with_samples, options.group_order)
             .iter()
             .map(|&g| {
-                let samples = data.features[0].groups[g].samples;
-                let title = format!(
-                    "{} (n={samples})",
-                    shorten(&data.groups[g], options.truncate_names)
-                );
+                let title = group_name(data, options, g);
                 let points = (0..data.features.len())
                     .filter_map(|f| {
                         let text = describe(
@@ -363,11 +374,7 @@ fn panels_of(data: &Data, options: &Options) -> Vec<(Option<String>, Vec<Point>)
             }
             let title = (chosen.len() == 1).then(|| {
                 let g = chosen[0];
-                format!(
-                    "{} (n={})",
-                    shorten(&data.groups[g], options.truncate_names),
-                    data.features[0].groups[g].samples
-                )
+                group_name(data, options, g)
             });
             vec![(title, points)]
         }
@@ -485,7 +492,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 .iter()
                 .map(|&g| {
                     (
-                        shorten(&data.groups[g], options.truncate_names),
+                        group_name(data, options, g),
                         // As the points are coloured.
                         data.group_colors.get(g).copied().unwrap_or(Color::BLACK),
                     )
@@ -760,7 +767,11 @@ mod tests {
                 .shapes
                 .iter()
                 .filter_map(|s| match s {
-                    Shape::Text { x, y, text, .. } if text.contains("(n=") => {
+                    Shape::Text { x, y, text, .. }
+                        if ["Horse (", "Tapir (", "Ape ("]
+                            .iter()
+                            .any(|group| text.starts_with(group)) =>
+                    {
                         Some((y.round(), *x, text.clone()))
                     }
                     _ => None,
@@ -771,11 +782,11 @@ mod tests {
         };
         assert_eq!(
             titles(GroupOrder::AsGiven),
-            ["Horse (n=4)", "Tapir (n=2)", "Ape (n=2)"]
+            ["Horse (4)", "Tapir (2)", "Ape (2)"]
         );
         assert_eq!(
             titles(GroupOrder::Alphabetical),
-            ["Ape (n=2)", "Horse (n=4)", "Tapir (n=2)"]
+            ["Ape (2)", "Horse (4)", "Tapir (2)"]
         );
         // Ape has one feature, Tapir two, Horse three.
         let mut reversed = data();
@@ -834,9 +845,9 @@ mod tests {
         assert_eq!(red_points(&figure), 2);
         let texts = texts(&figure);
         for wanted in [
-            "Horse (n=4)",
-            "Tapir (n=2)",
-            "Ape (n=2)",
+            "Horse (4)",
+            "Tapir (2)",
+            "Ape (2)",
             "Tapirivita",
             "0.01",
             "100",
@@ -950,7 +961,7 @@ mod tests {
             },
         );
         assert_eq!(one.regions.len(), 2);
-        assert!(texts(&one).iter().any(|t| t == "Tapir (n=2)"));
+        assert!(texts(&one).iter().any(|t| t == "Tapir (2)"));
         // Fewer colours than groups: the legend does not index past them.
         let mut short = data();
         short.group_colors.truncate(1);
@@ -993,7 +1004,20 @@ mod tests {
             .any(|s| matches!(s, Shape::Circle { fill: Some(c), .. } if *c == grey)));
         let texts = texts(&figure);
         assert!(texts.iter().any(|t| t == "Shared (specificity < 50)"));
-        assert!(texts.iter().any(|t| t == "Horse"));
+        // The legend names the groups with their sizes, of which the
+        // prevalence is a share, unless they are turned off.
+        assert!(texts.iter().any(|t| t == "Horse (4)"), "{texts:?}");
+        let plain = plot(
+            &data(),
+            &Options {
+                view: View::Specificity,
+                show_group_sizes: false,
+                ..Options::default()
+            },
+        );
+        let texts = self::texts(&plain);
+        assert!(texts.iter().any(|t| t == "Horse"), "{texts:?}");
+        assert!(!texts.iter().any(|t| t.starts_with("Horse (")), "{texts:?}");
     }
 
     /// The boxes of the pieces of text whose content `wanted` accepts.
@@ -1025,7 +1049,7 @@ mod tests {
                     ..Options::default()
                 },
             );
-            let groups = ["Horse", "Tapir", "Ape"];
+            let groups = ["Horse (4)", "Tapir (2)", "Ape (2)"];
             let legend_boxes = text_boxes(&figure, |t| groups.contains(&t));
             assert_eq!(legend_boxes.len(), 3, "{legend:?}");
             let names = text_boxes(&figure, |t| {

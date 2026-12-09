@@ -2298,6 +2298,42 @@ fn ancom_matches_scikit_bio_and_new_plots_are_drawn() {
         "venn",
     );
     assert!(has(&venn, "A (8)"), "{venn}");
+    // The numbers of features can be left out: those of the groups, after
+    // their names, and those of the combinations.
+    let texts = |svg: &str| svg.matches("</text>").count();
+    let named = svg_plot(
+        "multi-groups",
+        &base,
+        &[
+            "--plot-type",
+            "shared-features",
+            "--shared-style",
+            "venn",
+            "--min-prevalence",
+            "100",
+            "--no-shared-group-counts",
+        ],
+        &directory,
+        "venn-names",
+    );
+    assert!(has(&named, "A") && !has(&named, "A (8)"), "{named}");
+    assert_eq!(texts(&named), texts(&venn));
+    let bare = svg_plot(
+        "multi-groups",
+        &base,
+        &[
+            "--plot-type",
+            "shared-features",
+            "--shared-style",
+            "venn",
+            "--min-prevalence",
+            "100",
+            "--no-shared-counts",
+        ],
+        &directory,
+        "venn-bare",
+    );
+    assert!(has(&bare, "A (8)") && texts(&bare) < texts(&venn), "{bare}");
     let upset = svg_plot(
         "two-groups",
         &base,
@@ -2321,6 +2357,21 @@ fn ancom_matches_scikit_bio_and_new_plots_are_drawn() {
         "ranks",
     );
     assert!(has(&ranks, "Rank") && has(&ranks, "C"));
+    // The medians of the groups in place of their means: other curves.
+    let medians = svg_plot(
+        "multi-groups",
+        &base,
+        &[
+            "--plot-type",
+            "rank-abundance",
+            "--rank-curves",
+            "group-medians",
+        ],
+        &directory,
+        "rank-medians",
+    );
+    assert!(has(&medians, "Rank") && has(&medians, "C"));
+    assert_ne!(medians, ranks);
     // As it starts: ranks as they are, proportions on a log10 scale. Each
     // axis takes a scale of its own.
     assert!(has(&ranks, "Proportions (%) (log10 scale)"), "{ranks}");
@@ -2489,8 +2540,8 @@ fn group_heatmap_summarises_each_group() {
         "prevalence",
     );
     for text in [
-        ">Core (n=8)</text>",
-        ">Produced water (n=15)</text>",
+        ">Core (8)</text>",
+        ">Produced water (15)</text>",
         ">Prevalence (% of samples)</text>",
     ] {
         assert!(svg.contains(text), "{text} is not in the plot");
@@ -2576,7 +2627,7 @@ fn group_heatmap_summarises_each_group() {
         "two_groups",
     );
     assert!(svg.contains(">Median proportion (%)</text>"));
-    assert!(svg.contains(">Enterotype 1 (n=8)</text>"));
+    assert!(svg.contains(">Enterotype 1 (8)</text>"));
 
     // Mistakes are explained.
     let plot = directory.join("bad.svg");
@@ -2814,8 +2865,8 @@ fn box_plots_of_several_features_on_a_logarithmic_axis() {
     for label in [
         "g__Methanobacterium",
         "g__Thauera",
-        "Core (n=8)",
-        "Produced water (n=15)",
+        "Core (8)",
+        "Produced water (15)",
         "0",
         "0.01",
         "1",
@@ -2835,9 +2886,9 @@ fn box_plots_of_several_features_on_a_logarithmic_axis() {
         "--box-horizontal",
     ]);
     let svg = svg_plot("multi-groups", &COAL, &extra, &directory, "panels");
-    assert_eq!(svg.matches(">Produced water (n=15)</text>").count(), 3);
+    assert_eq!(svg.matches(">Produced water (15)</text>").count(), 3);
     let at = |label: &str| svg.find(&format!(">{label}</text>")).unwrap();
-    assert!(at("Shallow cutting (n=11)") < at("Produced water (n=15)"));
+    assert!(at("Shallow cutting (11)") < at("Produced water (15)"));
 
     // The most significant features when none is named; two groups too.
     let svg = svg_plot(
@@ -2937,8 +2988,8 @@ fn prevalence_against_mean_abundance() {
         "panels",
     );
     for text in [
-        ">Core (n=8)</text>",
-        ">Produced water (n=15)</text>",
+        ">Core (8)</text>",
+        ">Produced water (15)</text>",
         ">Prevalence (% of samples)</text>",
         ">Mean proportion (%) (log scale)</text>",
         ">g__Methanobacterium</text>",
@@ -3019,7 +3070,7 @@ fn prevalence_against_mean_abundance() {
         &directory,
         "combined",
     );
-    assert!(svg.contains(">Core (n=8)</text>"));
+    assert!(svg.contains(">Core (8)</text>"));
 
     let mut args = with(
         "multi-groups",
@@ -3142,6 +3193,7 @@ fn ordinations_are_coloured_and_shaped_by_other_fields() {
             "nmds",
             "--color-by",
             "category:Company",
+            "--group-sizes",
         ],
         &directory,
         "nmds-company",
@@ -4779,4 +4831,126 @@ fn an_undefined_eta_squared_is_nan_and_not_plotted() {
     // No tick below zero on the eta-squared axis.
     assert!(!volcano.contains(">\u{2212}1<") && !volcano.contains(">\u{2212}0."));
     fs::remove_dir_all(&directory).ok();
+}
+
+/// `--group-sizes` writes the number of samples of each group after its
+/// name in the plots that name groups; the plots that give the numbers
+/// unasked (the map, the heatmap of groups, the prevalence plot) leave
+/// them out with `--no-group-sizes`.
+#[test]
+fn plots_give_the_sizes_of_their_groups_when_asked() {
+    let directory =
+        std::env::temp_dir().join(format!("stamp-cli-group-sizes-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    let has = |svg: &str, label: &str| svg.contains(&format!(">{label}</text>"));
+    let coal = [
+        "--profile",
+        "examples/CoalSeamGas/coal.spf",
+        "--metadata",
+        "examples/CoalSeamGas/coal.metadata.tsv",
+        "--field",
+        "Environment",
+        "--profile-level",
+        "Phylum",
+    ];
+    // Plots of several groups that name them in a legend or along an axis.
+    for (plot_type, extra) in [
+        ("ordination", &[][..]),
+        ("rank-abundance", &[][..]),
+        ("dendrogram", &[][..]),
+        ("composition", &[][..]),
+        ("box", &[][..]),
+        ("bar", &["--bar-labels", "groups"][..]),
+    ] {
+        let mut args = vec!["--plot-type", plot_type];
+        args.extend_from_slice(extra);
+        let plain = svg_plot("multi-groups", &coal, &args, &directory, plot_type);
+        assert!(has(&plain, "Core"), "{plot_type}");
+        assert!(!has(&plain, "Core (8)"), "{plot_type}");
+        args.push("--group-sizes");
+        let name = format!("{plot_type}-sized");
+        let sized = svg_plot("multi-groups", &coal, &args, &directory, &name);
+        assert!(has(&sized, "Core (8)"), "{plot_type}");
+        assert!(has(&sized, "Produced water (15)"), "{plot_type}");
+    }
+    // Two groups: the legend of the extended error bar plot and the
+    // titles of the scatter plot's axes.
+    let two = [
+        "--profile",
+        "examples/CoalSeamGas/coal.spf",
+        "--metadata",
+        "examples/CoalSeamGas/coal.metadata.tsv",
+        "--field",
+        "Environment",
+        "--group1",
+        "Core",
+        "--group2",
+        "Produced water",
+        "--profile-level",
+        "Phylum",
+    ];
+    let bars = svg_plot(
+        "two-groups",
+        &two,
+        &["--plot-legend", "below", "--group-sizes"],
+        &directory,
+        "error-bar-sized",
+    );
+    assert!(has(&bars, "Core (8)") && has(&bars, "Produced water (15)"));
+    let scatter = svg_plot(
+        "two-groups",
+        &two,
+        &["--plot-type", "scatter", "--group-sizes"],
+        &directory,
+        "scatter-sized",
+    );
+    assert!(has(&scatter, "Core (8) (%)") && has(&scatter, "Produced water (15) (%)"));
+
+    // The heatmap of groups gives the sizes unless told not to.
+    let groups = ["--plot-type", "group-heatmap"];
+    let sized = svg_plot("multi-groups", &coal, &groups, &directory, "groups");
+    assert!(has(&sized, "Core (8)"));
+    let plain = svg_plot(
+        "multi-groups",
+        &coal,
+        &["--plot-type", "group-heatmap", "--no-group-sizes"],
+        &directory,
+        "groups-plain",
+    );
+    assert!(has(&plain, "Core") && !has(&plain, "Core (8)"));
+    // So does the map.
+    let places = [
+        "--profile",
+        "examples/EnterotypesArumugam/Enterotypes.profile.spf",
+        "--metadata",
+        "examples/EnterotypesArumugam/Enterotypes.metadata.locations.tsv",
+        "--field",
+        "Enterotype",
+    ];
+    let sized = svg_plot(
+        "multi-groups",
+        &places,
+        &["--plot-type", "map"],
+        &directory,
+        "map",
+    );
+    assert!(sized.contains(">Enterotype 1 (") && !has(&sized, "Enterotype 1"));
+    let plain = svg_plot(
+        "multi-groups",
+        &places,
+        &["--plot-type", "map", "--no-group-sizes"],
+        &directory,
+        "map-plain",
+    );
+    assert!(has(&plain, "Enterotype 1") && !plain.contains(">Enterotype 1 ("));
+    // The two cannot both be asked for.
+    let mut both = with(
+        "multi-groups",
+        &coal,
+        &["--plot-type", "box", "--group-sizes", "--no-group-sizes"],
+    );
+    let path = directory.join("both.svg");
+    both.extend_from_slice(&["--plot", path.to_str().unwrap()]);
+    assert!(failure(&both).contains("--no-group-sizes"));
+    let _ = fs::remove_dir_all(&directory);
 }

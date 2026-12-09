@@ -878,13 +878,15 @@ impl ShapePlan {
         }
     }
 
-    /// The legend of the shapes, with the number of samples (or what
-    /// `counts` counts) of each.
+    /// The legend of the shapes. `name` writes a value and the number of
+    /// samples (or what `counts` counts) that have it, as the plot names
+    /// its groups (see [`crate::axes::group_label`]).
     pub(crate) fn legend(
         &self,
         label: &str,
         counts: &BTreeMap<String, usize>,
         missing: usize,
+        name: &dyn Fn(&str, usize) -> String,
     ) -> Vec<LegendItem> {
         let mut items = vec![LegendItem::Title(label.to_string())];
         for (i, category) in self.kept.iter().enumerate() {
@@ -892,7 +894,7 @@ impl ShapePlan {
                 shape: Marker::ALL[i],
                 fill: Some(SHAPE_FILL),
                 edge: Color::BLACK,
-                label: format!("{category} ({})", counts[category]),
+                label: name(category, counts[category]),
             });
         }
         if self.lumped {
@@ -972,7 +974,11 @@ mod tests {
         assert_eq!(plan.kept.len(), MAX_SHAPES);
         let shapes: Vec<Marker> = counts.keys().map(|k| plan.shape(Some(k))).collect();
         assert_eq!(shapes, Marker::ALL.to_vec());
-        assert_eq!(plan.legend("Field", &counts, 0).len(), MAX_SHAPES + 1);
+        let name = |value: &str, samples: usize| format!("{value} ({samples})");
+        assert_eq!(
+            plan.legend("Field", &counts, 0, &name).len(),
+            MAX_SHAPES + 1
+        );
         // One more, or a missing value, lumps the rarest together.
         let plan = ShapePlan::new(&counts, 1);
         assert!(plan.lumped);

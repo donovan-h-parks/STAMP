@@ -4983,9 +4983,9 @@ impl StampApp {
             .find(|r| r.item == entry && !r.members.is_empty());
         match given {
             Some(region) => Some(region.members.clone()),
-            None => self
-                .is_group(entry)
-                .then(|| self.session.group_members(entry)),
+            // A group, named with or without its size.
+            None => stamp_plot::axes::group_of_label(entry, |name| self.is_group(name))
+                .map(|group| self.session.group_members(group)),
         }
     }
 
@@ -5681,6 +5681,14 @@ impl StampApp {
         // by clicking, drawn alike.
         self.plot_settings.highlighted_samples = if kind.highlights_samples(self.mode) {
             with_locked(self.highlighted_samples(), self.clicked_samples())
+        } else {
+            Vec::new()
+        };
+        // The rank-abundance curves mark no sample: those selected (by a
+        // click on a curve, on a group in the legend, or in the Metadata
+        // table) are drawn above the others.
+        self.plot_settings.raised_samples = if kind == PlotKind::RankAbundance {
+            self.clicked_samples()
         } else {
             Vec::new()
         };

@@ -129,7 +129,33 @@ impl Data {
     }
 
     /// One bar per group: the mean of each feature over the group's samples.
+    /// The name of a group as a legend writes it: with the number of its
+    /// samples after it, "Greenland (7)", if `with_size`. A pair of samples
+    /// are groups of their own and have no size to give.
+    pub(crate) fn group_name(&self, group: usize, with_size: bool) -> String {
+        let members =
+            || (0..self.samples.len()).filter(|&s| self.sample_groups.get(s) == Some(&group));
+        let name = self.groups.get(group).map_or("", String::as_str);
+        let own = members().count() == 1 && members().all(|s| self.samples[s] == name);
+        crate::axes::group_label(name, None, (with_size && !own).then(|| members().count()))
+    }
+
+    /// The data with each group in place of its samples: the mean of each
+    /// feature over every sample of the group.
     pub(crate) fn by_group(&self) -> Data {
+        self.summarised(GroupSummary::Mean)
+    }
+
+    /// As [`Data::by_group`], with the median of each feature over every
+    /// sample of the group in place of its mean: zero for a feature that
+    /// fewer than half of the group's samples have. (What is set aside as
+    /// unclassified and the totals stay means; nothing that draws medians
+    /// uses them.)
+    pub(crate) fn by_group_median(&self) -> Data {
+        self.summarised(GroupSummary::Median)
+    }
+
+    fn summarised(&self, summary: GroupSummary) -> Data {
         let members: Vec<Vec<usize>> = (0..self.groups.len())
             .map(|group| {
                 (0..self.samples.len())
@@ -148,24 +174,42 @@ impl Data {
             }
         }
         // Each group's sum takes its samples in order, as the values are
-        // kept; the zeros left out change none.
+        // kept; the zeros left out change none. A median needs the values
+        // that are not zero and how many samples the group has.
         let mut sums = vec![0.0; kept.len()];
+        let mut found: Vec<Vec<f64>> = vec![Vec::new(); kept.len()];
         let values = self
             .values
             .iter()
-            .map(|row| {
-                sums.fill(0.0);
-                for (s, value) in row.nonzero() {
-                    if let Some(sum) = sums.get_mut(bar_of[s]) {
-                        *sum += value;
+            .map(|row| match summary {
+                GroupSummary::Mean => {
+                    sums.fill(0.0);
+                    for (s, value) in row.nonzero() {
+                        if let Some(sum) = sums.get_mut(bar_of[s]) {
+                            *sum += value;
+                        }
                     }
+                    Counts::from_nonzero(
+                        kept.len(),
+                        kept.iter()
+                            .enumerate()
+                            .map(|(bar, &g)| (bar, sums[bar] / members[g].len() as f64)),
+                    )
                 }
-                Counts::from_nonzero(
-                    kept.len(),
-                    kept.iter()
-                        .enumerate()
-                        .map(|(bar, &g)| (bar, sums[bar] / members[g].len() as f64)),
-                )
+                GroupSummary::Median => {
+                    found.iter_mut().for_each(Vec::clear);
+                    for (s, value) in row.nonzero() {
+                        if let Some(values) = found.get_mut(bar_of[s]) {
+                            values.push(value);
+                        }
+                    }
+                    Counts::from_nonzero(
+                        kept.len(),
+                        kept.iter().enumerate().map(|(bar, &g)| {
+                            (bar, median_with_zeros(&mut found[bar], members[g].len()))
+                        }),
+                    )
+                }
             })
             .collect();
         Data {
@@ -194,6 +238,34 @@ impl Data {
                 Vec::new()
             },
         }
+    }
+}
+
+/// What stands for a feature in a group: see [`Data::by_group`].
+#[derive(Clone, Copy)]
+enum GroupSummary {
+    Mean,
+    Median,
+}
+
+/// The median of `n` values of which only those that are not zero are
+/// given, none of them below zero (they are proportions): the others are
+/// zeros, the smallest of the values. With an even number of values, the
+/// mean of the two in the middle, as usual.
+fn median_with_zeros(nonzero: &mut [f64], n: usize) -> f64 {
+    if n == 0 {
+        return 0.0;
+    }
+    nonzero.sort_by(f64::total_cmp);
+    let zeros = n.saturating_sub(nonzero.len());
+    let at = |i: usize| match i.checked_sub(zeros) {
+        Some(i) => nonzero.get(i).copied().unwrap_or(0.0),
+        None => 0.0,
+    };
+    if n % 2 == 1 {
+        at(n / 2)
+    } else {
+        (at(n / 2 - 1) + at(n / 2)) / 2.0
     }
 }
 
@@ -471,9 +543,11 @@ pub struct Options {
     pub raw_values: bool,
     /// The colours of the features.
     pub palette: Palette,
-    /// With a bar for each group, write the group's number of samples after
-    /// its name ("Core (n=8)").
-    pub show_counts: bool,
+    /// Write each group's number of samples after its name, "Core (8)":
+    /// beside a group's bar, or where the groups of the samples' bars are
+    /// named.
+    #[serde(alias = "show_counts")]
+    pub show_group_sizes: bool,
 }
 
 impl Default for Options {
@@ -498,7 +572,7 @@ impl Default for Options {
             horizontal: false,
             raw_values: false,
             palette: Palette::Standard,
-            show_counts: false,
+            show_group_sizes: false,
         }
     }
 }
@@ -1245,11 +1319,23 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
         .iter()
         .enumerate()
         .map(|(bar, name)| match bar_sizes.get(bar) {
-            Some(n) if options.show_counts => format!("{} (n={n})", shorten_name(name)),
+            // A bar for a group: the group's name, with its size.
+            Some(&n) if options.show_group_sizes => {
+                crate::axes::group_label(name, options.truncate_names, Some(n))
+            }
             _ => shorten_name(name),
         })
         .collect();
-    let group_name = |group: usize| shorten_name(data.groups.get(group).map_or("", |g| g.as_str()));
+    // A group named beside the run of its samples' bars, with the number
+    // of its samples among the bars where asked.
+    let group_name = |group: usize| {
+        let size = data.sample_groups.iter().filter(|&&g| g == group).count();
+        crate::axes::group_label(
+            data.groups.get(group).map_or("", |g| g.as_str()),
+            options.truncate_names,
+            options.show_group_sizes.then_some(size),
+        )
+    };
     let stroke = Stroke::solid(AXES_COLOR, 1.0);
     let too_small =
         || Figure::message("The figure is too small for this plot; widen it or shorten the names");
@@ -2220,26 +2306,35 @@ mod tests {
     #[test]
     fn group_bars_can_show_their_number_of_samples() {
         for horizontal in [false, true] {
-            let written = |bars: Bars, show_counts: bool| {
+            let written_with = |bars: Bars, show_group_sizes: bool, labels: Labels| {
                 let figure = plot(
                     &data(),
                     &Options {
                         bars,
-                        show_counts,
+                        show_group_sizes,
                         horizontal,
+                        labels,
                         ..Options::default()
                     },
                 );
                 texts(&figure)
             };
+            let written = |bars: Bars, sizes: bool| written_with(bars, sizes, Labels::Samples);
             let counted = written(Bars::Groups, true);
-            assert!(counted.contains(&"A (n=2)".to_string()), "{counted:?}");
-            assert!(counted.contains(&"B (n=1)".to_string()), "{counted:?}");
+            assert!(counted.contains(&"A (2)".to_string()), "{counted:?}");
+            assert!(counted.contains(&"B (1)".to_string()), "{counted:?}");
             let plain = written(Bars::Groups, false);
             assert!(plain.contains(&"A".to_string()), "{plain:?}");
-            assert!(!plain.iter().any(|t| t.contains("(n=")), "{plain:?}");
+            assert!(!plain.contains(&"A (2)".to_string()), "{plain:?}");
+            // Bars of samples named by sample name no group; named by
+            // group, each run of bars has its group's name and size.
             let samples = written(Bars::Samples, true);
-            assert!(!samples.iter().any(|t| t.contains("(n=")), "{samples:?}");
+            assert!(!samples.iter().any(|t| t.starts_with("A (")), "{samples:?}");
+            let runs = written_with(Bars::Samples, true, Labels::Groups);
+            assert!(runs.contains(&"A (2)".to_string()), "{runs:?}");
+            assert!(runs.contains(&"B (1)".to_string()), "{runs:?}");
+            let runs = written_with(Bars::Samples, false, Labels::Groups);
+            assert!(runs.contains(&"A".to_string()) && runs.contains(&"B".to_string()));
         }
     }
 
@@ -3032,5 +3127,71 @@ mod tests {
         let (p, s) = (steps(&plain), steps(&spaced));
         assert!((p[0] - p[2]).abs() < 1e-9);
         assert!((s[2] - s[0] - 20.0).abs() < 1e-9, "{s:?}");
+    }
+
+    fn four_samples() -> Data {
+        Data {
+            features: ["a", "b", "c"].map(String::from).to_vec(),
+            samples: ["S1", "S2", "S3", "S4"].map(String::from).to_vec(),
+            values: vec![
+                vec![60.0, 10.0, 20.0, 50.0],
+                vec![30.0, 0.0, 0.0, 50.0],
+                vec![10.0, 90.0, 80.0, 0.0],
+            ]
+            .into_iter()
+            .map(Counts::from)
+            .collect(),
+            sample_groups: vec![0, 0, 0, 1],
+            groups: vec!["A".to_string(), "B".to_string()],
+            group_colors: Vec::new(),
+            sort_keys: Vec::new(),
+            unclassified: Vec::new(),
+            totals: Vec::new(),
+        }
+    }
+
+    /// A group's median counts the samples without a feature as zeros: it
+    /// is the median of every value, as the aggregates of custom plots
+    /// (checked against NumPy) give it.
+    #[test]
+    fn group_medians_count_the_samples_without_a_feature() {
+        use crate::custom::data::{aggregate, Cell};
+        for values in [
+            vec![5.0],
+            vec![0.0],
+            vec![0.0, 4.0],
+            vec![3.0, 0.0, 0.0],
+            vec![0.0, 2.0, 8.0],
+            vec![0.0, 0.0, 6.0, 2.0],
+            vec![1.5, 0.0, 9.0, 2.5, 0.0],
+            vec![7.0, 3.0, 1.0, 4.0, 0.0, 2.0],
+        ] {
+            let mut nonzero: Vec<f64> = values.iter().copied().filter(|v| *v != 0.0).collect();
+            let cells: Vec<Cell> = values.iter().map(|v| Cell::Num(*v)).collect();
+            let Ok(Cell::Num(expected)) = aggregate("median", &cells) else {
+                panic!("a median of {values:?}");
+            };
+            assert_eq!(
+                median_with_zeros(&mut nonzero, values.len()),
+                expected,
+                "{values:?}"
+            );
+        }
+        assert_eq!(median_with_zeros(&mut [], 0), 0.0);
+
+        // Group A has three samples, group B one.
+        let data = four_samples();
+        let medians = data.by_group_median();
+        assert_eq!(medians.samples, ["A", "B"]);
+        let of = |data: &Data, feature: usize| data.values[feature].to_vec();
+        assert_eq!(of(&medians, 0), [20.0, 50.0]);
+        // Two of the three samples of A lack b.
+        assert_eq!(of(&medians, 1), [0.0, 50.0]);
+        assert_eq!(of(&medians, 2), [80.0, 0.0]);
+        // The means, for comparison, count the same zeros.
+        let means = data.by_group();
+        assert_eq!(of(&means, 0), [30.0, 50.0]);
+        assert_eq!(of(&means, 1), [10.0, 50.0]);
+        assert_eq!(of(&means, 2), [60.0, 0.0]);
     }
 }

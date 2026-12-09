@@ -100,9 +100,13 @@ pub fn plot_with_colors(
                 continue;
             }
             // The pair is named from the groups' shortened names.
-            let name = |g: usize| match options.truncate_names {
-                Some(length) => crate::text::truncate(&profile.group_names[g], length),
-                None => profile.group_names[g].clone(),
+            // and, where asked, the number of samples of each.
+            let name = |g: usize| {
+                crate::axes::group_label(
+                    &profile.group_names[g],
+                    options.truncate_names,
+                    options.show_group_sizes.then(|| profile.group_sizes()[g]),
+                )
             };
             rows.push(Row {
                 feature: format!("{} : {}", name(i), name(j)),
@@ -131,6 +135,7 @@ pub fn plot_with_colors(
         rows,
         name1: String::new(),
         name2: String::new(),
+        sizes: None,
         color1: group_color(0),
         color2: group_color(1),
         bar_label: "Mean proportion (%)".to_string(),
@@ -268,5 +273,17 @@ mod tests {
         let result = run_post_hoc(&profile, "x", PostHocTest::WelchUncorrected, 0.95).unwrap();
         let figure = plot(&profile, "x", &result, 0.95, false, &Options::default());
         assert!(texts(&figure).contains(&"Uncorrected p-value".to_string()));
+    }
+
+    #[test]
+    fn pairs_can_give_the_sizes_of_their_groups() {
+        let profile = profile();
+        let result = run_post_hoc(&profile, "x", PostHocTest::TukeyKramer, 0.95).unwrap();
+        let options = Options {
+            show_group_sizes: true,
+            ..Options::default()
+        };
+        let texts = texts(&plot(&profile, "x", &result, 0.95, false, &options));
+        assert!(texts.contains(&"A (3) : B (3)".to_string()), "{texts:?}");
     }
 }

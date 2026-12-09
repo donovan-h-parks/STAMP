@@ -211,6 +211,21 @@ has it:
   shorten long names to a number of characters (a name is cut only if it
   is more than three characters longer, and ends in "..."). Plots that
   show both kinds of name have both settings; tooltips keep whole names.
+* **Show samples in group**, under *Styling* in every plot that names
+  groups of samples (``--group-sizes`` on the command line): write the
+  number of samples of each group in parentheses after its name, as in
+  *Greenland (7)*, wherever the plot names the group: in its legend, along
+  an axis, above a panel or beside a run of bars. The number is that of
+  the samples the plot draws, so samples that are switched off or filtered
+  out are not counted, and it follows a shortened name whole. It is off to
+  begin with, except in the `Map of sample locations`_, the
+  `Prevalence-abundance plot`_ and the :ref:`heatmap of groups
+  <plot-group-heatmap>`, which give
+  the numbers unless it is cleared (``--no-group-sizes``). Plots of two
+  samples have no groups to count, and the `Shared features plot`_ writes
+  the number of features after each group instead. In an ordination plot
+  or a map coloured or shaped by another metadata field, the setting
+  gives the number of samples with each value of that field.
 
 *Restore defaults* returns the plot being shown to how it started,
 its grid lines included.
@@ -325,7 +340,7 @@ where they do not); every sample drawn as a small,
 semi-transparent point spread across its box (very useful when a group of
 two samples stands beside one of a thousand; the points replace the crosses
 for samples beyond the whiskers); the number of samples after each group's
-name; and the order of the groups: as in the Groups list, alphabetical,
+name (*Show samples in group*); and the order of the groups: as in the Groups list, alphabetical,
 highest median (of the first feature) first, or by a coarser metadata field
 (each group taking the value most common among its samples, host order for
 host groups, say), with dashed lines between its categories.
@@ -838,11 +853,11 @@ in diversity. They may still differ in *which* organisms they contain (see
 the PCoA of the same samples in :doc:`statistics`).
 
 Under *Groups*, *Order* arranges the groups as in the Groups list,
-alphabetically or by their medians, *Show number of samples* writes the
-size of each group beneath its name. Under *Boxes*, *Horizontal boxes* lays
+alphabetically or by their medians. Under *Boxes*, *Horizontal boxes* lays
 the boxes on their sides, and boxes can be notched and drawn without their
-outliers, as for the `Box plot`_; *Label angle*, under *Styling*, sets the
-angle of the names beneath upright boxes.
+outliers, as for the `Box plot`_. Under *Styling*, *Label angle* sets the
+angle of the names beneath upright boxes and *Show samples in group*
+writes the size of each group after its name.
 
 Under *Significance*, *Show brackets between groups* draws a bracket, with
 its p-value, above each pair of groups that differ, as on the `Box plot`_.
@@ -1195,7 +1210,9 @@ when the groups are given shapes as the values of a field are.
 
 When the samples are coloured or shaped by anything but the groups, the
 legend has a section for colours and one for shapes, each listing the
-number of samples with each value. *Right of plot* keeps it within the
+values (with the number of samples that have each, as in the figure below,
+when *Show samples in group* is ticked under *Styling*; samples without a
+value are always counted). *Right of plot* keeps it within the
 width of the figure; elsewhere it goes where *Legend position* says, on a
 white box in the main panel. Pointing at
 a sample shows its name, its group and its values of both fields.
@@ -1432,8 +1449,9 @@ The *Plot* panel sets:
   means) or **Dominant feature** (the highest mean proportion of the most
   abundant feature first). With a bar for each group it orders the bars;
   with a bar for each sample, the groups' runs of bars.
-* **Show number of samples**, under Bars, with a bar for each group: write
-  each group's number of samples after its name, *Core (n=8)*.
+* **Show samples in group**, under Styling: write each group's number of
+  samples after its name, *Core (8)*, beside a group's bar or where the
+  bars of its samples are named by group.
 * **Sample order**, under Bars, within each group:
   **Composition** (the default), so that samples with similar profiles
   stand side by side (the leaf order of an average-linkage clustering of
@@ -1655,6 +1673,13 @@ from the smallest size to the largest (``--marker-size`` and
 (*Logarithmic sizes*). The legend of sizes, headed *Samples* for the number
 of samples, shows the smallest, middle and largest values.
 
+**Styling.** The legend of colours and shapes gives, after the name of
+each group (or each value of the field the markers are coloured or shaped
+by), the number of its samples that have a place on the map; clear *Show
+samples in group* (``--no-group-sizes``) to leave the numbers out. *Truncate
+group names to* shortens long names in that legend (50 characters to begin
+with).
+
 **The map.** *Area*: around the samples (the default: their spread with a
 margin, rounded to whole degrees; the whole world when they are spread over
 much of it), the world, a continent (Europe, Africa, Asia, North America,
@@ -1802,6 +1827,30 @@ Rank-abundance curves
 the most abundant to the least, against their proportion on a logarithmic
 scale. A correlation has no groups, so it draws a curve for each sample.
 
+*Curves for* chooses what a curve stands for (``--rank-curves`` on the
+command line; two samples have no groups, so no choice):
+
+* **Each sample** (``samples``, as the plot starts): the proportions of the
+  features found in the sample.
+* **Each group (mean)** (``groups``): the mean proportion of each feature
+  over every sample of the group, a sample without the feature counting as
+  zero. A feature found in any sample of the group is on its curve, so the
+  curve is as long as the group has features, and a feature found in one
+  sample of seven is drawn at a seventh of its proportion there.
+* **Each group (median)** (``group-medians``): the median proportion of
+  each feature over every sample of the group, the samples without the
+  feature again counting as zeros. A feature that fewer than half of the
+  group's samples have has a median of zero and is left off the curve,
+  which therefore shows the features typical of the group and is not
+  lengthened or pulled about by what a single sample holds. A group none of
+  whose features is in half of its samples has no curve. The medians of a
+  group need not add up to 100%.
+
+Neither group curve is the average of the curves of the group's samples:
+rank 5 is the feature that is fifth by its mean (or median) in the group,
+which may be a different feature in each sample. Hovering over the start
+of a curve gives the number of features on it and the largest proportion.
+
 Each axis has a scale of its own, *X-axis scale* and *Y-axis scale* under
 *Axes* (``--rank-x-scale`` and ``--rank-y-scale`` on the command line):
 **Linear**, **Log2** or **Log10**. The plot starts with the ranks on a
@@ -1820,6 +1869,15 @@ zero and starts below the smallest proportion drawn.
    :width: 80%
 
    Rank-abundance curves of the phyla in each coal seam gas sample type.
+
+Curves drawn later cover those drawn earlier, and with many samples the
+curves of one group can hide those of another. Clicking a group in the
+legend selects its samples (as in every plot) and draws their curves last,
+**above the others**; clicking it again puts the curves back in their
+order. The same goes for any samples selected: by clicking the end of a
+curve, or their rows in the Metadata table. With a curve for each group
+(of means or of medians), the curve of a group is raised when any of its
+samples is selected.
 
 **What to look for.** A **steep** curve is a community dominated by a few
 features; a **flat**, long curve is an even community with many features.
@@ -1950,6 +2008,18 @@ the groups share show as a mix of their colours.
 *Group order* (``--shared-group-order``) arranges the groups, the rows of
 the UpSet plot and the circles of the Venn diagram: **As in Groups list**
 (the default), **Alphabetical**, or **Most features first**.
+
+Under *Styling*, two tick boxes, both ticked to begin with, choose the
+numbers that are written:
+
+* **Show number of shared features** (``--no-shared-counts`` leaves them
+  out): the number of features of each combination of groups, above its
+  column of the UpSet plot (the bars then take the room of the numbers) or
+  in its area of the Venn diagram. Pointing at a column or an area still
+  gives the number and lists the features.
+* **Show number of group features** (``--no-shared-group-counts``): the
+  number of features present in each group, in parentheses after the
+  group's name.
 
 .. figure:: images/tg_shared_venn.png
    :width: 70%

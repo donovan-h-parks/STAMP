@@ -46,6 +46,9 @@ pub struct Options {
     /// were rarefied to), as on the ordination plot.
     pub show_notes: bool,
     pub note_font_size: f64,
+    /// Write the number of samples of each group after its name in the
+    /// legend, as in "Greenland (7)".
+    pub show_group_sizes: bool,
 }
 
 impl Default for Options {
@@ -63,6 +66,7 @@ impl Default for Options {
             legend: LegendPosition::Best,
             show_notes: true,
             note_font_size: NOTE_SIZE,
+            show_group_sizes: false,
         }
     }
 }
@@ -349,7 +353,12 @@ fn plot_tree(
     if colored {
         let entries: Vec<(String, Color)> = used
             .iter()
-            .map(|&g| (community.groups[g].clone(), community.group_color(g)))
+            .map(|&g| {
+                (
+                    community.group_name(g, options.show_group_sizes),
+                    community.group_color(g),
+                )
+            })
             .collect();
         legend(&mut figure, &frame, &entries, options.legend);
     }
@@ -635,5 +644,27 @@ mod tests {
         assert!(line_colors(&figure)
             .iter()
             .all(|&c| c == MIXED || c == AXES_COLOR));
+    }
+
+    #[test]
+    fn the_legend_can_give_the_sizes_of_the_groups() {
+        let (community, matrix) = community();
+        let written = |show_group_sizes| {
+            texts(&draw_dendrogram(
+                &community,
+                Distance::BrayCurtis,
+                &matrix,
+                &Options {
+                    legend: LegendPosition::Right,
+                    show_group_sizes,
+                    ..Options::default()
+                },
+            ))
+        };
+        let plain = written(false);
+        assert!(plain.contains(&"A".to_string()) && !plain.contains(&"A (2)".to_string()));
+        let sized = written(true);
+        assert!(sized.contains(&"A (2)".to_string()), "{sized:?}");
+        assert!(sized.contains(&"B (4)".to_string()), "{sized:?}");
     }
 }

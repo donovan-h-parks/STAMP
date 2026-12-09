@@ -608,7 +608,7 @@ impl Rows<'_> {
     }
 
     /// The order of the groups of a box plot that has no metadata field to
-    /// order them by, and whether their sizes are written.
+    /// order them by.
     fn box_groups(&mut self, o: &mut BoxOptions) {
         self.choice(
             "Order:",
@@ -619,7 +619,6 @@ impl Rows<'_> {
                 (BoxGroupOrder::Median, "Highest median first"),
             ],
         );
-        self.check("Show number of samples", &mut o.show_counts);
     }
 
     /// The fitted line of a plot of one value against another, and what is
@@ -778,6 +777,16 @@ impl Rows<'_> {
     }
 
     /// Shortening of long group or sample names.
+    /// Whether the number of samples of each group is written after its
+    /// name, wherever the plot names its groups.
+    fn group_sizes(&mut self, value: &mut bool) {
+        self.check_hint(
+            "Show samples in group",
+            value,
+            Some("Write the number of samples of each group after its name, as in Greenland (7)"),
+        );
+    }
+
     fn truncate_names(&mut self, value: &mut Option<usize>) {
         self.truncate_as("Truncate group/sample names to:", value);
     }
@@ -1063,6 +1072,7 @@ impl Dialog<'_> {
                 &format!("Rotate {axis}3 labels"),
                 &mut o.rotate_pc3_labels,
             );
+            rows.group_sizes(&mut o.show_group_sizes);
         });
     }
 
@@ -1424,6 +1434,12 @@ impl Dialog<'_> {
                 &mut o.note_font_size,
             );
         });
+        // The names in the legend of the colours and shapes: groups, or
+        // the values of a field.
+        self.group(STYLING, |rows| {
+            rows.group_sizes(&mut o.show_group_sizes);
+            rows.truncate_as("Truncate group names to:", &mut o.truncate_names);
+        });
     }
 
     /// The extended error bar plot and, with `only_significant` (its
@@ -1534,6 +1550,9 @@ impl Dialog<'_> {
         self.group(STYLING, |rows| {
             rows.truncate(&mut options.truncate_labels);
             rows.truncate_names(&mut options.truncate_names);
+            if groups {
+                rows.group_sizes(&mut options.show_group_sizes);
+            }
         });
     }
 }
@@ -1801,6 +1820,9 @@ fn show_groups(
         fit: context.fit,
         plot: egui::Id::unique(format!("{mode:?}/{kind:?}")),
     };
+    // Whether the samples are in groups, which the plots then name: two
+    // samples are groups of one sample each.
+    let grouped = mode != Mode::TwoSamples;
     match kind {
         PlotKind::ExtendedErrorBar => dialog.error_bar(
             &mut settings.error_bar,
@@ -1908,6 +1930,7 @@ fn show_groups(
                 });
                 rows.truncate(&mut o.truncate_labels);
                 rows.truncate_names(&mut o.truncate_names);
+                rows.group_sizes(&mut o.show_group_sizes);
             });
         }
         PlotKind::Box => {
@@ -1978,7 +2001,6 @@ fn show_groups(
                     order_field,
                     &fields,
                 );
-                rows.check("Show number of samples", &mut o.show_counts);
             });
             dialog.group(BOXES, |rows| {
                 rows.boxes(o, Some(mode == Mode::TwoGroups));
@@ -2007,6 +2029,7 @@ fn show_groups(
                 rows.box_angle(o);
                 rows.truncate(&mut o.truncate_labels);
                 rows.truncate_names(&mut o.truncate_names);
+                rows.group_sizes(&mut o.show_group_sizes);
             });
         }
         PlotKind::PrevalenceAbundance => {
@@ -2085,6 +2108,7 @@ fn show_groups(
             dialog.group(STYLING, |rows| {
                 rows.truncate(&mut o.truncate_labels);
                 rows.truncate_names(&mut o.truncate_names);
+                rows.group_sizes(&mut o.show_group_sizes);
             });
         }
         PlotKind::ProfileBar => {
@@ -2212,7 +2236,13 @@ fn show_groups(
                 rows.font("R\u{b2} value:", &mut o.note_font_size);
                 rows.font("Feature names:", &mut o.label_font_size);
             });
-            dialog.group(STYLING, |rows| rows.truncate(&mut o.truncate_labels));
+            dialog.group(STYLING, |rows| {
+                rows.truncate(&mut o.truncate_labels);
+                // In the titles of the axes, which name the two groups.
+                if grouped {
+                    rows.group_sizes(&mut o.show_group_sizes);
+                }
+            });
         }
         PlotKind::SequenceHistogram => {
             let o = &mut settings.sequence_histogram;
@@ -2380,6 +2410,11 @@ fn show_groups(
             dialog.group(STYLING, |rows| {
                 rows.truncate(&mut o.truncate_labels);
                 rows.truncate_names(&mut o.truncate_names);
+                // Two groups are named in the legend; samples and several
+                // groups are not.
+                if mode == Mode::TwoGroups {
+                    rows.group_sizes(&mut o.show_group_sizes);
+                }
             });
         }
         PlotKind::CorrelationScatter => {
@@ -2402,6 +2437,7 @@ fn show_groups(
             dialog.group(STYLING, |rows| {
                 rows.truncate(&mut o.truncate_labels);
                 rows.truncate_names(&mut o.truncate_names);
+                rows.group_sizes(&mut o.show_group_sizes);
             });
         }
         PlotKind::AlphaScatter => {
@@ -2427,7 +2463,10 @@ fn show_groups(
                 rows.font("Title:", &mut o.title_font_size);
                 rows.font("Correlation and p-value:", &mut o.note_font_size);
             });
-            dialog.group(STYLING, |rows| rows.truncate_names(&mut o.truncate_names));
+            dialog.group(STYLING, |rows| {
+                rows.truncate_names(&mut o.truncate_names);
+                rows.group_sizes(&mut o.show_group_sizes);
+            });
         }
         PlotKind::Composition => {
             let o = &mut settings.composition;
@@ -2460,12 +2499,6 @@ fn show_groups(
                         .map(|&order| (order, order.name()))
                         .collect();
                     rows.choice("Group order:", &mut o.group_order, &orders);
-                    // After each group's name, as in the box plot.
-                    rows.check_if(
-                        o.bars == composition::Bars::Groups,
-                        "Show number of samples",
-                        &mut o.show_counts,
-                    );
                 }
                 // How the bars of each sample are arranged within their
                 // groups (two samples are each their own group). A
@@ -2535,6 +2568,11 @@ fn show_groups(
                 );
                 rows.truncate(&mut o.truncate_labels);
                 rows.truncate_names(&mut o.truncate_names);
+                // After each group's name: beside a group's bar, or
+                // where the bars of its samples are named by group.
+                if grouped {
+                    rows.group_sizes(&mut o.show_group_sizes);
+                }
             });
         }
         PlotKind::Rarefaction => {
@@ -2613,6 +2651,9 @@ fn show_groups(
             dialog.group(STYLING, |rows| {
                 rows.check("Name the curves", &mut o.label_samples);
                 rows.number("Line width:", &mut o.line_width, 0.1, 0.25..=10.0);
+                if grouped {
+                    rows.group_sizes(&mut o.show_group_sizes);
+                }
             });
         }
         PlotKind::Map => dialog.map(settings, context),
@@ -2762,6 +2803,25 @@ fn show_groups(
                     &mut o.note_font_size,
                 );
             });
+            dialog.group(STYLING, |rows| {
+                rows.check_hint(
+                    "Show number of shared features",
+                    &mut o.show_shared_counts,
+                    Some(match o.style {
+                        shared_features::Style::UpSet => {
+                            "Write the number of features of each combination of groups above its bar"
+                        }
+                        shared_features::Style::Venn => {
+                            "Write the number of features of each combination of groups in its area of the diagram"
+                        }
+                    }),
+                );
+                rows.check_hint(
+                    "Show number of group features",
+                    &mut o.show_group_counts,
+                    Some("Write the number of features present in each group in parentheses after its name"),
+                );
+            });
         }
         PlotKind::RankAbundance => {
             let o = &mut settings.rank_abundance;
@@ -2775,6 +2835,7 @@ fn show_groups(
                         &[
                             (rank_abundance::Curves::Samples, "Each sample"),
                             (rank_abundance::Curves::Groups, "Each group (mean)"),
+                            (rank_abundance::Curves::GroupMedians, "Each group (median)"),
                         ],
                     );
                 });
@@ -2790,6 +2851,9 @@ fn show_groups(
             dialog.legend(&mut o.legend);
             dialog.group(STYLING, |rows| {
                 rows.number("Line width:", &mut o.line_width, 0.1, 0.25..=10.0);
+                if grouped {
+                    rows.group_sizes(&mut o.show_group_sizes);
+                }
             });
         }
         PlotKind::AlphaDiversity => {
@@ -2824,7 +2888,10 @@ fn show_groups(
                     &mut o.title_font_size,
                 );
             });
-            dialog.group(STYLING, |rows| rows.box_angle(o));
+            dialog.group(STYLING, |rows| {
+                rows.box_angle(o);
+                rows.group_sizes(&mut o.show_group_sizes);
+            });
         }
         PlotKind::DistanceBox => {
             let o = &mut settings.distance_box;
@@ -2845,7 +2912,10 @@ fn show_groups(
             dialog.group(FONT_SIZES, |rows| {
                 rows.font("Titles and p-values:", &mut o.title_font_size);
             });
-            dialog.group(STYLING, |rows| rows.box_angle(o));
+            dialog.group(STYLING, |rows| {
+                rows.box_angle(o);
+                rows.group_sizes(&mut o.show_group_sizes);
+            });
         }
         PlotKind::Dendrogram => {
             let o = &mut settings.dendrogram;
@@ -2881,6 +2951,9 @@ fn show_groups(
                     rows.angle(&mut o.label_angle, "upright")
                 });
                 rows.number("Line width:", &mut o.line_width, 0.05, 0.1..=10.0);
+                if grouped {
+                    rows.group_sizes(&mut o.show_group_sizes);
+                }
             });
         }
         PlotKind::DistanceHeatmap => {
@@ -2960,6 +3033,12 @@ fn show_groups(
                 rows.when(o.show_labels, |rows| {
                     rows.angle(&mut o.label_angle, "upright")
                 });
+                // In the legend of the groups' colours.
+                if grouped {
+                    rows.when(o.show_group_colors, |rows| {
+                        rows.group_sizes(&mut o.show_group_sizes)
+                    });
+                }
             });
         }
         PlotKind::GroupHeatmap => {
@@ -3064,7 +3143,6 @@ fn show_groups(
                     &mut o.dendrogram_size,
                     0.1..=5.0,
                 );
-                rows.check("Show number of samples", &mut o.show_group_sizes);
             });
             dialog.group("Values in the cells", |rows| {
                 rows.check("Show values", &mut o.show_values);
@@ -3113,6 +3191,7 @@ fn show_groups(
                 rows.angle(&mut o.label_angle, "upright");
                 rows.truncate(&mut o.truncate_labels);
                 rows.truncate_names(&mut o.truncate_names);
+                rows.group_sizes(&mut o.show_group_sizes);
             });
         }
         PlotKind::CoOccurrence => {
@@ -3248,6 +3327,7 @@ fn show_groups(
                 dialog.group(STYLING, |rows| {
                     rows.truncate(&mut scatter.truncate_labels);
                     rows.truncate_names(&mut scatter.truncate_names);
+                    rows.group_sizes(&mut scatter.show_group_sizes);
                 });
             } else {
                 dialog.group("Sorting", |rows| {
@@ -3465,6 +3545,9 @@ fn show_groups(
                 });
                 rows.truncate(&mut o.truncate_labels);
                 rows.truncate_names(&mut o.truncate_names);
+                if grouped {
+                    rows.group_sizes(&mut o.show_group_sizes);
+                }
             });
         }
     }

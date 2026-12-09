@@ -348,8 +348,19 @@ pub fn about(mode: Mode, kind: PlotKind) -> About {
                 },
                 Form {
                     names: &["rank-abundance curves of groups"],
-                    what: "a curve for each group",
+                    what: "a curve for each group, of the mean proportion of each feature \
+                           over the group's samples",
                     options: r#"{"rank_abundance": {"curves": "Groups"}}"#,
+                },
+                Form {
+                    names: &[
+                        "rank-abundance curves of group medians",
+                        "median rank-abundance curves",
+                    ],
+                    what: "a curve for each group, of the median proportion of each feature \
+                           over the group's samples: only the features that at least half \
+                           of a group's samples have are on its curve",
+                    options: r#"{"rank_abundance": {"curves": "GroupMedians"}}"#,
                 },
                 Form {
                     names: &[

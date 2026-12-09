@@ -109,6 +109,9 @@ pub struct Options {
     pub truncate_labels: Option<usize>,
     /// Shorten the group names (in the legend) to this many characters.
     pub truncate_names: Option<usize>,
+    /// Write the number of samples drawn of each group after its name, as
+    /// in "Greenland (7)".
+    pub show_group_sizes: bool,
     /// Size of the title (the feature's name), in points.
     pub title_font_size: f64,
     /// Size of the correlation and p-value written above the plot.
@@ -140,6 +143,7 @@ impl Default for Options {
             legend: LegendPosition::Best,
             truncate_labels: Some(50),
             truncate_names: Some(50),
+            show_group_sizes: false,
             title_font_size: crate::axes::TITLE_SIZE,
             note_font_size: crate::axes::NOTE_SIZE,
             opacity: 1.0,
@@ -473,8 +477,13 @@ fn plot_points(data: &Data, options: &Options, pairs: bool) -> Figure {
     let entries: Vec<(String, Color)> = used
         .iter()
         .filter_map(|&g| {
+            let size = points.iter().filter(|p| p.group == Some(g)).count();
             Some((
-                crate::feature_plots::shorten(data.groups.get(g)?, options.truncate_names),
+                crate::axes::group_label(
+                    data.groups.get(g)?,
+                    options.truncate_names,
+                    options.show_group_sizes.then_some(size),
+                ),
                 data.color_of(g),
             ))
         })
@@ -811,5 +820,24 @@ mod tests {
             },
         );
         assert!(tiny.regions.is_empty());
+    }
+
+    #[test]
+    fn the_legend_can_give_the_sizes_of_the_groups() {
+        let written = |show_group_sizes| {
+            texts(&plot(
+                &data(),
+                &Options {
+                    legend: LegendPosition::Right,
+                    show_group_sizes,
+                    ..Options::default()
+                },
+            ))
+        };
+        let plain = written(false);
+        assert!(plain.contains(&"Shallow".to_string()), "{plain:?}");
+        let sized = written(true);
+        assert!(sized.contains(&"Shallow (2)".to_string()), "{sized:?}");
+        assert!(sized.contains(&"Deep (3)".to_string()), "{sized:?}");
     }
 }

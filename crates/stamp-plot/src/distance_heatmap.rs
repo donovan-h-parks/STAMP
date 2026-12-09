@@ -125,6 +125,9 @@ pub struct Options {
     /// leave empty, upper left, when the legend fits there, and otherwise
     /// below the plot.
     pub legend: LegendPosition,
+    /// Write the number of samples of each group after its name in the
+    /// legend, as in "Greenland (7)".
+    pub show_group_sizes: bool,
 }
 
 impl Default for Options {
@@ -152,6 +155,7 @@ impl Default for Options {
             value_font_size: 7.0,
             show_group_colors: true,
             legend: LegendPosition::Best,
+            show_group_sizes: false,
         }
     }
 }
@@ -752,7 +756,12 @@ fn plot_square(
     if colored && options.legend != LegendPosition::None {
         let entries: Vec<(String, Color)> = used
             .iter()
-            .map(|&g| (community.groups[g].clone(), community.group_color(g)))
+            .map(|&g| {
+                (
+                    community.group_name(g, options.show_group_sizes),
+                    community.group_color(g),
+                )
+            })
             .collect();
         let (w, h) = swatch_legend_size(&entries);
         // The plot: the trees, the strips and the cells. The corner left
@@ -1497,6 +1506,32 @@ mod tests {
             assert!(hidden.legend.is_empty(), "{cells:?}");
             assert!(cell(&hidden) > cell(&shown), "{cells:?}");
             assert_eq!((hidden.width, hidden.height), (shown.width, shown.height));
+        }
+    }
+
+    #[test]
+    fn the_legend_can_give_the_sizes_of_the_groups() {
+        let (community, matrix) = community();
+        let written = |show_group_sizes| {
+            texts(&draw_distance_heatmap(
+                &community,
+                Distance::BrayCurtis,
+                &matrix,
+                &Options {
+                    legend: LegendPosition::Right,
+                    show_group_colors: true,
+                    show_group_sizes,
+                    ..Options::default()
+                },
+            ))
+        };
+        let plain = written(false);
+        assert!(plain.contains(&"A".to_string()), "{plain:?}");
+        let sized = written(true);
+        let groups = &community.groups;
+        for (g, name) in groups.iter().enumerate() {
+            let size = community.sample_groups.iter().filter(|&&s| s == g).count();
+            assert!(sized.contains(&format!("{name} ({size})")), "{sized:?}");
         }
     }
 }

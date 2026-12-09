@@ -592,7 +592,9 @@ impl PlotKind {
     }
 
     /// True if the plot highlights nothing and marks nothing selected: the
-    /// map, the rank-abundance curves, the rarefaction curves and the
+    /// map, the rank-abundance curves (which draw the curves of the
+    /// selected samples above the others instead:
+    /// [`PlotSettings::raised_samples`]), the rarefaction curves and the
     /// composition plot of two samples. Its Highlight controls are switched
     /// off.
     pub fn marks_nothing(self, mode: Mode) -> bool {
@@ -807,6 +809,10 @@ pub struct PlotSettings {
     /// Samples ringed in red by the plots that highlight samples.
     #[serde(skip)]
     pub highlighted_samples: Vec<String>,
+    /// The samples selected, for the plots that draw them above the
+    /// others rather than marking them (the rank-abundance curves).
+    #[serde(skip)]
+    pub raised_samples: Vec<String>,
     /// Preferences that apply to every plot: p-values below ten to this
     /// power are shown as a bound; the colour of axes; and the colours of
     /// the two samples of a two-sample analysis.
@@ -1070,6 +1076,7 @@ impl Default for PlotSettings {
             map_lon_field: None,
             highlighted: Vec::new(),
             highlighted_samples: Vec::new(),
+            raised_samples: Vec::new(),
             min_p_exponent: -15,
             axes_color: AXES_COLOR,
             sample_colors: [SAMPLE1_COLOR, SAMPLE2_COLOR],
@@ -1783,10 +1790,12 @@ fn describe_group_legends(session: &Session, figure: &mut Figure) {
         return;
     };
     for entry in &mut figure.legend {
-        if !groups.contains(&entry.item) {
+        // The group named, with or without its size after its name.
+        let is_group = |name: &str| groups.iter().any(|group| group == name);
+        let Some(group) = stamp_plot::axes::group_of_label(&entry.item, is_group) else {
             continue;
-        }
-        let members = session.group_members(&entry.item);
+        };
+        let members = session.group_members(group);
         let active = members.iter().filter(|s| metadata.is_active(s)).count();
         let count = match members.len() {
             1 => "1 sample".to_string(),
@@ -1797,10 +1806,7 @@ fn describe_group_legends(session: &Session, figure: &mut Figure) {
         } else {
             String::new()
         };
-        entry.tooltip = format!(
-            "{}: {count}{on}\nClick to select them in the Metadata panel",
-            entry.item
-        );
+        entry.tooltip = format!("{group}: {count}{on}\nClick to select them in the Metadata panel");
     }
 }
 
@@ -2402,7 +2408,13 @@ fn proportion_plot(kind: PlotKind, data: &composition::Data, settings: &PlotSett
             let shared = shared_features::Data::from_composition(data, settings.shared.rule());
             shared_features::plot(&shared, &settings.shared)
         }
-        _ => rank_abundance::plot(data, &settings.rank_abundance),
+        _ => rank_abundance::plot(
+            data,
+            &rank_abundance::Options {
+                on_top: settings.raised_samples.clone(),
+                ..settings.rank_abundance.clone()
+            },
+        ),
     }
 }
 

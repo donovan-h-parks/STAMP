@@ -3363,15 +3363,15 @@ fn volcano_and_composition_plots() {
     // samples follows its name.
     let mut settings = harness.app.plot_settings().clone();
     settings.composition.horizontal = true;
-    settings.composition.show_counts = true;
+    settings.composition.show_group_sizes = true;
     harness.app.set_plot_settings(settings.clone());
     harness.settle();
     assert!(figure_texts(&harness.app)
         .iter()
-        .any(|t| t.starts_with("Enterotype 1 (n=")));
+        .any(|t| t.starts_with("Enterotype 1 (")));
     harness.screenshot("composition_horizontal");
     settings.composition.horizontal = false;
-    settings.composition.show_counts = false;
+    settings.composition.show_group_sizes = false;
     harness.app.set_plot_settings(settings);
 
     // Multiple groups and two samples draw them too.
@@ -4113,6 +4113,44 @@ fn tier_four_plots() {
     harness.app.set_plot_settings(settings.clone());
     harness.settle();
     assert_eq!(harness.app.figure().regions.len(), 4);
+    // Or of each group's medians, which leave out the features that fewer
+    // than half of a group's samples have.
+    let features = |harness: &Harness| -> Vec<usize> {
+        harness
+            .app
+            .figure()
+            .regions
+            .iter()
+            .map(|r| {
+                let count = r
+                    .tooltip
+                    .lines()
+                    .nth(2)
+                    .unwrap()
+                    .rsplit(": ")
+                    .next()
+                    .unwrap();
+                count.parse().unwrap_or_else(|_| panic!("{}", r.tooltip))
+            })
+            .collect()
+    };
+    let of_means = features(&harness);
+    settings.rank_abundance.curves = stamp_plot::rank_abundance::Curves::GroupMedians;
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    let of_medians = features(&harness);
+    assert_eq!(of_medians.len(), 4);
+    assert!(harness
+        .app
+        .figure()
+        .regions
+        .iter()
+        .all(|r| r.tooltip.contains("(median of its samples)")));
+    assert!(
+        of_medians.iter().zip(&of_means).all(|(m, a)| m <= a) && of_medians != of_means,
+        "{of_medians:?} {of_means:?}"
+    );
+    harness.screenshot("rank_abundance_medians");
 
     // Two groups: a Venn diagram of the two.
     harness.app.session.set_group_field("Core vs. Water");
@@ -4572,7 +4610,7 @@ fn group_heatmap_summarises_groups() {
     harness.settle();
     let shown = figure_texts(&harness.app);
     // A column per group, named with its number of samples.
-    for group in ["Core (n=8)", "Deep cutting (n=10)", "Produced water (n=15)"] {
+    for group in ["Core (8)", "Deep cutting (10)", "Produced water (15)"] {
         assert!(
             shown.contains(&group.to_string()),
             "{group} not in {shown:?}"
@@ -4611,7 +4649,7 @@ fn group_heatmap_summarises_groups() {
             .unwrap()
     };
     assert!(x_of("Shallow cutting") < x_of("Produced water"));
-    assert!(x_of("Core (n=") < x_of("Deep cutting"));
+    assert!(x_of("Core (") < x_of("Deep cutting"));
     harness.screenshot("group_heatmap_settings");
 
     // The sample filter reaches the summaries.
@@ -4621,15 +4659,15 @@ fn group_heatmap_summarises_groups() {
         .set_sample_filter(Some(("Core vs. Water", &["Core".to_string()])));
     harness.settle();
     let shown = figure_texts(&harness.app);
-    assert!(!shown.iter().any(|t| t.starts_with("Produced water (n=")));
-    assert!(shown.contains(&"Core (n=8)".to_string()));
+    assert!(!shown.iter().any(|t| t.starts_with("Produced water (")));
+    assert!(shown.contains(&"Core (8)".to_string()));
     harness
         .app
         .set_sample_filter(Some(("Core vs. Water", &water)));
     harness.settle();
     assert!(figure_texts(&harness.app)
         .iter()
-        .any(|t| t.contains("at least two groups") || t.starts_with("Produced water (n=15)")));
+        .any(|t| t.contains("at least two groups") || t.starts_with("Produced water (15)")));
     harness.app.set_sample_filter(None);
 
     // Two groups.
@@ -5016,7 +5054,7 @@ fn box_plot_of_several_features_and_the_prevalence_plot() {
     let mut settings = harness.app.plot_settings().clone();
     settings.box_plot.log_scale = true;
     settings.box_plot.show_points = true;
-    settings.box_plot.show_counts = true;
+    settings.box_plot.show_group_sizes = true;
     settings.box_plot.layout = BoxLayout::Panels;
     settings.box_plot.group_order = GroupOrder::Category;
     settings.box_category_field = Some("Enterotype".into());
@@ -5034,7 +5072,7 @@ fn box_plot_of_several_features_and_the_prevalence_plot() {
     assert_eq!(boxes(&figure), 2 * groups);
     let shown = texts(&figure);
     assert!(shown.iter().any(|t| t == "0.1"), "{shown:?}");
-    assert!(shown.iter().any(|t| t.starts_with("Enterotype 1 (n=")));
+    assert!(shown.iter().any(|t| t.starts_with("Enterotype 1 (")));
     assert!(figure
         .shapes
         .iter()
@@ -5411,6 +5449,11 @@ fn ordinations_are_coloured_and_shaped_by_other_fields() {
 
     // The same field drawn by category.
     settings.ordination.color_by = ColorSource::Category("Depth".to_string());
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    assert!(figure_texts(&harness.app).iter().any(|t| t == "10.0"));
+    // With the sizes: the number of samples at each depth.
+    settings.ordination.show_group_sizes = true;
     harness.app.set_plot_settings(settings.clone());
     harness.settle();
     assert!(figure_texts(&harness.app)
@@ -7504,6 +7547,51 @@ fn adjusted_tests_keep_every_plot_usable() {
     harness.settle();
     let (_, results) = harness.app.session.multi.output.as_ref().unwrap();
     assert!(results.adjustment.is_some());
+}
+
+/// The curves of the rank-abundance plot are chosen from a list: each
+/// sample, or each group's mean or median.
+#[test]
+fn rank_abundance_curves_are_of_samples_or_of_group_means_or_medians() {
+    use stamp_gui::layout::Frame;
+    use stamp_plot::rank_abundance::Curves;
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::RankAbundance);
+    harness.app.open_frame(Frame::ConfigurePlot);
+    harness.settle();
+    assert_eq!(
+        harness.app.plot_settings().rank_abundance.curves,
+        Curves::Samples
+    );
+    open_list(&mut harness, "Curves for:", "Each sample");
+    for entry in ["Each sample", "Each group (mean)", "Each group (median)"] {
+        assert!(
+            !harness.renderer.text_rects(entry).is_empty(),
+            "the list offers {entry}"
+        );
+    }
+    harness.screenshot("rank_abundance_curves_list");
+    let entry = harness.renderer.text_rects("Each group (median)");
+    click_at(&mut harness, entry.last().unwrap().center());
+    harness.settle();
+    assert_eq!(
+        harness.app.plot_settings().rank_abundance.curves,
+        Curves::GroupMedians
+    );
+    // A curve for each group of the group field.
+    let groups = harness.app.session.group_order();
+    let curves: Vec<String> = harness
+        .app
+        .figure()
+        .regions
+        .iter()
+        .map(|r| r.item.clone())
+        .collect();
+    assert!(!curves.is_empty() && curves.iter().all(|c| groups.contains(c)));
+    assert!(harness.app.figure().regions[0]
+        .tooltip
+        .contains("(median of its samples)"));
 }
 
 /// The rank-abundance plot has a scale for each axis, chosen from two
@@ -10522,14 +10610,26 @@ fn selecting_a_sample_in_the_metadata_table_marks_it_in_the_plot() {
         "round the sample's point"
     );
 
-    // Rank-abundance curves are not marked: the figure is as it is with
-    // nothing selected.
+    // Rank-abundance curves are not marked: the figure draws what it does
+    // with nothing selected, the sample's curve last, above the others.
     harness.app.set_plot_kind(PlotKind::RankAbundance);
     harness.settle();
     let selected = harness.app.figure().clone();
+    assert_eq!(highlight_rings(&selected), 0);
+    let last_curve = |figure: &stamp_plot::Figure| {
+        figure
+            .regions
+            .iter()
+            .rfind(|r| r.kind == stamp_plot::figure::ItemKind::Sample)
+            .map(|r| r.item.clone())
+    };
+    assert_eq!(last_curve(&selected), Some(target.clone()));
     harness.app.select_samples(Vec::new());
     harness.settle();
-    assert_eq!(harness.app.figure(), &selected, "rank-abundance: unmarked");
+    assert!(
+        same_things_drawn(harness.app.figure(), &selected),
+        "rank-abundance: unmarked"
+    );
     harness
         .app
         .click_sample_row(&target, egui::Modifiers::NONE, &[]);
@@ -11145,14 +11245,19 @@ fn samples_of_a_group_or_with_a_metadata_value_are_highlighted() {
         assert_eq!(highlight_rings(harness.app.figure()), 0, "{kind:?}");
         assert!(harness.app.locked_samples().is_empty(), "{kind:?}");
         // Nor do they mark a sample selected in the Metadata table, in the
-        // figure or on screen.
+        // figure or on screen (the rank-abundance curves draw its curve
+        // above the others, and nothing else).
         let figure = harness.app.figure().clone();
         let sample = harness.app.session.metadata.as_ref().unwrap().samples()[0].clone();
         harness
             .app
             .click_sample_row(&sample, egui::Modifiers::NONE, &[]);
         harness.settle();
-        assert_eq!(harness.app.figure(), &figure, "{kind:?}");
+        if kind == PlotKind::RankAbundance {
+            assert!(same_things_drawn(harness.app.figure(), &figure));
+        } else {
+            assert_eq!(harness.app.figure(), &figure, "{kind:?}");
+        }
         let image = harness.screenshot(&format!("{kind:?}_sample_selected").to_lowercase());
         let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
         assert_eq!(screen_marked_pixels(&image, plot), 0, "{kind:?}");
@@ -11869,7 +11974,8 @@ fn highlighting_is_the_same_however_it_is_chosen() {
             }
             if kind.marks_nothing(mode) {
                 // Nothing chosen, selected or highlighted changes the plot,
-                // in the figure or on screen.
+                // in the figure or on screen; the rank-abundance curves
+                // only draw the curve of a selected sample last.
                 assert!(!kind.supports_highlight(mode) && !kind.highlights_samples(mode));
                 clear_features(&mut harness);
                 clear_samples(&mut harness);
@@ -11896,7 +12002,11 @@ fn highlighting_is_the_same_however_it_is_chosen() {
                     value: None,
                 });
                 harness.settle();
-                if harness.app.figure() != &plain {
+                let same = match kind {
+                    PlotKind::RankAbundance => same_things_drawn(harness.app.figure(), &plain),
+                    _ => harness.app.figure() == &plain,
+                };
+                if !same {
                     differences.push(format!("{mode:?} {kind:?}: marked in the figure"));
                 }
                 let image = harness.screenshot("marks_nothing");
@@ -11977,6 +12087,7 @@ fn clicking_an_ordination_legend_entry_selects_its_samples() {
     let mut settings = harness.app.plot_settings().clone();
     settings.ordination.color_by = ColorSource::Field("Nationality".to_string());
     settings.ordination.shape_by = Some("Gender".to_string());
+    settings.ordination.show_group_sizes = true;
     harness.app.set_plot_settings(settings);
     harness.settle();
     // The samples in the plot.
@@ -12931,4 +13042,374 @@ fn table_and_tick_lists_are_searched_by_typing() {
     );
     press_key(&mut harness, egui::Key::Escape);
     assert!(harness.renderer.text_rects("Search").is_empty());
+}
+
+/// Whether two figures draw the same things, perhaps in another order: the
+/// rank-abundance curves draw those of the selected samples last.
+fn same_things_drawn(a: &stamp_plot::Figure, b: &stamp_plot::Figure) -> bool {
+    let sorted = |figure: &stamp_plot::Figure| {
+        let mut shapes: Vec<String> = figure.shapes.iter().map(|s| format!("{s:?}")).collect();
+        let mut regions: Vec<String> = figure.regions.iter().map(|r| format!("{r:?}")).collect();
+        shapes.sort();
+        regions.sort();
+        (shapes, regions, figure.legend.clone())
+    };
+    (a.width, a.height) == (b.width, b.height) && sorted(a) == sorted(b)
+}
+
+/// Every plot that names groups of samples has "Show samples in group"
+/// under Styling in Configure plot; the plots of two samples, and those
+/// that name no group, do not. The map's Styling group, which it did not
+/// have, holds the setting (ticked, as the map always gave the numbers)
+/// and "Truncate group names to".
+#[test]
+fn plots_that_name_groups_can_show_their_sizes() {
+    use stamp_gui::plot_config::{show, Context};
+    use stamp_gui::plots::PlotSettings;
+    const LABEL: &str = "Show samples in group:";
+    let context = Context::default();
+    let rows = |mode: Mode, kind: PlotKind, settings: &mut PlotSettings| {
+        let mut renderer = Renderer::new(420.0, 4000.0, 1.0);
+        let mut ui = |ui: &mut egui::Ui| {
+            show(ui, mode, kind, settings, &context);
+        };
+        renderer.run(2, &mut ui);
+        renderer.text_rects(LABEL).len()
+    };
+    let mut settings = PlotSettings::default();
+    for (mode, kinds) in [
+        (
+            Mode::TwoGroups,
+            &[
+                PlotKind::ExtendedErrorBar,
+                PlotKind::Bar,
+                PlotKind::Box,
+                PlotKind::Scatter,
+                PlotKind::Volcano,
+                PlotKind::Heatmap,
+                PlotKind::Composition,
+                PlotKind::Rarefaction,
+                PlotKind::RankAbundance,
+                PlotKind::AlphaDiversity,
+                PlotKind::AlphaScatter,
+                PlotKind::Ordination,
+                PlotKind::DistanceBox,
+                PlotKind::Dendrogram,
+                PlotKind::DistanceHeatmap,
+                PlotKind::CorrelationScatter,
+                PlotKind::GroupHeatmap,
+                PlotKind::PrevalenceAbundance,
+                PlotKind::Map,
+            ][..],
+        ),
+        (
+            Mode::MultipleGroups,
+            &[
+                PlotKind::PostHoc,
+                PlotKind::Bar,
+                PlotKind::Box,
+                PlotKind::Heatmap,
+                PlotKind::Composition,
+                PlotKind::Ordination,
+                PlotKind::RankAbundance,
+                PlotKind::Map,
+            ][..],
+        ),
+    ] {
+        for &kind in kinds {
+            assert_eq!(rows(mode, kind, &mut settings), 1, "{mode:?} {kind:?}");
+        }
+    }
+    // Two samples are not groups; several groups have no sides in the
+    // volcano plot; the shared-features plot gives the features of each
+    // group; the ANCOM plot names none.
+    for (mode, kind) in [
+        (Mode::TwoSamples, PlotKind::ExtendedErrorBar),
+        (Mode::TwoSamples, PlotKind::Scatter),
+        (Mode::TwoSamples, PlotKind::Composition),
+        (Mode::TwoSamples, PlotKind::RankAbundance),
+        (Mode::MultipleGroups, PlotKind::Volcano),
+        (Mode::MultipleGroups, PlotKind::SharedFeatures),
+        (Mode::MultipleGroups, PlotKind::Ancom),
+    ] {
+        assert_eq!(rows(mode, kind, &mut settings), 0, "{mode:?} {kind:?}");
+    }
+    // The earlier "Show number of samples" boxes are gone.
+    for kind in [PlotKind::Box, PlotKind::Composition, PlotKind::GroupHeatmap] {
+        let mut renderer = Renderer::new(420.0, 4000.0, 1.0);
+        let mut ui = |ui: &mut egui::Ui| {
+            show(ui, Mode::TwoGroups, kind, &mut settings, &context);
+        };
+        renderer.run(2, &mut ui);
+        assert!(renderer.text_rects("Show number of samples").is_empty());
+    }
+
+    // The tick box of the map: on to begin with, under Styling with the
+    // length the names are cut to, after the font sizes.
+    assert!(settings.map.show_group_sizes);
+    assert_eq!(settings.map.truncate_names, Some(50));
+    assert!(!settings.ordination.show_group_sizes);
+    for (kind, mode) in [
+        (PlotKind::Map, Mode::MultipleGroups),
+        (PlotKind::Ordination, Mode::MultipleGroups),
+    ] {
+        let mut renderer = Renderer::new(420.0, 4000.0, 1.0);
+        let mut ui = |ui: &mut egui::Ui| {
+            show(ui, mode, kind, &mut settings, &context);
+        };
+        renderer.run(2, &mut ui);
+        let at = renderer.text_rects(LABEL)[0];
+        if kind == PlotKind::Map {
+            let heading = |text: &str| renderer.text_rects(text)[0].center().y;
+            let cut = renderer.text_rects("Truncate group names to:");
+            assert_eq!(cut.len(), 1);
+            assert!(heading("Font sizes") < heading("Styling"));
+            assert!(heading("Styling") < at.center().y && at.center().y < cut[0].center().y);
+        }
+        renderer.click(at.center(), &mut ui);
+    }
+    assert!(!settings.map.show_group_sizes);
+    assert!(settings.ordination.show_group_sizes);
+
+    // In the window: the map's legend gives the samples of each group
+    // until the box is cleared, and cuts long names short.
+    let mut harness = Harness::new();
+    harness.app.load_profile(
+        "Enterotypes.profile.spf",
+        &example("EnterotypesArumugam/Enterotypes.profile.spf"),
+    );
+    harness.app.load_metadata(
+        "Enterotypes.metadata.locations.tsv",
+        &example("EnterotypesArumugam/Enterotypes.metadata.locations.tsv"),
+    );
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Map);
+    harness
+        .app
+        .open_frame(stamp_gui::layout::Frame::ConfigurePlot);
+    harness.settle();
+    let names = |harness: &Harness, start: &str| -> Vec<String> {
+        figure_texts(&harness.app)
+            .into_iter()
+            .filter(|t| t.starts_with(start))
+            .collect()
+    };
+    let sized = names(&harness, "Enterotype 1");
+    assert_eq!(sized.len(), 1, "{sized:?}");
+    assert!(
+        sized[0].starts_with("Enterotype 1 (") && sized[0].ends_with(')'),
+        "{sized:?}"
+    );
+    harness.screenshot("map_styling_group");
+    let mut settings = harness.app.plot_settings().clone();
+    settings.map.show_group_sizes = false;
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    assert_eq!(names(&harness, "Enterotype 1"), ["Enterotype 1"]);
+    settings.map.truncate_names = Some(5);
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    assert!(names(&harness, "Enterotype").is_empty());
+    assert_eq!(names(&harness, "Enter...").len(), 3);
+    harness.screenshot("map_without_group_sizes");
+
+    // The ordination plot, which gave none: with the box ticked, each
+    // group of the legend has its number of samples.
+    harness.app.set_plot_kind(PlotKind::Ordination);
+    harness.settle();
+    assert_eq!(names(&harness, "Enterotype 1"), ["Enterotype 1"]);
+    settings.ordination.show_group_sizes = true;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    let members = harness.app.session.group_members("Enterotype 1").len();
+    assert_eq!(
+        names(&harness, "Enterotype 1"),
+        [format!("Enterotype 1 ({members})")]
+    );
+    harness.screenshot("ordination_with_group_sizes");
+}
+
+/// A click on a group in the legend of the rank-abundance curves selects
+/// its samples, as in the other plots, and the curves of the samples
+/// selected are drawn above the others; with the sizes of the groups in
+/// the legend too.
+#[test]
+fn a_legend_click_raises_the_curves_of_a_group() {
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::RankAbundance);
+    harness.settle();
+    // The curves in the order they are drawn: each has an area at its end.
+    let drawn = |harness: &Harness| -> Vec<String> {
+        harness
+            .app
+            .figure()
+            .regions
+            .iter()
+            .filter(|r| r.kind == stamp_plot::figure::ItemKind::Sample)
+            .map(|r| r.item.clone())
+            .collect()
+    };
+    let legend = |harness: &Harness, start: &str| {
+        let (plot, _) = harness.app.plot_placement.expect("the plot was drawn");
+        let zoom = harness.app.shown_zoom();
+        let region = harness
+            .app
+            .figure()
+            .legend
+            .iter()
+            .find(|r| r.item.starts_with(start))
+            .unwrap_or_else(|| panic!("{start} is in the legend"))
+            .clone();
+        plot.min
+            + egui::vec2(
+                (region.x + region.width / 2.0) as f32,
+                (region.y + region.height / 2.0) as f32,
+            ) * zoom
+    };
+    let before = drawn(&harness);
+    let first = harness.app.session.group_members("Enterotype 1");
+    let on_top = |harness: &Harness, group: &[String]| {
+        let drawn = drawn(harness);
+        let last = &drawn[drawn.len() - group.len()..];
+        group.iter().all(|sample| last.contains(sample))
+    };
+    assert!(before.len() > first.len());
+    assert!(!on_top(&harness, &first));
+
+    let at = legend(&harness, "Enterotype 1");
+    click_at(&mut harness, at);
+    harness.settle();
+    assert_eq!(harness.app.selected_samples(), first);
+    assert!(on_top(&harness, &first));
+    // The others keep their order beneath, and nothing is ringed.
+    let rest = |all: &[String]| -> Vec<String> {
+        all.iter().filter(|s| !first.contains(s)).cloned().collect()
+    };
+    assert_eq!(rest(&drawn(&harness)), rest(&before));
+    assert_eq!(drawn(&harness).len(), before.len());
+    harness.screenshot("rank_abundance_group_on_top");
+
+    // Another click deselects the group: the curves as they were.
+    let at = legend(&harness, "Enterotype 1");
+    click_at(&mut harness, at);
+    harness.settle();
+    assert!(harness.app.selected_samples().is_empty());
+    assert_eq!(drawn(&harness), before);
+
+    // With the sizes after the names, the entries still stand for their
+    // groups: the tooltip and the click.
+    let mut settings = harness.app.plot_settings().clone();
+    settings.rank_abundance.show_group_sizes = true;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    let entry = harness
+        .app
+        .figure()
+        .legend
+        .iter()
+        .find(|r| r.item.starts_with("Enterotype 1"))
+        .expect("the group is in the legend")
+        .clone();
+    assert_eq!(entry.item, format!("Enterotype 1 ({})", first.len()));
+    assert!(
+        entry.tooltip.starts_with("Enterotype 1: "),
+        "{}",
+        entry.tooltip
+    );
+    let at = legend(&harness, "Enterotype 1 (");
+    click_at(&mut harness, at);
+    harness.settle();
+    assert_eq!(harness.app.selected_samples(), first);
+    assert!(on_top(&harness, &first));
+
+    // Samples selected any other way are raised as well.
+    let second = harness.app.session.group_members("Enterotype 2");
+    harness.app.select_samples(second[..1].to_vec());
+    harness.settle();
+    assert_eq!(drawn(&harness).last(), second.first());
+}
+
+/// The shared-features plot has a Styling group in Configure plot, after
+/// the font sizes: "Show number of shared features" (the numbers above
+/// the columns) and "Show number of group features" (the number in
+/// parentheses after each group's name), both ticked to begin with.
+#[test]
+fn shared_feature_counts_are_styling_settings() {
+    use stamp_gui::plot_config::{show, Context};
+    use stamp_gui::plots::PlotSettings;
+    const SHARED: &str = "Show number of shared features:";
+    const GROUPS: &str = "Show number of group features:";
+    let context = Context::default();
+    let mut settings = PlotSettings::default();
+    assert!(settings.shared.show_shared_counts && settings.shared.show_group_counts);
+    for (label, expected) in [(SHARED, (false, true)), (GROUPS, (false, false))] {
+        let mut renderer = Renderer::new(420.0, 2000.0, 1.0);
+        let mut ui = |ui: &mut egui::Ui| {
+            show(
+                ui,
+                Mode::MultipleGroups,
+                PlotKind::SharedFeatures,
+                &mut settings,
+                &context,
+            );
+        };
+        renderer.run(2, &mut ui);
+        let y = |text: &str| {
+            let found = renderer.text_rects(text);
+            assert_eq!(found.len(), 1, "{text}");
+            found[0].center().y
+        };
+        assert!(y("Font sizes") < y("Styling"));
+        assert!(y("Styling") < y(SHARED) && y(SHARED) < y(GROUPS));
+        let at = renderer.text_rects(label)[0].center();
+        renderer.click(at, &mut ui);
+        assert_eq!(
+            (
+                settings.shared.show_shared_counts,
+                settings.shared.show_group_counts
+            ),
+            expected,
+            "{label}"
+        );
+    }
+
+    // In the window: the plot of the enterotypes, an UpSet plot.
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::SharedFeatures);
+    harness
+        .app
+        .open_frame(stamp_gui::layout::Frame::ConfigurePlot);
+    harness.settle();
+    let named = |harness: &Harness| -> Vec<String> {
+        figure_texts(&harness.app)
+            .into_iter()
+            .filter(|t| t.starts_with("Enterotype 1"))
+            .collect()
+    };
+    let with_counts = named(&harness);
+    assert_eq!(with_counts.len(), 1);
+    assert!(
+        with_counts[0].starts_with("Enterotype 1 (") && with_counts[0].ends_with(')'),
+        "{with_counts:?}"
+    );
+    let texts = figure_texts(&harness.app).len();
+    let columns = harness.app.figure().regions.len();
+    assert!(columns > 1);
+    harness.screenshot("shared_features_with_counts");
+
+    let mut settings = harness.app.plot_settings().clone();
+    settings.shared.show_group_counts = false;
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    assert_eq!(named(&harness), ["Enterotype 1"]);
+    assert_eq!(figure_texts(&harness.app).len(), texts);
+
+    settings.shared.show_shared_counts = false;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert_eq!(figure_texts(&harness.app).len() + columns, texts);
+    assert_eq!(harness.app.figure().regions.len(), columns);
+    harness.screenshot("shared_features_without_counts");
 }

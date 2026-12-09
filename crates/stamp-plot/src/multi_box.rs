@@ -378,12 +378,11 @@ pub fn plot(
         .iter()
         .map(|&g| {
             let group = &features[0].groups[g];
-            let name = shorten(&group.name, options.truncate_names);
-            if options.show_counts {
-                format!("{name} (n={})", group.values.len())
-            } else {
-                name
-            }
+            crate::axes::group_label(
+                &group.name,
+                options.truncate_names,
+                options.show_group_sizes.then_some(group.values.len()),
+            )
         })
         .collect();
     // Pairs are joined between the two boxes of a panel.
@@ -2330,7 +2329,7 @@ mod tests {
         ];
         let options = BoxOptions {
             log_scale: true,
-            show_counts: true,
+            show_group_sizes: true,
             ..BoxOptions::default()
         };
         let figure = plot(&data, None, &options);
@@ -2342,8 +2341,8 @@ mod tests {
         for wanted in [
             "Equivita",
             "Gorillivita",
-            "Horse (n=6)",
-            "Tapir (n=2)",
+            "Horse (6)",
+            "Tapir (2)",
             "0",
             "0.001",
             "p = 0.01",

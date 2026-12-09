@@ -197,7 +197,9 @@ are loaded.
 Pointing at a group in a plot's legend says how many samples it has;
 clicking it selects all of them in the metadata table, which comes to the front and goes to them; Ctrl+click
 (Cmd+click) adds another group's samples, and clicking a group whose samples
-are all selected deselects them. In an ordination coloured or
+are all selected deselects them. The rank-abundance curves, which mark no
+sample, draw the curves of the selected samples above the others instead,
+so a click on a group brings its curves to the front. In an ordination coloured or
 shaped by a metadata field, clicking an entry of its legend selects the
 samples drawn in that colour or shape, in the same way.
 

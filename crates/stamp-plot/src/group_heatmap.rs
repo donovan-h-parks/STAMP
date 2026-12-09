@@ -299,7 +299,8 @@ pub struct Options {
     pub show_column_dendrogram: bool,
     /// Space given to each dendrogram.
     pub dendrogram_size: f64,
-    /// Write the number of samples after each group's name.
+    /// Write the number of samples of each group after its name, as in
+    /// "Greenland (7)".
     pub show_group_sizes: bool,
     pub show_color_scale: bool,
     /// How far the colour scale reaches: from zero (on a logarithmic scale
@@ -573,15 +574,11 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     let column_labels: Vec<String> = column_order
         .iter()
         .map(|&c| {
-            let name = match options.truncate_names {
-                Some(length) => text::truncate(&data.groups[c], length),
-                None => data.groups[c].clone(),
-            };
-            if options.show_group_sizes {
-                format!("{name} (n={})", data.group_sizes[c])
-            } else {
-                name
-            }
+            crate::axes::group_label(
+                &data.groups[c],
+                options.truncate_names,
+                options.show_group_sizes.then(|| data.group_sizes[c]),
+            )
         })
         .collect();
     let label_size = options.label_font_size;
@@ -1122,7 +1119,7 @@ mod tests {
         assert_eq!(order(&figure).1, ["G3", "G4", "G1", "G2"]);
         let texts = texts(&figure);
         assert!(texts.contains(&"Rodents".to_string()));
-        assert!(texts.contains(&"G1 (n=3)".to_string()));
+        assert!(texts.contains(&"G1 (3)".to_string()));
         // Names too long for the strip go in a legend, which names the
         // field with spaces for underscores.
         let mut long = data.clone();
