@@ -103,6 +103,16 @@ truncation, line widths and grid lines). A plot shows only the headings it
 needs. A setting has the same name, and means the same, on every plot that
 has it:
 
+* **Figure size**: the size of the whole figure. Every plot leaves the
+  same white space around what it draws, a tenth of an inch at each edge
+  (ten pixels in a PNG of 100 dots per inch), and the plot fills the rest,
+  so a figure set to 7 inches wide is 7 inches wide with the plot reaching
+  to a tenth of an inch from each side. A figure is smaller than its
+  settings only where the plot cannot use the room: the square of a
+  distance heatmap, a map, or an ordination with a fixed scale has a shape
+  of its own, and the figure is cut to it and its margin. Sizes that
+  follow what is drawn (a *Row height* or *Column width* times the number
+  of rows or columns) have the same margin added.
 * **Fit to window**, beside each length under *Figure size*, sets that
   length so the plot just fits the plot area at the current zoom, with a
   margin of 2% of the area at each side: across for *Width*, *Column
@@ -115,7 +125,10 @@ has it:
   row height, or a plot with labels of a fixed size), the setting is
   adjusted again over the next few redraws until the plot fits. Resize the
   window or change the zoom, and press it again to fit the new area. While
-  the zoom's **Fit** is ticked, the length is fitted at 100%. (The zoom's
+  the zoom's **Fit** is ticked, the length is fitted at 100%. A length
+  that the figure does not follow (the *Width* of a distance heatmap whose
+  square is already as large as its *Height* allows) is left as it was.
+  (The zoom's
   Fit is different: it shrinks or enlarges the plot on screen without
   changing its size; see :doc:`main_window`.) A
   length can be too small or too large to fit: two columns of a heatmap of

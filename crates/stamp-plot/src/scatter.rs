@@ -330,6 +330,12 @@ fn bin_counts(values: impl Iterator<Item = f64>, min: f64, max: f64, bins: usize
 }
 
 pub fn plot(data: &Data, options: &Options) -> Figure {
+    crate::axes::fitted(|| plot_unfitted(data, options))
+}
+
+/// [`plot`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn plot_unfitted(data: &Data, options: &Options) -> Figure {
     let largest = data
         .points
         .iter()

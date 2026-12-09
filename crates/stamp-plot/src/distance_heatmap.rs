@@ -350,6 +350,27 @@ fn plot_square(
     used: &[usize],
     colored: bool,
 ) -> Figure {
+    crate::axes::fitted(|| {
+        plot_square_unfitted(
+            square, order, tree, note, distance, options, community, used, colored,
+        )
+    })
+}
+
+/// [`plot_square`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+#[allow(clippy::too_many_arguments)]
+fn plot_square_unfitted(
+    square: &Square,
+    order: &[usize],
+    tree: Option<&Dendrogram>,
+    note: &str,
+    distance: Distance,
+    options: &Options,
+    community: &Community,
+    used: &[usize],
+    colored: bool,
+) -> Figure {
     let n = order.len();
     let mut figure = Figure::with_size_inches(options.width, options.height);
     let padding = 0.2 * INCH;

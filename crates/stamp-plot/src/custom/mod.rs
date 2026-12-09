@@ -100,7 +100,13 @@ pub fn plot(
         units.push(prepare(unit, tables, &mut notes).map_err(|e| format!("{prefix}{e}"))?);
     }
     let builder = Builder::new(top, units, known_colors, &mut notes)?;
-    let figure = builder.draw(&mut notes)?;
+    let mut figure = builder.draw(&mut notes)?;
+    // The same margin as STAMP's own plots; the size of a custom plot
+    // follows what it draws. (The tests of this crate look at the plot as
+    // it lays itself out.)
+    if !cfg!(test) {
+        axes::cut_to_margin(&mut figure, (None, None));
+    }
     Ok(Built {
         figure,
         notes: notes.0,

@@ -291,6 +291,12 @@ struct Drawn<'a> {
 
 /// Build the figure.
 pub fn plot(data: &Data, options: &Options) -> Figure {
+    crate::axes::fitted(|| plot_unfitted(data, options))
+}
+
+/// [`plot`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn plot_unfitted(data: &Data, options: &Options) -> Figure {
     if data.rows.is_empty() {
         return Figure::message(
             "Nothing to plot: no feature passes the filters, or the values do not vary.",
@@ -376,7 +382,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         0.15 * INCH
     };
     let plot_height = options.row_height * INCH * n;
-    let width = options.width * INCH;
+    let width = crate::axes::set_width(options.width);
     let height = plot_height + bottom_margin + top_margin;
     let mut figure = Figure::new(width, height);
 

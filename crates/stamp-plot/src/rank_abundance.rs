@@ -340,6 +340,12 @@ fn power_label(base: i32, k: i32) -> String {
 }
 
 pub fn plot(data: &composition::Data, options: &Options) -> Figure {
+    crate::axes::fitted(|| plot_unfitted(data, options))
+}
+
+/// [`plot`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn plot_unfitted(data: &composition::Data, options: &Options) -> Figure {
     let shown = match options.curves {
         Curves::Samples => data.clone(),
         Curves::Groups => data.by_group(),

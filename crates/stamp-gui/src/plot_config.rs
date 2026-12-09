@@ -222,13 +222,19 @@ impl Rows<'_> {
                     "Make the plot just fit the plot area {direction}, with a small margin"
                 ))
                 .on_disabled_hover_text("Shown once the plot is drawn");
-            let step = |ui: &egui::Ui, value: &mut f64, next: f64, from, generation, steps| {
+            let step = |ui: &egui::Ui,
+                        value: &mut f64,
+                        next: f64,
+                        (start, from): (f64, (f64, f64)),
+                        generation,
+                        steps| {
                 let next = round_length(next, &range);
                 if next == *value {
                     ui.data_mut(|d| d.remove::<FitInProgress>(id));
                     return false;
                 }
                 let progress = FitInProgress {
+                    start,
                     before: from,
                     set: next,
                     generation,
@@ -246,7 +252,7 @@ impl Rows<'_> {
                     ui,
                     value,
                     *value / excess,
-                    (*value, excess),
+                    (*value, (*value, excess)),
                     fit.generation,
                     1,
                 );
@@ -258,9 +264,17 @@ impl Rows<'_> {
                 } else if let (Some(fit), Some(excess)) = (redrawn, excess) {
                     if (excess - 1.0).abs() < 0.002 {
                         ui.data_mut(|d| d.remove::<FitInProgress>(id));
+                    } else if (excess - progress.before.1).abs() < 1e-6 {
+                        // The figure is the size it was: this length does
+                        // not decide it (a plot whose shape is fixed is
+                        // as large as its other length allows). The
+                        // setting goes back to what it was.
+                        ui.data_mut(|d| d.remove::<FitInProgress>(id));
+                        *value = progress.start;
+                        changed = true;
                     } else {
                         let next = next_length(progress.before, (*value, excess));
-                        let from = (*value, excess);
+                        let from = (progress.start, (*value, excess));
                         changed |= step(ui, value, next, from, fit.generation, progress.steps + 1);
                     }
                 }
@@ -1754,6 +1768,9 @@ impl Fit {
 /// figure's size does not follow in proportion.
 #[derive(Debug, Clone, Copy)]
 struct FitInProgress {
+    /// The setting when the button was pressed: put back if the figure
+    /// turns out not to follow the setting.
+    start: f64,
     /// The setting before the last step, and the excess it gave.
     before: (f64, f64),
     /// The setting the last step made; any other value means the user has

@@ -464,6 +464,12 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
 
 /// Curves of expected features against the number of samples of a group.
 fn plot_by_samples(data: &Data, options: &Options) -> Figure {
+    crate::axes::fitted(|| plot_by_samples_unfitted(data, options))
+}
+
+/// [`plot_by_samples`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn plot_by_samples_unfitted(data: &Data, options: &Options) -> Figure {
     let line_width = options.line_width.clamp(0.1, 10.0);
     let sampled: Vec<&Sample> = data.samples.iter().filter(|s| s.total > 0).collect();
     let smallest = sampled.iter().map(|s| s.total).min().unwrap_or(0);
@@ -646,6 +652,12 @@ fn plot_by_samples(data: &Data, options: &Options) -> Figure {
 
 /// Curves of expected features against the number of sequences read.
 fn plot_by_sequences(data: &Data, options: &Options) -> Figure {
+    crate::axes::fitted(|| plot_by_sequences_unfitted(data, options))
+}
+
+/// [`plot_by_sequences`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn plot_by_sequences_unfitted(data: &Data, options: &Options) -> Figure {
     let line_width = options.line_width.clamp(0.1, 10.0);
     let sampled: Vec<&Sample> = data.samples.iter().filter(|s| s.total > 0).collect();
     if sampled.is_empty() {

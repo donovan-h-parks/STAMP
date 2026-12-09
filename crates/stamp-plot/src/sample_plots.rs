@@ -143,6 +143,20 @@ pub fn profile_bar<'a>(
     rows: impl IntoIterator<Item = &'a SampleRow>,
     options: &ProfileBarOptions,
 ) -> Figure {
+    let rows: Vec<&SampleRow> = rows.into_iter().collect();
+    crate::axes::fitted(|| {
+        profile_bar_unfitted(profile, corrected_kind, rows.iter().copied(), options)
+    })
+}
+
+/// [`profile_bar`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn profile_bar_unfitted<'a>(
+    profile: &SampleProfile,
+    corrected_kind: PValueKind,
+    rows: impl IntoIterator<Item = &'a SampleRow>,
+    options: &ProfileBarOptions,
+) -> Figure {
     let mut rows: Vec<&SampleRow> = rows.into_iter().collect();
     let proportion = |seq: f64, parent: f64| percent(seq, parent);
     let difference = |r: &SampleRow| {
@@ -256,16 +270,17 @@ pub fn profile_bar<'a>(
             }),
         );
     }
+    let height = axes::set_height(options.height);
     let frame = Frame {
         left,
         top: padding,
         right: left + column * rows.len() as f64,
-        bottom: options.height * INCH - padding - longest - axes::TICK_PAD,
+        bottom: height - padding - longest - axes::TICK_PAD,
     };
     if frame.height() < 0.5 * INCH {
         return Figure::message("The plot is too short for its labels; increase the figure height");
     }
-    let mut figure = Figure::new(frame.right + padding, options.height * INCH);
+    let mut figure = Figure::new(frame.right + padding, height);
     let y = frame.y_scale(axis.min, axis.max);
     let outline = Stroke::solid(Color::BLACK, 1.0);
     let bar_width = column * (options.bar_width_percent / 100.0).clamp(0.05, 1.0) / 2.0;
@@ -494,6 +509,18 @@ pub fn stat_bar<'a>(
     rows: impl IntoIterator<Item = &'a SampleRow>,
     options: &StatBarOptions,
 ) -> Figure {
+    let rows: Vec<&SampleRow> = rows.into_iter().collect();
+    crate::axes::fitted(|| stat_bar_unfitted(profile, results, rows.iter().copied(), options))
+}
+
+/// [`stat_bar`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn stat_bar_unfitted<'a>(
+    profile: &SampleProfile,
+    results: &SampleResults,
+    rows: impl IntoIterator<Item = &'a SampleRow>,
+    options: &StatBarOptions,
+) -> Figure {
     let ci = results.analysis.ci_method;
     let log = options.field == BarField::EffectSize && ci.is_ratio();
     let values = |r: &SampleRow| -> (f64, Option<f64>) {
@@ -582,7 +609,7 @@ pub fn stat_bar<'a>(
     let padding = 0.2 * INCH;
     let n = rows.len() as f64;
     let mut figure = Figure::new(
-        options.width * INCH,
+        crate::axes::set_width(options.width),
         n * options.row_height * INCH + padding + crate::axes::x_axis_room(),
     );
     let frame = Frame {
@@ -712,6 +739,12 @@ const MIN_P_VALUE_EXPONENT: i32 = -15;
 /// p-values, corrected against uncorrected p-values, and the number of
 /// significant features at each significance level.
 pub fn multiple_comparison(results: &SampleResults, options: &MultCompOptions) -> Figure {
+    crate::axes::fitted(|| multiple_comparison_unfitted(results, options))
+}
+
+/// [`multiple_comparison`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn multiple_comparison_unfitted(results: &SampleResults, options: &MultCompOptions) -> Figure {
     let mut pairs: Vec<(f64, f64, &str)> = results
         .rows
         .iter()

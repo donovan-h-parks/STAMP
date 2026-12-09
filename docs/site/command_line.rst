@@ -570,7 +570,9 @@ features left after the filters.
    most significant). Repeat it for a :ref:`box plot of several features
    <cli-box-plots>`.
 ``--plot-width``, ``--plot-height``, ``--plot-row-height``
-   Size in inches.
+   Size in inches. The width and height are those of the whole figure;
+   every plot leaves a tenth of an inch of white space at each edge and
+   fills the rest (see *Figure size* under :doc:`plots`).
 ``--plot-dpi``
    Resolution of PNG files (default 300).
 ``--plot-transparent``

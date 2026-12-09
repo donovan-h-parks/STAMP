@@ -1008,6 +1008,12 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
 }
 
 fn plot_bars(data: &Data, options: &Options) -> Figure {
+    crate::axes::fitted(|| plot_bars_unfitted(data, options))
+}
+
+/// [`plot_bars`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn plot_bars_unfitted(data: &Data, options: &Options) -> Figure {
     // A value row for each feature (the sample order below looks features
     // up by row before the checks further down).
     if data.values.len() != data.features.len() {

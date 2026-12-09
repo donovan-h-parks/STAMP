@@ -6,6 +6,31 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle. Last finished (2026-12-10, main checkout, rust-port): the same
+white space around every plot; fmt, clippy (Linux, Windows), 1299 tests
+and Sphinx pass; committed and pushed, Windows zip rebuilt from it.**
+Asked:
+"different plots have different amounts of white space surrounding them
+... adjust them so they have a consistent amount of white space around
+them. Ideally, only a small amount like 5 or 10 px." Measured: 2 to 36
+points, different at each side. Done: `axes::fitted` (stamp-plot) wraps
+the 28 functions that make a plot's figure (`*_unfitted` is the plot as
+it lays itself out); it rebuilds the plot with the excess white space
+added to a set width/height (`axes::set_width`, `set_height`, used by
+`Figure::with_size_inches`) and cuts the figure to what is drawn plus
+`FIGURE_MARGIN` (7.2 pt). Custom plots: `cut_to_margin`. The unit tests of
+stamp-plot see plots unfitted (`cfg(test)`) unless they call
+`axes::fitting`. "Fit to window" puts back a length the figure does not
+follow (distance heatmap width). Tests: `a_fitted_plot_*`,
+`the_plots_of_this_crate_are_fitted` (axes.rs),
+`every_plot_leaves_the_same_margin` (ui), a margin check in the custom
+plot test (assistant.rs); cli.rs sizes updated (163.806 pt, 700x228).
+Docs: plots.rst ("Figure size" bullet), command_line.rst, CLAUDE.md,
+NEW_FEATURES, change 145. Not done: the plot figures in docs/site/images
+still show the old margins.
+
+Before that:
+
 **Idle. Last finished (2026-12-10, main checkout, rust-port): "Show
 figure border" in the Preferences, and "color" spelt the American way
 throughout; fmt, clippy (Linux, Windows), 1293 tests and Sphinx pass;

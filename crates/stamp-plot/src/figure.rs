@@ -436,9 +436,14 @@ impl Figure {
         }
     }
 
-    /// A figure of the given size in inches.
+    /// A figure of the size in inches its plot's settings ask for (with
+    /// the room [`crate::axes::fitted`] adds while it fits the plot to its
+    /// margins).
     pub fn with_size_inches(width: f64, height: f64) -> Figure {
-        Figure::new(width * 72.0, height * 72.0)
+        Figure::new(
+            crate::axes::set_width(width),
+            crate::axes::set_height(height),
+        )
     }
 
     pub fn line(&mut self, points: &[(f64, f64)], stroke: Stroke) {

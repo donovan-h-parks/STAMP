@@ -1394,6 +1394,25 @@ Add an entry here whenever a feature is added that v2 did not have.
   2026-12-10): *Genus*, say, in place of *Features*
   (`shared_features::Data::with_level`, from the session's profile level
   in the window and the profile's last heading on the command line).
+- **The same white space around every plot** (asked by the user,
+  2026-12-10: box plots had a lot around them, extended error bar plots
+  little). Every figure, on screen, saved and from the command line, has a
+  tenth of an inch (7.2 points; ten pixels at 100 dots per inch) between
+  what it draws and each edge. Before, the plots left from 2 to 36 points,
+  different at each side. How: `stamp_plot::axes::fitted` wraps each
+  plot's drawing function; it builds the plot, measures the white space,
+  builds it again with that much more room and cuts the figure back, so a
+  set width or height is still the figure's and the plot takes the room.
+  Plots of fixed shape (distance heatmap, map, ordination with a fixed
+  scale) are cut to what they draw, so their figure can be smaller than
+  set; sizes that follow rows or columns have the margin added; custom
+  plots are cut the same way (`cut_to_margin`); a message in place of a
+  plot is left alone. "Fit to window" now puts a length back if the
+  figure does not follow it. Tests: `a_fitted_plot_*` and
+  `the_plots_of_this_crate_are_fitted` (axes.rs),
+  `every_plot_leaves_the_same_margin` (ui, every plot on three datasets).
+  The plot figures of the documentation were made before this and show
+  the old margins.
 - **"Show figure border" in the Preferences** (asked by the user,
   2026-12-10), unticked to begin with: a border one point wide along the
   edges of every figure, in the color of axes of the Preferences, drawn

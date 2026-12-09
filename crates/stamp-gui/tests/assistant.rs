@@ -846,6 +846,14 @@ fn custom_plots_use_stamps_data_and_can_be_undone() {
     assert_eq!(h.app.plot_kind(), PlotKind::Custom);
     let figure = h.app.figure().clone();
     assert!(stamp_gui::assistant::describe::figure_message(&figure).is_none());
+    // A custom plot leaves the margin STAMP's own plots leave.
+    let (left, top, right, bottom) = stamp_plot::axes::content_bounds(&figure).unwrap();
+    for space in [left, top, figure.width - right, figure.height - bottom] {
+        assert!(
+            (space - stamp_plot::axes::FIGURE_MARGIN).abs() < 1e-6,
+            "{space}"
+        );
+    }
     // The groups have the colors of STAMP's other plots.
     let color = h.app.session.group_color("Enterotype 1");
     assert!(figure.shapes.iter().any(|s| matches!(

@@ -297,6 +297,12 @@ pub(crate) const NOTHING: &str =
 
 /// Bar plot: one bar per sample, grouped and colored by group.
 pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
+    crate::axes::fitted(|| bar_plot_unfitted(data, options))
+}
+
+/// [`bar_plot`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn bar_plot_unfitted(data: &FeatureData, options: &BarOptions) -> Figure {
     if data.is_empty() {
         return Figure::message(NOTHING);
     }
@@ -470,16 +476,17 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
     } else {
         5.0
     };
+    let height = axes::set_height(options.height);
     let frame = Frame {
         left,
         top: padding + title_line + p_line,
         right: left + column * num_samples,
-        bottom: options.height * INCH - padding - label_height - axes::TICK_PAD,
+        bottom: height - padding - label_height - axes::TICK_PAD,
     };
     if frame.height() < 0.5 * INCH {
         return Figure::message("The plot is too short for its labels; increase the figure height");
     }
-    let mut figure = Figure::new(frame.right + padding, options.height * INCH);
+    let mut figure = Figure::new(frame.right + padding, height);
 
     let y = frame.y_scale(axis.min, axis.max);
     let bar_width = column * (options.bar_width_percent / 100.0).clamp(0.05, 1.0);

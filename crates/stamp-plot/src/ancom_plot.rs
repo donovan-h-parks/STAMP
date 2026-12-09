@@ -79,6 +79,17 @@ pub fn plot(
     groups: &[String],
     options: &Options,
 ) -> Figure {
+    crate::axes::fitted(|| plot_unfitted(result, features, groups, options))
+}
+
+/// [`plot`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn plot_unfitted(
+    result: &AncomResult,
+    features: &[String],
+    groups: &[String],
+    options: &Options,
+) -> Figure {
     if result.rows.is_empty()
         || result.features != features.len()
         || result.rows.iter().any(|r| r.feature >= features.len())

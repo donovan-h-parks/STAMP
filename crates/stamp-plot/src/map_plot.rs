@@ -634,6 +634,12 @@ fn degrees(value: f64, positive: char, negative: char) -> String {
 
 /// Draw the map.
 pub fn plot(data: &Data, options: &Options) -> Figure {
+    crate::axes::fitted(|| plot_unfitted(data, options))
+}
+
+/// [`plot`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn plot_unfitted(data: &Data, options: &Options) -> Figure {
     let located: Vec<usize> = (0..data.samples.len())
         .filter(|&i| data.samples[i].location.is_some())
         .collect();
@@ -773,7 +779,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         0.0
     };
     let lon_label_room = if labelled { tick + 6.0 } else { 0.0 };
-    let width = options.width * INCH;
+    let width = crate::axes::set_width(options.width);
     let mut blocks = legend_blocks(legends, options, width - 2.0 * padding);
     let outside = |side: Legend| blocks.iter().find(|block| block.position == side);
     // Space between a legend and the map beside it, and above or below.

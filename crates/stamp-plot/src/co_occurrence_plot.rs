@@ -477,6 +477,12 @@ fn significance_note(settings: &Settings, tests: usize) -> String {
 
 /// The heatmap of every pair of features.
 pub fn matrix_plot(data: &Data, settings: &Settings, options: &Options) -> Figure {
+    crate::axes::fitted(|| matrix_plot_unfitted(data, settings, options))
+}
+
+/// [`matrix_plot`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn matrix_plot_unfitted(data: &Data, settings: &Settings, options: &Options) -> Figure {
     let result = &data.result;
     let n = result.features.len();
     if n < 2 {
@@ -722,6 +728,19 @@ pub fn partner_plot(
     settings: &Settings,
     options: &Options,
 ) -> Figure {
+    crate::axes::fitted(|| partner_plot_unfitted(feature, found, samples, clr, settings, options))
+}
+
+/// [`partner_plot`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn partner_plot_unfitted(
+    feature: &str,
+    found: &[Partner],
+    samples: usize,
+    clr: bool,
+    settings: &Settings,
+    options: &Options,
+) -> Figure {
     let shown: Vec<&Partner> = found.iter().take(settings.partner_count.max(1)).collect();
     if shown.is_empty() {
         return Figure::message(&format!(
@@ -757,7 +776,7 @@ pub fn partner_plot(
     let top = margin + title_height;
     let (row, mut figure) = if options.fit_to_cells {
         let row = options.cell_size * INCH;
-        let width = options.width.max(3.5) * INCH;
+        let width = crate::axes::set_width(options.width.max(3.5));
         (
             row,
             Figure::new(width, top + row * shown.len() as f64 + below),

@@ -1159,8 +1159,9 @@ fn plots_are_written_in_each_format() {
     // Bonferroni: corrected p-values.
     assert!(svg.contains(">Corrected p-value</text>"));
     assert!(svg.contains(">Difference in proportions (%)</text>"));
-    // 7 inches wide; 8 rows of 0.2 inches plus margins.
-    assert!(svg.contains("width=\"504pt\" height=\"162pt\""));
+    // 7 inches wide; 8 rows of 0.2 inches, the titles and the axis, and
+    // the margin of a tenth of an inch that every plot leaves all round.
+    assert!(svg.contains("width=\"504pt\" height=\"163.806pt\""));
 
     let png_path = directory.join("iron.png");
     stdout(&with(
@@ -1171,7 +1172,7 @@ fn plots_are_written_in_each_format() {
     let png = fs::read(&png_path).unwrap();
     assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
     let dimension = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap());
-    assert_eq!((dimension(16), dimension(20)), (700, 225));
+    assert_eq!((dimension(16), dimension(20)), (700, 228));
 
     let pdf_path = directory.join("groups.pdf");
     stdout(&with(

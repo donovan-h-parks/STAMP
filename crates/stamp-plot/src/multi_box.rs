@@ -515,6 +515,19 @@ fn panels(
     pairs: bool,
     options: &BoxOptions,
 ) -> Figure {
+    crate::axes::fitted(|| panels_unfitted(features, order, labels, breaks, pairs, options))
+}
+
+/// [`panels`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn panels_unfitted(
+    features: &[FeatureData],
+    order: &[usize],
+    labels: &[String],
+    breaks: &[usize],
+    pairs: bool,
+    options: &BoxOptions,
+) -> Figure {
     let n = features.len();
     let multi = n > 1;
     // Panels about as wide as they are high.
@@ -849,6 +862,17 @@ fn panels(
 
 /// The features along the category axis, a box per group at each.
 fn grouped(
+    features: &[FeatureData],
+    order: &[usize],
+    labels: &[String],
+    options: &BoxOptions,
+) -> Figure {
+    crate::axes::fitted(|| grouped_unfitted(features, order, labels, options))
+}
+
+/// [`grouped`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn grouped_unfitted(
     features: &[FeatureData],
     order: &[usize],
     labels: &[String],

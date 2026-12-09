@@ -9395,7 +9395,10 @@ fn fit_to_window_on_every_plot() {
                 let unchanged =
                     format!("{:?}", harness.app.plot_settings()) == format!("{before:?}");
                 if unchanged && !fits(across) && !fits(down) {
-                    // A button switched off (the setting does not apply).
+                    // A button switched off (the setting does not apply),
+                    // or a length the figure does not follow: the square
+                    // of the distance heatmap is as large as the height
+                    // allows, and its width is put back as it was.
                     continue;
                 }
                 assert!(
@@ -14641,4 +14644,126 @@ fn color_is_spelt_the_american_way_everywhere() {
         }
     }
     assert!(found.is_empty(), "written the British way: {found:#?}");
+}
+
+/// The white space between what `figure` draws and its left, top, right
+/// and bottom edges.
+fn white_space(figure: &stamp_plot::Figure) -> [f64; 4] {
+    let (left, top, right, bottom) =
+        stamp_plot::axes::content_bounds(figure).expect("the figure draws something");
+    [left, top, figure.width - right, figure.height - bottom]
+}
+
+/// Every plot leaves the same white space around what it draws: a tenth of
+/// an inch at each edge of its figure, whatever the plot, the analysis and
+/// the data. (The plots used to leave from 2 to 36 points, and different
+/// amounts at each side.) A width or height that is set stays as set.
+#[test]
+fn every_plot_leaves_the_same_margin() {
+    use stamp_gui::app::Example;
+    let margin = stamp_plot::axes::FIGURE_MARGIN;
+    assert_eq!(margin, 7.2);
+    let mut checked = std::collections::BTreeSet::new();
+    for data in ["enterotypes", "coal", "glacier"] {
+        let mut harness = match data {
+            "enterotypes" => Harness::enterotypes(),
+            "coal" => coal_with_pairs_and_depths(),
+            _ => {
+                let mut harness = Harness::new();
+                harness.app.load_example_data(Example::GlacierFedStreams);
+                harness
+            }
+        };
+        harness.settle();
+        for mode in [
+            Mode::TwoSamples,
+            Mode::TwoGroups,
+            Mode::MultipleGroups,
+            Mode::Correlation,
+        ] {
+            harness.app.set_mode(mode);
+            for &kind in PlotKind::available(mode) {
+                if kind == PlotKind::Custom {
+                    continue;
+                }
+                harness.app.set_plot_kind(kind);
+                harness.settle();
+                let figure = harness.app.figure();
+                let message = figure
+                    .shapes
+                    .iter()
+                    .all(|shape| matches!(shape, stamp_plot::Shape::Text { .. }));
+                if message {
+                    continue;
+                }
+                // A set size is kept exactly, and the margins share what
+                // the plot could not use: half a point at most.
+                for (side, space) in ["left", "top", "right", "bottom"]
+                    .iter()
+                    .zip(white_space(figure))
+                {
+                    assert!(
+                        (space - margin).abs() <= 0.5,
+                        "{data} {mode:?} {kind:?}: {space:.2} points of white space at the {side}"
+                    );
+                }
+                checked.insert(format!("{kind:?}"));
+            }
+        }
+        if data == "enterotypes" {
+            // The box plot is as large as its settings say, and its plot
+            // takes the room that was white space: it used to leave 18
+            // points at the left and 36 at the right.
+            harness.app.set_mode(Mode::MultipleGroups);
+            harness.app.set_plot_kind(PlotKind::Box);
+            harness.settle();
+            let settings = harness.app.plot_settings().clone();
+            let figure = harness.app.figure();
+            assert!((figure.width - settings.box_plot.width * 72.0).abs() < 1e-6);
+            assert!((figure.height - settings.box_plot.height * 72.0).abs() < 1e-6);
+            harness.screenshot("margin_box");
+            // A size that follows what is drawn (the rows of the extended
+            // error bar plot) has the margin too.
+            harness.app.set_mode(Mode::TwoGroups);
+            harness.app.set_plot_kind(PlotKind::ExtendedErrorBar);
+            harness.settle();
+            let figure = harness.app.figure();
+            assert!((figure.width - settings.error_bar.width * 72.0).abs() < 1e-6);
+            harness.screenshot("margin_extended_error_bar");
+            // Settings that move things to the edges keep it: a legend
+            // outside the plot, and no title.
+            harness.app.set_mode(Mode::MultipleGroups);
+            harness.app.set_plot_kind(PlotKind::Bar);
+            for legend in [
+                stamp_plot::axes::LegendPosition::Right,
+                stamp_plot::axes::LegendPosition::Left,
+                stamp_plot::axes::LegendPosition::Above,
+                stamp_plot::axes::LegendPosition::Below,
+            ] {
+                let mut changed = settings.clone();
+                changed.bar.legend = legend;
+                changed.bar.show_title = false;
+                harness.app.set_plot_settings(changed);
+                harness.settle();
+                for space in white_space(harness.app.figure()) {
+                    assert!((space - margin).abs() <= 0.5, "{legend:?}: {space:.2}");
+                }
+            }
+            harness.app.set_plot_settings(settings);
+        }
+    }
+    // Every kind of plot was drawn with some data.
+    for mode in [
+        Mode::TwoSamples,
+        Mode::TwoGroups,
+        Mode::MultipleGroups,
+        Mode::Correlation,
+    ] {
+        for &kind in PlotKind::available(mode) {
+            assert!(
+                kind == PlotKind::Custom || checked.contains(&format!("{kind:?}")),
+                "{kind:?} was not drawn"
+            );
+        }
+    }
 }

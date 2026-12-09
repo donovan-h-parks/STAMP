@@ -179,6 +179,12 @@ pub(crate) fn plot_pairs(data: &Data, options: &Options) -> Figure {
 }
 
 fn plot_points(data: &Data, options: &Options, pairs: bool) -> Figure {
+    crate::axes::fitted(|| plot_points_unfitted(data, options, pairs))
+}
+
+/// [`plot_points`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn plot_points_unfitted(data: &Data, options: &Options, pairs: bool) -> Figure {
     let points: Vec<&Point> = data
         .points
         .iter()

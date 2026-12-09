@@ -265,6 +265,12 @@ fn one_histogram(
 
 /// Histogram of p-values between 0 and 1.
 pub fn p_value_histogram(p_values: &[f64], options: &PValueOptions) -> Figure {
+    crate::axes::fitted(|| p_value_histogram_unfitted(p_values, options))
+}
+
+/// [`p_value_histogram`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn p_value_histogram_unfitted(p_values: &[f64], options: &PValueOptions) -> Figure {
     let values: Vec<f64> = p_values.iter().copied().filter(|p| p.is_finite()).collect();
     if values.is_empty() || options.bin_width <= 0.0 {
         return Figure::message(NOTHING);
@@ -395,6 +401,12 @@ impl Default for SequenceOptions {
 /// Histogram of the number of sequences assigned to each feature, for the
 /// two samples of a profile.
 pub fn sequence_histogram(profile: &SampleProfile, options: &SequenceOptions) -> Figure {
+    crate::axes::fitted(|| sequence_histogram_unfitted(profile, options))
+}
+
+/// [`sequence_histogram`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn sequence_histogram_unfitted(profile: &SampleProfile, options: &SequenceOptions) -> Figure {
     let features = profile.profile.features();
     let series: Vec<Vec<f64>> = (0..2)
         .map(|s| features.iter().map(|f| f.counts[s]).collect())

@@ -62,6 +62,198 @@ pub fn with_fonts<R>(fonts: Fonts, build: impl FnOnce() -> R) -> R {
     build()
 }
 
+/// The white space every plot leaves between what it draws and each edge
+/// of its figure: a tenth of an inch (ten pixels in a PNG of 100 dots per
+/// inch, seven on screen at 100% zoom).
+pub const FIGURE_MARGIN: f64 = 7.2;
+
+/// What [`fitted`] keeps while a plot is being built: the room it adds to
+/// a figure's set width and height, and whether the plot took each from
+/// its settings ([`set_width`], [`set_height`]) rather than from what it
+/// draws.
+#[derive(Clone, Copy, Default)]
+struct Fit {
+    extra: (f64, f64),
+    set: (bool, bool),
+}
+
+thread_local! {
+    static FIT: std::cell::Cell<Option<Fit>> = const { std::cell::Cell::new(None) };
+}
+
+/// The width in points of a figure whose settings ask for `inches`. A plot
+/// takes the width of its figure from here (or from
+/// [`Figure::with_size_inches`]), so that [`fitted`] can give the plot the
+/// room that would otherwise be white space beside it.
+pub fn set_width(inches: f64) -> f64 {
+    let extra = FIT.with(|fit| {
+        let mut state = fit.get();
+        if let Some(state) = &mut state {
+            state.set.0 = true;
+        }
+        fit.set(state);
+        state.map_or(0.0, |state| state.extra.0)
+    });
+    (inches * 72.0 + extra).max(1.0)
+}
+
+/// The height in points of a figure whose settings ask for `inches`; see
+/// [`set_width`].
+pub fn set_height(inches: f64) -> f64 {
+    let extra = FIT.with(|fit| {
+        let mut state = fit.get();
+        if let Some(state) = &mut state {
+            state.set.1 = true;
+        }
+        fit.set(state);
+        state.map_or(0.0, |state| state.extra.1)
+    });
+    (inches * 72.0 + extra).max(1.0)
+}
+
+/// The figure `build` makes, with [`FIGURE_MARGIN`] of white space between
+/// what it draws and each of its edges, whatever margins the plot itself
+/// leaves.
+///
+/// A plot whose width or height is set (not worked out from the rows or
+/// columns it draws) keeps the size it had: it is built again with the
+/// white space beyond the margin added to that size, so that the plot
+/// grows into it, and then cut back. Where what is drawn does not grow
+/// with the figure (a map or an ordination with a fixed scale, a square of
+/// cells), and for sizes that follow the content, the figure is cut to
+/// what is drawn and the margin. A figure that holds only text (a message
+/// in place of a plot) is left as it is.
+///
+/// Text is measured here, so this is called with the plot's fonts in
+/// force ([`with_fonts`]). A call inside another builds once: the outer
+/// one fits.
+pub fn fitted(mut build: impl FnMut() -> Figure) -> Figure {
+    use crate::figure::Shape;
+    // How close a set size is brought to what was asked: within this, the
+    // margins take the difference.
+    const CLOSE: f64 = 0.5;
+    if FIT.with(std::cell::Cell::get).is_some() {
+        return build();
+    }
+    // The tests of this crate look at plots as they lay themselves out,
+    // unless they ask for the fitting ([`fitting`]).
+    #[cfg(test)]
+    if !FIT_IN_TESTS.with(std::cell::Cell::get) {
+        return build();
+    }
+    struct Clear;
+    impl Drop for Clear {
+        fn drop(&mut self) {
+            FIT.with(|fit| fit.set(None));
+        }
+    }
+    let _clear = Clear;
+    FIT.with(|fit| fit.set(Some(Fit::default())));
+    let mut figure = build();
+    let set = FIT
+        .with(std::cell::Cell::get)
+        .map_or((false, false), |fit| fit.set);
+    let target = (figure.width, figure.height);
+    // The size of a figure cut to what it draws and the margin.
+    let cut_size = |figure: &Figure| {
+        let plot = figure
+            .shapes
+            .iter()
+            .any(|shape| !matches!(shape, Shape::Text { .. }));
+        let (left, top, right, bottom) = content_bounds(figure).filter(|_| plot)?;
+        Some((
+            right - left + 2.0 * FIGURE_MARGIN,
+            bottom - top + 2.0 * FIGURE_MARGIN,
+        ))
+    };
+    let mut adjusting = set;
+    let mut extra = (0.0, 0.0);
+    let mut last: Option<((f64, f64), (f64, f64))> = None;
+    // At most two more times: most plots are right after one.
+    for _ in 0..2 {
+        let Some(size) = cut_size(&figure) else {
+            break;
+        };
+        if let Some((before, added)) = last {
+            // What is drawn did not follow the figure: its shape is fixed.
+            let follows = |before: f64, now: f64, added: f64| {
+                added == 0.0 || (now - before) * added.signum() >= 0.25 * added.abs()
+            };
+            adjusting.0 &= follows(before.0, size.0, added.0);
+            adjusting.1 &= follows(before.1, size.1, added.1);
+        }
+        let step = |adjusting: bool, target: f64, size: f64| {
+            if adjusting && (target - size).abs() > CLOSE {
+                target - size
+            } else {
+                0.0
+            }
+        };
+        let add = (
+            step(adjusting.0, target.0, size.0),
+            step(adjusting.1, target.1, size.1),
+        );
+        if add == (0.0, 0.0) {
+            break;
+        }
+        extra = (extra.0 + add.0, extra.1 + add.1);
+        FIT.with(|fit| fit.set(Some(Fit { extra, set })));
+        last = Some((size, add));
+        figure = build();
+    }
+    // A set size that came out within a point of what was asked is made
+    // exact, the plot in the middle.
+    let kept = (set.0.then_some(target.0), set.1.then_some(target.1));
+    cut_to_margin(&mut figure, kept);
+    figure
+}
+
+/// Cut a figure to what it draws and [`FIGURE_MARGIN`] around it, moving
+/// everything in it. A width or height given in `keep` is kept exactly,
+/// with what is drawn in the middle, if the cut comes within a point of
+/// it. A figure that holds only text (a message) is left as it is.
+/// [`fitted`] does this last; a plot whose size follows what it draws
+/// (the custom plots) needs no more.
+pub fn cut_to_margin(figure: &mut Figure, keep: (Option<f64>, Option<f64>)) {
+    use crate::figure::Shape;
+    let plot = figure
+        .shapes
+        .iter()
+        .any(|shape| !matches!(shape, Shape::Text { .. }));
+    let Some((left, top, right, bottom)) = content_bounds(figure).filter(|_| plot) else {
+        return;
+    };
+    let fit_axis = |low: f64, high: f64, keep: Option<f64>| {
+        let size = high - low + 2.0 * FIGURE_MARGIN;
+        match keep {
+            Some(kept) if (size - kept).abs() <= 1.0 => {
+                (FIGURE_MARGIN - low + (kept - size) / 2.0, kept)
+            }
+            _ => (FIGURE_MARGIN - low, size),
+        }
+    };
+    let (dx, width) = fit_axis(left, right, keep.0);
+    let (dy, height) = fit_axis(top, bottom, keep.1);
+    figure.translate(dx, dy);
+    figure.width = width;
+    figure.height = height;
+}
+
+#[cfg(test)]
+thread_local! {
+    static FIT_IN_TESTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run a test with plots fitted to their margins, as they are outside the
+/// tests of this crate.
+#[cfg(test)]
+pub(crate) fn fitting<R>(run: impl FnOnce() -> R) -> R {
+    FIT_IN_TESTS.with(|on| on.set(true));
+    let result = run();
+    FIT_IN_TESTS.with(|on| on.set(false));
+    result
+}
+
 thread_local! {
     /// Horizontal and vertical grid lines.
     static GRID: std::cell::Cell<(bool, bool)> = const { std::cell::Cell::new((false, false)) };
@@ -1386,6 +1578,20 @@ fn swatch_legend_metrics() -> (f64, f64, f64) {
 /// The left, top, right and bottom of everything drawn so far, kept
 /// within the figure; the whole figure if nothing is drawn.
 pub(crate) fn drawn_bounds(figure: &Figure) -> (f64, f64, f64, f64) {
+    match content_bounds(figure) {
+        Some((left, top, right, bottom)) => (
+            left.clamp(0.0, figure.width),
+            top.clamp(0.0, figure.height),
+            right.clamp(0.0, figure.width),
+            bottom.clamp(0.0, figure.height),
+        ),
+        None => (0.0, 0.0, figure.width, figure.height),
+    }
+}
+
+/// The left, top, right and bottom of everything a figure draws, text
+/// included, wherever it lies; None if it draws nothing.
+pub fn content_bounds(figure: &Figure) -> Option<(f64, f64, f64, f64)> {
     use crate::figure::Shape;
     let mut bounds = (
         f64::INFINITY,
@@ -1432,14 +1638,9 @@ pub(crate) fn drawn_bounds(figure: &Figure) -> (f64, f64, f64, f64) {
         }
     }
     if bounds.0 > bounds.2 || bounds.1 > bounds.3 {
-        return (0.0, 0.0, figure.width, figure.height);
+        return None;
     }
-    (
-        bounds.0.clamp(0.0, figure.width),
-        bounds.1.clamp(0.0, figure.height),
-        bounds.2.clamp(0.0, figure.width),
-        bounds.3.clamp(0.0, figure.height),
-    )
+    Some(bounds)
 }
 
 /// Width and height of the legend [`legend`] draws for `entries`.
@@ -2036,6 +2237,148 @@ mod tests {
         assert!(left < frame.left - 15.0);
         let ticks = Ticks::covering(0.0, 1.0);
         assert!((frame.left - left - y_axis_width(&ticks, true)).abs() < 3.0);
+    }
+
+    /// The white space at the left, top, right and bottom of a figure.
+    fn white_space(figure: &Figure) -> [f64; 4] {
+        let (left, top, right, bottom) = content_bounds(figure).unwrap();
+        [left, top, figure.width - right, figure.height - bottom]
+    }
+
+    /// A plot whose size is set keeps it, and what it draws grows into the
+    /// white space beyond the margin: it is built a second time with that
+    /// much more room.
+    #[test]
+    fn a_fitted_plot_keeps_its_set_size_and_the_margin() {
+        let builds = std::cell::Cell::new(0);
+        // A plot that leaves 30 points at the left, 40 at the right, 20
+        // above and 50 below, whatever its size.
+        let figure = fitting(|| {
+            fitted(|| {
+                builds.set(builds.get() + 1);
+                let mut figure = Figure::with_size_inches(4.0, 3.0);
+                let (width, height) = (figure.width - 70.0, figure.height - 70.0);
+                figure.rect(30.0, 20.0, width, height, Some(Color::BLACK), None);
+                figure.region(30.0, 20.0, width, height, "all", String::new());
+                figure
+            })
+        });
+        assert_eq!(builds.get(), 2);
+        assert_eq!((figure.width, figure.height), (288.0, 216.0));
+        for space in white_space(&figure) {
+            assert!((space - FIGURE_MARGIN).abs() < 1e-9, "{space}");
+        }
+        // What can be pointed at moved with what is drawn.
+        let region = &figure.regions[0];
+        assert!((region.x - FIGURE_MARGIN).abs() < 1e-9 && (region.y - FIGURE_MARGIN).abs() < 1e-9);
+        assert!((region.width - (288.0 - 2.0 * FIGURE_MARGIN)).abs() < 1e-9);
+        // Outside `fitted` a set size is the size asked for.
+        assert_eq!(set_width(4.0), 288.0);
+        assert_eq!(set_height(3.0), 216.0);
+    }
+
+    /// Text drawn past the edge of a figure is brought inside: the plot is
+    /// given less room, not more.
+    #[test]
+    fn a_fitted_plot_makes_room_for_what_overflowed() {
+        let figure = fitting(|| {
+            fitted(|| {
+                let mut figure = Figure::with_size_inches(4.0, 3.0);
+                let (width, height) = (figure.width, figure.height);
+                figure.rect(-12.0, 10.0, width, height - 20.0, Some(Color::BLACK), None);
+                figure
+            })
+        });
+        assert_eq!((figure.width, figure.height), (288.0, 216.0));
+        for space in white_space(&figure) {
+            assert!((space - FIGURE_MARGIN).abs() < 1e-9, "{space}");
+        }
+    }
+
+    /// A plot whose shape is fixed (a square that the height decides) does
+    /// not grow when its figure is made wider: the figure is cut to it,
+    /// narrower than asked, after no more than three builds.
+    #[test]
+    fn a_fitted_plot_of_fixed_shape_is_cut_to_what_it_draws() {
+        let builds = std::cell::Cell::new(0);
+        let figure = fitting(|| {
+            fitted(|| {
+                builds.set(builds.get() + 1);
+                let mut figure = Figure::with_size_inches(6.0, 3.0);
+                let side = figure.height - 40.0;
+                let left = (figure.width - side) / 2.0;
+                figure.rect(left, 20.0, side, side, Some(Color::BLACK), None);
+                figure
+            })
+        });
+        assert!(builds.get() <= 3, "{}", builds.get());
+        // As tall as asked; as wide as the square and its margins.
+        assert_eq!(figure.height, 216.0);
+        assert!(
+            (figure.width - figure.height).abs() < 1e-9,
+            "{}",
+            figure.width
+        );
+        for space in white_space(&figure) {
+            assert!((space - FIGURE_MARGIN).abs() < 1e-9, "{space}");
+        }
+    }
+
+    /// A size that follows what is drawn (so many rows of a set height) is
+    /// only cut: the plot is built once. A message is left as it is, and a
+    /// plot built inside another's fitting is built once.
+    #[test]
+    fn a_fitted_plot_sized_by_its_content_is_built_once() {
+        let builds = std::cell::Cell::new(0);
+        let rows = || {
+            builds.set(builds.get() + 1);
+            let mut figure = Figure::new(300.0, 500.0);
+            figure.rect(25.0, 30.0, 250.0, 400.0, Some(Color::BLACK), None);
+            figure
+        };
+        let figure = fitting(|| fitted(rows));
+        assert_eq!(builds.get(), 1);
+        assert_eq!(
+            (figure.width, figure.height),
+            (250.0 + 2.0 * FIGURE_MARGIN, 400.0 + 2.0 * FIGURE_MARGIN)
+        );
+
+        let message = fitting(|| fitted(|| Figure::message("Nothing to plot")));
+        assert_eq!(message, Figure::message("Nothing to plot"));
+
+        builds.set(0);
+        let nested = fitting(|| fitted(|| fitted(rows)));
+        assert_eq!(builds.get(), 1);
+        assert_eq!(nested, figure);
+
+        // `cut_to_margin` keeps a size that the cut comes within a point
+        // of, with what is drawn in the middle.
+        let mut close = Figure::new(300.0, 500.0);
+        close.rect(8.0, 7.0, 285.0, 486.0, Some(Color::BLACK), None);
+        cut_to_margin(&mut close, (Some(300.0), None));
+        assert_eq!(close.width, 300.0);
+        assert_eq!(close.height, 486.0 + 2.0 * FIGURE_MARGIN);
+        let [left, top, right, _] = white_space(&close);
+        assert!((left - 7.5).abs() < 1e-9 && (right - 7.5).abs() < 1e-9);
+        assert!((top - FIGURE_MARGIN).abs() < 1e-9);
+    }
+
+    /// Every plot of this crate goes through `fitted`: with the fitting
+    /// on, each leaves the margin.
+    #[test]
+    fn the_plots_of_this_crate_are_fitted() {
+        let figure = fitting(|| {
+            crate::histogram::p_value_histogram(
+                &[0.01, 0.2, 0.5, 0.9],
+                &crate::histogram::PValueOptions::default(),
+            )
+        });
+        for space in white_space(&figure) {
+            assert!((space - FIGURE_MARGIN).abs() <= 0.5, "{space}");
+        }
+        let defaults = crate::histogram::PValueOptions::default();
+        assert_eq!(figure.width, defaults.width * 72.0);
+        assert_eq!(figure.height, defaults.height * 72.0);
     }
 
     /// Settings saved when the palette was spelt the British way are

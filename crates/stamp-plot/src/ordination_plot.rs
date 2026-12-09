@@ -612,6 +612,30 @@ pub fn plot_ordination(
     biplot: &Biplot,
     options: &Options,
 ) -> Figure {
+    crate::axes::fitted(|| {
+        plot_ordination_unfitted(
+            data,
+            positions,
+            variance_fractions,
+            axes,
+            notes,
+            biplot,
+            options,
+        )
+    })
+}
+
+/// [`plot_ordination`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn plot_ordination_unfitted(
+    data: &Data,
+    positions: &[Vec<f64>],
+    variance_fractions: &[f64],
+    axes: &[String],
+    notes: &[String],
+    biplot: &Biplot,
+    options: &Options,
+) -> Figure {
     if positions.len() != data.samples.len() {
         return Figure::message("Degenerate plot: the ordination does not match the samples");
     }
@@ -720,7 +744,7 @@ pub fn plot_ordination(
     }
     let span = |component: usize| ticks[component].max - ticks[component].min;
 
-    let width = options.width * INCH;
+    let width = crate::axes::set_width(options.width);
     let padding = 0.25 * INCH;
     // The legend of the colors and shapes: right of the plot within the
     // width of the figure, or placed once the plot is drawn ("Best" in the
@@ -772,7 +796,7 @@ pub fn plot_ordination(
             );
         }
     } else {
-        height = options.height * INCH;
+        height = crate::axes::set_height(options.height);
         let inner_height = height - top - padding - bottom_labels;
         // With further panels the main one takes about two thirds.
         main_w = if beside {
@@ -795,7 +819,7 @@ pub fn plot_ordination(
     if legend_right {
         height = height.max(top + legend_height + padding);
     }
-    let mut figure = Figure::with_size_inches(options.width, height / INCH);
+    let mut figure = Figure::new(width, height);
     let main = Frame {
         left,
         top,

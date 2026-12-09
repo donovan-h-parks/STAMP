@@ -430,6 +430,12 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
 }
 
 fn upset(data: &Data, options: &Options) -> Figure {
+    crate::axes::fitted(|| upset_unfitted(data, options))
+}
+
+/// [`upset`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn upset_unfitted(data: &Data, options: &Options) -> Figure {
     let all = data.intersections();
     let shown: Vec<&(Vec<bool>, Vec<String>)> =
         all.iter().take(options.max_intersections.max(1)).collect();
@@ -561,6 +567,12 @@ fn note_room(options: &Options) -> f64 {
 }
 
 fn venn(data: &Data, options: &Options) -> Figure {
+    crate::axes::fitted(|| venn_unfitted(data, options))
+}
+
+/// [`venn`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn venn_unfitted(data: &Data, options: &Options) -> Figure {
     let mut figure = Figure::with_size_inches(options.width, options.height);
     let padding = 0.2 * INCH;
     let (width, height) = (figure.width, figure.height);

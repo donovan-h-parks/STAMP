@@ -308,6 +308,12 @@ const MUTED: Color = Color::rgb(200, 200, 200);
 const UNDIRECTED: Color = Color::rgb(128, 177, 211);
 
 pub fn plot(data: &Data, options: &Options) -> Figure {
+    crate::axes::fitted(|| plot_unfitted(data, options))
+}
+
+/// [`plot`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn plot_unfitted(data: &Data, options: &Options) -> Figure {
     let floor = 10f64.powi(options.min_p_value_exponent);
     let p_of = |point: &Point| {
         if options.corrected {

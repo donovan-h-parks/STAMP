@@ -114,6 +114,17 @@ fn plot_tree(
     tree: &Dendrogram,
     options: &Options,
 ) -> Figure {
+    crate::axes::fitted(|| plot_tree_unfitted(community, distance, tree, options))
+}
+
+/// [`plot_tree`] as the plot lays itself out, before it is fitted to the
+/// margins of the figure.
+fn plot_tree_unfitted(
+    community: &Community,
+    distance: Distance,
+    tree: &Dendrogram,
+    options: &Options,
+) -> Figure {
     let n = community.samples.len();
     let mut figure = Figure::with_size_inches(options.width, options.height);
     let padding = 0.2 * INCH;
