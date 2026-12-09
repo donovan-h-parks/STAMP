@@ -310,17 +310,30 @@ impl ValueAxis {
 /// The order in which the groups are drawn, as indices into the groups of
 /// the features. `categories` holds the category of each group, for
 /// [`GroupOrder::Category`] (which falls back to the given order without
-/// it).
+/// it). `list` is the order the groups are listed in, where that is not
+/// the order of the features' groups (the two groups of a comparison are
+/// first and second whichever is listed first): the given order
+/// ([`GroupOrder::AsGiven`]) is then that of the list, with the groups it
+/// does not name after the others as they come.
 pub fn group_order(
     features: &[FeatureData],
     categories: Option<&[String]>,
     order: GroupOrder,
+    list: &[String],
 ) -> Vec<usize> {
     let Some(first) = features.first() else {
         return Vec::new();
     };
     let groups = &first.groups;
     let mut indices: Vec<usize> = (0..groups.len()).collect();
+    if !list.is_empty() {
+        // A stable sort: groups the list does not name keep their order.
+        indices.sort_by_key(|&g| {
+            list.iter()
+                .position(|listed| *listed == groups[g].name)
+                .unwrap_or(usize::MAX)
+        });
+    }
     let name = |g: usize| groups[g].name.to_lowercase();
     match order {
         GroupOrder::AsGiven => {}
@@ -373,7 +386,12 @@ pub fn plot(
     if features.iter().any(|f| f.groups.len() != groups) {
         return Figure::message("The features of the box plot have different groups");
     }
-    let order = group_order(features, categories, options.group_order);
+    let order = group_order(
+        features,
+        categories,
+        options.group_order,
+        &options.groups_list,
+    );
     let labels: Vec<String> = order
         .iter()
         .map(|&g| {
@@ -538,13 +556,15 @@ fn panels(
     let group_width = widest(labels, sizes.tick);
     let has_p = options.show_p_value && features.iter().any(|f| f.p_value.is_some());
     let title_room = if multi {
-        options.title_font_size * 1.3
-            + if has_p {
-                options.title_font_size * 1.25
-            } else {
-                0.0
-            }
-            + 6.0
+        (if options.show_title {
+            options.title_font_size * 1.3
+        } else {
+            0.0
+        }) + if has_p {
+            options.p_value_font_size * 1.25
+        } else {
+            0.0
+        } + 6.0
     } else {
         2.0 * padding
     };
@@ -634,10 +654,16 @@ fn panels(
     // the title, unless the two would run into each other (a narrow
     // figure, a long name): the p-value then goes under the title, as in
     // panels, and the frame moves down to make room for the second line.
+    let title_of = |feature: &FeatureData| {
+        if options.show_title {
+            shorten(&feature.feature, options.truncate_labels)
+        } else {
+            String::new()
+        }
+    };
     let stacked = multi || {
         let feature = &features[0];
-        let size = options.title_font_size;
-        let title = shorten(&feature.feature, options.truncate_labels);
+        let title = title_of(feature);
         let p_value = feature
             .p_value
             .as_ref()
@@ -646,15 +672,14 @@ fn panels(
         match (&p_value, &frames[0]) {
             (Some(p), frame) if !title.is_empty() => {
                 let centre = (frame.left + frame.right) / 2.0;
-                centre + text::width(&title, size) / 2.0 + TITLE_GAP
-                    > frame.right - text::width(p, size)
+                centre + text::width(&title, options.title_font_size) / 2.0 + TITLE_GAP
+                    > frame.right - text::width(p, options.p_value_font_size)
             }
             _ => false,
         }
     };
     if stacked && !multi {
-        let size = options.title_font_size;
-        let needed = size * 1.3 + size * 1.25 + 6.0;
+        let needed = options.title_font_size * 1.3 + options.p_value_font_size * 1.25 + 6.0;
         if needed > title_room {
             frames[0].top += needed - title_room;
             if frames[0].height() < 0.6 * INCH {
@@ -775,24 +800,26 @@ fn panels(
         }
         axis.draw_break(&mut figure, frame, &values, options.horizontal);
 
-        let title = shorten(&feature.feature, options.truncate_labels);
+        let title = title_of(feature);
         let p_value = feature
             .p_value
             .as_ref()
             .filter(|_| options.show_p_value)
             .map(|p| p_text(p, feature.p_value_kind));
-        let size = options.title_font_size;
+        let (size, p_size) = (options.title_font_size, options.p_value_font_size);
         let centre = (frame.left + frame.right) / 2.0;
         let style = TextStyle::new(size).align(HAlign::Center, VAlign::Baseline);
+        let p_style = TextStyle::new(p_size).align(HAlign::Center, VAlign::Baseline);
         // Data without a name of its own (the alpha diversity of the
-        // samples, named on the value axis) has no title.
+        // samples, named on the value axis) has no title, and nor has a
+        // plot whose titles are left out.
         if stacked {
             match &p_value {
                 Some(p) => {
                     if !title.is_empty() {
-                        figure.text(centre, frame.top - 6.0 - size * 1.25, title, style);
+                        figure.text(centre, frame.top - 6.0 - p_size * 1.25, title, style);
                     }
-                    figure.text(centre, frame.top - 6.0, p.clone(), style);
+                    figure.text(centre, frame.top - 6.0, p.clone(), p_style);
                 }
                 None if title.is_empty() => {}
                 None => figure.text(centre, frame.top - 6.0, title, style),
@@ -802,7 +829,7 @@ fn panels(
                 crate::axes::title(&mut figure, frame, &title, size);
             }
             if let Some(p) = p_value {
-                crate::axes::corner_note(&mut figure, frame, &p, size);
+                crate::axes::corner_note(&mut figure, frame, &p, p_size);
             }
         }
     }
@@ -861,7 +888,7 @@ fn grouped(
         .collect();
     let has_p = p_values.iter().any(Option::is_some);
     let p_heading = shared_kind.filter(|_| has_p).map(|kind| kind.plural());
-    let p_size = options.title_font_size;
+    let p_size = options.p_value_font_size;
     let p_width = p_values
         .iter()
         .flatten()
@@ -2287,16 +2314,38 @@ mod tests {
                 .collect()
         };
         assert_eq!(
-            names(&group_order(&data, None, GroupOrder::AsGiven)),
+            names(&group_order(&data, None, GroupOrder::AsGiven, &[])),
             ["Horse", "Tapir", "Ape"]
         );
+        // As listed: the groups the list names in its order, then the
+        // others as they come. Only the given order follows the list.
+        let list = ["Ape".to_string(), "Zebra".into(), "Horse".into()];
         assert_eq!(
-            names(&group_order(&data, None, GroupOrder::Alphabetical)),
+            names(&group_order(&data, None, GroupOrder::AsGiven, &list)),
+            ["Ape", "Horse", "Tapir"]
+        );
+        let list = ["Tapir".to_string()];
+        assert_eq!(
+            names(&group_order(&data, None, GroupOrder::AsGiven, &list)),
+            ["Tapir", "Horse", "Ape"]
+        );
+        assert_eq!(
+            names(&group_order(&data, None, GroupOrder::Category, &list)),
+            ["Tapir", "Horse", "Ape"]
+        );
+        for sorted in [GroupOrder::Alphabetical, GroupOrder::Median] {
+            assert_eq!(
+                group_order(&data, None, sorted, &list),
+                group_order(&data, None, sorted, &[])
+            );
+        }
+        assert_eq!(
+            names(&group_order(&data, None, GroupOrder::Alphabetical, &[])),
             ["Ape", "Horse", "Tapir"]
         );
         // Medians: Horse 0.125, Tapir 5, Ape 0.
         assert_eq!(
-            names(&group_order(&data, None, GroupOrder::Median)),
+            names(&group_order(&data, None, GroupOrder::Median, &[])),
             ["Tapir", "Horse", "Ape"]
         );
         let categories = [
@@ -2305,17 +2354,27 @@ mod tests {
             "Primates".into(),
         ];
         assert_eq!(
-            names(&group_order(&data, Some(&categories), GroupOrder::Category)),
+            names(&group_order(
+                &data,
+                Some(&categories),
+                GroupOrder::Category,
+                &[]
+            )),
             ["Horse", "Tapir", "Ape"]
         );
         let categories = ["b".to_string(), "c".into(), "a".into()];
         assert_eq!(
-            names(&group_order(&data, Some(&categories), GroupOrder::Category)),
+            names(&group_order(
+                &data,
+                Some(&categories),
+                GroupOrder::Category,
+                &[]
+            )),
             ["Ape", "Horse", "Tapir"]
         );
         // Without categories, as given.
         assert_eq!(
-            names(&group_order(&data, None, GroupOrder::Category)),
+            names(&group_order(&data, None, GroupOrder::Category, &[])),
             ["Horse", "Tapir", "Ape"]
         );
     }

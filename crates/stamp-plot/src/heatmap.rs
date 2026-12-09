@@ -602,6 +602,8 @@ pub struct Options {
     pub show_group_sizes: bool,
     /// Size of the names of the features and samples, in points.
     pub label_font_size: f64,
+    /// Write the names beside the rows and beneath the columns.
+    pub show_labels: bool,
     /// What the names beneath the columns name: each sample, each group
     /// (once beneath each run of its columns) or nothing.
     pub labels: Labels,
@@ -655,6 +657,7 @@ impl Default for Options {
             truncate_names: Some(50),
             show_group_sizes: false,
             label_font_size: NOTE_SIZE,
+            show_labels: true,
             labels: Labels::Samples,
             label_angle: None,
             fit_to_cells: false,
@@ -967,8 +970,15 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         }
         Labels::None => Vec::new(),
     };
+    // Without the names, neither the features' nor the columns'.
+    let column_names = if options.show_labels {
+        column_names
+    } else {
+        Vec::new()
+    };
     let row_label_width = row_labels
         .iter()
+        .filter(|_| options.show_labels)
         .map(|l| text::width(l, options.label_font_size))
         .fold(0.0, f64::max);
     let name_extent =
@@ -1147,7 +1157,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
 
     // Labels, when the cells are large enough to read them.
     let style = TextStyle::new(options.label_font_size);
-    if cell_h >= options.label_font_size * 0.8 {
+    if options.show_labels && cell_h >= options.label_font_size * 0.8 {
         for (r, label) in row_labels.iter().enumerate() {
             figure.text(
                 right + 4.0,

@@ -317,6 +317,8 @@ pub struct Options {
     pub truncate_names: Option<usize>,
     /// Size of the names of the features and groups, in points.
     pub label_font_size: f64,
+    /// Write the names beside the rows and beneath the columns.
+    pub show_labels: bool,
     /// Angle of the names beneath the columns, in degrees from level (0)
     /// to upright (90); `None` writes them upright.
     pub label_angle: Option<f64>,
@@ -351,6 +353,7 @@ impl Default for Options {
             truncate_labels: Some(50),
             truncate_names: Some(50),
             label_font_size: NOTE_SIZE,
+            show_labels: true,
             label_angle: None,
         }
     }
@@ -588,10 +591,15 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             .map(|l| text::width(l, size))
             .fold(0.0, f64::max)
     };
-    let row_label_width = widest(&row_labels, label_size);
+    let row_label_width = if options.show_labels {
+        widest(&row_labels, label_size)
+    } else {
+        0.0
+    };
     let name_extent = |name: &str| column_name_extent(name, label_size, options.label_angle);
     let column_label_height = column_labels
         .iter()
+        .filter(|_| options.show_labels)
         .map(|name| name_extent(name).0)
         .fold(0.0, f64::max);
 
@@ -649,7 +657,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     // A first name written at an angle would reach past the left edge.
     if let Some(name) = column_labels
         .first()
-        .filter(|_| options.label_angle.is_some())
+        .filter(|_| options.show_labels && options.label_angle.is_some())
     {
         left = left.max(margin + name_extent(name).1);
     }
@@ -782,7 +790,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
 
     // Names of the features and groups, when the cells are large enough.
     let style = TextStyle::new(label_size);
-    if cell_h >= label_size * 0.8 {
+    if options.show_labels && cell_h >= label_size * 0.8 {
         for (r, label) in row_labels.iter().enumerate() {
             figure.text(
                 right + 4.0,
@@ -792,7 +800,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
             );
         }
     }
-    if cell_w >= label_size * 0.8 {
+    if options.show_labels && cell_w >= label_size * 0.8 {
         for (c, label) in column_labels.iter().enumerate() {
             figure.text(
                 left + cell_w * (c as f64 + 0.5),

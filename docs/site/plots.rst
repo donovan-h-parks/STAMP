@@ -229,6 +229,22 @@ has it:
   or a map coloured or shaped by another metadata field, the setting
   gives the number of samples with each value of that field.
 
+* **Font sizes**: every setting under this heading is a tick box beside a
+  size. The size is that of one kind of text on the plot (its title, its
+  p-values, the names of its features, a note above it); clear the box and
+  that text is not written, and where it took room of its own the plot
+  takes that room. Nothing else decides whether the text is shown: plots
+  that had a separate *Show p-value*, *Show names* or *Show values in the
+  cells* box no longer do. The title and the p-value of the bar plot, the
+  box plot and the distance box plot have a size and a box each (**Title**
+  and **p-value**), as have the names, the p-values and the titles of the
+  extended error bar and post-hoc plots. In the volcano, scatter and ANCOM
+  plots, clearing **Feature names** leaves every point unnamed, whatever
+  *Name highlighted features* and the number of features to name say; in
+  the heatmaps it leaves out the names beside the rows and beneath the
+  columns together. The sizes of the axis titles, tick labels and legends
+  are shared by all plots and set in the preferences.
+
 *Restore defaults* returns the plot being shown to how it started,
 its grid lines included.
 
@@ -290,7 +306,12 @@ otherwise those with the smallest p-values, in their usual order.
 For groups, *Order* under Groups (``--bar-group-order``) arranges the
 groups: **As in Groups list** (the default; the order of the Groups list
 of the Data panel), **Alphabetical**, or **Highest median
-first**. *Order* under Samples orders the samples within each group: as in
+first**. With two groups compared, the one listed first is drawn first,
+whichever of them is *Group 1* of the test. That holds for every plot that
+names the two groups along an axis, above its panels or in a legend. Only
+the plots that set the first group against the second (the extended error
+bar plot, the scatter plot and the volcano plot) go by *Group 1* and
+*Group 2*. *Order* under Samples orders the samples within each group: as in
 the profile, largest or smallest value first, or by name. *Custom axis
 limits* sets the ends of the value axis (bars end at the limits) and *Label
 angle* the angle of the names beneath the bars.
@@ -930,8 +951,8 @@ or only those **between groups**. The groups can be ordered and counted,
 and their samples drawn as boxes, violins or swarms, with every distance as
 a point and the names beneath the boxes at a chosen *Label angle* (under
 *Styling*), as for
-the `Alpha diversity plot`_. Untick *Show p-value* to
-leave out the p-value of PERMDISP.
+the `Alpha diversity plot`_. Untick *p-value*, under *Font sizes*, to
+leave out the p-value of PERMDISP, and *Title* to leave out the title.
 
 Mantel test plot
 ^^^^^^^^^^^^^^^^
@@ -1376,8 +1397,9 @@ them **by group, as in the Groups list** (``--distance-heatmap-by-group``),
 which leaves out the trees. *Show dendrograms* and their size can be set
 when clustered. *Label angle*, under *Styling*, writes the names
 beneath the columns at an angle (unticked, they are upright). The values
-are written in the cells when they fit (*Show values in the cells*, with
-the number of *Digits*), and the colour map can be chosen and reversed.
+are written in the cells when they fit (*Values in the cells* under *Font
+sizes*, with the number of *Digits*), and the colour map can be chosen and
+reversed.
 **Colour bar position** puts the colour bar *Above plot* or *Below plot*
 (the default), across, or *Left of plot* or *Right of plot*, upright,
 with its label running up beside it; the cells shrink to make room for
@@ -2020,14 +2042,16 @@ the groups share show as a mix of their colours.
 the UpSet plot and the circles of the Venn diagram: **As in Groups list**
 (the default), **Alphabetical**, or **Most features first**.
 
-Under *Styling*, three tick boxes, all ticked to begin with, choose the
-numbers that are written and whether the bars stand on grid lines:
+Three tick boxes, all ticked to begin with, choose the numbers that are
+written and whether the bars stand on grid lines. The first is under *Font
+sizes*, beside the size of the numbers; the others are under *Styling*:
 
-* **Show number of shared features** (``--no-shared-counts`` leaves them
-  out): the number of features of each combination of groups, above its
-  column of the UpSet plot (the bars then take the room of the numbers) or
-  in its area of the Venn diagram. Pointing at a column or an area still
-  gives the number and lists the features.
+* **Counts above the bars** and **Counts in the Venn diagram**
+  (``--no-shared-counts`` leaves them out): the number of features of each
+  combination of groups, above its column of the UpSet plot (the bars then
+  take the room of the numbers) or in its area of the Venn diagram.
+  Pointing at a column or an area still gives the number and lists the
+  features.
 * **Show number of group features** (``--no-shared-group-counts``): the
   number of features present in each group, in parentheses after the
   group's name.

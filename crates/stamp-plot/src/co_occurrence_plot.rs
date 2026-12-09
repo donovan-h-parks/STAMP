@@ -395,6 +395,9 @@ pub struct Options {
     pub color_limits: Option<(f64, f64)>,
     pub truncate_labels: Option<usize>,
     pub label_font_size: f64,
+    /// Write the names of the features: beside the rows and beneath the
+    /// columns of the matrix, beside the bars.
+    pub show_labels: bool,
     /// p- and q-values below ten to this power are shown as a bound in the
     /// tooltips.
     pub min_p_value_exponent: i32,
@@ -422,6 +425,7 @@ impl Default for Options {
             color_limits: None,
             truncate_labels: Some(40),
             label_font_size: NOTE_SIZE,
+            show_labels: true,
             min_p_value_exponent: -15,
             highlighted: Vec::new(),
         }
@@ -515,6 +519,7 @@ pub fn matrix_plot(data: &Data, settings: &Settings, options: &Options) -> Figur
     let size = options.label_font_size;
     let label_width = labels
         .iter()
+        .filter(|_| options.show_labels)
         .map(|l| text::width(l, size))
         .fold(0.0, f64::max);
 
@@ -636,7 +641,7 @@ pub fn matrix_plot(data: &Data, settings: &Settings, options: &Options) -> Figur
     }
 
     let style = TextStyle::new(size);
-    if cell >= size * 0.8 {
+    if options.show_labels && cell >= size * 0.8 {
         for (k, label) in labels.iter().enumerate() {
             let middle = cell * (k as f64 + 0.5);
             figure.text(
@@ -730,6 +735,7 @@ pub fn partner_plot(
         .collect();
     let label_width = labels
         .iter()
+        .filter(|_| options.show_labels)
         .map(|l| text::width(l, size))
         .fold(0.0, f64::max);
     let margin = 0.15 * INCH;
@@ -821,12 +827,14 @@ pub fn partner_plot(
             Some(fill),
             Some(Stroke::solid(Color::rgb(0x55, 0x55, 0x55), 0.4)),
         );
-        figure.text(
-            left - 6.0,
-            y + row / 2.0,
-            label.clone(),
-            style.align(HAlign::Right, VAlign::Middle),
-        );
+        if options.show_labels {
+            figure.text(
+                left - 6.0,
+                y + row / 2.0,
+                label.clone(),
+                style.align(HAlign::Right, VAlign::Middle),
+            );
+        }
         if settings.marks(partner.coefficient, partner.q_value) {
             let (x, align) = if partner.coefficient >= 0.0 {
                 (x1 + 2.0, HAlign::Left)

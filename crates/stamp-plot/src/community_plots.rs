@@ -396,6 +396,13 @@ pub fn alpha_plot(
         paired: subjects.is_some() && pairable,
         comparisons,
     };
+    // The notes (the p-value, and the title that says the samples were
+    // rarefied) have one switch and one size, that of the title.
+    let options = &BoxOptions {
+        show_title: true,
+        p_value_font_size: options.title_font_size,
+        ..options.clone()
+    };
     feature_plots::box_plot(&data, options)
 }
 

@@ -334,8 +334,13 @@ pub struct Options {
     pub absence_threshold: f64,
     /// Most combinations of groups shown in an UpSet plot, largest first.
     pub max_intersections: usize,
-    /// Size of the group names and of the counts above the bars, in points.
+    /// Size of the group names, in points.
     pub label_font_size: f64,
+    /// Write the names of the groups: beside the rows of dots of an UpSet
+    /// plot, beside the circles of a Venn diagram.
+    pub show_group_names: bool,
+    /// Size of the counts above the bars of an UpSet plot.
+    pub bar_count_font_size: f64,
     /// Size of the counts inside a Venn diagram.
     pub count_font_size: f64,
     /// Write the note on prevalence above the plot.
@@ -363,6 +368,8 @@ impl Default for Options {
             absence_threshold: 50.0,
             max_intersections: 20,
             label_font_size: NOTE_SIZE,
+            show_group_names: true,
+            bar_count_font_size: NOTE_SIZE,
             count_font_size: 11.0,
             show_notes: true,
             note_font_size: NOTE_SIZE,
@@ -437,13 +444,14 @@ fn upset(data: &Data, options: &Options) -> Figure {
         .collect();
     let label_width = labels
         .iter()
+        .filter(|_| options.show_group_names)
         .map(|l| text::width(l, options.label_font_size))
         .fold(0.0, f64::max);
     let left = padding + label_width.max(y_axis_width(&y_ticks, true)) + 8.0;
     let matrix_height = row * data.groups.len() as f64;
     // Room above the tallest bar for its count, if the counts are written.
     let count_room = if options.show_shared_counts {
-        options.label_font_size
+        options.bar_count_font_size
     } else {
         0.0
     };
@@ -478,7 +486,7 @@ fn upset(data: &Data, options: &Options) -> Figure {
                 centre,
                 top - 3.0,
                 names.len().to_string(),
-                style.align(HAlign::Center, VAlign::Baseline),
+                TextStyle::new(options.bar_count_font_size).align(HAlign::Center, VAlign::Baseline),
             );
         }
         figure.region(
@@ -506,6 +514,9 @@ fn upset(data: &Data, options: &Options) -> Figure {
         }
     }
     for (g, label) in labels.iter().enumerate() {
+        if !options.show_group_names {
+            break;
+        }
         figure.text(
             frame.left - 8.0,
             frame.bottom + 8.0 + row * (g as f64 + 0.5),
@@ -638,12 +649,14 @@ fn venn(data: &Data, options: &Options) -> Figure {
         } else {
             (x, y + radius + 6.0, VAlign::Top)
         };
-        figure.text(
-            label_x,
-            label_y,
-            group_label(data, options, g),
-            TextStyle::new(options.label_font_size).align(HAlign::Center, v),
-        );
+        if options.show_group_names {
+            figure.text(
+                label_x,
+                label_y,
+                group_label(data, options, g),
+                TextStyle::new(options.label_font_size).align(HAlign::Center, v),
+            );
+        }
     }
     let big = TextStyle::new(options.count_font_size).align(HAlign::Center, VAlign::Middle);
     for (k, (set, names)) in data.intersections().iter().enumerate() {

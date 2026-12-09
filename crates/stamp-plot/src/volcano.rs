@@ -235,6 +235,9 @@ pub struct Options {
     /// Name this many of the most significant features beside their points.
     pub label_top: usize,
     /// Size of the names, in points, and the length they are shortened to.
+    /// Write names beside the points at all: cleared, neither the
+    /// highlighted features nor the top ones are named.
+    pub show_labels: bool,
     pub label_font_size: f64,
     pub truncate_labels: Option<usize>,
     /// Shorten the sample or group names (in the legend) to this many
@@ -288,6 +291,7 @@ impl Default for Options {
             label_highlighted: true,
             label_top: 0,
             label_font_size: NOTE_SIZE,
+            show_labels: true,
             truncate_labels: Some(40),
             truncate_names: Some(40),
             show_group_sizes: false,
@@ -452,7 +456,11 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 .total_cmp(&(a.effect_size - data.no_effect).abs()),
         )
     });
-    top.truncate(options.label_top);
+    top.truncate(if options.show_labels {
+        options.label_top
+    } else {
+        0
+    });
     let mut labels: Vec<PointLabel> = Vec::new();
     let mut markers: Vec<Dot> = Vec::with_capacity(ordered.len());
     for point in ordered {
@@ -482,7 +490,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         } else {
             color.with_opacity(options.opacity)
         };
-        let named_as_highlighted = highlighted && options.label_highlighted;
+        let named_as_highlighted = highlighted && options.label_highlighted && options.show_labels;
         if named_as_highlighted || top.iter().any(|p| std::ptr::eq(*p, point)) {
             labels.push(PointLabel {
                 x: cx,

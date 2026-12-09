@@ -1001,6 +1001,22 @@ Add an entry here whenever a feature is added that v2 did not have.
   colour limits** set both ends by hand on these plots and on the numeric
   colours of the ordination plot and the map (`--color-limits MIN,MAX`).
   See `docs/CHANGES_FROM_PYTHON.md` (136).
+- **Two groups are drawn as the Groups list orders them** (reported by the
+  user, 2026-12-10: "The Box plot does not respect the ordering of Groups
+  in the Data panel when the Order setting is set to "As in Groups
+  list""). With two groups compared, the box plot, the bar plot, the alpha
+  diversity plot and the distance box plot drew *Group 1* of the test and
+  then *Group 2*, whichever the Groups list had first; several groups
+  already followed the list. Ordered **As in Groups list**, the one listed
+  first is now drawn first (`BoxOptions::groups_list`,
+  `BarOptions::groups_list`, filled in `plots::build`;
+  `multi_box::group_order`). The other two-group plots that name the
+  groups do the same, in their panels, bars, columns and legends (the
+  composition plot, both heatmaps, the prevalence, shared-features,
+  rarefaction, rank-abundance, ordination, dendrogram and distance heatmap
+  plots and the map: `listed_groups` in `plots::build_plain`). The test,
+  its table and the sign of the difference still go by Group 1 and Group
+  2, as do the extended error bar, scatter and volcano plots. Change 143.
 - **Groups put in order in more plots, "As in Groups list"** (2026-12-06).
   The choice that keeps the groups in the order of the Groups list of the
   Profile and groups panel is called **As in Groups list** (it was "As in
@@ -1378,6 +1394,43 @@ Add an entry here whenever a feature is added that v2 did not have.
   2026-12-10): *Genus*, say, in place of *Features*
   (`shared_features::Data::with_level`, from the session's profile level
   in the window and the profile's last heading on the command line).
+- **Every Font sizes setting is a tick box that shows or hides its text**
+  (asked by the user, 2026-12-10, in three messages: split "Titles and
+  p-values" into a title and a p-value setting with a box each; give
+  every font size a box; and leave no other setting that only shows or
+  hides the same text). By plot, with the option of `stamp-plot` each box
+  sets:
+  - bar, box and distance box plots: **Title(s)** (`show_title`, new) and
+    **p-value(s)** (`show_p_value`, with a size of its own,
+    `p_value_font_size`); the "Show p-value" rows are gone. The alpha
+    diversity plot keeps its one "Notes above the plot".
+  - extended error bar and post-hoc plots: **Feature names** / **Group
+    labels** (`show_labels`, new), **p-values** (`show_p_values`, with
+    `p_value_font_size`; "Show p-values" under Figure elements is gone)
+    and **Titles** (`show_titles`, new).
+  - prevalence plot: **Panel titles** (`show_titles`, new) and **Feature
+    names** (`label_highlighted`; "Name highlighted features" is gone).
+  - scatter plot: **R² value** (`show_r2`; "Show R² value" is gone) and
+    **Feature names** (`show_labels`, new). Volcano plot: **Feature
+    names** (`show_labels`). ANCOM plot: **Summary** (`show_notes`, new)
+    and **Feature names** (`show_labels`).
+  - rarefaction curves: **Names at the curve ends** (`label_samples`;
+    "Name the curves" is gone).
+  - shared-features plot: **Group names** (`show_group_names`, new),
+    **Counts above the bars** and **Counts in the Venn diagram**
+    (`show_shared_counts`, the first with a size of its own,
+    `bar_count_font_size`; "Show number of shared features" is gone).
+  - dendrogram: **Sample names** (`show_labels`; "Show sample names" is
+    gone). Distance heatmap: **Names** and **Values in the cells**
+    (`show_labels`, `show_values`; "Show names" and "Show values in the
+    cells" are gone).
+  - heatmap, heatmap of groups and co-occurrence plot: the names beside
+    the rows and beneath the columns (`show_labels`, new).
+  Text that had room of its own gives it to the plot. Tests:
+  `every_font_size_setting_is_a_tick_box` (every dialog) and
+  `text_is_removed_from_a_plot_by_the_tick_box_of_its_font_size` (ui).
+  Someone who had changed "Titles and p-values" keeps that size for the
+  titles; the p-values start again at the default size.
 - **The title and the correlation of the scatter plots can be hidden**
   (asked by the user, 2026-12-10). Under *Font sizes*, *Title* and
   *Correlation and p-value* (*Mantel test* on the Mantel plot) are tick

@@ -13330,15 +13330,16 @@ fn a_legend_click_raises_the_curves_of_a_group() {
     assert_eq!(drawn(&harness).last(), second.first());
 }
 
-/// The shared-features plot has a Styling group in Configure plot, after
-/// the font sizes: "Show number of shared features" (the numbers above
-/// the columns) and "Show number of group features" (the number in
-/// parentheses after each group's name), both ticked to begin with.
+/// The counts of the shared-features plot can be left out, both written
+/// to begin with: the numbers above the columns by the tick box of their
+/// font size ("Counts above the bars"), and the number in parentheses
+/// after each group's name by "Show number of group features" in the
+/// Styling group, after the font sizes.
 #[test]
 fn shared_feature_counts_are_styling_settings() {
     use stamp_gui::plot_config::{show, Context};
     use stamp_gui::plots::PlotSettings;
-    const SHARED: &str = "Show number of shared features:";
+    const SHARED: &str = "Counts above the bars";
     const GROUPS: &str = "Show number of group features:";
     let context = Context::default();
     let mut settings = PlotSettings::default();
@@ -13360,8 +13361,12 @@ fn shared_feature_counts_are_styling_settings() {
             assert_eq!(found.len(), 1, "{text}");
             found[0].center().y
         };
-        assert!(y("Font sizes") < y("Styling"));
-        assert!(y("Styling") < y(SHARED) && y(SHARED) < y(GROUPS));
+        assert!(y("Font sizes") < y(SHARED) && y(SHARED) < y("Styling"));
+        assert!(y("Styling") < y(GROUPS));
+        // The old tick box of the counts, in Styling, is gone.
+        assert!(renderer
+            .text_rects("Show number of shared features:")
+            .is_empty());
         let at = renderer.text_rects(label)[0].center();
         renderer.click(at, &mut ui);
         assert_eq!(
@@ -13706,8 +13711,8 @@ fn no_plot_names_a_group_without_its_size_when_sizes_are_shown() {
                     s.distance_heatmap.legend = LegendPosition::Right;
                     s.prevalence.view = stamp_plot::prevalence_plot::View::Combined;
                 }
-                harness.app.set_plot_settings(s);
                 harness.app.set_plot_kind(kind);
+                harness.app.set_plot_settings(s);
                 harness.settle();
                 for text in figure_texts(&harness.app) {
                     // What is left of the text without the groups named
@@ -13873,4 +13878,589 @@ fn the_title_and_statistics_of_a_scatter_plot_can_be_hidden() {
         with_both.len(),
         "{with_both:?}\n{without:?}"
     );
+}
+
+/// The groups of a plot ordered "As in Groups list" are drawn in the order
+/// of the Groups list, also when two groups are compared: whichever of
+/// them is Group 1 of the test, the one listed first is drawn first. The
+/// other orders, and the test itself, are as they were.
+#[test]
+fn the_two_groups_of_a_plot_are_drawn_as_the_groups_list_orders_them() {
+    use stamp_plot::feature_plots::{GroupOrder, Labels};
+    use stamp_plot::figure::Shape;
+    // The groups named along the plot, from left to right.
+    let across = |harness: &Harness, groups: &[String]| -> Vec<String> {
+        let mut at: Vec<(f64, String)> = harness
+            .app
+            .figure()
+            .shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Text { x, text, .. } if groups.contains(text) => Some((*x, text.clone())),
+                _ => None,
+            })
+            .collect();
+        at.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Where each is first named: a legend beside the plot names them
+        // again.
+        let mut names: Vec<String> = Vec::new();
+        for (_, name) in at {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
+    };
+    for kind in [
+        PlotKind::Box,
+        PlotKind::Bar,
+        PlotKind::AlphaDiversity,
+        PlotKind::DistanceBox,
+    ] {
+        let mut harness = Harness::enterotypes();
+        harness.app.set_mode(Mode::TwoGroups);
+        harness.app.set_plot_kind(kind);
+        let mut settings = harness.app.plot_settings().clone();
+        settings.bar.labels = Labels::Groups;
+        harness.app.set_plot_settings(settings.clone());
+        harness.settle();
+        let profile = &harness.app.session.groups.output.as_ref().unwrap().0;
+        let compared = vec![profile.group_name1.clone(), profile.group_name2.clone()];
+        let p_values: Vec<f64> = harness
+            .app
+            .session
+            .groups
+            .output
+            .as_ref()
+            .unwrap()
+            .1
+            .rows
+            .iter()
+            .map(|r| r.p_value)
+            .collect();
+        // Listed first and second, they are drawn first and second.
+        let list = harness.app.session.group_order();
+        let place = |name: &String| list.iter().position(|g| g == name).unwrap();
+        assert!(place(&compared[0]) < place(&compared[1]));
+        assert_eq!(across(&harness, &compared), compared, "{kind:?}");
+        let colors = [
+            harness.app.session.group_color(&compared[0]),
+            harness.app.session.group_color(&compared[1]),
+        ];
+
+        // The second group moved to the top of the list: drawn first.
+        harness.app.move_group(&compared[1], 0);
+        harness.settle();
+        let swapped = vec![compared[1].clone(), compared[0].clone()];
+        assert_eq!(across(&harness, &compared), swapped, "{kind:?}");
+        // The test still compares the same first and second group.
+        let (profile, results) = harness.app.session.groups.output.as_ref().unwrap();
+        assert_eq!(
+            [&profile.group_name1, &profile.group_name2],
+            [&compared[0], &compared[1]]
+        );
+        let after: Vec<f64> = results.rows.iter().map(|r| r.p_value).collect();
+        assert_eq!(after, p_values, "{kind:?}");
+        // Each takes the colour of its new place in the list.
+        assert_eq!(harness.app.session.group_color(&compared[1]), colors[0]);
+        harness.screenshot(&format!("two_groups_listed_order_{kind:?}"));
+
+        // The other orders do not follow the list.
+        let mut sorted = compared.clone();
+        sorted.sort_by_key(|name| name.to_lowercase());
+        settings.box_plot.group_order = GroupOrder::Alphabetical;
+        settings.alpha_box.group_order = GroupOrder::Alphabetical;
+        settings.distance_box.group_order = GroupOrder::Alphabetical;
+        settings.bar.group_order = GroupOrder::Alphabetical;
+        harness.app.set_plot_settings(settings);
+        harness.settle();
+        assert_eq!(across(&harness, &compared), sorted, "{kind:?}");
+
+        // Edit > Undo puts the list, and the plot, back.
+        let mut settings = harness.app.plot_settings().clone();
+        settings.box_plot.group_order = GroupOrder::AsGiven;
+        settings.alpha_box.group_order = GroupOrder::AsGiven;
+        settings.distance_box.group_order = GroupOrder::AsGiven;
+        settings.bar.group_order = GroupOrder::AsGiven;
+        harness.app.set_plot_settings(settings);
+        harness.settle();
+        assert_eq!(across(&harness, &compared), swapped, "{kind:?}");
+    }
+
+    // Several groups were, and are, drawn as listed.
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Box);
+    harness.settle();
+    // (A group of one sample is listed, but not drawn.)
+    let groups = harness.app.session.multi.active_groups.clone();
+    let drawn = across(&harness, &groups);
+    assert!(drawn.len() >= 4);
+    let listed = |order: &[String]| -> Vec<String> {
+        order
+            .iter()
+            .filter(|g| drawn.contains(g))
+            .cloned()
+            .collect()
+    };
+    assert_eq!(drawn, listed(&groups));
+    harness.app.move_group(&drawn[2], 0);
+    harness.settle();
+    let moved = harness.app.session.multi.active_groups.clone();
+    assert_eq!(moved[0], drawn[2]);
+    assert_eq!(across(&harness, &groups), listed(&moved));
+}
+
+/// With two groups compared, every plot that names the groups (along an
+/// axis, above its panels or in a legend) names the one listed first in
+/// the Groups list first: moving the second group to the top of the list
+/// makes the two change places, and changes nothing else that is written.
+/// The plots that set the first group against the second (the extended
+/// error bar plot, the scatter plot, the volcano plot) go by Group 1 and
+/// Group 2 of the test, as before.
+#[test]
+fn every_two_group_plot_names_its_groups_as_the_groups_list_orders_them() {
+    use stamp_plot::axes::LegendPosition;
+    use stamp_plot::figure::Shape;
+    let names = ["Enterotype 1".to_string(), "Enterotype 2".to_string()];
+    // Where each of the two groups is named (alone or with its size).
+    let places = |harness: &Harness| -> [Vec<(f64, f64)>; 2] {
+        let of = |name: &String| -> Vec<(f64, f64)> {
+            let with_size = format!("{name} (");
+            let mut at: Vec<(f64, f64)> = harness
+                .app
+                .figure()
+                .shapes
+                .iter()
+                .filter_map(|shape| match shape {
+                    Shape::Text { x, y, text, .. }
+                        if text == name || text.starts_with(&with_size) =>
+                    {
+                        Some((*x, *y))
+                    }
+                    _ => None,
+                })
+                .collect();
+            at.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+            at
+        };
+        [of(&names[0]), of(&names[1])]
+    };
+    let same = |a: &[(f64, f64)], b: &[(f64, f64)]| {
+        a.len() == b.len()
+            && a.iter()
+                .zip(b)
+                .all(|(p, q)| (p.0 - q.0).abs() < 1.5 && (p.1 - q.1).abs() < 1.5)
+    };
+    let written = |harness: &Harness| {
+        let mut texts = figure_texts(&harness.app);
+        texts.sort();
+        texts
+    };
+    let mut swapped = Vec::new();
+    for &kind in PlotKind::available(Mode::TwoGroups) {
+        // The box and bar plots have a test of their own.
+        if matches!(kind, PlotKind::Custom | PlotKind::Box | PlotKind::Bar) {
+            continue;
+        }
+        // The heatmap with a column for each sample, and for each group.
+        for group_columns in [false, true] {
+            if group_columns && kind != PlotKind::Heatmap {
+                continue;
+            }
+            let mut harness = Harness::enterotypes();
+            harness.app.set_mode(Mode::TwoGroups);
+            let mut s = harness.app.plot_settings().clone();
+            s.composition.bars = stamp_plot::composition::Bars::Groups;
+            s.heatmap.legend = LegendPosition::Right;
+            s.rarefaction.curves = stamp_plot::rarefaction::Curves::GroupsAccumulated;
+            s.rarefaction.legend = LegendPosition::Right;
+            s.rank_abundance.legend = LegendPosition::Right;
+            s.dendrogram.legend = LegendPosition::Right;
+            s.distance_heatmap.legend = LegendPosition::Right;
+            if group_columns {
+                s.heatmap_columns = stamp_gui::plots::HeatmapColumns::Groups;
+            }
+            harness.app.set_plot_kind(kind);
+            harness.app.set_plot_settings(s);
+            harness.settle();
+            let (before, texts) = (places(&harness), written(&harness));
+            harness.app.move_group(&names[1], 0);
+            harness.settle();
+            let after = places(&harness);
+            let what = format!("{kind:?} ({group_columns}): {before:?} -> {after:?}");
+            let by_the_test = matches!(
+                kind,
+                PlotKind::ExtendedErrorBar
+                    | PlotKind::Scatter
+                    | PlotKind::Volcano
+                    | PlotKind::Ancom
+            );
+            if before[0].is_empty() && before[1].is_empty() {
+                // The plot names no group.
+                assert!(after[0].is_empty() && after[1].is_empty(), "{what}");
+            } else if by_the_test {
+                assert!(
+                    same(&before[0], &after[0]) && same(&before[1], &after[1]),
+                    "{what}"
+                );
+            } else {
+                // The places a group left are those the other took (a name
+                // written at the end of a group's curve stays with it).
+                let left = |was: &[(f64, f64)], is: &[(f64, f64)]| -> Vec<(f64, f64)> {
+                    was.iter()
+                        .filter(|p| !is.iter().any(|q| same(&[**p], &[*q])))
+                        .copied()
+                        .collect()
+                };
+                let (left0, left1) = (left(&before[0], &after[0]), left(&before[1], &after[1]));
+                let (took0, took1) = (left(&after[0], &before[0]), left(&after[1], &before[1]));
+                assert!(!left0.is_empty() && !left1.is_empty(), "{what}");
+                assert!(same(&left0, &took1) && same(&left1, &took0), "{what}");
+                swapped.push(kind);
+            }
+            assert_eq!(written(&harness), texts, "{kind:?} ({group_columns})");
+        }
+    }
+    for kind in [
+        PlotKind::Composition,
+        PlotKind::Heatmap,
+        PlotKind::PrevalenceAbundance,
+        PlotKind::Rarefaction,
+        PlotKind::AlphaDiversity,
+        PlotKind::Ordination,
+        PlotKind::DistanceBox,
+        PlotKind::Dendrogram,
+        PlotKind::DistanceHeatmap,
+        PlotKind::SharedFeatures,
+        PlotKind::RankAbundance,
+    ] {
+        assert!(swapped.contains(&kind), "{kind:?} named no group");
+    }
+    assert_eq!(
+        swapped.iter().filter(|&&k| k == PlotKind::Heatmap).count(),
+        2
+    );
+}
+
+/// Every setting under "Font sizes" is a tick box that shows or hides the
+/// text it sizes, in the dialog of every plot of every analysis; and no
+/// dialog has another row that only shows or hides the p-values.
+#[test]
+fn every_font_size_setting_is_a_tick_box() {
+    use stamp_gui::plot_config::{show, Context};
+    use stamp_gui::plots::PlotSettings;
+    use stamp_plot::co_occurrence_plot::View;
+    let context = Context::default();
+    let mut dialogs = 0;
+    for mode in [
+        Mode::TwoSamples,
+        Mode::TwoGroups,
+        Mode::MultipleGroups,
+        Mode::Correlation,
+    ] {
+        for &kind in PlotKind::available(mode) {
+            for view in [View::Matrix, View::Pair] {
+                if view == View::Pair && kind != PlotKind::CoOccurrence {
+                    continue;
+                }
+                let mut settings = PlotSettings::default();
+                settings.co_occurrence.view = view;
+                let mut renderer = Renderer::new(420.0, 6000.0, 1.0);
+                let mut ui = |ui: &mut egui::Ui| {
+                    show(ui, mode, kind, &mut settings, &context);
+                };
+                renderer.run(2, &mut ui);
+                let y_of = |text: &str| {
+                    renderer
+                        .texts()
+                        .iter()
+                        .find(|(t, _)| t == text)
+                        .map(|(_, rect)| rect.center().y)
+                };
+                for (text, _) in renderer.texts() {
+                    assert!(
+                        !text.starts_with("Show p-value")
+                            && !text.starts_with("Titles and p-values"),
+                        "{mode:?} {kind:?}: {text}"
+                    );
+                }
+                let Some(top) = y_of("Font sizes") else {
+                    continue;
+                };
+                dialogs += 1;
+                // The group ends at the next heading, Styling, if any.
+                let bottom = y_of("Styling")
+                    .filter(|y| *y > top)
+                    .unwrap_or(f64::MAX as f32);
+                let rows: Vec<&String> = renderer
+                    .texts()
+                    .iter()
+                    .filter(|(_, rect)| {
+                        rect.center().y > top + 4.0 && rect.center().y < bottom - 4.0
+                    })
+                    .map(|(text, _)| text)
+                    .filter(|text| text.chars().any(char::is_alphabetic) && !text.ends_with(" pt"))
+                    .collect();
+                assert!(!rows.is_empty(), "{mode:?} {kind:?}");
+                // A plain label ends with a colon; the label of a tick box
+                // does not.
+                for row in rows {
+                    assert!(!row.ends_with(':'), "{mode:?} {kind:?}: {row}");
+                }
+            }
+        }
+    }
+    assert!(dialogs > 20, "{dialogs}");
+}
+
+/// Clearing the tick box of a font size removes that text from the plot,
+/// and only that text: what is left was all written before.
+#[test]
+fn text_is_removed_from_a_plot_by_the_tick_box_of_its_font_size() {
+    use stamp_gui::plots::PlotSettings;
+    use stamp_plot::axes::LegendPosition;
+    type Change = fn(&mut PlotSettings);
+    // Each: the analysis and plot, how the plot is set up to show the
+    // text, what hides it, and how many texts at least must go.
+    let cases: Vec<(Mode, PlotKind, Change, Change, &str)> = vec![
+        (
+            Mode::TwoGroups,
+            PlotKind::ExtendedErrorBar,
+            |_| {},
+            |s| s.error_bar.show_labels = false,
+            "feature names",
+        ),
+        (
+            Mode::TwoGroups,
+            PlotKind::ExtendedErrorBar,
+            |_| {},
+            |s| s.error_bar.show_p_values = false,
+            "p-values",
+        ),
+        (
+            Mode::TwoGroups,
+            PlotKind::ExtendedErrorBar,
+            |_| {},
+            |s| s.error_bar.show_titles = false,
+            "titles",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::PostHoc,
+            |_| {},
+            |s| s.post_hoc.show_labels = false,
+            "group labels",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::PostHoc,
+            |_| {},
+            |s| s.post_hoc.show_titles = false,
+            "titles",
+        ),
+        (
+            Mode::TwoGroups,
+            PlotKind::Bar,
+            |_| {},
+            |s| s.bar.show_title = false,
+            "title",
+        ),
+        (
+            Mode::TwoGroups,
+            PlotKind::Bar,
+            |_| {},
+            |s| s.bar.show_p_value = false,
+            "p-value",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::Box,
+            |_| {},
+            |s| s.box_plot.show_title = false,
+            "title",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::Box,
+            |_| {},
+            |s| s.box_plot.show_p_value = false,
+            "p-value",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::DistanceBox,
+            |_| {},
+            |s| s.distance_box.show_title = false,
+            "title",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::PrevalenceAbundance,
+            |_| {},
+            |s| s.prevalence.show_titles = false,
+            "panel titles",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::PrevalenceAbundance,
+            |_| {},
+            |s| s.prevalence.label_highlighted = false,
+            "feature names",
+        ),
+        (
+            Mode::TwoGroups,
+            PlotKind::Scatter,
+            |_| {},
+            |s| s.scatter.show_r2 = false,
+            "R2",
+        ),
+        (
+            Mode::TwoGroups,
+            PlotKind::Scatter,
+            |s| s.scatter.label_top = 5,
+            |s| s.scatter.show_labels = false,
+            "feature names",
+        ),
+        (
+            Mode::TwoGroups,
+            PlotKind::Volcano,
+            |s| s.volcano.label_top = 5,
+            |s| s.volcano.show_labels = false,
+            "feature names",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::Rarefaction,
+            |_| {},
+            |s| s.rarefaction.label_samples = false,
+            "curve names",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::Ancom,
+            |_| {},
+            |s| s.ancom.show_notes = false,
+            "summary",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::Ancom,
+            |s| s.ancom.label_top = 5,
+            |s| s.ancom.show_labels = false,
+            "feature names",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::SharedFeatures,
+            |_| {},
+            |s| s.shared.show_group_names = false,
+            "group names",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::SharedFeatures,
+            |_| {},
+            |s| s.shared.show_shared_counts = false,
+            "counts",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::Dendrogram,
+            |_| {},
+            |s| s.dendrogram.show_labels = false,
+            "sample names",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::DistanceHeatmap,
+            |s| s.distance_heatmap.legend = LegendPosition::Right,
+            |s| s.distance_heatmap.show_labels = false,
+            "names",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::GroupHeatmap,
+            |_| {},
+            |s| s.group_heatmap.show_labels = false,
+            "names",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::Heatmap,
+            |_| {},
+            |s| s.heatmap.show_labels = false,
+            "names",
+        ),
+        (
+            Mode::MultipleGroups,
+            PlotKind::CoOccurrence,
+            |_| {},
+            |s| s.co_occurrence_options.show_labels = false,
+            "names",
+        ),
+    ];
+    let sorted = |harness: &Harness| {
+        let mut texts = figure_texts(&harness.app);
+        texts.sort();
+        texts
+    };
+    for (mode, kind, set_up, hide, what) in cases {
+        // Rarefaction and ANCOM need counts of sequences.
+        let mut harness = if matches!(kind, PlotKind::Rarefaction | PlotKind::Ancom) {
+            coal_with_pairs_and_depths()
+        } else {
+            Harness::enterotypes()
+        };
+        harness.app.set_mode(mode);
+        let mut settings = harness.app.plot_settings().clone();
+        if kind == PlotKind::GroupHeatmap {
+            settings.heatmap_columns = stamp_gui::plots::HeatmapColumns::Groups;
+        }
+        set_up(&mut settings);
+        // The plot first: choosing the heatmap gives it its columns of
+        // samples again.
+        harness
+            .app
+            .set_plot_kind(if kind == PlotKind::GroupHeatmap {
+                PlotKind::Heatmap
+            } else {
+                kind
+            });
+        harness.app.set_plot_settings(settings.clone());
+        harness.settle();
+        if kind == PlotKind::GroupHeatmap {
+            assert_eq!(harness.app.plot_settings().heatmap_kind(mode), kind);
+        }
+        let before = sorted(&harness);
+        let areas = harness.app.figure().regions.len();
+        assert!(before.len() > 3, "{mode:?} {kind:?}: {before:?}");
+        hide(&mut settings);
+        harness.app.set_plot_settings(settings);
+        harness.settle();
+        let after = sorted(&harness);
+        assert!(
+            after.len() < before.len(),
+            "{mode:?} {kind:?} {what}: nothing was removed\n{before:?}"
+        );
+        // Everything still written was written before (but for the
+        // numbers along a scale, which may be other ones once the plot
+        // has more room).
+        let mut left = before.clone();
+        for text in after.iter().filter(|t| t.parse::<f64>().is_err()) {
+            let at = left.iter().position(|t| t == text);
+            assert!(
+                at.is_some(),
+                "{mode:?} {kind:?} {what}: new text {text:?}\n{before:?}\n{after:?}"
+            );
+            left.remove(at.unwrap());
+        }
+        // The areas that can be pointed at are all still there.
+        assert_eq!(
+            harness.app.figure().regions.len(),
+            areas,
+            "{mode:?} {kind:?} {what}"
+        );
+        harness.screenshot(&format!("hidden_{kind:?}_{}", what.replace(' ', "_")));
+    }
 }

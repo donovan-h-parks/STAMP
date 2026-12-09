@@ -1754,6 +1754,26 @@ fn typed_cell(text: &str) -> stamp_plot::custom::Cell {
 
 /// Build the figure for the current results of `mode`.
 pub fn build(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSettings) -> Figure {
+    // The plots whose groups can be drawn "As in Groups list" are told the
+    // order of that list: the two groups of a comparison are first and
+    // second as chosen for the test, whichever the list has first.
+    let listed;
+    let settings = if mode != Mode::TwoSamples
+        && matches!(
+            kind,
+            PlotKind::Box | PlotKind::Bar | PlotKind::AlphaDiversity | PlotKind::DistanceBox
+        ) {
+        let order = session.group_order();
+        let mut with_list = settings.clone();
+        with_list.box_plot.groups_list = order.clone();
+        with_list.alpha_box.groups_list = order.clone();
+        with_list.distance_box.groups_list = order.clone();
+        with_list.bar.groups_list = order;
+        listed = with_list;
+        &listed
+    } else {
+        settings
+    };
     let (horizontal, vertical) = settings.grids(mode, kind);
     let mut figure = stamp_plot::axes::with_fonts(settings.fonts, || {
         stamp_plot::axes::with_grids(horizontal, vertical, || {
@@ -2894,8 +2914,31 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
             let feature_data = || data_of(feature?);
             let ranked: Vec<String> = rows.iter().map(|r| r.feature.clone()).collect();
             let first = profile.samples_in_group1().len();
-            let two_sample_groups: Vec<usize> = (0..profile.profile.sample_names.len())
-                .map(|i| usize::from(i >= first))
+            // The two groups as the Groups list orders them, for the plots
+            // that name the groups rather than set the first against the
+            // second: the one listed first is first (and has the first
+            // place in a legend), whichever is Group 1 of the test. "All
+            // other samples" is not in the list and stays second.
+            let list = session.group_order();
+            let place = |name: &str| list.iter().position(|group| group == name);
+            let swapped = matches!(
+                (place(&profile.group_name1), place(&profile.group_name2)),
+                (Some(first), Some(second)) if second < first
+            );
+            let (listed_groups, listed_colors) = if swapped {
+                (
+                    vec![profile.group_name2.clone(), profile.group_name1.clone()],
+                    vec![color2, color1],
+                )
+            } else {
+                (
+                    vec![profile.group_name1.clone(), profile.group_name2.clone()],
+                    vec![color1, color2],
+                )
+            };
+            // The group of each sample, as an index into `listed_groups`.
+            let listed_sample_groups: Vec<usize> = (0..profile.profile.sample_names.len())
+                .map(|i| usize::from((i >= first) != swapped))
                 .collect();
             match kind {
                 PlotKind::ExtendedErrorBar => {
@@ -2918,9 +2961,9 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                 PlotKind::PrevalenceAbundance => prevalence_figure(
                     session,
                     &profile.profile,
-                    &two_sample_groups,
-                    &[profile.group_name1.clone(), profile.group_name2.clone()],
-                    vec![color1, color2],
+                    &listed_sample_groups,
+                    &listed_groups,
+                    listed_colors,
                     &ranked,
                     settings,
                 ),
@@ -2953,28 +2996,26 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                 PlotKind::Map => map_figure(
                     session,
                     &profile.profile,
-                    &two_sample_groups,
-                    vec![profile.group_name1.clone(), profile.group_name2.clone()],
-                    vec![color1, color2],
+                    &listed_sample_groups,
+                    listed_groups,
+                    listed_colors,
                     settings,
                 ),
                 PlotKind::Heatmap => {
                     let names: Vec<String> = rows.iter().map(|r| r.feature.clone()).collect();
-                    let mut data = heatmap::Data::from_group_profile_field(
-                        profile,
+                    let mut data = heatmap::Data::from_profile(
+                        &profile.profile,
+                        listed_sample_groups,
+                        listed_groups,
                         settings.heatmap_only_active.then_some(names.as_slice()),
                         settings.heatmap_sequence_counts,
                     );
-                    data.group_colors = vec![color1, color2];
+                    data.group_colors = listed_colors;
                     data.annotation = heatmap_annotation(session, settings, &data.samples);
                     heatmap::plot(&data, &settings.heatmap)
                 }
                 PlotKind::GroupHeatmap | PlotKind::CoOccurrence => {
-                    let first = profile.samples_in_group1().len();
-                    let sample_groups: Vec<usize> = (0..profile.profile.sample_names.len())
-                        .map(|i| usize::from(i >= first))
-                        .collect();
-                    let groups = [profile.group_name1.clone(), profile.group_name2.clone()];
+                    let (sample_groups, groups) = (listed_sample_groups, listed_groups);
                     let names: Vec<String> = rows.iter().map(|r| r.feature.clone()).collect();
                     if kind == PlotKind::GroupHeatmap {
                         group_heatmap_figure(
@@ -2996,20 +3037,14 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                         )
                     }
                 }
-                PlotKind::Rarefaction => {
-                    let first = profile.samples_in_group1().len();
-                    let samples = &profile.profile.sample_names;
-                    rarefaction_curves(
-                        session,
-                        samples,
-                        (0..samples.len())
-                            .map(|i| usize::from(i >= first))
-                            .collect(),
-                        vec![profile.group_name1.clone(), profile.group_name2.clone()],
-                        vec![color1, color2],
-                        settings,
-                    )
-                }
+                PlotKind::Rarefaction => rarefaction_curves(
+                    session,
+                    &profile.profile.sample_names,
+                    listed_sample_groups,
+                    listed_groups,
+                    listed_colors,
+                    settings,
+                ),
                 PlotKind::PValueHistogram => p_value_figure(
                     results
                         .rows
@@ -3034,14 +3069,12 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     volcano::plot(&data, &volcano_options)
                 }
                 PlotKind::Composition | PlotKind::SharedFeatures | PlotKind::RankAbundance => {
-                    let first = profile.samples_in_group1().len();
-                    let samples = profile.profile.sample_names.len();
                     let mut data = composition::Data::from_profile(
                         &profile.profile,
-                        (0..samples).map(|i| usize::from(i >= first)).collect(),
-                        vec![profile.group_name1.clone(), profile.group_name2.clone()],
+                        listed_sample_groups,
+                        listed_groups,
                     );
-                    data.group_colors = vec![color1, color2];
+                    data.group_colors = listed_colors;
                     data.sort_keys = composition_sort_keys(session, settings, &data.samples);
                     if kind == PlotKind::Composition {
                         composition::plot(&data, &composition_options(settings))
@@ -3060,24 +3093,18 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                 | PlotKind::Ordination
                 | PlotKind::DistanceBox
                 | PlotKind::Dendrogram
-                | PlotKind::DistanceHeatmap => {
-                    let first = profile.samples_in_group1().len();
-                    let samples = &profile.profile.sample_names;
-                    community_plot(
-                        session,
-                        Mode::TwoGroups,
-                        kind,
-                        &profile.covariates,
-                        samples,
-                        (0..samples.len())
-                            .map(|i| usize::from(i >= first))
-                            .collect(),
-                        vec![profile.group_name1.clone(), profile.group_name2.clone()],
-                        vec![color1, color2],
-                        &profile.profile,
-                        settings,
-                    )
-                }
+                | PlotKind::DistanceHeatmap => community_plot(
+                    session,
+                    Mode::TwoGroups,
+                    kind,
+                    &profile.covariates,
+                    &profile.profile.sample_names,
+                    listed_sample_groups,
+                    listed_groups,
+                    listed_colors,
+                    &profile.profile,
+                    settings,
+                ),
                 _ => Figure::message("This plot is not available for two groups"),
             }
         }

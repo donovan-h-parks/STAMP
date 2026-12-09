@@ -265,6 +265,9 @@ pub struct Options {
     /// Size of the names, in points, and the length they are shortened to.
     pub label_font_size: f64,
     pub truncate_labels: Option<usize>,
+    /// Write names beside the points at all: cleared, neither the
+    /// highlighted features nor the top ones are named.
+    pub show_labels: bool,
 }
 
 impl Default for Options {
@@ -288,6 +291,7 @@ impl Default for Options {
             label_highlighted: true,
             label_top: 0,
             label_font_size: NOTE_SIZE,
+            show_labels: true,
             truncate_labels: Some(40),
         }
     }
@@ -453,7 +457,11 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     // The features that differ most, which are named.
     let mut top: Vec<&Point> = data.points.iter().filter(|p| drawn(p)).collect();
     top.sort_by(|a, b| (b.x - b.y).abs().total_cmp(&(a.x - a.y).abs()));
-    top.truncate(options.label_top);
+    top.truncate(if options.show_labels {
+        options.label_top
+    } else {
+        0
+    });
     let mut labels: Vec<PointLabel> = Vec::new();
     let mut markers: Vec<Dot> = Vec::new();
     let radius = options.marker_size.max(0.0).sqrt() / 2.0;
@@ -476,7 +484,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 Stroke::solid(Color::BLACK.with_opacity(options.opacity), 0.75),
             )
         };
-        let named_as_highlighted = highlighted && options.label_highlighted;
+        let named_as_highlighted = highlighted && options.label_highlighted && options.show_labels;
         if named_as_highlighted || top.iter().any(|t| std::ptr::eq(*t, p)) {
             labels.push(PointLabel {
                 x: cx,

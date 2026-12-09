@@ -124,10 +124,18 @@ pub struct Options {
     pub axes_color: Color,
     /// p-values below ten to this power are shown as a bound.
     pub min_p_value_exponent: i32,
-    /// Size of the feature names and their p-values, in points.
+    /// Size of the feature names, in points.
     pub label_font_size: f64,
     /// Size of the titles above the intervals and the p-values.
     pub title_font_size: f64,
+    /// Write the names of the features (or of the pairs of groups) beside
+    /// the rows.
+    pub show_labels: bool,
+    /// Write the titles: that of the confidence intervals, that of the
+    /// column of p-values and the heading.
+    pub show_titles: bool,
+    /// Size of the p-values beside the rows, in points.
+    pub p_value_font_size: f64,
 }
 
 impl Default for Options {
@@ -153,6 +161,9 @@ impl Default for Options {
             min_p_value_exponent: -15,
             label_font_size: 9.0,
             title_font_size: crate::axes::TITLE_SIZE,
+            show_labels: true,
+            show_titles: true,
+            p_value_font_size: 9.0,
         }
     }
 }
@@ -357,7 +368,13 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     let sizes = crate::axes::fonts();
     let axis_room = crate::axes::x_axis_room();
     let bottom_margin = axis_room;
-    let top_margin = (options.title_font_size + 9.0).max(0.25 * INCH);
+    // Without the titles, a margin that keeps the top row clear of the
+    // edge.
+    let top_margin = if options.show_titles {
+        (options.title_font_size + 9.0).max(0.25 * INCH)
+    } else {
+        0.15 * INCH
+    };
     let plot_height = options.row_height * INCH * n;
     let width = options.width * INCH;
     let height = plot_height + bottom_margin + top_margin;
@@ -365,10 +382,17 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
 
     let label_width = drawn
         .iter()
+        .filter(|_| options.show_labels)
         .map(|d| text::width(&d.label, options.label_font_size))
         .fold(0.0, f64::max);
     let plots_left = label_width + 0.1 * INCH;
-    let p_value_width = if options.show_p_values { 0.75 } else { 0.1 } * INCH;
+    // The column of p-values is as wide as it was at 9 points, and wider
+    // for larger ones.
+    let p_value_width = if options.show_p_values {
+        0.75 * (options.p_value_font_size / 9.0).max(1.0)
+    } else {
+        0.1
+    } * INCH;
     let plots_right = width - p_value_width;
     let (bar_width, gap) = if options.show_bars {
         (1.25 * INCH, 0.25 * INCH)
@@ -453,6 +477,9 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
 
     // Feature names.
     for (index, d) in drawn.iter().enumerate() {
+        if !options.show_labels {
+            break;
+        }
         let color = if options.highlighted.contains(&d.row.feature) {
             Color::RED
         } else {
@@ -645,12 +672,14 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         "{}% confidence intervals",
         trim_number(data.coverage * 100.0)
     );
-    figure.text(
-        (left + right) / 2.0,
-        top - 5.0,
-        title,
-        title_style.align(HAlign::Center, VAlign::Baseline),
-    );
+    if options.show_titles {
+        figure.text(
+            (left + right) / 2.0,
+            top - 5.0,
+            title,
+            title_style.align(HAlign::Center, VAlign::Baseline),
+        );
+    }
 
     // p-values.
     if options.show_p_values {
@@ -659,7 +688,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 right + tick_pad,
                 row_y(index),
                 p_text(d.row, options),
-                label_style.align(HAlign::Left, VAlign::Middle),
+                TextStyle::new(options.p_value_font_size).align(HAlign::Left, VAlign::Middle),
             );
         }
         // Centre the title on the rows, but keep it on the page when there
@@ -669,17 +698,19 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         let centre = ((top + bottom) / 2.0)
             .max(half)
             .min((height - half).max(half));
-        figure.text(
-            width - 1.5,
-            centre,
-            title,
-            title_style
-                .align(HAlign::Center, VAlign::Bottom)
-                .rotated(90.0),
-        );
+        if options.show_titles {
+            figure.text(
+                width - 1.5,
+                centre,
+                title,
+                title_style
+                    .align(HAlign::Center, VAlign::Bottom)
+                    .rotated(90.0),
+            );
+        }
     }
 
-    if let Some(heading) = &data.heading {
+    if let Some(heading) = data.heading.as_ref().filter(|_| options.show_titles) {
         figure.text(
             2.0,
             3.0,

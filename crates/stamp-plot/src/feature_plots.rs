@@ -182,6 +182,10 @@ pub struct BarOptions {
     pub height: f64,
     /// Draw a line at the mean of each group.
     pub show_averages: bool,
+    /// Write the title (the feature's name) above the plot.
+    pub show_title: bool,
+    /// Size of the p-value written above the plot, in points.
+    pub p_value_font_size: f64,
     pub show_p_value: bool,
     pub legend: LegendPosition,
     /// Shorten the feature's name to this many characters.
@@ -214,6 +218,13 @@ pub struct BarOptions {
     /// The order of the groups ([`GroupOrder::Category`] keeps the order
     /// given: the bar plot has no categories).
     pub group_order: GroupOrder,
+    /// The order the groups are listed in (the Groups list of the window),
+    /// for [`GroupOrder::AsGiven`] where the data's groups are in another
+    /// order: the two groups of a comparison are first and second
+    /// whichever is listed first. Empty: the order of the data. Filled in
+    /// when the plot is drawn, not a setting.
+    #[serde(skip)]
+    pub groups_list: Vec<String>,
 }
 
 /// The order of the bars of a group in the bar plot.
@@ -254,6 +265,8 @@ impl Default for BarOptions {
             column_width: 0.2,
             height: 6.0,
             show_averages: true,
+            show_title: true,
+            p_value_font_size: TITLE_SIZE,
             show_p_value: true,
             legend: LegendPosition::None,
             truncate_labels: Some(50),
@@ -267,6 +280,7 @@ impl Default for BarOptions {
             label_angle: None,
             sample_order: BarOrder::AsGiven,
             group_order: GroupOrder::AsGiven,
+            groups_list: Vec::new(),
         }
     }
 }
@@ -290,12 +304,17 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
     let sorted;
     let data = if options.sample_order == BarOrder::AsGiven
         && options.group_order == GroupOrder::AsGiven
+        && options.groups_list.is_empty()
     {
         data
     } else {
         let mut copy = data.clone();
-        let order =
-            crate::multi_box::group_order(std::slice::from_ref(data), None, options.group_order);
+        let order = crate::multi_box::group_order(
+            std::slice::from_ref(data),
+            None,
+            options.group_order,
+            &options.groups_list,
+        );
         copy.groups = order.iter().map(|&g| data.groups[g].clone()).collect();
         for group in &mut copy.groups {
             let mut order: Vec<usize> = (0..group.values.len().min(group.samples.len())).collect();
@@ -438,13 +457,22 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
         _ => None,
     };
     let p_line = if p_value.is_some() {
-        1.2 * options.title_font_size
+        1.2 * options.p_value_font_size
     } else {
         0.0
     };
+    // The title's line, unless it is left out; with neither the plot
+    // starts at the padding.
+    let title_line = if options.show_title {
+        options.title_font_size
+    } else if p_value.is_some() {
+        0.0
+    } else {
+        5.0
+    };
     let frame = Frame {
         left,
-        top: padding + options.title_font_size + p_line,
+        top: padding + title_line + p_line,
         right: left + column * num_samples,
         bottom: options.height * INCH - padding - label_height - axes::TICK_PAD,
     };
@@ -574,7 +602,7 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
     };
     // Data without a name of its own (the alpha diversity of the samples,
     // named on the value axis) has no title.
-    if !data.feature.is_empty() {
+    if options.show_title && !data.feature.is_empty() {
         axes::title(
             &mut figure,
             &title_frame,
@@ -583,7 +611,7 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
         );
     }
     if let Some(p) = &p_value {
-        axes::title(&mut figure, &frame, p, options.title_font_size);
+        axes::title(&mut figure, &frame, p, options.p_value_font_size);
     }
     let entries: Vec<(String, Color)> = data
         .groups
@@ -662,6 +690,10 @@ pub struct BoxOptions {
     pub style: BoxStyle,
     /// Mark the mean of each group with a star.
     pub show_averages: bool,
+    /// Write the title (the feature's name) above the plot.
+    pub show_title: bool,
+    /// Size of the p-value written above the plot, in points.
+    pub p_value_font_size: f64,
     pub show_p_value: bool,
     /// Shorten the features' names to this many characters.
     pub truncate_labels: Option<usize>,
@@ -695,6 +727,13 @@ pub struct BoxOptions {
     /// With one panel per feature, the same value axis in every panel.
     pub shared_axis: bool,
     pub group_order: GroupOrder,
+    /// The order the groups are listed in (the Groups list of the window),
+    /// for [`GroupOrder::AsGiven`] where the data's groups are in another
+    /// order: the two groups of a comparison are first and second
+    /// whichever is listed first. Empty: the order of the data. Filled in
+    /// when the plot is drawn, not a setting.
+    #[serde(skip)]
+    pub groups_list: Vec<String>,
     /// For two groups of paired samples ([`FeatureData::paired`]): join the
     /// two samples of each pair with a line between the boxes, coloured by
     /// the group in which the value is higher. Several features are then
@@ -724,6 +763,8 @@ impl Default for BoxOptions {
             height: 7.0,
             style: BoxStyle::Box,
             show_averages: true,
+            show_title: true,
+            p_value_font_size: TITLE_SIZE,
             show_p_value: true,
             truncate_labels: Some(50),
             truncate_names: Some(50),
@@ -738,6 +779,7 @@ impl Default for BoxOptions {
             layout: BoxLayout::Grouped,
             shared_axis: true,
             group_order: GroupOrder::AsGiven,
+            groups_list: Vec::new(),
             show_pairs: false,
             value_limits: None,
             show_outliers: true,
@@ -1419,6 +1461,75 @@ mod tests {
         assert!(texts(&tiny)[0].contains("too small"));
     }
 
+    /// The title and the p-value of the bar and box plots are each left
+    /// out when asked, alone or together, and nothing else changes.
+    #[test]
+    fn the_title_and_the_p_value_can_each_be_left_out() {
+        const TITLE: &str = "Bacteroides";
+        const P_VALUE: &str = "p = 0.012";
+        let has = |figure: &Figure, wanted: &str| texts(figure).iter().any(|t| t == wanted);
+        let others = |figure: &Figure| {
+            let mut texts = texts(figure);
+            texts.retain(|t| t != TITLE && t != P_VALUE);
+            texts
+        };
+        // The top of the highest area drawn: bars or boxes.
+        let top = |figure: &Figure| {
+            figure
+                .regions
+                .iter()
+                .map(|r| r.y)
+                .fold(f64::INFINITY, f64::min)
+        };
+        for (show_title, show_p_value) in
+            [(true, true), (true, false), (false, true), (false, false)]
+        {
+            let boxes = box_plot(
+                &data(),
+                &BoxOptions {
+                    show_title,
+                    show_p_value,
+                    ..BoxOptions::default()
+                },
+            );
+            let bars = bar_plot(
+                &data(),
+                &BarOptions {
+                    show_title,
+                    show_p_value,
+                    ..BarOptions::default()
+                },
+            );
+            let (all_boxes, all_bars) = (
+                box_plot(&data(), &BoxOptions::default()),
+                bar_plot(&data(), &BarOptions::default()),
+            );
+            for (figure, all) in [(&boxes, &all_boxes), (&bars, &all_bars)] {
+                assert_eq!(has(figure, TITLE), show_title);
+                assert_eq!(has(figure, P_VALUE), show_p_value);
+                assert_eq!(others(figure), others(all));
+                assert_eq!(figure.regions.len(), all.regions.len());
+            }
+            // The bars take the room of the lines left out.
+            if !(show_title && show_p_value) {
+                assert!(top(&bars) < top(&all_bars) - 1.0);
+            }
+        }
+        // Several features, a panel each: no titles, the p-values stay.
+        let two = [data(), data()];
+        let panels = crate::multi_box::plot(
+            &two,
+            None,
+            &BoxOptions {
+                layout: BoxLayout::Panels,
+                show_title: false,
+                ..BoxOptions::default()
+            },
+        );
+        assert!(!has(&panels, TITLE));
+        assert_eq!(texts(&panels).iter().filter(|t| *t == P_VALUE).count(), 2);
+    }
+
     #[test]
     fn titles_follow_their_option_and_axes_the_shared_fonts() {
         let size = |figure: &Figure, wanted: &str| {
@@ -1437,7 +1548,27 @@ mod tests {
         };
         let figure = box_plot(&data(), &options);
         assert_eq!(size(&figure, "Bacteroides"), 13.0);
-        assert_eq!(size(&figure, "p = 0.012"), 13.0);
+        // The p-value has a size of its own.
+        assert_eq!(
+            size(&figure, "p = 0.012"),
+            BoxOptions::default().p_value_font_size
+        );
+        let options = BoxOptions {
+            title_font_size: 13.0,
+            p_value_font_size: 7.0,
+            ..BoxOptions::default()
+        };
+        let figure = box_plot(&data(), &options);
+        assert_eq!(size(&figure, "Bacteroides"), 13.0);
+        assert_eq!(size(&figure, "p = 0.012"), 7.0);
+        let bars = BarOptions {
+            title_font_size: 13.0,
+            p_value_font_size: 7.0,
+            ..BarOptions::default()
+        };
+        let figure = bar_plot(&data(), &bars);
+        assert_eq!(size(&figure, "Bacteroides"), 13.0);
+        assert_eq!(size(&figure, "p = 0.012"), 7.0);
         let shared = crate::axes::Fonts {
             tick: 10.0,
             axis_label: 12.0,

@@ -83,6 +83,8 @@ pub struct Options {
     /// Size of the panel titles and of the names of highlighted features.
     pub title_font_size: f64,
     pub label_font_size: f64,
+    /// Write the title above each panel (its group).
+    pub show_titles: bool,
     /// Shorten the features' names to this many characters.
     pub truncate_labels: Option<usize>,
     /// Shorten the group names (panel titles and legend) to this many
@@ -109,6 +111,7 @@ impl Default for Options {
             legend: LegendPosition::Best,
             title_font_size: TITLE_SIZE,
             label_font_size: NOTE_SIZE,
+            show_titles: true,
             truncate_labels: Some(40),
             truncate_names: Some(40),
             show_group_sizes: true,
@@ -449,7 +452,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         .iter()
         .map(|(_, l)| text::width(l, sizes.tick))
         .fold(0.0, f64::max);
-    let any_title = panels.iter().any(|(t, _)| t.is_some());
+    let any_title = options.show_titles && panels.iter().any(|(t, _)| t.is_some());
     let title_room = if any_title {
         options.title_font_size * 1.3 + 6.0
     } else {
@@ -669,7 +672,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 AXES_COLOR,
             );
         });
-        if let Some(title) = title {
+        if let Some(title) = title.as_ref().filter(|_| options.show_titles) {
             figure.text(
                 (frame.left + frame.right) / 2.0,
                 frame.top - 5.0,

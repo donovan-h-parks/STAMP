@@ -6,6 +6,44 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle. Last finished (2026-12-10, main checkout, rust-port): a tick box
+on every Font sizes setting, and two groups drawn as the Groups list
+orders them (next entry); fmt, clippy (Linux, Windows), 1289 tests and
+Sphinx pass; committed and pushed, Windows zip rebuilt from it.** Asked,
+in three messages: split "Title and p-values" into "Title" and "p-value"
+with a tick box each; "All Font sizes settings that are to set the size of
+a font should be a checkbox in order to allow the corresponding text to be
+removed from the plot"; and remove any other setting that only shows or
+hides the same text (the box plot's "Show p-value"). Every row of a Font
+sizes group in plot_config.rs is now `font_check`; the options behind each
+are listed in NEW_FEATURES ("Every Font sizes setting is a tick box").
+New options default to shown and new sizes to the old shared size, so no
+`DEFAULTS_VERSION` bump. Not on the command line. The "Font size:" rows of
+the "Values in the cells" groups (group heatmap, co-occurrence, heatmap)
+are not under Font sizes and keep their own "Show values" box. Tests:
+`the_title_and_the_p_value_can_each_be_left_out` (feature_plots),
+`every_font_size_setting_is_a_tick_box`,
+`text_is_removed_from_a_plot_by_the_tick_box_of_its_font_size` (ui).
+Docs: plots.rst (the "Font sizes" bullet), NEW_FEATURES.
+
+**Done, committed with the entry above (2026-12-10): two groups drawn as the Groups list
+orders them.** Reported: "The Box plot does not respect the ordering of
+Groups in the Data panel when the Order setting is set to "As in Groups
+list"."; then "Yes, fix those too" for the other two-group plots. Box,
+bar: `BoxOptions::groups_list` / `BarOptions::groups_list`
+(`#[serde(skip)]`, filled in `plots::build`), used by
+`multi_box::group_order(.., list)`. Other plots that name the groups:
+`listed_groups` / `listed_colors` / `listed_sample_groups` in the
+TwoGroups branch of `plots::build_plain`. Extended error bar, scatter,
+volcano and ANCOM keep Group 1, Group 2. Tests: `group_orders`
+(multi_box), `the_two_groups_of_a_plot_are_drawn_as_the_groups_list_orders_them`
+and `every_two_group_plot_names_its_groups_as_the_groups_list_orders_them`
+(ui). Docs: plots.rst, NEW_FEATURES, CHANGES_FROM_PYTHON 143 (next free:
+144). The full checks passed (1285) before the second part; not rerun
+since. Also: re-ran the macOS CI job of 49655b7.
+
+Before that:
+
 **Idle. Last finished (2026-12-10, main checkout, rust-port): tick boxes
 for the title and the correlation line of the scatter plots, and "Show
 samples in group" in the distance heatmap of groups (next entry); fmt,

@@ -645,6 +645,13 @@ impl Rows<'_> {
         }
     }
 
+    /// The title and the p-value above a box plot, each a tick box that
+    /// shows or hides it, with its own font size.
+    fn title_and_p_value(&mut self, o: &mut BoxOptions, title: &str, p_value: &str) {
+        self.font_check(title, &mut o.show_title, &mut o.title_font_size);
+        self.font_check(p_value, &mut o.show_p_value, &mut o.p_value_font_size);
+    }
+
     /// The title and the line of statistics above a plot of one value
     /// against another, named `statistics`: each a tick box that shows or
     /// hides it, with its font size.
@@ -1535,7 +1542,6 @@ impl Dialog<'_> {
                     0.0..=20.0,
                 );
             }
-            rows.check("Show p-values", &mut options.show_p_values);
         });
         self.group(MARKERS, |rows| rows.marker_size(&mut options.marker_size));
         self.group(AXES, |rows| {
@@ -1550,12 +1556,25 @@ impl Dialog<'_> {
         }
         self.group(FONT_SIZES, |rows| {
             let names = if post_hoc {
-                "Group labels and p-values:"
+                "Group labels"
             } else {
-                "Feature names and p-values:"
+                "Feature names"
             };
-            rows.font(names, &mut options.label_font_size);
-            rows.font("Titles:", &mut options.title_font_size);
+            rows.font_check(
+                names,
+                &mut options.show_labels,
+                &mut options.label_font_size,
+            );
+            rows.font_check(
+                "p-values",
+                &mut options.show_p_values,
+                &mut options.p_value_font_size,
+            );
+            rows.font_check(
+                "Titles",
+                &mut options.show_titles,
+                &mut options.title_font_size,
+            );
         });
         self.group(STYLING, |rows| {
             rows.truncate(&mut options.truncate_labels);
@@ -1924,7 +1943,6 @@ fn show_groups(
             });
             dialog.group(FIGURE_ELEMENTS, |rows| {
                 rows.check("Show average of each group", &mut o.show_averages);
-                rows.check("Show p-value", &mut o.show_p_value);
             });
             dialog.group(AXES, |rows| {
                 rows.check("Log10 axis", &mut o.log_scale);
@@ -1932,7 +1950,8 @@ fn show_groups(
             });
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Titles and p-values:", &mut o.title_font_size);
+                rows.font_check("Title", &mut o.show_title, &mut o.title_font_size);
+                rows.font_check("p-value", &mut o.show_p_value, &mut o.p_value_font_size);
             });
             dialog.group(STYLING, |rows| {
                 rows.choice("Labels for:", &mut o.labels, &label_choices());
@@ -2017,7 +2036,6 @@ fn show_groups(
                 rows.boxes(o, Some(mode == Mode::TwoGroups));
             });
             dialog.group(SIGNIFICANCE, |rows| {
-                rows.check("Show p-value", &mut o.show_p_value);
                 // Between pairs of groups: the test of two groups, the
                 // post-hoc test of several.
                 rows.check("Show brackets between groups", &mut o.show_brackets);
@@ -2034,7 +2052,7 @@ fn show_groups(
                 rows.limits("Custom axis limits:", &mut o.value_limits, (0.0, 100.0));
             });
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Titles and p-values:", &mut o.title_font_size);
+                rows.title_and_p_value(o, "Titles", "p-values");
             });
             dialog.group(STYLING, |rows| {
                 rows.box_angle(o);
@@ -2105,7 +2123,6 @@ fn show_groups(
             dialog.group("Highlighted features", |rows| {
                 rows.check("Highlight selected feature", selected);
                 rows.lines("Also highlight:", listed);
-                rows.check("Name highlighted features", &mut o.label_highlighted);
             });
             dialog.group(MARKERS, |rows| {
                 rows.marker_size(&mut o.marker_size);
@@ -2113,8 +2130,14 @@ fn show_groups(
             });
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Panel titles:", &mut o.title_font_size);
-                rows.font("Feature names:", &mut o.label_font_size);
+                rows.font_check("Panel titles", &mut o.show_titles, &mut o.title_font_size);
+                // The names of the highlighted features, the only ones
+                // written.
+                rows.font_check(
+                    "Feature names",
+                    &mut o.label_highlighted,
+                    &mut o.label_font_size,
+                );
             });
             dialog.group(STYLING, |rows| {
                 rows.truncate(&mut o.truncate_labels);
@@ -2216,7 +2239,6 @@ fn show_groups(
                     1.01..=1000.0,
                     "none",
                 );
-                rows.check("Show R\u{b2} value", &mut o.show_r2);
             });
             dialog.group("Histogram", |rows| {
                 rows.check("Show histograms", &mut o.show_histograms);
@@ -2244,8 +2266,8 @@ fn show_groups(
                 rows.limits("Custom axis limits:", &mut o.limits, (0.0, 100.0));
             });
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("R\u{b2} value:", &mut o.note_font_size);
-                rows.font("Feature names:", &mut o.label_font_size);
+                rows.font_check("R\u{b2} value", &mut o.show_r2, &mut o.note_font_size);
+                rows.font_check("Feature names", &mut o.show_labels, &mut o.label_font_size);
             });
             dialog.group(STYLING, |rows| {
                 rows.truncate(&mut o.truncate_labels);
@@ -2416,7 +2438,7 @@ fn show_groups(
                 dialog.legend(&mut o.legend);
             }
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Feature names:", &mut o.label_font_size);
+                rows.font_check("Feature names", &mut o.show_labels, &mut o.label_font_size);
             });
             dialog.group(STYLING, |rows| {
                 rows.truncate(&mut o.truncate_labels);
@@ -2655,10 +2677,13 @@ fn show_groups(
             });
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Names at the curve ends:", &mut o.label_font_size);
+                rows.font_check(
+                    "Names at the curve ends",
+                    &mut o.label_samples,
+                    &mut o.label_font_size,
+                );
             });
             dialog.group(STYLING, |rows| {
-                rows.check("Name the curves", &mut o.label_samples);
                 rows.number("Line width:", &mut o.line_width, 0.1, 0.25..=10.0);
                 if grouped {
                     rows.group_sizes(&mut o.show_group_sizes);
@@ -2744,8 +2769,8 @@ fn show_groups(
             });
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Summary:", &mut o.note_font_size);
-                rows.font("Feature names:", &mut o.label_font_size);
+                rows.font_check("Summary", &mut o.show_notes, &mut o.note_font_size);
+                rows.font_check("Feature names", &mut o.show_labels, &mut o.label_font_size);
             });
             dialog.group(STYLING, |rows| rows.truncate(&mut o.truncate_labels));
         }
@@ -2799,10 +2824,23 @@ fn show_groups(
                 );
             });
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Group names and counts:", &mut o.label_font_size);
-                rows.font_if(
+                rows.font_check(
+                    "Group names",
+                    &mut o.show_group_names,
+                    &mut o.label_font_size,
+                );
+                // The number of features of each combination of groups,
+                // which each style writes at a size of its own.
+                rows.font_check_if(
+                    o.style == shared_features::Style::UpSet,
+                    "Counts above the bars",
+                    &mut o.show_shared_counts,
+                    &mut o.bar_count_font_size,
+                );
+                rows.font_check_if(
                     o.style == shared_features::Style::Venn,
-                    "Counts in the Venn diagram:",
+                    "Counts in the Venn diagram",
+                    &mut o.show_shared_counts,
                     &mut o.count_font_size,
                 );
                 rows.font_check(
@@ -2815,18 +2853,6 @@ fn show_groups(
             // diagram has no axis for them.
             dialog.grids_apply = o.style == shared_features::Style::UpSet;
             dialog.group(STYLING, |rows| {
-                rows.check_hint(
-                    "Show number of shared features",
-                    &mut o.show_shared_counts,
-                    Some(match o.style {
-                        shared_features::Style::UpSet => {
-                            "Write the number of features of each combination of groups above its bar"
-                        }
-                        shared_features::Style::Venn => {
-                            "Write the number of features of each combination of groups in its area of the diagram"
-                        }
-                    }),
-                );
                 rows.check_hint(
                     "Show number of group features",
                     &mut o.show_group_counts,
@@ -2917,11 +2943,8 @@ fn show_groups(
             });
             dialog.group("Groups", |rows| rows.box_groups(o));
             dialog.group(BOXES, |rows| rows.boxes(o, None));
-            dialog.group(SIGNIFICANCE, |rows| {
-                rows.check("Show p-value", &mut o.show_p_value);
-            });
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Titles and p-values:", &mut o.title_font_size);
+                rows.title_and_p_value(o, "Title", "p-value");
             });
             dialog.group(STYLING, |rows| {
                 rows.box_angle(o);
@@ -2942,7 +2965,6 @@ fn show_groups(
                 );
             });
             dialog.group(FIGURE_ELEMENTS, |rows| {
-                rows.check("Show sample names", &mut o.show_labels);
                 rows.check("Colour branches of one group", &mut o.color_branches);
             });
             dialog.legend(&mut o.legend);
@@ -2952,9 +2974,7 @@ fn show_groups(
                     &mut o.show_notes,
                     &mut o.note_font_size,
                 );
-                rows.when(o.show_labels, |rows| {
-                    rows.font("Sample names:", &mut o.label_size)
-                });
+                rows.font_check("Sample names", &mut o.show_labels, &mut o.label_size);
             });
             dialog.group(STYLING, |rows| {
                 // Names down the right side are always level.
@@ -3003,8 +3023,6 @@ fn show_groups(
                 );
             });
             dialog.group(FIGURE_ELEMENTS, |rows| {
-                rows.check("Show names", &mut o.show_labels);
-                rows.check("Show values in the cells", &mut o.show_values);
                 rows.count_if(o.show_values, "Digits:", &mut o.digits, 0..=6);
                 rows.check("Show group colours", &mut o.show_group_colors);
             });
@@ -3037,8 +3055,12 @@ fn show_groups(
                     &mut o.show_notes,
                     &mut o.note_font_size,
                 );
-                rows.font_if(o.show_labels, "Names:", &mut o.label_size);
-                rows.font_if(o.show_values, "Values:", &mut o.value_font_size);
+                rows.font_check("Names", &mut o.show_labels, &mut o.label_size);
+                rows.font_check(
+                    "Values in the cells",
+                    &mut o.show_values,
+                    &mut o.value_font_size,
+                );
             });
             dialog.group(STYLING, |rows| {
                 rows.when(o.show_labels, |rows| {
@@ -3197,7 +3219,11 @@ fn show_groups(
                 rows.check("Show colour bar", &mut o.show_color_scale);
             });
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Feature and group names:", &mut o.label_font_size);
+                rows.font_check(
+                    "Feature and group names",
+                    &mut o.show_labels,
+                    &mut o.label_font_size,
+                );
             });
             dialog.group(STYLING, |rows| {
                 rows.angle(&mut o.label_angle, "upright");
@@ -3413,7 +3439,7 @@ fn show_groups(
                     );
                 });
                 dialog.group(FONT_SIZES, |rows| {
-                    rows.font("Feature names:", &mut o.label_font_size);
+                    rows.font_check("Feature names", &mut o.show_labels, &mut o.label_font_size);
                 });
                 dialog.group(STYLING, |rows| {
                     rows.truncate(&mut o.truncate_labels);
@@ -3547,7 +3573,11 @@ fn show_groups(
             });
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Feature and sample names:", &mut o.label_font_size);
+                rows.font_check(
+                    "Feature and sample names",
+                    &mut o.show_labels,
+                    &mut o.label_font_size,
+                );
             });
             dialog.group(STYLING, |rows| {
                 rows.choice("Labels for:", &mut o.labels, &label_choices());

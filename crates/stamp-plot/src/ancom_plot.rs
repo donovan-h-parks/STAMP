@@ -39,6 +39,11 @@ pub struct Options {
     /// Size of the names, in points, and the length they are shortened to.
     pub label_font_size: f64,
     pub truncate_labels: Option<usize>,
+    /// Write names beside the points at all: cleared, neither the
+    /// highlighted features nor the top ones are named.
+    pub show_labels: bool,
+    /// Write the summary of the test above the plot.
+    pub show_notes: bool,
 }
 
 impl Default for Options {
@@ -55,6 +60,8 @@ impl Default for Options {
             label_highlighted: true,
             label_top: 0,
             label_font_size: crate::axes::NOTE_SIZE,
+            show_labels: true,
+            show_notes: true,
             truncate_labels: Some(40),
         }
     }
@@ -107,7 +114,8 @@ pub fn plot(
     let padding = 0.2 * INCH;
     let frame = Frame {
         left: padding + y_axis_width(&y_ticks, true),
-        top: padding + 0.25 * INCH,
+        // The summary's line, unless it is left out.
+        top: padding + if options.show_notes { 0.25 * INCH } else { 0.0 },
         right: figure.width - padding,
         bottom: figure.height - padding - crate::axes::x_axis_room(),
     };
@@ -142,7 +150,11 @@ pub fn plot(
         b.w.cmp(&a.w)
             .then(b.clr_effect.abs().total_cmp(&a.clr_effect.abs()))
     });
-    top.truncate(options.label_top);
+    top.truncate(if options.show_labels {
+        options.label_top
+    } else {
+        0
+    });
     let mut labels: Vec<PointLabel> = Vec::new();
     let mut markers: Vec<Dot> = Vec::with_capacity(order.len());
     for i in order {
@@ -161,7 +173,7 @@ pub fn plot(
                 Stroke::solid(Color::BLACK.with_opacity(options.opacity), 0.5),
             )
         };
-        let named_as_highlighted = highlighted && options.label_highlighted;
+        let named_as_highlighted = highlighted && options.label_highlighted && options.show_labels;
         if named_as_highlighted || top.contains(&i) {
             labels.push(PointLabel {
                 x: cx,
@@ -236,12 +248,15 @@ pub fn plot(
             (result.min_prevalence * 1e8).round() / 1e6
         ));
     }
-    figure.text(
-        frame.left,
-        frame.top - 5.0,
-        summary,
-        crate::figure::TextStyle::new(options.note_font_size).align(HAlign::Left, VAlign::Baseline),
-    );
+    if options.show_notes {
+        figure.text(
+            frame.left,
+            frame.top - 5.0,
+            summary,
+            crate::figure::TextStyle::new(options.note_font_size)
+                .align(HAlign::Left, VAlign::Baseline),
+        );
+    }
     let mut entries = vec![("Different".to_string(), DIFFERENT)];
     entries.push(("Not different".to_string(), SAME));
     legend(&mut figure, &frame, &entries, options.legend);
