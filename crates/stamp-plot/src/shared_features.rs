@@ -46,6 +46,10 @@ pub struct Data {
     /// Features present in some group but neither present in nor absent
     /// from another, so left out.
     pub left_out: usize,
+    /// The name of the level the features are of ("Genus"), which the
+    /// UpSet plot titles its axis of numbers of features with; empty if
+    /// not known, when the title is "Features".
+    pub profile_level: String,
 }
 
 impl Data {
@@ -118,6 +122,22 @@ impl Data {
             presence,
             rule,
             left_out,
+            profile_level: String::new(),
+        }
+    }
+
+    /// The data with the name of the level its features are of.
+    pub fn with_level(mut self, level: &str) -> Data {
+        self.profile_level = level.trim().to_string();
+        self
+    }
+
+    /// The title of the axis of numbers of features: the level they are
+    /// of, or "Features" if it is not known.
+    fn axis_title(&self) -> &str {
+        match self.profile_level.as_str() {
+            "" => "Features",
+            level => level,
         }
     }
 
@@ -497,7 +517,7 @@ fn upset(data: &Data, options: &Options) -> Figure {
         &mut figure,
         &frame,
         &scaled_ticks(&y_ticks, &y),
-        Some("Features"),
+        Some(data.axis_title()),
         AXES_COLOR,
     );
     let mut note = data.note();
@@ -1077,5 +1097,72 @@ mod tests {
                 .fold(0.0, f64::max)
         };
         assert!(tallest(false) > tallest(true));
+    }
+
+    /// With grid lines on, the bars of an UpSet plot stand on pale lines
+    /// across the plot at the ticks of its axis, drawn beneath them; a
+    /// Venn diagram has no axis and no lines.
+    #[test]
+    fn grid_lines_run_behind_the_bars_of_an_upset_plot() {
+        let data = Data::from_composition(&composition(), at(50.0));
+        // The places among the shapes of the grid lines and of the bars.
+        let lines = |figure: &Figure| -> Vec<usize> {
+            figure
+                .shapes
+                .iter()
+                .enumerate()
+                .filter_map(|(i, shape)| match shape {
+                    crate::figure::Shape::Line { points, stroke }
+                        if stroke.color == crate::axes::GRID_COLOR =>
+                    {
+                        assert_eq!(points[0].1, points[1].1, "level");
+                        Some(i)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let first_bar = |figure: &Figure| {
+            figure
+                .shapes
+                .iter()
+                .position(|shape| matches!(shape, crate::figure::Shape::Rect { .. }))
+                .expect("a bar")
+        };
+        let drawn = |style, grid| {
+            let options = Options {
+                style,
+                ..Options::default()
+            };
+            crate::axes::with_grid(grid, || plot(&data, &options))
+        };
+        let upset = drawn(Style::UpSet, true);
+        let found = lines(&upset);
+        assert!(found.len() > 1, "{found:?}");
+        assert!(found.iter().all(|&line| line < first_bar(&upset)));
+        // Nothing else changes.
+        let plain = drawn(Style::UpSet, false);
+        assert!(lines(&plain).is_empty());
+        assert_eq!(plain.shapes.len() + found.len(), upset.shapes.len());
+        assert_eq!(texts(&plain), texts(&upset));
+        assert_eq!(drawn(Style::Venn, true), drawn(Style::Venn, false));
+    }
+
+    /// The axis of the bars is titled with the level of the features,
+    /// when it is known.
+    #[test]
+    fn the_bar_axis_names_the_level_of_the_features() {
+        let data = Data::from_composition(&composition(), at(50.0));
+        let unnamed = texts(&plot(&data, &Options::default()));
+        assert!(unnamed.contains(&"Features".to_string()), "{unnamed:?}");
+        for level in ["Genus", " Genus "] {
+            let named = texts(&plot(&data.clone().with_level(level), &Options::default()));
+            assert!(named.contains(&"Genus".to_string()), "{named:?}");
+            assert!(!named.contains(&"Features".to_string()), "{named:?}");
+            assert_eq!(named.len(), unnamed.len());
+        }
+        // A level without a name is not known.
+        let blank = texts(&plot(&data.clone().with_level(" "), &Options::default()));
+        assert_eq!(blank, unnamed);
     }
 }

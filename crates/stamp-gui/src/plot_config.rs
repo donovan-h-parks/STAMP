@@ -878,9 +878,12 @@ struct Dialog<'a> {
     /// The directions of grid lines the plot can have, each with whether
     /// it is drawn with them: rows of the Styling group.
     grid_lines: Vec<(Grid, bool)>,
-    /// One switch for the grid lines whichever way they run
-    /// ([`PlotSettings::one_grid_switch`]).
+    /// The switch for grid lines is labelled without a direction
+    /// ([`PlotSettings::plain_grid_label`]).
     one_grid: bool,
+    /// False greys the switches for grid lines: the plot as it is set has
+    /// no axis for them (a Venn diagram).
+    grids_apply: bool,
     /// The titles of the groups shown, in order.
     titles: Vec<String>,
     /// The plot area and the figure shown, for "Fit to window".
@@ -925,7 +928,7 @@ impl Dialog<'_> {
         } else {
             Vec::new()
         };
-        let one_grid = self.one_grid;
+        let (one_grid, grids_apply) = (self.one_grid, self.grids_apply);
         self.grid(title, true, |rows| {
             add(rows);
             for (grid, on) in grid_lines.iter_mut() {
@@ -934,7 +937,7 @@ impl Dialog<'_> {
                     Grid::Horizontal => "Show horizontal grid lines",
                     Grid::Vertical => "Show vertical grid lines",
                 };
-                rows.check(label, on);
+                rows.check_if(grids_apply, label, on);
             }
         });
         if !grid_lines.is_empty() {
@@ -1815,7 +1818,8 @@ fn show_groups(
         ui,
         changed: false,
         grid_lines,
-        one_grid: PlotSettings::one_grid_switch(kind),
+        one_grid: PlotSettings::plain_grid_label(kind),
+        grids_apply: true,
         titles: Vec::new(),
         fit: context.fit,
         plot: egui::Id::unique(format!("{mode:?}/{kind:?}")),
@@ -2803,6 +2807,9 @@ fn show_groups(
                     &mut o.note_font_size,
                 );
             });
+            // Grid lines run behind the bars of an UpSet plot; a Venn
+            // diagram has no axis for them.
+            dialog.grids_apply = o.style == shared_features::Style::UpSet;
             dialog.group(STYLING, |rows| {
                 rows.check_hint(
                     "Show number of shared features",
@@ -3585,9 +3592,23 @@ mod tests {
             assert!(!has(Mode::TwoGroups, PlotKind::Composition, grid));
             // Its only numbers are those of the colour scale.
             assert!(!has(Mode::MultipleGroups, PlotKind::DistanceHeatmap, grid));
-            // An UpSet plot or a Venn diagram, drawn without grid lines.
-            assert!(!has(Mode::MultipleGroups, PlotKind::SharedFeatures, grid));
         }
+        // The bars of an UpSet plot stand on names: lines across only,
+        // under a switch that names no direction.
+        assert!(has(
+            Mode::MultipleGroups,
+            PlotKind::SharedFeatures,
+            Grid::Horizontal
+        ));
+        assert!(!has(
+            Mode::MultipleGroups,
+            PlotKind::SharedFeatures,
+            Grid::Vertical
+        ));
+        assert!(PlotSettings::plain_grid_label(PlotKind::SharedFeatures));
+        assert!(!PlotSettings::one_grid_switch(PlotKind::SharedFeatures));
+        assert!(PlotSettings::plain_grid_label(PlotKind::Dendrogram));
+        assert!(!PlotSettings::plain_grid_label(PlotKind::Bar));
         // The dendrogram has an axis of distances, across or up the plot
         // with the tree's orientation: one switch, for both directions.
         assert!(PlotSettings::one_grid_switch(PlotKind::Dendrogram));

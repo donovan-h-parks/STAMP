@@ -863,7 +863,9 @@ impl PlotSettings {
     /// cross. Plots with names along one axis have lines one way only:
     /// the extended error bar, post-hoc and two-sample bar plots (rows of
     /// features, values across) vertical ones, the bar plot of a feature's
-    /// samples and the profile bar plot horizontal ones.
+    /// samples, the profile bar plot and the shared-features plot (the
+    /// bars of its UpSet form; a Venn diagram has no axis) horizontal
+    /// ones.
     pub fn has_grid(mode: Mode, kind: PlotKind, grid: Grid) -> bool {
         if Self::one_grid_switch(kind) {
             return grid == Grid::Vertical;
@@ -876,13 +878,12 @@ impl PlotSettings {
                 | PlotKind::CoOccurrence
                 | PlotKind::Map
                 | PlotKind::Composition
-                | PlotKind::SharedFeatures
                 | PlotKind::Custom
         );
         let rows = matches!(kind, PlotKind::ExtendedErrorBar | PlotKind::PostHoc)
             || (kind == PlotKind::Bar && mode == Mode::TwoSamples);
-        let columns =
-            kind == PlotKind::ProfileBar || (kind == PlotKind::Bar && mode != Mode::TwoSamples);
+        let columns = matches!(kind, PlotKind::ProfileBar | PlotKind::SharedFeatures)
+            || (kind == PlotKind::Bar && mode != Mode::TwoSamples);
         !none
             && match grid {
                 Grid::Horizontal => !rows,
@@ -897,6 +898,15 @@ impl PlotSettings {
     /// level with them along the bottom.
     pub fn one_grid_switch(kind: PlotKind) -> bool {
         kind == PlotKind::Dendrogram
+    }
+
+    /// True for a plot whose switch for grid lines is labelled "Show grid
+    /// lines", without a direction: a plot with one switch for both
+    /// directions ([`PlotSettings::one_grid_switch`]), and the
+    /// shared-features plot, whose only lines are those behind the bars
+    /// of its UpSet form.
+    pub fn plain_grid_label(kind: PlotKind) -> bool {
+        Self::one_grid_switch(kind) || kind == PlotKind::SharedFeatures
     }
 
     /// Whether the plot `kind` is drawn with horizontal and with vertical
@@ -2402,10 +2412,18 @@ fn composition_options(settings: &PlotSettings) -> composition::Options {
     }
 }
 
-fn proportion_plot(kind: PlotKind, data: &composition::Data, settings: &PlotSettings) -> Figure {
+/// The shared-features plot or the rank-abundance curves of `data`, whose
+/// features are of the level `level`.
+fn proportion_plot(
+    kind: PlotKind,
+    data: &composition::Data,
+    settings: &PlotSettings,
+    level: &str,
+) -> Figure {
     match kind {
         PlotKind::SharedFeatures => {
-            let shared = shared_features::Data::from_composition(data, settings.shared.rule());
+            let shared = shared_features::Data::from_composition(data, settings.shared.rule())
+                .with_level(level);
             shared_features::plot(&shared, &settings.shared)
         }
         _ => rank_abundance::plot(
@@ -2822,7 +2840,7 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     );
                     data.group_colors = vec![SAMPLE1_COLOR, SAMPLE2_COLOR];
                     if matches!(kind, PlotKind::SharedFeatures | PlotKind::RankAbundance) {
-                        return proportion_plot(kind, &data, settings);
+                        return proportion_plot(kind, &data, settings, &session.profile_level);
                     }
                     // With two samples there are only the samples to draw.
                     composition::plot(
@@ -3028,7 +3046,7 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     if kind == PlotKind::Composition {
                         composition::plot(&data, &composition_options(settings))
                     } else {
-                        proportion_plot(kind, &data, settings)
+                        proportion_plot(kind, &data, settings, &session.profile_level)
                     }
                 }
                 PlotKind::Ancom => ancom_figure(
@@ -3228,7 +3246,7 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     if kind == PlotKind::Composition {
                         composition::plot(&data, &options)
                     } else {
-                        proportion_plot(kind, &data, settings)
+                        proportion_plot(kind, &data, settings, &session.profile_level)
                     }
                 }
                 PlotKind::Heatmap => {
@@ -3486,7 +3504,7 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     if kind == PlotKind::Composition {
                         composition::plot(&data, &composition_options(settings))
                     } else {
-                        proportion_plot(kind, &data, settings)
+                        proportion_plot(kind, &data, settings, &session.profile_level)
                     }
                 }
                 PlotKind::Ancom => ancom_figure(

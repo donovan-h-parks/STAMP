@@ -1366,6 +1366,18 @@ Add an entry here whenever a feature is added that v2 did not have.
   `--no-shared-group-counts`). Both are ticked to begin with, as the plot
   was; without the numbers above them the bars take their room, and the
   tooltips still give the numbers and the features.
+  **Grid lines** (asked by the user, 2026-12-10): *Show grid lines* in
+  the same Styling group draws pale horizontal lines across the bars of
+  the UpSet plot at the ticks of its axis of features, behind the bars
+  (`PlotSettings::has_grid` now gives the plot horizontal lines;
+  `plain_grid_label` names the switch without a direction). Ticked to
+  begin with, as in every plot with grid lines, and greyed for a Venn
+  diagram, which has no axis. The command line already drew them with
+  `--plot-grid`.
+  **The axis of the bars names the profile level** (asked by the user,
+  2026-12-10): *Genus*, say, in place of *Features*
+  (`shared_features::Data::with_level`, from the session's profile level
+  in the window and the profile's last heading on the command line).
 - **The number of samples after a group's name, in every plot that names
   groups** (asked by the user, 2026-12-10). *Show samples in group*, a
   tick box under Styling, writes each group's number of samples in

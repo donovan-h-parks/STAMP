@@ -129,9 +129,10 @@ has it:
   feature and the profile bar plot horizontal ones. The sample dendrogram
   has one switch, **Show grid lines**, for lines across its axis of
   distances: upright with the samples down the right side, level with them
-  along the bottom. Each plot keeps its own. The heatmaps and the map, which have no axes of numbers, the
-  composition bar plot, whose stacked bars they would cross, and the
-  shared features plot have none.
+  along the bottom; so has the shared features plot, for the lines across
+  the bars of its UpSet form. Each plot keeps its own. The heatmaps and the
+  map, which have no axes of numbers, and the composition bar plot, whose
+  stacked bars they would cross, have none.
   On the command line both are drawn only with ``--plot-grid``.
 * **Marker size**: the area of a marker in square points, on every plot
   that draws markers (a round marker of size 30 is about 6 points across).
@@ -1985,7 +1986,8 @@ features both common to some groups and rare in the rest.
 
 The **UpSet plot** works for any number of groups. Each column is one
 combination of groups, marked by the dots beneath it; its bar is the number
-of features present in exactly that combination. Without the absence
+of features present in exactly that combination, on an axis titled with
+the profile level the features are of (*Genus*, say). Without the absence
 filter, a feature counted for one group alone is common in that group and
 below the presence share in the others, not necessarily missing from them;
 the tooltip of each bar says so ("Common to Tien Shan: in >=50% of its
@@ -2009,8 +2011,8 @@ the groups share show as a mix of their colours.
 the UpSet plot and the circles of the Venn diagram: **As in Groups list**
 (the default), **Alphabetical**, or **Most features first**.
 
-Under *Styling*, two tick boxes, both ticked to begin with, choose the
-numbers that are written:
+Under *Styling*, three tick boxes, all ticked to begin with, choose the
+numbers that are written and whether the bars stand on grid lines:
 
 * **Show number of shared features** (``--no-shared-counts`` leaves them
   out): the number of features of each combination of groups, above its
@@ -2020,6 +2022,10 @@ numbers that are written:
 * **Show number of group features** (``--no-shared-group-counts``): the
   number of features present in each group, in parentheses after the
   group's name.
+* **Show grid lines** (``--plot-grid`` on the command line): pale
+  horizontal lines across the bar plot of the UpSet form at the ticks of
+  its axis of features, behind the bars. Ticked to begin with, as in the
+  other plots; a Venn diagram has no axis, so the box is greyed for it.
 
 .. figure:: images/tg_shared_venn.png
    :width: 70%

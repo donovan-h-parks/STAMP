@@ -13413,3 +13413,111 @@ fn shared_feature_counts_are_styling_settings() {
     assert_eq!(harness.app.figure().regions.len(), columns);
     harness.screenshot("shared_features_without_counts");
 }
+
+/// The shared-features plot has "Show grid lines" in its Styling group,
+/// after the two numbers: pale lines across the bars of the UpSet plot,
+/// on to begin with as in the other plots. A Venn diagram has no axis, so
+/// the box is greyed for it.
+#[test]
+fn the_shared_features_plot_has_grid_lines() {
+    use stamp_gui::plot_config::{show, Context};
+    use stamp_gui::plots::PlotSettings;
+    const LABEL: &str = "Show grid lines:";
+    let shown = |settings: &PlotSettings| {
+        settings.grid_lines(
+            Mode::MultipleGroups,
+            PlotKind::SharedFeatures,
+            Grid::Horizontal,
+        )
+    };
+    let context = Context::default();
+    let mut settings = PlotSettings::default();
+    assert!(shown(&settings));
+    // A click on the box: off; as a Venn diagram, nothing; back as an
+    // UpSet plot, on again.
+    for (style, expected) in [
+        (stamp_plot::shared_features::Style::UpSet, false),
+        (stamp_plot::shared_features::Style::Venn, false),
+        (stamp_plot::shared_features::Style::UpSet, true),
+    ] {
+        settings.shared.style = style;
+        let mut renderer = Renderer::new(420.0, 2000.0, 1.0);
+        let mut ui = |ui: &mut egui::Ui| {
+            show(
+                ui,
+                Mode::MultipleGroups,
+                PlotKind::SharedFeatures,
+                &mut settings,
+                &context,
+            );
+        };
+        renderer.run(2, &mut ui);
+        let y = |text: &str| {
+            let found = renderer.text_rects(text);
+            assert_eq!(found.len(), 1, "{text}");
+            found[0].center().y
+        };
+        // One switch, without a direction, last in the Styling group.
+        assert!(y("Styling") < y("Show number of group features:"));
+        assert!(y("Show number of group features:") < y(LABEL));
+        for other in ["Show horizontal grid lines:", "Show vertical grid lines:"] {
+            assert!(renderer.text_rects(other).is_empty(), "{other}");
+        }
+        let at = renderer.text_rects(LABEL)[0].center();
+        renderer.click(at, &mut ui);
+        assert_eq!(shown(&settings), expected, "{style:?}");
+    }
+
+    // In the window: the lines, level and beneath the bars, until the
+    // setting is cleared.
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::SharedFeatures);
+    harness
+        .app
+        .open_frame(stamp_gui::layout::Frame::ConfigurePlot);
+    harness.settle();
+    let lines = |app: &StampApp| {
+        app.figure()
+            .shapes
+            .iter()
+            .filter(|s| {
+                matches!(s, stamp_plot::Shape::Line { points, stroke }
+                    if stroke.color == stamp_plot::axes::GRID_COLOR
+                        && points.len() == 2
+                        && points[0].1 == points[1].1)
+            })
+            .count()
+    };
+    let with_lines = lines(&harness.app);
+    assert!(with_lines > 1, "{with_lines}");
+    // The axis the lines belong to is titled with the profile level.
+    let level = harness.app.session.profile_level.clone();
+    assert!(!level.is_empty());
+    let texts = figure_texts(&harness.app);
+    assert!(texts.contains(&level), "{level}: {texts:?}");
+    assert!(!texts.contains(&"Features".to_string()), "{texts:?}");
+    let shapes = harness.app.figure().shapes.len();
+    harness.screenshot("shared_features_grid_lines");
+    let mut settings = harness.app.plot_settings().clone();
+    settings.set_grid_lines(PlotKind::SharedFeatures, Grid::Horizontal, false);
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    assert_eq!(lines(&harness.app), 0);
+    assert_eq!(harness.app.figure().shapes.len() + with_lines, shapes);
+    harness.screenshot("shared_features_no_grid_lines");
+    // A Venn diagram has none either way.
+    settings.set_grid_lines(PlotKind::SharedFeatures, Grid::Horizontal, true);
+    settings.shared.style = stamp_plot::shared_features::Style::Venn;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert_eq!(lines(&harness.app), 0);
+    // Restore defaults brings the lines back.
+    let mut settings = harness.app.plot_settings().clone();
+    settings.set_grid_lines(PlotKind::SharedFeatures, Grid::Horizontal, false);
+    settings.reset(Mode::MultipleGroups, PlotKind::SharedFeatures);
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert!(shown(harness.app.plot_settings()));
+    assert_eq!(lines(&harness.app), with_lines);
+}

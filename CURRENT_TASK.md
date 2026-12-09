@@ -6,6 +6,32 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle. Last finished (2026-12-10, main checkout, rust-port): "Show grid
+lines" for the shared-features plot, and its bar axis titled with the
+profile level; fmt, clippy (Linux, Windows), 1279 tests and Sphinx pass;
+committed and pushed, Windows zip rebuilt from it.** Also asked: "The
+y-axis label of the bar plot should reflect what the feature is, .e.g.
+Genus instead of generically being Features." Done:
+`shared_features::Data::profile_level` (`with_level`; "Features" when
+empty), passed by `proportion_plot` (plots.rs, `session.profile_level`)
+and `proportion_figure` (commands.rs, the profile's last heading); tests
+in shared_features.rs, ui.rs and cli.rs; figure mg_shared_upset.png
+redrawn (coal, Genus, `--plot-type shared-features --plot-dpi 110`).
+Asked: "The shared features plot should have a "Show grid lines" settings
+in the Styling group box to show horizontal gridlines in the bar plot."
+Done: the UpSet plot already drew the lines when grid lines were on
+(`axes::y_axis`, so `--plot-grid` worked); the window had no switch.
+`PlotSettings::has_grid` now gives SharedFeatures horizontal lines (on by
+default, like every plot: `no_horizontal_grid` holds the plots without),
+`PlotSettings::plain_grid_label` labels its switch "Show grid lines" (as
+the dendrogram's), and `Dialog::grids_apply` greys it for a Venn diagram.
+Tests: `shared_features::tests::grid_lines_run_behind_the_bars_of_an_upset_plot`,
+`the_shared_features_plot_has_grid_lines` (ui),
+`grid_lines_go_only_where_an_axis_has_numbers` (plot_config). Docs:
+plots.rst (common settings, shared features), NEW_FEATURES.
+
+Before that:
+
 **Idle. The three pieces of work below (2026-12-10) were committed
 together and pushed, and the Windows zip rebuilt from the commit: fmt,
 clippy (Linux, Windows), 1276 tests and Sphinx pass on the combined

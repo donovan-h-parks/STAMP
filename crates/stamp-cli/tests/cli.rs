@@ -2348,7 +2348,27 @@ fn ancom_matches_scikit_bio_and_new_plots_are_drawn() {
         &directory,
         "upset",
     );
-    assert!(has(&upset, "Features"));
+    // The axis of the bars is titled with the level of the features: here
+    // the heading of the file's one column of names.
+    assert!(has(&upset, "Feature") && !has(&upset, "Features"));
+    // Grid lines, when asked for, run across the bars.
+    let gridded = svg_plot(
+        "two-groups",
+        &base,
+        &[
+            "--group1",
+            "A",
+            "--group2",
+            "B",
+            "--plot-type",
+            "shared-features",
+            "--plot-grid",
+        ],
+        &directory,
+        "upset-grid",
+    );
+    let grid = "#e4e4e4";
+    assert!(gridded.contains(grid) && !upset.contains(grid));
     let ranks = svg_plot(
         "multi-groups",
         &base,

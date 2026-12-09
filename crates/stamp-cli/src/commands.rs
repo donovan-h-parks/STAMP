@@ -842,6 +842,7 @@ fn two_samples(args: TwoSamplesArgs) -> CliResult {
                     vec![0, 1],
                     profile.profile.sample_names.clone(),
                 ),
+                &profile.profile,
                 plot,
             )?,
             other => return Err(unavailable(other, "two samples")),
@@ -1203,6 +1204,7 @@ fn two_groups(args: TwoGroupsArgs) -> CliResult {
                     proportion_figure(
                         kind,
                         &composition::Data::from_profile(&profile.profile, sample_groups, names),
+                        &profile.profile,
                         plot,
                     )?
                 }
@@ -1740,6 +1742,7 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
                             sample_groups,
                             profile.group_names.clone(),
                         ),
+                        &profile.profile,
                         plot,
                     )?
                 }
@@ -2165,7 +2168,7 @@ fn correlation(args: CorrelationArgs) -> CliResult {
                         },
                     )
                 } else {
-                    proportion_figure(kind, &data, plot)?
+                    proportion_figure(kind, &data, &profile.profile, plot)?
                 }
             }
             PlotTypeArg::Rarefaction => {
@@ -3269,9 +3272,12 @@ fn warn_of_repeated_colors(groups: usize) {
 fn proportion_figure(
     kind: PlotTypeArg,
     data: &stamp_plot::composition::Data,
+    profile: &stamp_core::Profile,
     plot: &PlotArgs,
 ) -> CliResult<stamp_plot::Figure> {
     use stamp_plot::{rank_abundance, shared_features};
+    // The level the features are of, for the axis of the UpSet plot.
+    let level = profile.hierarchy_headings.last().map_or("", String::as_str);
     if !(0.0..=100.0).contains(&plot.min_prevalence) {
         return Err("--min-prevalence must be a percentage, from 0 to 100".to_string());
     }
@@ -3300,7 +3306,7 @@ fn proportion_figure(
                 ..Default::default()
             };
             shared_features::plot(
-                &shared_features::Data::from_composition(data, options.rule()),
+                &shared_features::Data::from_composition(data, options.rule()).with_level(level),
                 &options,
             )
         }
