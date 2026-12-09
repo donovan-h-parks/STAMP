@@ -44,7 +44,7 @@ pub enum Shape {
     Number,
     Integer,
     Bool,
-    Colour,
+    Color,
     /// One of a fixed list of values.
     Choice(Vec<Choice>),
     List(Box<Kind>),
@@ -217,7 +217,7 @@ fn plain_shape(expected: &str) -> Option<Shape> {
             Shape::Integer
         }
         "a boolean" => Shape::Bool,
-        "struct Color" => Shape::Colour,
+        "struct Color" => Shape::Color,
         _ => return None,
     })
 }
@@ -388,7 +388,7 @@ impl Shape {
             Shape::Number => "a number".to_string(),
             Shape::Integer => "a whole number".to_string(),
             Shape::Bool => "true or false".to_string(),
-            Shape::Colour => "a colour".to_string(),
+            Shape::Color => "a color".to_string(),
             Shape::Choice(choices) => {
                 let names: Vec<String> = choices.iter().map(Choice::text).collect();
                 match names.split_last() {
@@ -421,7 +421,7 @@ impl Shape {
             Shape::Number => "number".to_string(),
             Shape::Integer => "whole number".to_string(),
             Shape::Bool => "true/false".to_string(),
-            Shape::Colour => "colour".to_string(),
+            Shape::Color => "color".to_string(),
             Shape::Choice(choices) => choices
                 .iter()
                 .map(Choice::text)
@@ -452,19 +452,19 @@ impl Choice {
     }
 }
 
-/// True for a colour as the settings write it: `{"r", "g", "b", "a"}`.
-fn is_colour(map: &Map<String, Value>) -> bool {
+/// True for a color as the settings write it: `{"r", "g", "b", "a"}`.
+fn is_color(map: &Map<String, Value>) -> bool {
     map.len() == 4
         && ["r", "g", "b", "a"]
             .iter()
             .all(|channel| map.get(*channel).is_some_and(Value::is_u64))
 }
 
-/// The settings with every solid colour written `"#rrggbb"`, as a model
+/// The settings with every solid color written `"#rrggbb"`, as a model
 /// is shown them (and may give them back).
-pub fn with_hex_colours(value: &Value) -> Value {
+pub fn with_hex_colors(value: &Value) -> Value {
     match value {
-        Value::Object(map) if is_colour(map) => {
+        Value::Object(map) if is_color(map) => {
             let channel = |name: &str| map.get(name).and_then(Value::as_u64).unwrap_or(0);
             if channel("a") == 255 {
                 Value::String(format!(
@@ -479,17 +479,17 @@ pub fn with_hex_colours(value: &Value) -> Value {
         }
         Value::Object(map) => Value::Object(
             map.iter()
-                .map(|(key, value)| (key.clone(), with_hex_colours(value)))
+                .map(|(key, value)| (key.clone(), with_hex_colors(value)))
                 .collect(),
         ),
-        Value::Array(items) => Value::Array(items.iter().map(with_hex_colours).collect()),
+        Value::Array(items) => Value::Array(items.iter().map(with_hex_colors).collect()),
         other => other.clone(),
     }
 }
 
 /// What the options under the top-level `fields` of the settings take, one
 /// (path, description) for each that is worth saying: a choice, a value
-/// that may be `null`, a list. Numbers, switches, colours and free text
+/// that may be `null`, a list. Numbers, switches, colors and free text
 /// that say what they are by their value are left out.
 pub fn described(settings: &PlotSettings, fields: &[&str]) -> Vec<(String, String)> {
     let Ok(root) = serde_json::to_value(settings) else {
@@ -564,7 +564,7 @@ fn describe_value(
                 }
             }
         }
-        (Shape::Text | Shape::Colour, _) if !kind.optional => {}
+        (Shape::Text | Shape::Color, _) if !kind.optional => {}
         (Shape::Other(_), _) => {}
         _ => lines.push((name.to_string(), kind.text())),
     }
@@ -599,15 +599,15 @@ fn choice_meant<'a>(wanted: &str, choices: &'a [Choice]) -> Option<&'a Choice> {
 }
 
 /// A value given for the setting at `path`, as the settings write it: the
-/// name of a choice however it is spelt, a colour by `#rrggbb` or name, a
-/// number in quotes. Anything else is returned as it is. `colour` reads a
-/// colour; `notes` is told of each value read as another.
+/// name of a choice however it is spelt, a color by `#rrggbb` or name, a
+/// number in quotes. Anything else is returned as it is. `color` reads a
+/// color; `notes` is told of each value read as another.
 fn as_written(
     root: &Value,
     path: &[Step],
     name: &str,
     value: &Value,
-    colour: &dyn Fn(&str) -> Option<Value>,
+    color: &dyn Fn(&str) -> Option<Value>,
     notes: &mut Vec<String>,
 ) -> Value {
     match value {
@@ -624,7 +624,7 @@ fn as_written(
                     }
                     _ => value.clone(),
                 },
-                Shape::Colour => colour(text).unwrap_or_else(|| value.clone()),
+                Shape::Color => color(text).unwrap_or_else(|| value.clone()),
                 Shape::Number => text
                     .trim()
                     .parse::<f64>()
@@ -647,7 +647,7 @@ fn as_written(
                 Some(choice) if choice.carries.is_some() => {
                     let mut inside = path.to_vec();
                     inside.push(Step::Variant(choice.name.clone()));
-                    let carried = as_written(root, &inside, name, carried, colour, notes);
+                    let carried = as_written(root, &inside, name, carried, color, notes);
                     json!({ choice.name.as_str(): carried })
                 }
                 _ => value.clone(),
@@ -662,7 +662,7 @@ fn as_written(
                 items
                     .iter()
                     .map(|item| match item {
-                        Value::String(_) => as_written(root, &inside, name, item, colour, notes),
+                        Value::String(_) => as_written(root, &inside, name, item, color, notes),
                         other => other.clone(),
                     })
                     .collect(),
@@ -684,13 +684,13 @@ pub fn merge_into(
     path: &mut Vec<Step>,
     name: &str,
     patch: &Value,
-    colour: &dyn Fn(&str) -> Option<Value>,
+    color: &dyn Fn(&str) -> Option<Value>,
     notes: &mut Vec<String>,
 ) -> Result<(), String> {
     const NO_OPTION: &str = "get_plot_options gives the options";
     if let (Some(Value::Object(current)), Value::Object(fields)) = (value_at(root, path), patch) {
-        let shape = if is_colour(current) {
-            Shape::Colour
+        let shape = if is_color(current) {
+            Shape::Color
         } else {
             kind_at(root, path, false).shape
         };
@@ -707,14 +707,14 @@ pub fn merge_into(
                     return Err(format!("Plots have no option {inside}; {NO_OPTION}."));
                 }
                 path.push(Step::Field(key.clone()));
-                let merged = merge_into(root, path, &inside, value, colour, notes);
+                let merged = merge_into(root, path, &inside, value, color, notes);
                 path.pop();
                 merged?;
             }
             return Ok(());
         }
     }
-    let value = as_written(root, path, name, patch, colour, notes);
+    let value = as_written(root, path, name, patch, color, notes);
     match tried(root, path, value.clone()) {
         Ok(kept) => {
             // A field the settings dropped is one they do not have.
@@ -834,8 +834,8 @@ mod tests {
         fn visit(root: &Value, path: &mut Vec<Step>, value: &Value, name: String) {
             match value {
                 Value::Bool(_) | Value::Number(_) => {}
-                Value::Object(map) if is_colour(map) => {
-                    assert_eq!(kind_at(root, path, false).shape, Shape::Colour, "{name}");
+                Value::Object(map) if is_color(map) => {
+                    assert_eq!(kind_at(root, path, false).shape, Shape::Color, "{name}");
                 }
                 _ => {
                     let kind = kind_at(root, path, true);
@@ -880,8 +880,8 @@ mod tests {
     }
 
     #[test]
-    fn colours_are_shown_as_hex() {
-        let shown = with_hex_colours(&json!({
+    fn colors_are_shown_as_hex() {
+        let shown = with_hex_colors(&json!({
             "a": {"r": 255, "g": 0, "b": 16, "a": 255},
             "b": [{"r": 1, "g": 2, "b": 3, "a": 128}],
         }));

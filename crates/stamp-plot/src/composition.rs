@@ -24,7 +24,7 @@ pub struct Data {
     /// Group of each sample, as an index into `groups`.
     pub sample_groups: Vec<usize>,
     pub groups: Vec<String>,
-    /// Colour of each group; groups beyond the list use the default palette.
+    /// Color of each group; groups beyond the list use the default palette.
     pub group_colors: Vec<Color>,
     /// Each sample's value of the metadata field the samples are sorted by
     /// ([`SampleOrder::MetadataField`]); empty if there is none.
@@ -273,15 +273,17 @@ fn median_with_zeros(nonzero: &mut [f64], n: usize) -> f64 {
 /// plot by default.
 pub use crate::axes::LegendPosition as Legend;
 
-/// The colours of the features.
+/// The colors of the features.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Palette {
-    /// Nine strong colours, then a pale shade of each.
+    /// Nine strong colors, then a pale shade of each.
     #[default]
     Standard,
     /// Paul Tol's "muted" scheme, which people with the common forms of
-    /// colour blindness can tell apart.
-    ColourBlindSafe,
+    /// color blindness can tell apart. Written `ColourBlindSafe` in
+    /// settings saved before the spelling changed, which are still read.
+    #[serde(alias = "ColourBlindSafe")]
+    ColorBlindSafe,
     /// ColorBrewer's "Set3" without its grey.
     Pastel,
     /// ColorBrewer's "Set1" without its grey.
@@ -321,7 +323,7 @@ const SPECTRAL: [(u8, u8, u8); 11] = [
 ];
 
 impl Palette {
-    /// In the order they are offered: lists of colours, then gradients.
+    /// In the order they are offered: lists of colors, then gradients.
     pub const ALL: [Palette; 9] = [
         Palette::Standard,
         Palette::Classic,
@@ -329,7 +331,7 @@ impl Palette {
         Palette::Paired,
         Palette::Pastel,
         Palette::Vivid,
-        Palette::ColourBlindSafe,
+        Palette::ColorBlindSafe,
         Palette::Viridis,
         Palette::Spectral,
     ];
@@ -337,7 +339,7 @@ impl Palette {
     pub fn name(self) -> &'static str {
         match self {
             Palette::Standard => "Standard",
-            Palette::ColourBlindSafe => "Colour-blind safe",
+            Palette::ColorBlindSafe => "Color-blind safe",
             Palette::Pastel => "Pastel",
             Palette::Vivid => "Vivid",
             Palette::Paired => "Paired",
@@ -348,21 +350,21 @@ impl Palette {
         }
     }
 
-    /// The name with the number of colours, as offered in the settings:
-    /// "Standard (18 colours)".
+    /// The name with the number of colors, as offered in the settings:
+    /// "Standard (18 colors)".
     pub fn label(self) -> String {
         match self.colors() {
-            Some(list) => format!("{} ({} colours)", self.name(), list.len()),
+            Some(list) => format!("{} ({} colors)", self.name(), list.len()),
             None => format!("{} (one per feature)", self.name()),
         }
     }
 
-    /// The palette's list of colours; `None` for the gradients (Viridis,
-    /// Spectral), whose colours depend on the number of features.
+    /// The palette's list of colors; `None` for the gradients (Viridis,
+    /// Spectral), whose colors depend on the number of features.
     pub fn colors(self) -> Option<&'static [Color]> {
         match self {
             Palette::Standard => Some(&FEATURE_COLORS),
-            Palette::ColourBlindSafe => Some(&MUTED_COLORS),
+            Palette::ColorBlindSafe => Some(&MUTED_COLORS),
             Palette::Pastel => Some(&PASTEL_COLORS),
             Palette::Vivid => Some(&VIVID_COLORS),
             Palette::Paired => Some(&PAIRED_COLORS),
@@ -372,9 +374,9 @@ impl Palette {
         }
     }
 
-    /// The colour of the feature of `rank` (0 is the most abundant) among
-    /// the `shown` drawn in their own colour. The lists are used in turn
-    /// if there are more features than colours.
+    /// The color of the feature of `rank` (0 is the most abundant) among
+    /// the `shown` drawn in their own color. The lists are used in turn
+    /// if there are more features than colors.
     pub fn color(self, rank: usize, shown: usize) -> Color {
         let Some(list) = self.colors() else {
             let steps = shown.saturating_sub(1).max(1) as f64;
@@ -500,7 +502,7 @@ pub struct Options {
     pub width: f64,
     pub height: f64,
     pub bars: Bars,
-    /// Number of features drawn in their own colour, most abundant first.
+    /// Number of features drawn in their own color, most abundant first.
     /// The rest are added up as "Other".
     pub features_to_show: usize,
     /// Draw "Other" on top of the features shown.
@@ -508,7 +510,7 @@ pub struct Options {
     /// Draw the unclassified sequences, as "Unclassified", at the top of
     /// each bar.
     pub show_unclassified: bool,
-    /// The colour of "Unclassified": a preference of the window, so not
+    /// The color of "Unclassified": a preference of the window, so not
     /// saved with the plot's options.
     #[serde(skip)]
     pub unclassified_color: Color,
@@ -541,7 +543,7 @@ pub struct Options {
     /// so that bars differ in length with the size of the samples. With a
     /// bar for each group, the mean raw values of its samples.
     pub raw_values: bool,
-    /// The colours of the features.
+    /// The colors of the features.
     pub palette: Palette,
     /// Write each group's number of samples after its name, "Core (8)":
     /// beside a group's bar, or where the groups of the samples' bars are
@@ -577,7 +579,7 @@ impl Default for Options {
     }
 }
 
-/// Colours of the features, most abundant first: a palette of pairs of a
+/// Colors of the features, most abundant first: a palette of pairs of a
 /// strong and a pale shade (matplotlib's "tab20" without its greys, which
 /// are kept for "Other"). They are used in turn if more features are asked
 /// for.
@@ -654,7 +656,7 @@ const PAIRED_COLORS: [Color; 12] = [
     Color::rgb(177, 89, 40),
 ];
 /// Tableau's classic "Tableau 20" without its two greys (kept for "Other"
-/// and "Unclassified"), each strong colour followed by its pale shade (the
+/// and "Unclassified"), each strong color followed by its pale shade (the
 /// values of Tableau's list of discontinued palettes, help.tableau.com,
 /// "Create Custom Color Palettes").
 const CLASSIC_COLORS: [Color; 18] = [
@@ -702,7 +704,7 @@ const CLASSIC_MUTED_COLORS: [Color; 18] = [
 const OTHER_COLOR: Color = Color::rgb(164, 164, 164);
 /// Name of the features that are not drawn on their own.
 pub const OTHER: &str = "Other";
-/// The colour of "Unclassified" unless another is chosen.
+/// The color of "Unclassified" unless another is chosen.
 pub const UNCLASSIFIED_COLOR: Color = Color::rgb(216, 216, 216);
 /// Name of the unclassified sequences, at the top of each bar.
 pub const UNCLASSIFIED: &str = "Unclassified";
@@ -1202,7 +1204,7 @@ fn plot_bars(data: &Data, options: &Options) -> Figure {
 
     let mut figure = Figure::with_size_inches(options.width, options.height);
     let padding = 0.2 * INCH;
-    // The colour of its group, beside each bar.
+    // The color of its group, beside each bar.
     let strip = 6.0;
     // The names beside the bars are sized as tick labels, the list of
     // features as a legend.
@@ -1928,9 +1930,9 @@ mod tests {
             .unwrap();
         assert_eq!(top.item, UNCLASSIFIED);
 
-        // Drawn in the colour given.
+        // Drawn in the color given.
         let pink = Color::rgb(255, 0, 200);
-        let coloured = plot(
+        let colored = plot(
             &data,
             &Options {
                 unclassified_color: pink,
@@ -1945,7 +1947,7 @@ mod tests {
                 .count()
         };
         // A segment in each of the two bars, and the legend's swatch.
-        assert_eq!(fills(&coloured, pink), 3);
+        assert_eq!(fills(&colored, pink), 3);
         assert_eq!(fills(&figure, UNCLASSIFIED_COLOR), 3);
 
         // A group's bar has the mean of its samples.
@@ -2064,7 +2066,7 @@ mod tests {
             .filter_map(|f| segment(&figure, f, "a2"))
             .sum();
         assert!((full / unit - 100.0).abs() < 1e-6);
-        // The most abundant feature has the first colour and sits lowest.
+        // The most abundant feature has the first color and sits lowest.
         let lowest = figure
             .regions
             .iter()
@@ -2095,7 +2097,7 @@ mod tests {
             .find(|r| r.item == "common" && r.tooltip.contains("\nA\n"))
             .unwrap();
         assert!(common_a.tooltip.ends_with("65.00%"), "{}", common_a.tooltip);
-        // A strip in the colour of each group lies beneath its bar.
+        // A strip in the color of each group lies beneath its bar.
         for group in 0..2 {
             assert!(figure.shapes.iter().any(
                 |s| matches!(s, Shape::Rect { fill: Some(c), .. } if *c == group_color(group))
@@ -2260,7 +2262,7 @@ mod tests {
                 ..Options::default()
             },
         );
-        // The strips of the groups' colours, 3 points below the frame.
+        // The strips of the groups' colors, 3 points below the frame.
         let strip_bottom = figure
             .shapes
             .iter()
@@ -2523,7 +2525,7 @@ mod tests {
         let unknown = plot(&data(), &options);
         assert!(texts(&unknown).contains(&"Proportions (%)".to_string()));
 
-        // Each palette gives the features colours of its own.
+        // Each palette gives the features colors of its own.
         let colors = |palette| -> Vec<Color> {
             let figure = plot(
                 &data(),
@@ -2545,16 +2547,16 @@ mod tests {
             colors
         };
         assert_eq!(colors(Palette::Standard)[0], Color::rgb(31, 119, 180));
-        assert_eq!(colors(Palette::ColourBlindSafe)[0], Color::rgb(51, 34, 136));
+        assert_eq!(colors(Palette::ColorBlindSafe)[0], Color::rgb(51, 34, 136));
         assert_eq!(colors(Palette::Pastel)[1], Color::rgb(255, 255, 179));
         assert_eq!(colors(Palette::Vivid)[2], Color::rgb(77, 175, 74));
         assert_eq!(colors(Palette::Paired)[1], Color::rgb(31, 120, 180));
         assert_eq!(colors(Palette::Classic)[1], Color::rgb(174, 199, 232));
         assert_eq!(colors(Palette::ClassicMuted)[0], Color::rgb(78, 121, 167));
-        assert_eq!(Palette::Standard.label(), "Standard (18 colours)");
-        assert_eq!(Palette::Paired.label(), "Paired (12 colours)");
-        assert_eq!(Palette::Classic.label(), "Classic (18 colours)");
-        assert_eq!(Palette::ClassicMuted.label(), "Classic muted (18 colours)");
+        assert_eq!(Palette::Standard.label(), "Standard (18 colors)");
+        assert_eq!(Palette::Paired.label(), "Paired (12 colors)");
+        assert_eq!(Palette::Classic.label(), "Classic (18 colors)");
+        assert_eq!(Palette::ClassicMuted.label(), "Classic muted (18 colors)");
         assert_eq!(Palette::Viridis.label(), "Viridis (one per feature)");
         let viridis = colors(Palette::Viridis);
         assert_eq!(viridis[0], Color::rgb(68, 1, 84));
@@ -2564,7 +2566,7 @@ mod tests {
         assert_eq!(Palette::Spectral.color(0, 3), Color::rgb(158, 1, 66));
         assert_eq!(Palette::Spectral.color(1, 3), Color::rgb(255, 255, 191));
         assert_eq!(Palette::Spectral.color(2, 3), Color::rgb(94, 79, 162));
-        // Offered in this order: lists of colours, then the gradients.
+        // Offered in this order: lists of colors, then the gradients.
         let names: Vec<&str> = Palette::ALL.iter().map(|p| p.name()).collect();
         assert_eq!(
             names,
@@ -2575,7 +2577,7 @@ mod tests {
                 "Paired",
                 "Pastel",
                 "Vivid",
-                "Colour-blind safe",
+                "Color-blind safe",
                 "Viridis",
                 "Spectral"
             ]

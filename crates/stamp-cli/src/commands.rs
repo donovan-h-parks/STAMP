@@ -2105,7 +2105,7 @@ fn correlation(args: CorrelationArgs) -> CliResult {
             kind @ (PlotTypeArg::Ordination
             | PlotTypeArg::Dendrogram
             | PlotTypeArg::DistanceHeatmap) => {
-                // Coloured by the numeric field unless asked otherwise; the
+                // Colored by the numeric field unless asked otherwise; the
                 // groups of --group-field, if any, give the shapes.
                 use stamp_plot::ordination_style::{resolve, ColorSource};
                 let samples = &profile.profile.sample_names;
@@ -2188,7 +2188,7 @@ fn correlation(args: CorrelationArgs) -> CliResult {
             PlotTypeArg::Heatmap => {
                 // The samples in the order of the numeric field (as they
                 // are drawn with --heatmap-column-order original), with the
-                // groups of --group-field in the colour bar.
+                // groups of --group-field in the color bar.
                 use stamp_plot::heatmap;
                 let samples = &profile.profile.sample_names;
                 let (sample_groups, groups) =
@@ -3214,7 +3214,7 @@ fn ordination_options(
         height: plot.plot_height.unwrap_or(6.0),
         // A legend of the groups, placed where it is clearest, as in the
         // graphical application; beside the plot when the samples are
-        // coloured or shaped by anything else.
+        // colored or shaped by anything else.
         legend: stamp_plot::axes::LegendPosition::Best,
         marker_size: args.marker_size,
         opacity: args.opacity,
@@ -3240,7 +3240,7 @@ fn ordination_options(
     })
 }
 
-/// What colours and shapes the samples of the ordination plot, from
+/// What colors and shapes the samples of the ordination plot, from
 /// the metadata and `profile` (for a feature's relative abundance).
 fn ordination_styling(
     args: &OrdinationArgs,
@@ -3260,7 +3260,7 @@ fn ordination_styling(
     )
 }
 
-/// Warn when there are more groups than colours, so that some share one.
+/// Warn when there are more groups than colors, so that some share one.
 fn warn_of_repeated_colors(groups: usize) {
     if let Some(note) = stamp_plot::axes::repeated_colors_note(groups) {
         eprintln!("Warning: {note}");
@@ -3435,7 +3435,7 @@ fn ancom(args: AncomArgs) -> CliResult {
     write_table(args.profile.output.as_deref(), &table)
 }
 
-/// Rarefaction curves of some samples of a profile, coloured by group.
+/// Rarefaction curves of some samples of a profile, colored by group.
 fn rarefaction_figure(
     tree: &ProfileTree,
     samples: &[String],

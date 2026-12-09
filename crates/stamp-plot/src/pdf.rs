@@ -1,7 +1,7 @@
 //! PDF export, written directly from a figure.
 //!
 //! The page has the figure's size in points and draws what [`crate::svg`]
-//! draws, shape for shape: the same geometry, colours, opacity, dashes and
+//! draws, shape for shape: the same geometry, colors, opacity, dashes and
 //! text positions. Text stays text, set in the figure's bundled font, which
 //! is embedded (only the glyphs the figure uses) as a CID-keyed TrueType
 //! font with a ToUnicode map, so that it can be selected, searched and
@@ -209,7 +209,7 @@ fn visible(stroke: Option<&Stroke>) -> Option<&Stroke> {
     stroke.filter(|s| s.width > 0.0 && s.width.is_finite())
 }
 
-/// Set the colours of a path just described and paint it.
+/// Set the colors of a path just described and paint it.
 fn paint(
     out: &mut String,
     state: &mut State,

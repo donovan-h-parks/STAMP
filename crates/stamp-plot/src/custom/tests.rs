@@ -186,7 +186,7 @@ fn stacked_and_grouped_bars() {
 }
 
 #[test]
-fn group_colours_are_used_for_groups() {
+fn group_colors_are_used_for_groups() {
     let built = draw(json!({
         "data": {"name": "profile"},
         "transform": [{"filter": "datum.feature == 'Prevotella'"}],
@@ -254,7 +254,7 @@ fn layers_share_axes() {
 }
 
 #[test]
-fn logarithmic_and_colour_scales() {
+fn logarithmic_and_color_scales() {
     let built = draw(json!({
         "data": {"values": [{"a": 0.01, "b": 1, "v": 1}, {"a": 50, "b": 2, "v": 9}, {"a": 0, "b": 3, "v": 5}]},
         "mark": "circle",
@@ -456,8 +456,8 @@ fn a_square_root_scale_of_zeros_still_places_the_marks() {
 }
 
 #[test]
-fn a_colour_scale_of_one_value_has_one_tick() {
-    let coloured = |data: Value, scale: Value| {
+fn a_color_scale_of_one_value_has_one_tick() {
+    let colored = |data: Value, scale: Value| {
         draw(json!({"data": data, "mark": "point", "encoding": {
             "x": {"field": "taxon"}, "y": {"field": "abundance", "type": "quantitative"},
             "color": {"field": "abundance", "type": "quantitative", "scale": scale}}}))
@@ -466,15 +466,15 @@ fn a_colour_scale_of_one_value_has_one_tick() {
     };
     let same = json!({"values": [{"taxon": "A", "abundance": 5}, {"taxon": "B", "abundance": 5}]});
     for figure in [
-        coloured(same, json!({})),
-        coloured(values(), json!({"domain": [5, 5]})),
+        colored(same, json!({})),
+        colored(values(), json!({"domain": [5, 5]})),
     ] {
         let svg = crate::svg::to_svg(&figure);
         assert!(!svg.contains("NaN"), "{svg}");
         assert!(texts(&figure).iter().filter(|t| *t == "5").count() >= 1);
     }
     // A reversed domain is ticked too.
-    let reversed = coloured(values(), json!({"domain": [10, 0]}));
+    let reversed = colored(values(), json!({"domain": [10, 0]}));
     assert!(texts(&reversed).contains(&"10".to_string()));
 }
 
@@ -491,13 +491,13 @@ fn names_of_data_used() {
 }
 
 #[test]
-fn colours_from_css() {
+fn colors_from_css() {
     assert_eq!(parse_color("#f00"), Some(Color::rgb(255, 0, 0)));
     assert_eq!(parse_color("steelblue"), Some(Color::rgb(70, 130, 180)));
     assert_eq!(parse_color("rgb(1, 2, 3)"), Some(Color::rgb(1, 2, 3)));
     assert_eq!(parse_color("nonsense"), None);
     // A character of more than one byte where a hex digit should be is no
-    // colour, not a panic.
+    // color, not a panic.
     assert_eq!(parse_color("#abcde\u{e9}"), None);
     assert_eq!(parse_color("#\u{e9}a"), None);
 }

@@ -61,7 +61,7 @@ def download(directory):
 def outer_rings(path):
     """The outer ring of every polygon. Holes are left out: in the country
     files they are enclaves (Lesotho in South Africa, say), drawn as
-    countries of their own in the same colour."""
+    countries of their own in the same color."""
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     rings = []

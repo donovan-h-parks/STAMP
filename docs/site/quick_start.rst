@@ -56,7 +56,7 @@ that they differ.
 
 Choose **Heatmap** from the plot selector beneath the plot. The heatmap
 shows the proportion of every genus in every sample, with similar samples
-and similar genera placed next to each other. Look for blocks of colour: a
+and similar genera placed next to each other. Look for blocks of color: a
 genus that is abundant in one group of samples and rare in the others.
 
 Now click **Prevotella** in the feature table, and choose **Box plot**. The
@@ -114,9 +114,9 @@ Save the results
   keep the text editable in a drawing program.
 * **File > Save results table** saves a table of every feature, with its
   statistics, as tab-separated text that opens in a spreadsheet.
-* The **Plot** panel (a tab on the left) changes the size, colours and other
+* The **Plot** panel (a tab on the left) changes the size, colors and other
   options of the current plot; **Settings > Preferences** changes the fonts
-  and colours of every plot.
+  and colors of every plot.
 
 Next steps
 ----------

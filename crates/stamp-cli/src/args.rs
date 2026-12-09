@@ -406,14 +406,14 @@ pub struct PlotArgs {
     /// then transparent wherever nothing is drawn)
     #[arg(long)]
     pub plot_transparent: bool,
-    /// Heatmaps, and ordination plots and maps coloured by a number: how
-    /// far the colour scale reaches. full: the whole range the values can
+    /// Heatmaps, and ordination plots and maps colored by a number: how
+    /// far the color scale reaches. full: the whole range the values can
     /// take (0 to 1 for Bray-Curtis, -1 to 1 for correlations; from zero
     /// for proportions); data: from the smallest value drawn to the largest
     #[arg(long, value_enum, default_value_t = ColorRangeArg::Full)]
     pub color_range: ColorRangeArg,
-    /// Set the ends of the colour scale by hand (overrides --color-range);
-    /// values beyond them take the colour of the nearer end
+    /// Set the ends of the color scale by hand (overrides --color-range);
+    /// values beyond them take the color of the nearer end
     #[arg(long, value_name = "MIN,MAX", value_parser = parse_limits, allow_hyphen_values = true)]
     pub color_limits: Option<(f64, f64)>,
     /// Width of the plot, in inches
@@ -678,7 +678,7 @@ pub enum PlotTypeArg {
     /// Distances between samples within and between groups
     DistanceBox,
     /// The samples clustered by the community distance (--distance), as a
-    /// tree coloured by group; see --dendrogram-linkage
+    /// tree colored by group; see --dendrogram-linkage
     Dendrogram,
     /// The community distance between every pair of samples, or the mean
     /// distance between groups, as a clustered square of cells; see
@@ -1052,7 +1052,7 @@ pub struct CorrelationArgs {
     /// Keep only features whose correlation is at least this far from zero
     #[arg(long, value_name = "MINIMUM", value_parser = parse_finite)]
     pub min_correlation: Option<f64>,
-    /// Metadata field whose groups colour the points of the scatter plot
+    /// Metadata field whose groups color the points of the scatter plot
     #[arg(long, value_name = "FIELD")]
     pub group_field: Option<String>,
     /// Seed of the random number generator (used by the community tests
@@ -1217,7 +1217,7 @@ pub struct OutputArg {
 }
 
 /// Options of the heatmaps: the heatmap of groups (`--plot-type heatmap
-/// --heatmap-columns groups`) and, for the colours and order, the heatmap of
+/// --heatmap-columns groups`) and, for the colors and order, the heatmap of
 /// samples.
 #[derive(Args)]
 pub struct HeatmapArgs {
@@ -1238,15 +1238,15 @@ pub struct HeatmapArgs {
     /// abundance across all samples (0: every feature that passes the filters)
     #[arg(long, default_value_t = 50, value_name = "N")]
     pub heatmap_top: usize,
-    /// Heatmap of groups: scale of the colours
+    /// Heatmap of groups: scale of the colors
     #[arg(long, value_enum, default_value_t = ScaleArg::Linear)]
     pub heatmap_scale: ScaleArg,
     /// Heatmap of groups, log10 scale: smallest value shown; smaller (non-zero)
-    /// values take its colour
+    /// values take its color
     #[arg(long, default_value_t = 0.001, value_name = "VALUE", value_parser = parse_size)]
     pub heatmap_log_floor: f64,
-    /// Heatmap of groups: draw cells whose value is zero in the colour scale's
-    /// lowest colour instead of grey
+    /// Heatmap of groups: draw cells whose value is zero in the color scale's
+    /// lowest color instead of grey
     #[arg(long)]
     pub heatmap_no_grey_zeros: bool,
     /// Heatmap of groups: write each cell's value in it
@@ -1267,7 +1267,7 @@ pub struct HeatmapArgs {
     #[arg(long, value_enum)]
     pub heatmap_column_order: Option<ColumnOrderArg>,
     /// Heatmap of groups: metadata field whose value (the most common among a
-    /// group's samples) is shown as a coloured strip above each group, and
+    /// group's samples) is shown as a colored strip above each group, and
     /// orders the groups with --heatmap-column-order category; for example
     /// Host_order for groups of Host_species
     #[arg(long, value_name = "FIELD")]
@@ -1282,7 +1282,7 @@ pub struct HeatmapArgs {
     /// each group once beneath each run of its samples)
     #[arg(long, value_enum, default_value_t = LabelsArg::Samples)]
     pub heatmap_labels: LabelsArg,
-    /// Colour scale of the cells
+    /// Color scale of the cells
     #[arg(long, value_enum, value_name = "MAP")]
     pub heatmap_color_map: Option<ColorMapArg>,
     /// Heatmap of groups: width of each cell, in inches; the figure is sized to fit
@@ -1303,7 +1303,7 @@ pub struct HeatmapArgs {
 }
 
 /// Options of the ordination plot (`--plot-type ordination`): the method,
-/// its explanatory variables, and what colours and shapes the samples; and
+/// its explanatory variables, and what colors and shapes the samples; and
 /// of the sample dendrogram (`--plot-type dendrogram`).
 #[derive(Args)]
 pub struct OrdinationArgs {
@@ -1340,9 +1340,9 @@ pub struct OrdinationArgs {
     /// layout of lowest stress is kept (0: the PCoA start alone)
     #[arg(long, value_name = "N", default_value_t = stamp_core::stats::diversity::NMDS_RANDOM_STARTS)]
     pub nmds_starts: usize,
-    /// Ordination plot: what colours the samples: group (the groups
-    /// of the analysis), field:NAME (a metadata field; a colour scale if its
-    /// values are numbers, else a colour per value), category:NAME (a colour
+    /// Ordination plot: what colors the samples: group (the groups
+    /// of the analysis), field:NAME (a metadata field; a color scale if its
+    /// values are numbers, else a color per value), category:NAME (a color
     /// per value even for numbers) or feature:NAME (the proportion,
     /// %, of a feature at the profile level)
     #[arg(long, default_value = "group", value_name = "SOURCE")]
@@ -1351,14 +1351,14 @@ pub struct OrdinationArgs {
     /// samples their marker shapes [default: the groups]
     #[arg(long, value_name = "FIELD")]
     pub shape_by: Option<String>,
-    /// Colouring by a number: linear or logarithmic (log10) colour scale;
+    /// Coloring by a number: linear or logarithmic (log10) color scale;
     /// zeros are drawn at half the smallest positive value
     #[arg(long, value_enum, default_value_t = ColorScaleArg::Linear)]
     pub color_scale: ColorScaleArg,
-    /// Colouring by a number: the colour map
+    /// Coloring by a number: the color map
     #[arg(long, value_enum, default_value_t = ColorMapArg::Viridis)]
     pub color_map: ColorMapArg,
-    /// Colouring by a number: which samples are drawn on top
+    /// Coloring by a number: which samples are drawn on top
     #[arg(long, value_enum, default_value_t = DrawOrderArg::HighOnTop)]
     pub draw_order: DrawOrderArg,
     /// Ordination plot: area of the markers, in square points
@@ -1397,7 +1397,7 @@ pub enum GroupOutlineArg {
 }
 
 /// Options of the map of sample locations (`--plot-type map`). Markers are
-/// coloured and shaped by --color-by and --shape-by (with --color-scale,
+/// colored and shaped by --color-by and --shape-by (with --color-scale,
 /// --color-map, --draw-order, --marker-size and --opacity), as in the
 /// ordination plots.
 #[derive(Args)]
@@ -1439,7 +1439,7 @@ pub struct MapArgs {
     /// that of the smallest)
     #[arg(long, default_value_t = 400.0, value_name = "POINTS", value_parser = parse_size)]
     pub map_max_marker_size: f64,
-    /// Map: one marker per site for the samples with the same colour and
+    /// Map: one marker per site for the samples with the same color and
     /// shape (the default)
     #[arg(long, overrides_with = "no_map_aggregate")]
     pub map_aggregate: bool,
@@ -1451,7 +1451,7 @@ pub struct MapArgs {
     /// e.g. 2 degrees for the world]
     #[arg(long, value_name = "DEGREES", value_parser = parse_size)]
     pub map_site_precision: Option<f64>,
-    /// Map: how the numbers of the samples at a site colour its marker
+    /// Map: how the numbers of the samples at a site color its marker
     #[arg(long, value_enum, default_value_t = MapSiteValueArg::Mean)]
     pub map_site_value: MapSiteValueArg,
     /// Map, one marker per sample: spread the samples at a site around it
@@ -1543,7 +1543,7 @@ pub struct BoxArgs {
     pub box_horizontal: bool,
     /// Box plot or alpha diversity plot of paired samples (two-groups with
     /// --pair-field): join the two samples of each pair with a line between
-    /// the boxes, coloured by the group in which the value is higher;
+    /// the boxes, colored by the group in which the value is higher;
     /// several features get a panel each
     #[arg(long)]
     pub box_pairs: bool,
@@ -1594,7 +1594,7 @@ impl From<LabelsArg> for stamp_plot::composition::Labels {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, ValueEnum)]
 pub enum BoxLayoutArg {
-    /// Features along the axis, a box per group (coloured) at each
+    /// Features along the axis, a box per group (colored) at each
     Grouped,
     /// One panel per feature, the groups along the axis of each
     Panels,
@@ -1633,7 +1633,7 @@ pub struct PrevalenceArgs {
     /// the group or only over those where the feature is present
     #[arg(long, value_enum, default_value_t = MeanOverArg::All)]
     pub prevalence_mean: MeanOverArg,
-    /// Prevalence-abundance plot, specificity view: colour a feature by its
+    /// Prevalence-abundance plot, specificity view: color a feature by its
     /// group when its prevalence there exceeds its prevalence in every other
     /// group by at least this many percentage points
     #[arg(long, default_value_t = 50.0, value_name = "POINTS", value_parser = parse_percent)]
@@ -1656,9 +1656,9 @@ pub struct PrevalenceArgs {
 pub enum PrevalenceViewArg {
     /// One panel per group, on the same axes
     Panels,
-    /// Every group (or --prevalence-group) in one panel, coloured by group
+    /// Every group (or --prevalence-group) in one panel, colored by group
     Combined,
-    /// Each feature once, at the group where it is most prevalent, coloured
+    /// Each feature once, at the group where it is most prevalent, colored
     /// by that group if it is specific to it and grey if shared
     Specificity,
 }
@@ -1749,7 +1749,7 @@ pub struct CoOccurrenceArgs {
     /// it to its cells
     #[arg(long)]
     pub fixed_size: bool,
-    /// Colour scale of the cells, run from +1 (first colour) to -1
+    /// Color scale of the cells, run from +1 (first color) to -1
     #[arg(long, value_enum, default_value_t = ColorMapArg::RedToBlue, value_name = "MAP")]
     pub color_map: ColorMapArg,
     #[command(flatten)]

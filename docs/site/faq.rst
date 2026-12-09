@@ -74,7 +74,7 @@ How long do the ordination plots take with many samples?
    plot, with their progress in the status bar. While a plot is computed,
    the window stays usable and shows what is being done and how far it has
    got, with a button to cancel (see :doc:`main_window`). Once computed, a
-   plot is kept: changing only how it looks (colours, shapes, marker size,
+   plot is kept: changing only how it looks (colors, shapes, marker size,
    opacity, legend, fonts) redraws it at once, while a change of samples,
    level, distance, rarefying or seed computes it again.
 

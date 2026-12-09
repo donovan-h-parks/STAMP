@@ -1,4 +1,4 @@
-//! What the samples of an ordination plot (PCA, PCoA, NMDS) are coloured
+//! What the samples of an ordination plot (PCA, PCoA, NMDS) are colored
 //! and shaped by: their group, another metadata field, a number from the
 //! metadata, or the relative abundance of a feature.
 //!
@@ -16,16 +16,16 @@ use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
 use crate::heatmap::ColorMap;
 use crate::text;
 
-/// What the user asked the samples to be coloured by.
+/// What the user asked the samples to be colored by.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum ColorSource {
     /// The groups of the analysis.
     #[default]
     Group,
-    /// A metadata field: a colour scale if every value given is a number,
-    /// otherwise a colour for each value.
+    /// A metadata field: a color scale if every value given is a number,
+    /// otherwise a color for each value.
     Field(String),
-    /// A metadata field, a colour for each value even if they are numbers.
+    /// A metadata field, a color for each value even if they are numbers.
     Category(String),
     /// The relative abundance (%) of a feature in each sample.
     Feature(String),
@@ -57,7 +57,7 @@ impl ColorSource {
     }
 }
 
-/// How numbers are mapped onto the colour scale.
+/// How numbers are mapped onto the color scale.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum ColorScale {
     #[default]
@@ -78,7 +78,7 @@ impl ColorScale {
     }
 }
 
-/// The order samples coloured by a number are drawn in, later ones on top.
+/// The order samples colored by a number are drawn in, later ones on top.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum DrawOrder {
     /// Highest values last, so that they are not hidden.
@@ -105,7 +105,7 @@ impl DrawOrder {
     }
 }
 
-/// The colour of each sample, as found by [`resolve`].
+/// The color of each sample, as found by [`resolve`].
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum SampleColors {
     /// By the group of each sample.
@@ -116,7 +116,7 @@ pub enum SampleColors {
         label: String,
         values: HashMap<String, String>,
     },
-    /// By a number on a colour scale; samples missing from `values` have
+    /// By a number on a color scale; samples missing from `values` have
     /// none.
     Values {
         label: String,
@@ -132,7 +132,7 @@ pub struct SampleShapes {
     pub values: HashMap<String, String>,
 }
 
-/// How the samples of an ordination plot are coloured and shaped.
+/// How the samples of an ordination plot are colored and shaped.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Styling {
     pub color: SampleColors,
@@ -143,7 +143,7 @@ pub struct Styling {
 }
 
 impl Styling {
-    /// True if anything but the groups decides colours or shapes, so that
+    /// True if anything but the groups decides colors or shapes, so that
     /// the plot needs the fuller legend.
     pub fn is_extended(&self) -> bool {
         self.color != SampleColors::Group || self.shape.is_some()
@@ -180,7 +180,7 @@ fn categories(metadata: &Metadata, field: &str) -> Result<HashMap<String, String
         .collect())
 }
 
-/// Find the colours and shapes asked for: `color` and `shape` (a metadata
+/// Find the colors and shapes asked for: `color` and `shape` (a metadata
 /// field) from `metadata`, a feature's relative abundance from `profile`
 /// (its percentage of the sample, as the bar and box plots show it), and
 /// [`ColorSource::SelectedFeature`] from `selected_feature`. `group_field`
@@ -240,7 +240,7 @@ pub fn resolve(
         ColorSource::Feature(name) => feature_values(name)?,
         ColorSource::SelectedFeature => match selected_feature {
             Some(name) => feature_values(name)?,
-            None => return Err("Select a feature in the feature table to colour by".to_string()),
+            None => return Err("Select a feature in the feature table to color by".to_string()),
         },
     };
     let shape = match shape {
@@ -275,7 +275,7 @@ pub(crate) fn category_counts<'a>(
     counts
 }
 
-/// A line of the legend beside a plot whose markers are coloured and shaped
+/// A line of the legend beside a plot whose markers are colored and shaped
 /// by a [`Styling`]: the ordination plots and the map.
 pub(crate) enum LegendItem {
     Title(String),
@@ -292,7 +292,7 @@ pub(crate) enum LegendItem {
         area: f64,
         label: String,
     },
-    /// A vertical colour scale from `low` (bottom) to `high`, with ticks.
+    /// A vertical color scale from `low` (bottom) to `high`, with ticks.
     Bar {
         map: ColorMap,
         low: f64,
@@ -699,7 +699,7 @@ pub(crate) fn short_number(value: f64) -> String {
     }
 }
 
-/// How the numbers that colour markers are placed on the colour scale.
+/// How the numbers that color markers are placed on the color scale.
 pub(crate) struct ValueScale {
     log: bool,
     /// Where zeros are drawn on a logarithmic scale.
@@ -715,7 +715,7 @@ pub(crate) struct ValueScale {
 impl ValueScale {
     /// The scale for the values `present`: from the smallest to the
     /// largest, or between `limits` set by hand (values beyond them take
-    /// the colour of the nearer end).
+    /// the color of the nearer end).
     pub(crate) fn new(
         present: &[f64],
         scale: ColorScale,
@@ -773,7 +773,7 @@ impl ValueScale {
         }
     }
 
-    /// The legend of the scale: its title, a colour bar with ticks and
+    /// The legend of the scale: its title, a color bar with ticks and
     /// notes on how it is drawn.
     pub(crate) fn legend(&self, label: &str, map: ColorMap) -> Vec<LegendItem> {
         let (log, low, high, zeros, floor) =
@@ -961,7 +961,7 @@ mod tests {
         );
         assert!(ColorSource::parse("Latitude").is_err());
         assert!(ColorSource::parse("field:").is_err());
-        assert!(ColorSource::parse("colour:x").is_err());
+        assert!(ColorSource::parse("color:x").is_err());
     }
 
     #[test]
@@ -1064,7 +1064,7 @@ mod tests {
     }
 
     /// Limits set by hand replace the range of the values, and values
-    /// beyond them take the colour of the nearer end.
+    /// beyond them take the color of the nearer end.
     #[test]
     fn a_value_scale_follows_the_data_or_the_limits() {
         let values = [2.0, 4.0, 6.0];

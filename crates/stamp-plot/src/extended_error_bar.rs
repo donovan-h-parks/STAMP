@@ -33,7 +33,7 @@ pub struct Row {
     pub p_value_corrected: f64,
     /// Text shown in place of the formatted p-value, such as `< 0.001`.
     pub p_text: Option<String>,
-    /// Colours for this row's two bars, overriding the plot's two colours.
+    /// Colors for this row's two bars, overriding the plot's two colors.
     pub colors: Option<(Color, Color)>,
 }
 
@@ -41,7 +41,7 @@ pub struct Row {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Data {
     pub rows: Vec<Row>,
-    /// Names and colours of the two samples or groups.
+    /// Names and colors of the two samples or groups.
     pub name1: String,
     pub name2: String,
     /// The number of samples in each of the two groups; `None` for two
@@ -168,7 +168,7 @@ impl Default for Options {
     }
 }
 
-/// Default colours of the first and second sample.
+/// Default colors of the first and second sample.
 pub const SAMPLE1_COLOR: Color = Color::rgb(128, 177, 211);
 pub const SAMPLE2_COLOR: Color = Color::rgb(253, 180, 98);
 
@@ -1062,7 +1062,7 @@ mod tests {
     }
 
     #[test]
-    fn markers_take_the_colour_of_the_more_abundant_side() {
+    fn markers_take_the_color_of_the_more_abundant_side() {
         let figure = plot(&data(), &Options::default());
         let circles = circles(&figure);
         assert_eq!(circles.len(), 3);
@@ -1093,7 +1093,7 @@ mod tests {
             },
         ];
         let circles = circles(&plot(&ratio, &Options::default()));
-        // A ratio of 0.5 is drawn at 2, in the second sample's colour.
+        // A ratio of 0.5 is drawn at 2, in the second sample's color.
         assert!((circles[0].0 - circles[1].0).abs() < 1e-9);
         assert_eq!((circles[0].2, circles[1].2), (SAMPLE1_COLOR, SAMPLE2_COLOR));
         // The axis and the tooltip say so.

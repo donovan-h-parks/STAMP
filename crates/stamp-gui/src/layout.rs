@@ -535,7 +535,7 @@ impl egui_tiles::Behavior<Frame> for Behavior<'_> {
     /// A drop at the edge of a row or column was previewed as a strip a few
     /// points thick, hard to see and unlike the room the frame then took
     /// (W-6): it is shown as the band the frame will take
-    /// ([`edge_band`]), filled clearly in the colour of selections.
+    /// ([`edge_band`]), filled clearly in the color of selections.
     fn paint_drag_preview(
         &self,
         visuals: &egui::Visuals,

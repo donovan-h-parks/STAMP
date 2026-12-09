@@ -51,15 +51,15 @@ share the left of the window as tabs: click a tab to bring it to the front.
   the Statistics panel. Unticking *Group 1* or *Group 2* of the two-group
   analysis keeps it chosen: the analysis says the group has no samples
   switched on, and ticking it again brings the comparison back. Click a
-  group's colour to change it; the colour is
+  group's color to change it; the color is
   used in every plot, and **Palette** then shows *Custom*. The groups are listed alphabetically; to put them in
   another order (*low*, *medium*, *high*, say), drag a group by the handle
   of six dots at the left of its row and let it go where the line shows.
   Tables, legends and plots then list the groups in that order. A group
-  has the colour and the marker shape of its place in the list (the first
-  group listed the first colour of the palette and a circle, the second the
-  second colour and a square, and so on), so a group that is moved takes
-  those of its new place, and so do the groups it passes. A colour you
+  has the color and the marker shape of its place in the list (the first
+  group listed the first color of the palette and a circle, the second the
+  second color and a square, and so on), so a group that is moved takes
+  those of its new place, and so do the groups it passes. A color you
   chose for a group by clicking its swatch stays with that group. Nothing
   is computed again: no test depends on the
   order of the groups, and the community tests and ordinations take the
@@ -69,16 +69,16 @@ share the left of the window as tabs: click a tab to bring it to the front.
   another group field starts alphabetically again. **Metadata table**,
   beneath the groups, opens the table of every sample with its metadata
   and brings it to the front.
-* **Palette**, beneath the group field, chooses the colours of the groups:
-  *Standard*, STAMP's twenty group colours, or one of the lists of colours
+* **Palette**, beneath the group field, chooses the colors of the groups:
+  *Standard*, STAMP's twenty group colors, or one of the lists of colors
   the composition bar plot offers for features (*Classic*, *Classic muted*,
-  *Paired*, *Pastel*, *Vivid*, *Colour-blind safe*; see
+  *Paired*, *Pastel*, *Vivid*, *Color-blind safe*; see
   :ref:`composition bar plot <composition-palettes>`), each listed with its
-  number of colours. The groups take the colours in the order they are listed in,
+  number of colors. The groups take the colors in the order they are listed in,
   and start again from the first after
-  the last. Once a group's colour has been chosen by hand the palette shows
+  the last. Once a group's color has been chosen by hand the palette shows
   *Custom*, which cannot be chosen from the list; choosing a palette again
-  colours every group from it and sets aside the colours chosen. The
+  colors every group from it and sets aside the colors chosen. The
   palette is kept when another group field is chosen.
 * **Sample filter** chooses the samples of every analysis by a metadata
   field: pick a field, then untick the values whose samples should be left
@@ -158,7 +158,7 @@ STAMP's, and the × of its tab closes the panel.
 Point at any part of a plot to see what it stands for: a sample, a feature,
 a group. Clicking a feature selects it. Clicking a sample (a point of an
 ordination, correlation or map plot, a sample's bar in the bar plot, a point
-of a box plot, a sample's curve, or the name or colour strip of a sample in
+of a box plot, a sample's curve, or the name or color strip of a sample in
 the composition plot and heatmap) selects it and shows it in the metadata
 table: the table comes to the front, scrolls to the sample's row and
 highlights it. A marker of the map stands for every sample at its place,
@@ -199,9 +199,9 @@ clicking it selects all of them in the metadata table, which comes to the front 
 (Cmd+click) adds another group's samples, and clicking a group whose samples
 are all selected deselects them. The rank-abundance curves, which mark no
 sample, draw the curves of the selected samples above the others instead,
-so a click on a group brings its curves to the front. In an ordination coloured or
+so a click on a group brings its curves to the front. In an ordination colored or
 shaped by a metadata field, clicking an entry of its legend selects the
-samples drawn in that colour or shape, in the same way.
+samples drawn in that color or shape, in the same way.
 
 .. figure:: images/gui_plot_selector.png
    :width: 70%
@@ -319,9 +319,9 @@ bar at the bottom of the window, with a **Cancel** button:
   finding the principal coordinates, show a moving bar). **Cancel** stops
   it; the plot area then offers **Compute again**. Everything else in the
   window can be used meanwhile. A plot changed while it is computed (its
-  colours, say) goes on with the calculation already under way rather than
+  colors, say) goes on with the calculation already under way rather than
   starting again, and once computed a plot is kept, so changing its
-  colours, shapes or sizes redraws it at once.
+  colors, shapes or sizes redraws it at once.
 * **Large profiles.** Reading a large profile, or many Sandpiper files
   together, shows *Reading ...* in the status bar and the plot area.
 * **Tables.** The results table and the Feature table are made only
@@ -475,10 +475,10 @@ puts STAMP back as it was when the session was saved:
   *Adjust for*), the tests and their settings, the filters, and the
   community and ANCOM settings;
 * the plot shown for each kind of analysis and every option of the *Plot*
-  panel; the selected feature; the group palette, group colours and the
+  panel; the selected feature; the group palette, group colors and the
   order of the groups;
 * the arrangement of the panels, which are shown and which tab is in front;
-  the colour scheme, the zoom and the other preferences; how each table is
+  the color scheme, the zoom and the other preferences; how each table is
   sorted and searched.
 
 A session file does not depend on the files the data came from, so it can
@@ -525,7 +525,7 @@ The Edit menu
   and the treatment of unclassified features, the samples or groups
   compared, the test and its settings, the filters and the features
   selected by hand, the Sample filter, the settings of ANCOM, the plot and
-  its options, the group palette and colours, and samples switched off. **Redo**
+  its options, the group palette and colors, and samples switched off. **Redo**
   (Ctrl+Shift+Z or Ctrl+Y) makes the change again. Up to 50 changes are
   kept; changes made within a moment of each other (a number being typed
   or dragged) are undone together. Selecting a feature and moving panels
@@ -562,12 +562,12 @@ Preferences
 
 **Settings > Preferences** holds settings that apply everywhere:
 
-* the **colour scheme** of the window: **Classic light** (the default;
-  the colours of STAMP v2: grey panels, white boxes and a white plot
+* the **color scheme** of the window: **Classic light** (the default;
+  the colors of STAMP v2: grey panels, white boxes and a white plot
   area), **Dark**, **Light**, one of the four `Catppuccin <https://catppuccin.com>`_ schemes, **Latte**
   (light), **Frappé**, **Macchiato** and **Mocha** (dark), or `Solarized
   <https://ethanschoonover.com/solarized/>`_ **Light** or **Dark**. Plots
-  keep their own colours, on a white page, whatever the scheme;
+  keep their own colors, on a white page, whatever the scheme;
 * the **random seed** of every resampling method, the community tests
   included, and the number of **replicates** of the resampling methods of
   the feature tests (bootstrap, permutation, White's test;
@@ -581,8 +581,12 @@ Preferences
   computes nothing again;
 * the **smallest p-value reported**: smaller ones are shown as a bound, such
   as "< 1e-15";
-* the colours of the two samples, of "All other samples", of axes and of
+* the colors of the two samples, of "All other samples", of axes and of
   "Unclassified" in the composition bar plot;
+* **Show figure border**, unticked to begin with: draw a border one point
+  wide (one pixel on screen at 100% zoom) along the edges of every figure,
+  in the color of axes, on screen and in saved plots. It shows where the
+  figure ends, which its white background otherwise hides;
 * the **plot font** (Arial, Times New Roman, Courier New or DejaVu Sans) and
   the font sizes of axis labels, tick labels and legends. Characters the
   plot font lacks, such as Chinese, Japanese and Korean in feature or sample

@@ -67,7 +67,7 @@ impl Default for Options {
     }
 }
 
-/// Colour of features called different, and of the rest.
+/// Color of features called different, and of the rest.
 const DIFFERENT: Color = Color::rgb(215, 95, 75);
 const SAME: Color = Color::rgb(200, 200, 200);
 
@@ -164,12 +164,12 @@ pub fn plot(
         }
         let (cx, cy) = (x.map(row.clr_effect), y.map(row.w as f64));
         let highlighted = options.highlighted.contains(name(i));
-        let colour = if row.reject { DIFFERENT } else { SAME };
+        let color = if row.reject { DIFFERENT } else { SAME };
         let (fill, edge) = if highlighted {
-            (colour, Stroke::solid(Color::RED, 2.0))
+            (color, Stroke::solid(Color::RED, 2.0))
         } else {
             (
-                colour.with_opacity(options.opacity),
+                color.with_opacity(options.opacity),
                 Stroke::solid(Color::BLACK.with_opacity(options.opacity), 0.5),
             )
         };

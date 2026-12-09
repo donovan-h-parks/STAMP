@@ -34,7 +34,7 @@ impl GroupStatistic {
         }
     }
 
-    /// Label of the colour scale.
+    /// Label of the color scale.
     pub fn label(self) -> &'static str {
         match self {
             GroupStatistic::Mean => "Mean proportion (%)",

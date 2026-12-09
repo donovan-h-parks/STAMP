@@ -29,7 +29,7 @@ Save plot as**. Point at any part of a plot to see what it stands for.
 
 Plots of every feature (volcano, ANCOM, scatter, prevalence-abundance and
 multiple comparison plots) and the Mantel test plot draw points that lie on
-top of one another as one: points drawn in the same colour whose centres
+top of one another as one: points drawn in the same color whose centres
 are within half a point (1/144 inch) of each other. The plot looks the
 same, but is quicker to draw and makes smaller files, on screen and when
 saved. Pointing at such a point says how many features (or pairs of
@@ -55,11 +55,11 @@ their own.
    diversity plot or the community tests, writes its p-value as
    *p*.
 
-Groups are coloured in order from a palette of twenty colours: the ten of
+Groups are colored in order from a palette of twenty colors: the ten of
 STAMP v2 and then ten stronger ones, so that up to twenty groups can be told
 apart (STAMP v2 drew every group after the tenth black). Beyond twenty the
-colours repeat; plots with markers then also tell groups apart by shape, and
-the command line warns. Any group's colour can be changed by clicking its
+colors repeat; plots with markers then also tell groups apart by shape, and
+the command line warns. Any group's color can be changed by clicking its
 swatch in the groups section of the window.
 
 Plots that draw a marker for each sample (the ordination plots and the
@@ -68,14 +68,14 @@ give each group a shape when *Assign unique shapes* is ticked. Eleven shapes
 are used in turn: circle, square, triangle, diamond, hexagon, inverted
 triangle, star, cross, plus, and triangles pointing left and right (STAMP v2
 had the first six, then a plus and a star). All are filled, so the group's
-colour shows in every one. Like its colour, a group's shape goes by its
+color shows in every one. Like its color, a group's shape goes by its
 place in the Groups list among all the groups of the group field, ticked or
-not: the first group listed has the first colour and a circle. A group
+not: the first group listed has the first color and a circle. A group
 keeps both when other groups are unticked, and takes those of its new place
-when the groups are put in another order. Eleven shapes and a palette of 20, 18, 12, 9 or 8 colours
+when the groups are put in another order. Eleven shapes and a palette of 20, 18, 12, 9 or 8 colors
 meet in the same pair only after every pair has been used, so more groups
-than colours can still be told apart; the *Pastel* palette has eleven
-colours, and with it the twelfth group looks like the first. *All other samples*, and
+than colors can still be told apart; the *Pastel* palette has eleven
+colors, and with it the twelfth group looks like the first. *All other samples*, and
 samples without a group, take the next shape after the last group's.
 
 .. note::
@@ -97,7 +97,7 @@ in the same order: *Figure size*; *Values* (what is plotted); *Sorting*
 (or *Sort rows* and *Sort columns*), with any groups of the plot's own;
 *Figure elements* (what is drawn besides the data, such as fitted lines,
 confidence intervals and p-values); *Markers* or *Boxes*; *Feature names*;
-*Significance*; *Axes* (log axes and custom limits); *Colours*; *Legend
+*Significance*; *Axes* (log axes and custom limits); *Colors*; *Legend
 position*; *Font sizes*; and last *Styling* (names, label angles,
 truncation, line widths and grid lines). A plot shows only the headings it
 needs. A setting has the same name, and means the same, on every plot that
@@ -177,7 +177,7 @@ has it:
   - **Best place in plot**: the first corner or side whose legend would
     cover nothing drawn, names and other text included; above the plot
     when every one would cover something (right of it for the tall lists
-    of the composition bar plot, the map and the ordination's colours and
+    of the composition bar plot, the map and the ordination's colors and
     shapes; below it for the distance heatmap);
   - **Upper right in plot**, **Centre right in plot**, **Lower right in
     plot**, **Upper left in plot**, **Centre left in plot** and **Lower
@@ -186,9 +186,9 @@ has it:
   **None** draws no legend. Where a legend in the plot would lie over
   filled areas (the bars of the composition bar plot, a map), it is drawn
   on a white box.
-* **Colour scale range**, on plots that colour cells by a number (the
+* **Color scale range**, on plots that color cells by a number (the
   distance heatmap, the heatmap, the heatmap of groups and the
-  co-occurrence heatmap), where the colour bar starts and ends
+  co-occurrence heatmap), where the color bar starts and ends
   (``--color-range``):
 
   - the **full range** (the default): for the distance heatmap, from 0 to
@@ -199,15 +199,15 @@ has it:
     zero*; centred on zero for z-scores); for the co-occurrence heatmap,
     from −1 to 1;
   - **Smallest to largest**: from the smallest to the largest value drawn,
-    so that small differences among similar values get distinct colours.
-    Compare plots of different data only on the full range, where a colour
+    so that small differences among similar values get distinct colors.
+    Compare plots of different data only on the full range, where a color
     means the same value in each.
 
-  On a logarithmic colour scale the bar always runs from the smallest to
-  the largest value. **Custom colour limits** (``--color-limits MIN,MAX``)
+  On a logarithmic color scale the bar always runs from the smallest to
+  the largest value. **Custom color limits** (``--color-limits MIN,MAX``)
   set both ends by hand, also on a logarithmic scale and for the
-  continuous colours of the ordination plot and the map; values beyond
-  them take the colour of the nearer end.
+  continuous colors of the ordination plot and the map; values beyond
+  them take the color of the nearer end.
 * **Truncate feature names to** and **Truncate group/sample names to**:
   shorten long names to a number of characters (a name is cut only if it
   is more than three characters longer, and ends in "..."). Plots that
@@ -226,7 +226,7 @@ has it:
   the numbers unless it is cleared (``--no-group-sizes``). Plots of two
   samples have no groups to count, and the `Shared features plot`_ writes
   the number of features after each group instead. In an ordination plot
-  or a map coloured or shaped by another metadata field, the setting
+  or a map colored or shaped by another metadata field, the setting
   gives the number of samples with each value of that field.
 
 * **Font sizes**: every setting under this heading is a tick box beside a
@@ -261,7 +261,7 @@ Bar plot
 ^^^^^^^^
 
 *Two groups, multiple groups:* the feature's proportion in **every
-sample**, coloured by group, with a line at each group's mean.
+sample**, colored by group, with a line at each group's mean.
 
 .. figure:: images/tg_bar.png
    :width: 70%
@@ -353,7 +353,7 @@ shown, **Ctrl+click** (Cmd+click on a Mac) in the feature table adds a
 feature to the list or removes it, and switches the plot to the list. Several features are drawn either
 
 * **grouped by feature**, a box per group side by side at each feature,
-  coloured by group with a legend, or
+  colored by group with a legend, or
 * **one panel per feature** (small multiples), the groups along the axis of
   each, with the same value axis in every panel or each its own.
 
@@ -371,7 +371,7 @@ host groups, say), with dashed lines between its categories.
 After a **paired test** (the paired t-test or the Wilcoxon signed-rank test
 of two groups), *Join paired samples* draws a line between the
 two boxes for every pair, from the pair's sample in the first group to its
-sample in the second, with a point at each end. A line has the colour of
+sample in the second, with a point at each end. A line has the color of
 the group in which the value is higher (grey if the two are equal), so the
 plot shows how many pairs go each way and by how much, which the two boxes
 alone cannot: they show the two distributions, not which sample belongs
@@ -435,7 +435,7 @@ Correlation scatter plot
 *Correlation.* One point per sample: the number from the metadata along the
 bottom, the feature's proportion up the side, with the least-squares line
 and the correlation, its p-value and the number of samples. Points are
-coloured by the groups of the group field. The line is drawn on top of the
+colored by the groups of the group field. The line is drawn on top of the
 points, so that a dense cloud does not hide it (as in the Mantel and
 co-occurrence scatter plots, which draw it the same way).
 
@@ -507,7 +507,7 @@ Each row is a feature that passed the filters.
 * **Left**: the proportion of the feature in each sample, or its mean
   proportion in each group.
 * **Middle**: the difference between them (the effect size), with its
-  confidence interval. The marker takes the colour of the sample or group
+  confidence interval. The marker takes the color of the sample or group
   in which the feature is more abundant. The dashed line marks zero: no
   difference. A ratio (two samples, *Ratio of proportions* or *Odds
   ratio*) is drawn as the larger proportion over the smaller, so that every
@@ -599,7 +599,7 @@ Scatter plot
 
 *Two samples, two groups.* Each feature as a point: its proportion in the
 first sample or group along the bottom, in the second up the side. Features
-on the dashed diagonal are equally abundant in both; points are coloured by
+on the dashed diagonal are equally abundant in both; points are colored by
 the sample or group in which they are more abundant. Bars show 95%
 confidence intervals for two samples, and the spread within each group for
 two groups (standard deviation, percentiles and others, chosen in
@@ -683,7 +683,7 @@ ANCOM plot
 
 *Two groups, multiple groups.* Each feature's W (how many of its log-ratios
 with other features differ between groups) against its effect size on the
-CLR scale. Features called different are coloured and sit above the dashed
+CLR scale. Features called different are colored and sit above the dashed
 cut-off. See :ref:`the statistics page <ancom>` for how to read
 it, with an example.
 
@@ -748,7 +748,7 @@ every other feature, as bars:
 
 With *Show: Selected feature against one other (scatter plot)*, the
 plot shows the two features themselves: one point per sample, the selected
-feature's proportion along the bottom and the other's up the side, coloured
+feature's proportion along the bottom and the other's up the side, colored
 by group, with the least-squares line, the correlation, its p-value and the
 number of samples. The other feature is the one chosen under *Against* in
 the *Plot* panel, a list of every feature with a box to search it by name.
@@ -764,7 +764,7 @@ heatmap, the row height of the bars (with *Fit the figure to its rows*;
 The scatter plot has settings of its own, those of the `Correlation
 scatter plot`_ (the fitted line and its band, markers, log axes and axis
 limits, the legend and font sizes), in place of the heatmap's sorting,
-significance marks, values in the cells and colours; changing them leaves
+significance marks, values in the cells and colors; changing them leaves
 the correlation scatter plot as it is.
 
 **What to look for.** A coefficient is one number for a whole cloud of
@@ -863,7 +863,7 @@ chooses how the samples of each group are shown; the
 swarm is nothing but the samples); *Show average of each group* marks the
 mean with a star in any style. For two paired groups, *Join paired
 samples* (``--box-pairs``) draws a line for every pair from its sample
-in the first group to its sample in the second, coloured by the group in
+in the first group to its sample in the second, colored by the group in
 which the diversity is higher, as in the :ref:`box plot of features
 <plot-box-features>`.
 
@@ -906,7 +906,7 @@ Alpha diversity scatter plot
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 *Correlation.* The diversity of each sample against the numeric field: one
-point per sample, coloured by the groups of the group field, with the
+point per sample, colored by the groups of the group field, with the
 least-squares line and the correlation (Spearman's or Pearson's, the
 method chosen for the analysis in the Feature statistics section; ``--method`` on
 the command line), its p-value and the number of samples. With fields chosen in
@@ -990,17 +990,17 @@ them, with the community tests above the plot; db-RDA and CCA draw the part
 of them that the chosen fields account for, and test how much each field
 explains. The distance and the treatment of the samples are those of the
 community tests, chosen in the Community statistics section of the Statistics panel
-(``--distance`` and ``--rarefy`` on the command line). Colours, shapes, the
+(``--distance`` and ``--rarefy`` on the command line). Colors, shapes, the
 legend and the figure size are set in the Plot panel the same way for every
-method (see :ref:`ordination-colours`).
+method (see :ref:`ordination-colors`).
 
 Point at a sample, in any of the panels, to see its name, group and the
-values that colour, shape and size it; click it to show it in the metadata
+values that color, shape and size it; click it to show it in the metadata
 table, which comes to the front with the sample's row highlighted (see
 :doc:`main_window`).
 
-For a **correlation** the samples are coloured by the numeric field, on a
-colour scale, unless another colouring is chosen, and shaped by the groups
+For a **correlation** the samples are colored by the numeric field, on a
+color scale, unless another coloring is chosen, and shaped by the groups
 of the group field if there is one. PCoA and NMDS then write the Mantel
 test of the distances against the field above the plot in place of the
 tests of groups, and db-RDA and CCA start with the numeric field as their
@@ -1048,7 +1048,7 @@ within that space (upper left, lower right and so on), and a position
 outside the plot puts it above, below, left or right of all the panels. If
 one of the two smaller panels is switched off there is no such space, and
 the legend is placed within the main panel. Each group is shown in the legend by its
-marker, its shape as well as its colour (by a colour bar if *Assign unique
+marker, its shape as well as its color (by a color bar if *Assign unique
 shapes* is unticked and every group is drawn with circles).
 
 .. figure:: images/mg_pcoa_enterotypes.png
@@ -1131,7 +1131,7 @@ correlation, the field correlated with, which is then shown ticked).
   distance setting does not apply. Rare features weigh heavily in it. Axes
   are named CCA1, CCA2, and the unconstrained ones CA1, CA2.
 
-A field holding numbers (as for the colours: at least three numbers, making
+A field holding numbers (as for the colors: at least three numbers, making
 up 90% of its values) is drawn as an **arrow** from the centre: it points
 the way the variable increases, and its length along an axis shows how
 strongly it is correlated with that axis (the arrows are stretched together
@@ -1157,7 +1157,7 @@ community tests; they use the community tests' number of permutations.
    :width: 100%
 
    db-RDA (Bray-Curtis) of the families of the glacier-fed streams on water
-   temperature, pH, conductivity and glacier coverage, coloured by mountain
+   temperature, pH, conductivity and glacier coverage, colored by mountain
    range. Made with ``--plot-type ordination --ordination db-rda --constrain
    Water_temp_C,pH,Conductivity_uS_cm,Glacier_coverage``.
 
@@ -1171,7 +1171,7 @@ arrows point the same way are correlated, and their effects cannot be told
 apart.
 
 *Around each group* outlines the samples of each group in the group's
-colour (``--group-outline``):
+color (``--group-outline``):
 
 * **Ellipses**: the ellipse of the group's covariance about its centroid,
   drawn to hold 95% of a normal distribution with that covariance (*Ellipse
@@ -1199,25 +1199,25 @@ sample's name beside its marker (*Truncate sample names to*, under
 *Styling*, shortens long ones). The shared features plot has the same tick
 box for its note above the plot.
 
-.. _ordination-colours:
+.. _ordination-colors:
 
-Colouring and shaping the samples
+Coloring and shaping the samples
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-The ordination plot colours samples by group unless asked
-otherwise. **Colours and shapes** in the Plot panel (``--color-by`` and
+The ordination plot colors samples by group unless asked
+otherwise. **Colors and shapes** in the Plot panel (``--color-by`` and
 ``--shape-by`` on the command line) offers instead:
 
 * **another metadata field**, for example the host order when the groups
-  are host species. A field whose values are text gets a colour for each
-  value (from the same twenty-colour palette, repeating beyond twenty, with
+  are host species. A field whose values are text gets a color for each
+  value (from the same twenty-color palette, repeating beyond twenty, with
   a note). Fields holding numbers are marked *(numeric)* in the list;
 * **a numeric field**, for example latitude or sequencing depth, drawn on a
-  continuous colour scale (viridis by default; plasma, magma, cividis and
-  the heatmap colour maps are offered too) with a colour bar beside the
+  continuous color scale (viridis by default; plasma, magma, cividis and
+  the heatmap color maps are offered too) with a color bar beside the
   plot. A field counts as numeric when at least three of its values are
   numbers and numbers make up at least 90% of the values given; tick
-  *Treat the numbers as categories* to give each number its own colour
+  *Treat the numbers as categories* to give each number its own color
   instead (a year, say). A **logarithmic** scale suits skewed values such
   as abundances; zeros are then drawn at half the smallest positive value,
   at the foot of the bar labelled 0, and the legend says how many;
@@ -1233,14 +1233,14 @@ small grey hollow markers, and counted in the legend as *No value*.
 circle, square, triangle, diamond, hexagon, inverted triangle, star, cross,
 plus, triangles pointing left and right, and pentagon. A field with more than
 twelve values keeps its own shapes for its eleven commonest values and draws the rest with one shape, listed as
-*Other* with a note. Without a shape field, samples coloured by anything but
+*Other* with a note. Without a shape field, samples colored by anything but
 their group keep a shape per group (if *Assign unique shapes* is ticked), so
 both can be read from the plot: the shapes the groups have when they are
-coloured by group, unless two groups would share one (more than eleven groups),
+colored by group, unless two groups would share one (more than eleven groups),
 when the groups are given shapes as the values of a field are.
 
-When the samples are coloured or shaped by anything but the groups, the
-legend has a section for colours and one for shapes, each listing the
+When the samples are colored or shaped by anything but the groups, the
+legend has a section for colors and one for shapes, each listing the
 values (with the number of samples that have each, as in the figure below,
 when *Show samples in group* is ticked under *Styling*; samples without a
 value are always counted). *Right of plot* keeps it within the
@@ -1253,23 +1253,24 @@ default the highest values are drawn last, so that a few samples with a high
 value are not hidden under hundreds with a low one. *Marker size* and
 *Opacity* (from 0.05 to 1) under Figure elements also help with many samples.
 
-.. figure:: images/mg_pcoa_coloured.png
+.. figure:: images/mg_pcoa_colored.png
    :width: 90%
 
    PCoA of the coal seam gas samples (Bray-Curtis distance, groups by
-   environment) coloured by the abundance of *Methanobacterium* on a
+   environment) colored by the abundance of *Methanobacterium* on a
    logarithmic scale and shaped by company. Made with ``--color-by
-   feature:g__Methanobacterium --color-scale log10 --shape-by Company``.
+   feature:g__Methanobacterium --color-scale log10 --shape-by Company
+   --group-sizes``.
 
 .. important::
 
    PERMANOVA, ANOSIM and PERMDISP above the PCoA and NMDS always compare the
-   **groups of the analysis** (the group field), never the colours or
-   shapes; the plot says so when it is coloured by something else. To test
+   **groups of the analysis** (the group field), never the colors or
+   shapes; the plot says so when it is colored by something else. To test
    another field, make it the group field, or choose db-RDA with it as an
    explanatory variable.
 
-**What to look for.** Whether the colour changes smoothly across the cloud
+**What to look for.** Whether the color changes smoothly across the cloud
 (the number follows the main axes of variation in composition) or is
 scattered (it does not). Here *Methanobacterium* is abundant in the samples
 at the top of the PCoA and absent from the cluster on the right.
@@ -1288,16 +1289,16 @@ Community statistics section of the Statistics panel (``--distance`` and
 ``--rarefy`` on the command line); the plot uses the distances the distance
 box plot computes, so switching between the two computes them once.
 
-A strip beside the leaves gives each sample's group colour, and a branch
-whose samples are all of one group is drawn in its colour; branches that
+A strip beside the leaves gives each sample's group color, and a branch
+whose samples are all of one group is drawn in its color; branches that
 join samples of different groups are black. In the correlation analysis the
-samples are coloured by the groups of the group field, if one is chosen.
+samples are colored by the groups of the group field, if one is chosen.
 
 .. figure:: images/mg_dendrogram.png
    :width: 80%
 
    The coal seam gas samples clustered by Bray-Curtis distance (average
-   linkage, genera), coloured by sample type. Made with ``--plot-type
+   linkage, genera), colored by sample type. Made with ``--plot-type
    dendrogram``.
 
 **What to look for.** Groups whose samples sit together in one branch are
@@ -1338,9 +1339,9 @@ their names beside them) or **along the bottom** (``--dendrogram-vertical``),
 the tree growing upwards. The names are left out when the leaves are too
 close together for names of at least 3 points (the note above the tree says
 so; make the figure taller, or wider for samples along the bottom, to bring
-them back). The strip of colours stays, so the tree of hundreds of samples
+them back). The strip of colors stays, so the tree of hundreds of samples
 still shows how the groups fall. Under *Figure elements*, *Show sample
-names* and *Colour branches of one group* can be unticked, and with the
+names* and *Color branches of one group* can be unticked, and with the
 samples along the bottom *Label angle*, under *Styling*, writes their names
 at an angle (unticked, they are upright); pointing at a leaf shows its sample and
 group.
@@ -1351,12 +1352,12 @@ Distance heatmap
 ^^^^^^^^^^^^^^^^
 
 *Two groups, multiple groups, correlation.* The distance between every pair
-of samples, as a square of coloured cells: the same distances as the
+of samples, as a square of colored cells: the same distances as the
 `Sample dendrogram`_ and the distance box plot (the community tests'
 distance and rarefying, computed once for the three). The samples are
 clustered, in rows and columns alike, so that samples with similar
 communities sit together, and the tree of the clustering is drawn above and
-to the left. Strips beside the trees give each sample's group colour, and
+to the left. Strips beside the trees give each sample's group color, and
 the names are written beside the rows and beneath the columns when there is
 room for them (at least 3 points). Pointing at a cell shows its two samples
 and their distance.
@@ -1368,7 +1369,7 @@ and their distance.
    by average linkage. Made with ``--plot-type distance-heatmap``.
 
 **What to look for.** Dark blocks along the diagonal are sets of samples
-with similar communities; when a block's strip is of one colour, a group is
+with similar communities; when a block's strip is of one color, a group is
 a distinct community. Here most shallow cuttings form one dark block, and
 so do some of the deep cuttings, while the produced water samples are far
 from everything, even from each other (pale rows and columns). The heatmap
@@ -1398,23 +1399,23 @@ which leaves out the trees. *Show dendrograms* and their size can be set
 when clustered. *Label angle*, under *Styling*, writes the names
 beneath the columns at an angle (unticked, they are upright). The values
 are written in the cells when they fit (*Values in the cells* under *Font
-sizes*, with the number of *Digits*), and the colour map can be chosen and
+sizes*, with the number of *Digits*), and the color map can be chosen and
 reversed.
-**Colour bar position** puts the colour bar *Above plot* or *Below plot*
+**Color bar position** puts the color bar *Above plot* or *Below plot*
 (the default), across, or *Left of plot* or *Right of plot*, upright,
 with its label running up beside it; the cells shrink to make room for
 it. **Notes above the plot**, under *Font sizes*, shows or hides the note
 naming the distance and the order, and sets its size.
 
-**Legend position** places the legend naming the groups' colours, for the
+**Legend position** places the legend naming the groups' colors, for the
 heatmap of samples and that of groups alike: outside the plot, next to the trees, names
-and colour bar on that side, the figure growing only when it has no room
+and color bar on that side, the figure growing only when it has no room
 left there; or in the plot, which here is the trees and the cells. The
 corner between the two trees, upper left, is empty, and *Best place in
 plot* (the default) puts the legend there when it fits, and below the plot
 when it does not or there are no trees. In the other places in the plot
 the legend lies over a tree or the cells, on a white box. *Show group
-colours*, under *Figure elements*, takes away the strips of group colours
+colors*, under *Figure elements*, takes away the strips of group colors
 at the leaves of the trees (beside the rows and above the columns), and
 the legend with them; the cells take the room.
 
@@ -1445,14 +1446,14 @@ the totals but set aside (the default *Unclassified* setting, "Use only for
 calculating feature proportions") and features named unclassified, when
 they are kept as features or pooled. With "Remove unclassified features"
 there is nothing unclassified to draw. *Other* is mid grey and
-*Unclassified* light grey; the colour of *Unclassified* can be changed in
+*Unclassified* light grey; the color of *Unclassified* can be changed in
 **Settings > Preferences**.
 
 .. figure:: images/mg_composition.png
    :width: 100%
 
    Genus composition of the enterotype samples, grouped by enterotype. The
-   coloured strip beneath the bars shows each sample's group, and each group
+   colored strip beneath the bars shows each sample's group, and each group
    is named beneath its bars. Much of each sample is unclassified at the
    genus level (light grey, at the top).
 
@@ -1469,7 +1470,7 @@ chosen, orders them by that field instead.
 The *Plot* panel sets:
 
 * **Number of features**: how many of the most abundant features have a
-  colour of their own; the rest are added up as *Other*.
+  color of their own; the rest are added up as *Other*.
 * **Show Other** and **Show Unclassified** (both ticked by default): untick
   one to leave that part off the bars. The axis then reaches only as high
   as the tallest bar drawn (40%, say, rather than 100%), so the features
@@ -1510,24 +1511,24 @@ The *Plot* panel sets:
   left to right, so the list of features starts with the most abundant and
   ends with *Other* and *Unclassified*, the reverse of upright bars, whose
   list follows the stacks from the top down.
-* **Palette**: the colours of the features, each palette listed with its
-  number of colours. A palette starts again from its first colour when
-  more features are drawn than it has colours.
+* **Palette**: the colors of the features, each palette listed with its
+  number of colors. A palette starts again from its first color when
+  more features are drawn than it has colors.
 
   - **Standard** (18): matplotlib's "tab20" without its greys, nine strong
-    colours and then a pale shade of each.
+    colors and then a pale shade of each.
   - **Classic** (18): Tableau's classic "Tableau 20" without its greys,
-    each strong colour followed by its pale shade.
+    each strong color followed by its pale shade.
   - **Classic muted** (18): Tableau's softer "Tableau 20" of version 10,
     without its greys.
   - **Paired** (12): ColorBrewer's 12-class "Paired", six pairs of a pale
     and a strong shade.
   - **Pastel** (11): ColorBrewer's "Set3" without its grey.
   - **Vivid** (8): ColorBrewer's "Set1" without its grey.
-  - **Colour-blind safe** (9): Paul Tol's "muted" scheme.
-  - **Viridis**: steps along Viridis, one colour per feature, darkest for
+  - **Color-blind safe** (9): Paul Tol's "muted" scheme.
+  - **Viridis**: steps along Viridis, one color per feature, darkest for
     the most abundant.
-  - **Spectral**: steps along ColorBrewer's "Spectral", one colour per
+  - **Spectral**: steps along ColorBrewer's "Spectral", one color per
     feature, from red for the most abundant through pale yellow to blue.
 * **Legend position**: the list of features *Right of plot* (the
   default) or *Left of plot*, within the width of the figure, *Above plot*
@@ -1542,7 +1543,7 @@ Heatmap
 ^^^^^^^
 
 *Two groups, multiple groups, correlation.* Proportions of features (rows)
-as colours, in a column for each sample or for each group. **Columns**, at
+as colors, in a column for each sample or for each group. **Columns**, at
 the top of the Values settings in the Plot panel, chooses which:
 **Samples** (the default) or **Groups (a summary of each)**
 (``--heatmap-columns`` on the command line). The analyses of correlation have
@@ -1554,7 +1555,7 @@ A column for each sample
 
 Samples and features are clustered so that similar
 ones sit together, with the tree of the clustering (dendrogram) along the
-edges, ladderized (see :ref:`ladderized trees <ladderized-trees>`). The coloured strip above the samples shows their groups.
+edges, ladderized (see :ref:`ladderized trees <ladderized-trees>`). The colored strip above the samples shows their groups.
 
 .. figure:: images/mg_heatmap.png
    :width: 90%
@@ -1564,9 +1565,9 @@ edges, ladderized (see :ref:`ladderized trees <ladderized-trees>`). The coloured
 **What to look for.** Whether samples of a group cluster together (here the
 most of the Enterotype 2 samples, rich in *Prevotella*, form one
 branch), and blocks of
-colour marking features typical of a group. By default all features are
+color marking features typical of a group. By default all features are
 shown; the *Plot* panel can limit it to the active features, change the
-clustering method and the colours.
+clustering method and the colors.
 *Labels for* (``--heatmap-labels``) names each sample beneath its column
 (the default), each group, or nothing. Group names are written once beneath
 each run of neighbouring samples of the group, so with clustered samples a
@@ -1585,22 +1586,22 @@ The *Plot* panel also sets:
 * **Most abundant features**: draw only that many features, those of
   highest mean value (25 by default; untick it for all). On the command
   line every feature that passes the filters is drawn.
-* **Standardise each feature (z-scores)**: colour each feature by how far
+* **Standardise each feature (z-scores)**: color each feature by how far
   each sample lies from the feature's own mean, in standard deviations.
   Rare and common features are then equally easy to read, and the
   clustering groups features that rise and fall together whatever their
   abundance.
-* **Colour scale**: linear, or logarithmic (log10), which shows differences
-  among rare features that a linear scale leaves the same pale colour.
-  Values below *Smallest value shown* are drawn in its colour; the samples
+* **Color scale**: linear, or logarithmic (log10), which shows differences
+  among rare features that a linear scale leaves the same pale color.
+  Values below *Smallest value shown* are drawn in its color; the samples
   and features are then clustered by the logged values.
 * **Show zeros in grey**: tell features that are absent apart from those
   that are merely rare.
 * **Values in the cells**: write each value in its cell.
-* **Second colour bar**, under Sort columns: a second strip above the
-  samples, beneath that of the groups, coloured by a metadata field of your
-  choosing. A field of names gets a colour for each name; a field of
-  numbers with more than six different values is coloured along a scale.
+* **Second color bar**, under Sort columns: a second strip above the
+  samples, beneath that of the groups, colored by a metadata field of your
+  choosing. A field of names gets a color for each name; a field of
+  numbers with more than six different values is colored along a scale.
 * **Label angle**: the angle of the names beneath the columns.
 
 .. _plot-group-heatmap:
@@ -1624,9 +1625,9 @@ nor the number of samples shown after each group's name. With a parent
 level, proportions are taken within the parent (species within their
 genus, say); a sample without the parent counts as 0 for its children, so
 the mean and median are over all the group's samples and prevalence is the
-share of all its samples, not only of those that have the parent. Cells that are exactly zero are grey, apart from the colour
+share of all its samples, not only of those that have the parent. Cells that are exactly zero are grey, apart from the color
 scale; on a logarithmic scale, values below the smallest value shown take
-its colour. The rows are the features of highest mean proportion (50 by
+its color. The rows are the features of highest mean proportion (50 by
 default; *Only active features* restricts them to those that pass the
 filters). Rows and columns can be clustered, the groups ordered and
 labelled by a coarser metadata field (*Label groups by field*),
@@ -1673,7 +1674,7 @@ shown. The map does not depend on the test, and follows the sample filter.
    :width: 95%
 
    The enterotype samples, one marker per site, sized by the number of
-   samples and coloured by the mean proportion of *Bacteroides* there. Made
+   samples and colored by the mean proportion of *Bacteroides* there. Made
    with ``--plot-type map --color-by feature:Bacteroides``. The example data
    has no coordinates; ``Enterotypes.metadata.locations.tsv`` places each
    study's cohort at a city of its country, for illustration only.
@@ -1683,7 +1684,7 @@ island). By default (*One marker per site*) samples whose coordinates fall in
 the same cell of a grid are drawn as one marker: the cell is chosen so that
 samples less than about 3 points apart on the page are merged (2° for a world
 map 7 inches wide, 0.5° for a continent), or set by hand in degrees (*Site
-size*, ``--map-site-precision``). Samples of different colours (or shapes)
+size*, ``--map-site-precision``). Samples of different colors (or shapes)
 at a site get a marker each, drawn largest first so that all stay visible.
 Pointing at a marker lists the number of samples, where they are, their
 groups and values, and the first few names. Without aggregation each
@@ -1691,10 +1692,10 @@ sample has a marker of its own; *Spread the samples of a site*
 (``--map-jitter``) then arranges the samples at one place in a small spiral
 around it instead of piling them up.
 
-**Colours and shapes** are chosen as for the ordination plots (see
-:ref:`ordination-colours`): the groups, a metadata field, a number on a
-colour scale (linear or logarithmic), or a feature's proportion;
-**Shape by** a categorical field. A site coloured by a number takes the
+**Colors and shapes** are chosen as for the ordination plots (see
+:ref:`ordination-colors`): the groups, a metadata field, a number on a
+color scale (linear or logarithmic), or a feature's proportion;
+**Shape by** a categorical field. A site colored by a number takes the
 mean (or maximum, *Value of a site*) of its samples' values.
 
 **Sizes.** Markers are sized by the number of samples at the site (the
@@ -1705,8 +1706,8 @@ from the smallest size to the largest (``--marker-size`` and
 (*Logarithmic sizes*). The legend of sizes, headed *Samples* for the number
 of samples, shows the smallest, middle and largest values.
 
-**Styling.** The legend of colours and shapes gives, after the name of
-each group (or each value of the field the markers are coloured or shaped
+**Styling.** The legend of colors and shapes gives, after the name of
+each group (or each value of the field the markers are colored or shaped
 by), the number of its samples that have a place on the map; clear *Show
 samples in group* (``--no-group-sizes``) to leave the numbers out. *Truncate
 group names to* shortens long names in that legend (50 characters to begin
@@ -1732,7 +1733,7 @@ bottom and left. Coastlines, countries and large lakes come from `Natural
 Earth <https://www.naturalearthdata.com/>`_ (public domain): the 1:110
 million outlines for maps wider than 90° of longitude and the more detailed
 1:50 million ones for smaller areas (*Detail*, ``--map-resolution``). The
-sea colour, the outlines and the lines of longitude and latitude can be
+sea color, the outlines and the lines of longitude and latitude can be
 switched off.
 
 .. note::
@@ -1746,23 +1747,23 @@ switched off.
 **What to look for.** Whether the groups or the values follow geography:
 samples of a group clustered in one region, or a feature abundant at some
 sites and absent from others. Keep in mind how many samples each site stands
-for (the marker size): a striking colour at a site with one sample says
+for (the marker size): a striking color at a site with one sample says
 little. Sites close together can hide each other on a world map; choose a
 region or set a smaller site size to separate them.
 
-The map has two legends: one of the colours and shapes of the markers and
-one of their sizes. Under *Legend position*, **Colours and shapes** and
+The map has two legends: one of the colors and shapes of the markers and
+one of their sizes. Under *Legend position*, **Colors and shapes** and
 **Sizes** put each right of the map (the default), left of it, above or
 beneath it (centred), in a place in the map, on a white box, or nowhere.
-Put in the same place the two are one legend, the sizes under the colours
+Put in the same place the two are one legend, the sizes under the colors
 and shapes; otherwise each goes where it is asked to, so the groups can be
 listed beneath the map with the sizes in a corner of it, or one shown
 without the other. The names of the groups, or of the values of the field
-that colours the markers, are listed without a heading; a colour scale
+that colors the markers, are listed without a heading; a color scale
 keeps its label, and the shapes the name of their field. Above or beneath
 the map the sections of a legend go side by side across the figure where
 they fit, and a long section's entries in several columns, to keep the
-legend short; the ordination plot's legend of colours and shapes does the
+legend short; the ordination plot's legend of colors and shapes does the
 same.
 
 **Notes above the map**, under *Font sizes*, sets the size of the notes
@@ -1790,13 +1791,13 @@ Three views:
 
 * **One panel per group** (the default), on the same axes, so that a feature
   can be followed from group to group;
-* **All groups in one panel**, coloured by group, or one chosen group;
+* **All groups in one panel**, colored by group, or one chosen group;
 * **Specificity**: each feature once, at the group where it is most
   prevalent. Its *specificity* is its prevalence there minus its highest
   prevalence in any other group, in percentage points: 0 for a feature found
   as often elsewhere, 100 for one in every sample of one group and none of
   any other. Features at or above a threshold (50 by default) take the
-  colour of their group; the rest, shared between groups, are grey.
+  color of their group; the rest, shared between groups, are grey.
 
 In the first view, *Panel order* (``--prevalence-group-order``) arranges
 the panels: **As in Groups list** (the default), **Alphabetical**, or
@@ -2035,8 +2036,8 @@ deep cuttings and 19 only in core; 5 are common to core and deep cuttings
 only; just one is common to all four sample types (the last column).
 
 For two or three groups, a **Venn diagram** can be drawn instead. Each
-circle is filled with its group's colour, half see-through, so the areas
-the groups share show as a mix of their colours.
+circle is filled with its group's color, half see-through, so the areas
+the groups share show as a mix of their colors.
 
 *Group order* (``--shared-group-order``) arranges the groups, the rows of
 the UpSet plot and the circles of the Venn diagram: **As in Groups list**

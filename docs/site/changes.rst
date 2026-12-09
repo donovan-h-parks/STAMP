@@ -36,7 +36,7 @@ Communities
 Plots
    Volcano, composition and correlation plots; plots grouped by the
    analysis whose results they show; a choice of font and font sizes; PDF export; hover
-   tooltips; zoom; a colour for each group, used in every plot.
+   tooltips; zoom; a color for each group, used in every plot.
 
 Program
    The command line program, with converters for

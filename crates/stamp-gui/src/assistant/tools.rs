@@ -231,7 +231,7 @@ pub fn list() -> Vec<ToolInfo> {
                           with show_custom_plot. 'options' is merged into the plot \
                           settings: give only the fields to change, in the shape \
                           get_plot_options returns (nested objects are merged, other values \
-                          replaced). A choice may be spelt as in STAMP's window, a colour \
+                          replaced). A choice may be spelt as in STAMP's window, a color \
                           given as \"#rrggbb\" or a name; a value that is not taken is \
                           answered with what is. Grid lines are drawn by default; the \
                           shared options 'no_horizontal_grid' and 'no_vertical_grid' list \
@@ -397,19 +397,19 @@ pub fn list() -> Vec<ToolInfo> {
         },
         ToolInfo {
             name: "set_group_colors",
-            description: "Change the colours of groups in every plot that colours by group \
+            description: "Change the colors of groups in every plot that colors by group \
                           (any group of the group field, and \"All other samples\"). 'colors' \
-                          maps group names to colours: \"#rrggbb\" or a common name such as \
+                          maps group names to colors: \"#rrggbb\" or a common name such as \
                           red, blue, green, orange, purple, grey. get_session lists the groups \
-                          and their colours now. (The two samples of a two-sample analysis are \
-                          coloured by the plot option sample_colors instead.)",
+                          and their colors now. (The two samples of a two-sample analysis are \
+                          colored by the plot option sample_colors instead.)",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "colors": {
                         "type": "object",
                         "additionalProperties": {"type": "string"},
-                        "description": "Group name to colour, for example {\"Produced water\": \"red\"}."
+                        "description": "Group name to color, for example {\"Produced water\": \"red\"}."
                     }
                 },
                 "required": ["colors"],
@@ -439,8 +439,8 @@ pub fn list() -> Vec<ToolInfo> {
                           filter, calculate, aggregate, joinaggregate, window, fold, lookup, \
                           bin; layer; title; width and height in points. Not supported: facets \
                           (row, column), concat, repeat, arc (pie), selections, dates. Field \
-                          names are used as written. Groups keep their colours from STAMP's \
-                          plots unless a colour scale is given. Answers with notes on anything \
+                          names are used as written. Groups keep their colors from STAMP's \
+                          plots unless a color scale is given. Answers with notes on anything \
                           ignored; if the plot cannot be drawn, nothing changes and the answer \
                           says why. get_current_plot describes the result. Each plot you \
                           draw is kept, under a name of its own, in the list of plots \
@@ -519,7 +519,7 @@ pub fn list() -> Vec<ToolInfo> {
             description: "Add a metadata field to STAMP's session: a value for each sample, \
                           for example a grouping the user describes that their metadata file \
                           does not have. It can then be used like any field (group field, \
-                          sample filter, correlation, pairing, colours of plots), at once, \
+                          sample filter, correlation, pairing, colors of plots), at once, \
                           without a file; if no metadata is loaded, STAMP makes metadata for \
                           the profile's samples and groups them by the new field. Give the \
                           values either as 'values' (sample name to value) or as 'groups' \
@@ -935,10 +935,10 @@ fn list_plot(out: &mut String, mode: Mode, kind: crate::plots::PlotKind) {
 
 /// What the options of every plot have in common, said once after the
 /// options of a plot.
-const OPTION_NOTES: &str = "Options not listed above are numbers, true/false, colours or \
+const OPTION_NOTES: &str = "Options not listed above are numbers, true/false, colors or \
     free text, as their values show. Give show_plot only the options to change, nested as \
     above: {\"box_plot\": {\"style\": \"Violin\"}}. A choice may be spelt as in STAMP's \
-    window (\"Upper right in plot\"); a colour is \"#rrggbb\" or a name (\"red\"). Widths \
+    window (\"Upper right in plot\"); a color is \"#rrggbb\" or a name (\"red\"). Widths \
     and heights are in inches, font sizes in points, angles in degrees.";
 
 fn get_plot_options(app: &StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
@@ -951,7 +951,7 @@ fn get_plot_options(app: &StampApp, args: &Map<String, Value>) -> Result<Outcome
         .iter()
         .filter_map(|f| all.get(*f).map(|v| ((*f).to_string(), v.clone())))
         .collect();
-    let shared = options::with_hex_colours(&Value::Object(shared));
+    let shared = options::with_hex_colors(&Value::Object(shared));
     let mut text = format!(
         "Options of {} (id `{}`):\n```json\n{}\n```\nOptions shared by all plots:\n```json\n{}\n```\n",
         kind.name(),
@@ -1727,10 +1727,10 @@ fn set_plot_fonts(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outco
 
 fn set_group_colors(app: &mut StampApp, args: &Map<String, Value>) -> Result<Outcome, String> {
     let Some(Value::Object(colors)) = args.get("colors") else {
-        return Err("'colors' must be an object of group names and colours.".to_string());
+        return Err("'colors' must be an object of group names and colors.".to_string());
     };
     if colors.is_empty() {
-        return Err("Give at least one group and its colour.".to_string());
+        return Err("Give at least one group and its color.".to_string());
     }
     let mut groups: Vec<String> = app
         .session
@@ -1749,7 +1749,7 @@ fn set_group_colors(app: &mut StampApp, args: &Map<String, Value>) -> Result<Out
         let group = choose_string("group", name, &groups)?;
         let color = color.as_str().and_then(parse_color).ok_or_else(|| {
             format!(
-                "'{color}' is not a colour: use #rrggbb or a name such as red, blue, green, \
+                "'{color}' is not a color: use #rrggbb or a name such as red, blue, green, \
                      orange, purple or grey."
             )
         })?;
@@ -1766,10 +1766,10 @@ fn set_group_colors(app: &mut StampApp, args: &Map<String, Value>) -> Result<Out
         }
         done.push(format!("{group}: {}", color.to_hex()));
     }
-    Ok(Outcome::text(format!("Colours set: {}.", done.join(", "))))
+    Ok(Outcome::text(format!("Colors set: {}.", done.join(", "))))
 }
 
-/// A colour from `#rrggbb`, `rrggbb` or a common colour name.
+/// A color from `#rrggbb`, `rrggbb` or a common color name.
 pub fn parse_color(text: &str) -> Option<stamp_plot::Color> {
     if let Some(color) = stamp_plot::Color::from_hex(text.trim()) {
         return Some(color);
@@ -1808,7 +1808,7 @@ pub fn parse_color(text: &str) -> Option<stamp_plot::Color> {
 /// The plot settings with a JSON patch merged in (RFC 7386: objects are
 /// merged, other values replaced), and what was read as something else:
 /// values may be given loosely ([`options::merge_into`]: a choice however
-/// it is spelt, a colour by `#rrggbb` or name).
+/// it is spelt, a color by `#rrggbb` or name).
 fn patched_settings(
     settings: &PlotSettings,
     patch: &Map<String, Value>,
@@ -1824,14 +1824,14 @@ fn patched_settings(
             ));
         }
     }
-    let colour = |text: &str| parse_color(text).and_then(|c| serde_json::to_value(c).ok());
+    let as_color = |text: &str| parse_color(text).and_then(|c| serde_json::to_value(c).ok());
     let mut notes = Vec::new();
     options::merge_into(
         &mut value,
         &mut Vec::new(),
         "",
         &Value::Object(patch.clone()),
-        &colour,
+        &as_color,
         &mut notes,
     )?;
     let patched: PlotSettings =
@@ -2701,7 +2701,7 @@ mod tests {
     }
 
     #[test]
-    fn colours_by_hex_or_name() {
+    fn colors_by_hex_or_name() {
         assert_eq!(
             parse_color("#ff0000"),
             Some(stamp_plot::Color::rgb(255, 0, 0))
@@ -2742,15 +2742,15 @@ mod tests {
         // The exact name is taken without a note.
         let (_, notes) = patched(json!({"box_plot": {"style": "Swarm"}})).unwrap();
         assert!(notes.is_empty(), "{notes:?}");
-        // A colour by hex or by name, alone and in a list.
-        let (coloured, _) = patched(json!({
+        // A color by hex or by name, alone and in a list.
+        let (colored, _) = patched(json!({
             "axes_color": "#102030",
             "sample_colors": ["red", "#0000ff"],
         }))
         .unwrap();
-        assert_eq!(coloured.axes_color, stamp_plot::Color::rgb(16, 32, 48));
-        assert_eq!(coloured.sample_colors[0], parse_color("red").unwrap());
-        assert_eq!(coloured.sample_colors[1], stamp_plot::Color::rgb(0, 0, 255));
+        assert_eq!(colored.axes_color, stamp_plot::Color::rgb(16, 32, 48));
+        assert_eq!(colored.sample_colors[0], parse_color("red").unwrap());
+        assert_eq!(colored.sample_colors[1], stamp_plot::Color::rgb(0, 0, 255));
         // The objects are still taken.
         let (object, _) =
             patched(json!({"axes_color": {"r": 1, "g": 2, "b": 3, "a": 255}})).unwrap();
@@ -2810,7 +2810,7 @@ mod tests {
         assert!(error.contains("a number, or null"), "{error}");
         let error = patched(json!({"axes_color": "sparkly"}));
         assert!(
-            error.contains("axes_color") && error.contains("a colour"),
+            error.contains("axes_color") && error.contains("a color"),
             "{error}"
         );
         // A field no plot has, at any depth.

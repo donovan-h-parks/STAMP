@@ -221,7 +221,7 @@ fn choose_plot(
                     ui.add_space(2.0);
                 }
                 // The size of the plot names beneath, in the strong (brighter)
-                // text colour: egui's interface font has no bold.
+                // text color: egui's interface font has no bold.
                 let heading = egui::TextStyle::Button.resolve(ui.style()).size;
                 ui.label(egui::RichText::new(group.name()).strong().size(heading));
                 for kind in kinds {
@@ -1339,7 +1339,7 @@ struct PlotWindow {
     /// that dialog is open.
     png_dpi: Option<f64>,
     /// Whether the window's title bar has been given the theme of the
-    /// colour scheme since the window came to the front.
+    /// color scheme since the window came to the front.
     title_bar_themed: bool,
 }
 
@@ -1348,13 +1348,13 @@ struct PlotWindow {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Saved {
-    /// Whether the window was dark, as saved before there were colour
+    /// Whether the window was dark, as saved before there were color
     /// schemes; used only when `color_scheme` is missing.
     pub dark_mode: bool,
-    /// The colour scheme of the window; `None` in what was saved before
-    /// there were colour schemes.
+    /// The color scheme of the window; `None` in what was saved before
+    /// there were color schemes.
     pub color_scheme: Option<ColorScheme>,
-    /// The [`SCHEME_VERSION`] the colour scheme was saved under; zero for
+    /// The [`SCHEME_VERSION`] the color scheme was saved under; zero for
     /// one saved before there was one.
     pub scheme_version: u32,
     /// The [`ZOOM_VERSION`] the zoom was saved under; zero for one saved
@@ -1424,7 +1424,7 @@ pub struct Saved {
 ///    box-style plots of area 14 (was 6).
 pub const DEFAULTS_VERSION: u32 = 7;
 
-/// Identifies the default colour scheme. A remembered scheme that was the
+/// Identifies the default color scheme. A remembered scheme that was the
 /// default of an earlier version, saved under a smaller number, is replaced
 /// by the current default; one chosen by hand is kept.
 ///
@@ -1443,6 +1443,7 @@ impl Saved {
             self.plots = PlotSettings {
                 min_p_exponent: old.min_p_exponent,
                 axes_color: old.axes_color,
+                figure_border: old.figure_border,
                 sample_colors: old.sample_colors,
                 unclassified_color: old.unclassified_color,
                 fonts: old.fonts,
@@ -1715,7 +1716,7 @@ pub struct StampApp {
     plot_windows: Vec<PlotWindow>,
     next_plot_window: u64,
     pending_profile: Option<PendingProfile>,
-    /// The colour scheme of the window, chosen in Preferences.
+    /// The color scheme of the window, chosen in Preferences.
     color_scheme: ColorScheme,
     metadata_filter: MetadataFilterUi,
     /// The hierarchical level and the name at that level whose features are
@@ -2125,7 +2126,7 @@ struct SessionState {
     analysis: AnalysisSettings,
     unclassified: stamp_core::Unclassified,
     group_colors: std::collections::HashMap<String, stamp_plot::Color>,
-    /// The palette of the group colours (absent from sessions saved before
+    /// The palette of the group colors (absent from sessions saved before
     /// there was a choice).
     #[serde(default)]
     group_palette: stamp_plot::axes::GroupPalette,
@@ -3186,12 +3187,12 @@ impl StampApp {
         self.apply_filters();
     }
 
-    /// The colour scheme of the window.
+    /// The color scheme of the window.
     pub fn color_scheme(&self) -> ColorScheme {
         self.color_scheme
     }
 
-    /// Show the window in `scheme`, as Preferences > Colour scheme does.
+    /// Show the window in `scheme`, as Preferences > Color scheme does.
     pub fn set_color_scheme(&mut self, ctx: &egui::Context, scheme: ColorScheme) {
         self.color_scheme = scheme;
         scheme.apply(ctx);
@@ -4929,7 +4930,7 @@ impl StampApp {
     }
 
     /// A click on an entry of a plot's legend, with the keys `modifiers`
-    /// held, on the samples it stands for (a group's, or those of a colour
+    /// held, on the samples it stands for (a group's, or those of a color
     /// or shape of an ordination), as [`StampApp::click_samples`]. False,
     /// and nothing changes, if the entry stands for no samples.
     pub fn click_group_in_legend(&mut self, group: &str, modifiers: egui::Modifiers) -> bool {
@@ -4973,7 +4974,7 @@ impl StampApp {
     }
 
     /// The samples an entry of the plot's legend stands for: those the
-    /// figure gives it (an ordination's colour or shape), else those of the
+    /// figure gives it (an ordination's color or shape), else those of the
     /// group it names. None for an entry of something else.
     fn legend_entry_samples(&self, entry: &str) -> Option<Vec<String>> {
         let given = self
@@ -6498,8 +6499,8 @@ impl StampApp {
         }
     }
 
-    /// The palette the groups take their colours from. Once a group's
-    /// colour is chosen by hand it shows Custom, which cannot be chosen
+    /// The palette the groups take their colors from. Once a group's
+    /// color is chosen by hand it shows Custom, which cannot be chosen
     /// from the list itself.
     fn group_palette_row(&mut self, ui: &mut egui::Ui) {
         use stamp_plot::axes::GroupPalette;
@@ -6518,7 +6519,7 @@ impl StampApp {
                 &mut current,
                 &options,
                 |p| p.is_some() || custom,
-                "Click the colour of a group to choose it",
+                "Click the color of a group to choose it",
             ) {
                 if let Some(palette) = current {
                     self.session.set_group_palette(palette);
@@ -6573,7 +6574,7 @@ impl StampApp {
                         )
                         .on_hover_cursor(egui::CursorIcon::Grab)
                         .on_hover_text(
-                            "Drag to change the order of the groups. A group has the colour and \
+                            "Drag to change the order of the groups. A group has the color and \
                              the marker shape of its place in the list.",
                         );
                     if handle.dragged() || handle.drag_stopped() {
@@ -6582,14 +6583,14 @@ impl StampApp {
                         dropped = handle.drag_stopped();
                     }
                 }
-                // The swatch opens a colour picker for the group. A group
-                // has the palette's colour for its place in the list,
+                // The swatch opens a color picker for the group. A group
+                // has the palette's color for its place in the list,
                 // unless one has been chosen for it.
                 let color = self.session.group_color_at(name, index);
                 let mut rgb = [color.r, color.g, color.b];
                 let picker = ui
                     .color_edit_button_srgb(&mut rgb)
-                    .on_hover_text("Change the colour of this group");
+                    .on_hover_text("Change the color of this group");
                 if picker.changed() {
                     self.session
                         .set_group_color(name, stamp_plot::Color::rgb(rgb[0], rgb[1], rgb[2]));
@@ -9641,7 +9642,7 @@ impl StampApp {
                     .show(ui, |ui| {
                         let mut scheme = self.color_scheme;
                         let schemes = named(&ColorScheme::ALL, ColorScheme::name);
-                        if row(ui, "Colour scheme:", |ui| {
+                        if row(ui, "Color scheme:", |ui| {
                             choose(ui, "color-scheme", &mut scheme, &schemes)
                         }) {
                             self.color_scheme = scheme;
@@ -9710,15 +9711,23 @@ impl StampApp {
                             changed
                         };
                         let [sample1, sample2] = &mut self.plot_settings.sample_colors;
-                        redraw |= row(ui, "Colour of sample 1:", |ui| color(ui, sample1));
-                        redraw |= row(ui, "Colour of sample 2:", |ui| color(ui, sample2));
-                        redraw |= row(ui, "Colour of \"All other samples\":", |ui| {
+                        redraw |= row(ui, "Color of sample 1:", |ui| color(ui, sample1));
+                        redraw |= row(ui, "Color of sample 2:", |ui| color(ui, sample2));
+                        redraw |= row(ui, "Color of \"All other samples\":", |ui| {
                             color(ui, &mut self.session.other_samples_color)
                         });
-                        redraw |= row(ui, "Colour of axes:", |ui| {
+                        redraw |= row(ui, "Color of axes:", |ui| {
                             color(ui, &mut self.plot_settings.axes_color)
                         });
-                        redraw |= row(ui, "Colour of Unclassified:", |ui| {
+                        redraw |= row(ui, "Show figure border:", |ui| {
+                            ui.checkbox(&mut self.plot_settings.figure_border, "")
+                                .on_hover_text(
+                                    "Draw a border, in the color of axes, along the edges \
+                                     of every figure, on screen and in saved plots",
+                                )
+                                .changed()
+                        });
+                        redraw |= row(ui, "Color of Unclassified:", |ui| {
                             color(ui, &mut self.plot_settings.unclassified_color)
                         });
                         let font = |ui: &mut egui::Ui, size: &mut f64| {
@@ -9774,6 +9783,7 @@ impl StampApp {
             self.plot_settings.min_p_exponent = defaults.plots.min_p_exponent;
             self.plot_settings.sample_colors = defaults.plots.sample_colors;
             self.plot_settings.axes_color = defaults.plots.axes_color;
+            self.plot_settings.figure_border = defaults.plots.figure_border;
             self.plot_settings.unclassified_color = defaults.plots.unclassified_color;
             self.plot_settings.fonts = defaults.plots.fonts;
             changed = true;

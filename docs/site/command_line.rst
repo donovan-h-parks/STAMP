@@ -339,7 +339,7 @@ Correlation
 partial correlation given other fields, in the column *Partial correlation
 (r)*; samples with no value for one of them are left out.
 ``--min-correlation`` keeps features whose coefficient is at least that far
-from zero. ``--group-field`` colours the points of the correlation scatter
+from zero. ``--group-field`` colors the points of the correlation scatter
 plot by group. ``--plot-type alpha-diversity`` plots the diversity of each
 sample (``--alpha-metric``, ``--rarefy``) against the field instead, with
 their correlation by ``--method`` (the partial correlation with
@@ -350,12 +350,12 @@ differences in the field, with the Mantel test (``--distance``,
 A correlation also has plots of its samples:
 
 ``--plot-type ordination``
-   The samples by PCoA or NMDS, coloured by the field on a colour scale
+   The samples by PCoA or NMDS, colored by the field on a color scale
    (unless ``--color-by`` says otherwise) and shaped by the groups of
    ``--group-field``, with the Mantel test above the plot; with
    ``--ordination db-rda`` or ``cca``, the field is the explanatory
    variable unless ``--explain`` names others (see
-   :ref:`cli-ordination-colours`).
+   :ref:`cli-ordination-colors`).
 ``--plot-type composition``, ``rank-abundance``
    Each sample's composition as a stacked bar, in the order of the field,
    smallest first; each sample's rank-abundance curve.
@@ -368,10 +368,10 @@ A correlation also has plots of its samples:
    ``log10``), each ``linear``, ``log2`` or ``log10``.
 ``--plot-type heatmap``
    The heatmap of the features, with the options of the heatmap of groups
-   (clustering, colours, labels); ``--group-field`` gives the colour strip
+   (clustering, colors, labels); ``--group-field`` gives the color strip
    above the samples.
 ``--plot-type rarefaction``
-   A rarefaction curve for each sample, coloured by ``--group-field``.
+   A rarefaction curve for each sample, colored by ``--group-field``.
    ``--rarefaction-curves pooled`` draws one for each group's pooled
    sequences and ``--rarefaction-curves accumulated`` one for each group by
    number of samples; the last is the only one drawn for a profile without
@@ -518,7 +518,7 @@ of the profile, or with ``--metadata`` those that ``--where``,
    optionally, at least R from zero; or none.
 ``--order``, ``--no-dendrograms``, ``--show-values``, ``--color-map``
    Order of the features (``cluster``, default, or ``original``), the
-   dendrograms, the coefficients written in the cells, and the colour map
+   dendrograms, the coefficients written in the cells, and the color map
    (``red-to-blue`` by default, red for positive).
 ``--cell-size INCHES``, ``--fixed-size``
    The figure is sized to give each cell 0.16 inches unless
@@ -578,16 +578,16 @@ features left after the filters.
    transparent wherever nothing is drawn, and an SVG or PDF has no
    background.
 ``--color-range full|data``
-   Where the colour bar of the distance heatmap, the heatmaps and the
+   Where the color bar of the distance heatmap, the heatmaps and the
    co-occurrence heatmap starts and ends: ``full`` (the default) covers
    every value possible, from 0 to the largest distance of the measure
    (1 for Bray-Curtis), from zero for proportions and from −1 to 1 for
    correlations; ``data`` runs from the smallest to the largest value
    drawn. See :ref:`Settings the plots share <plot-common-settings>`.
 ``--color-limits MIN,MAX``
-   Both ends of the colour bar set by hand, for the plots above and for
-   the numeric colours of the ordination plot and the map; values beyond
-   them take the colour of the nearer end (for example
+   Both ends of the color bar set by hand, for the plots above and for
+   the numeric colors of the ordination plot and the map; values beyond
+   them take the color of the nearer end (for example
    ``--color-limits 0,1`` or ``--color-limits=-0.5,0.5``).
 ``--plot-grid``
    Draw pale grid lines across the plot at the numbered ticks of its axes
@@ -602,7 +602,7 @@ features left after the filters.
    legend, along an axis or above a panel; see :doc:`plots`). The map, the
    prevalence-abundance plot and the heatmap of groups write the numbers
    unless ``--no-group-sizes`` is given; the other plots only with
-   ``--group-sizes``. In an ordination plot or a map coloured or shaped by
+   ``--group-sizes``. In an ordination plot or a map colored or shaped by
    another field (``--color-by``, ``--shape-by``) it gives the number of
    samples with each value.
 ``--plot-legend``
@@ -671,10 +671,10 @@ On the command line the groups are given sorted by name, so ``given`` is
 their alphabetical order (with capitals before small letters); in the
 window it is the order of the Groups list.
 
-With more than twenty groups the group colours repeat, and the command
+With more than twenty groups the group colors repeat, and the command
 prints a warning.
 
-.. _cli-ordination-colours:
+.. _cli-ordination-colors:
 
 The ordination plot
 ^^^^^^^^^^^^^^^^^^^
@@ -718,9 +718,9 @@ glacier-fed streams on the water chemistry and glacier coverage::
    Conductivity_uS_cm given the others: 1.8% of the variation, pseudo-F = 2.991, p = 1.00e-3 (999 permutations)
    Glacier_coverage given the others: 2.7% of the variation, pseudo-F = 4.573, p = 1.00e-3 (999 permutations)
 
-The samples are coloured by group unless asked otherwise; see
-:ref:`ordination-colours`. For example, the mountain ranges (but the
-single stream of the Rwenzori) by Bray-Curtis distance, coloured by the
+The samples are colored by group unless asked otherwise; see
+:ref:`ordination-colors`. For example, the mountain ranges (but the
+single stream of the Rwenzori) by Bray-Curtis distance, colored by the
 abundance of Acidobacteriaceae on a log scale and shaped by reach::
 
    stamp-cli multi-groups --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
@@ -730,25 +730,25 @@ abundance of Acidobacteriaceae on a log scale and shaped by reach::
        --color-by feature:Acidobacteriaceae --color-scale log10 --shape-by Reach
 
 ``--color-by SOURCE``
-   ``group`` (default); ``field:NAME``, a metadata field: a colour scale if
-   its values are numbers (``field:Latitude``), otherwise a colour per
-   value (``field:Country``); ``category:NAME``, a colour per value even
+   ``group`` (default); ``field:NAME``, a metadata field: a color scale if
+   its values are numbers (``field:Latitude``), otherwise a color per
+   value (``field:Country``); ``category:NAME``, a color per value even
    for numbers; ``feature:NAME``, the abundance (% of the sample) of a
    feature at the profile level. The community tests of a PCoA still
    compare the groups of ``--field``.
 ``--shape-by FIELD``
    A categorical metadata field for the marker shapes (twelve shapes; the
    rarest values beyond eleven share one, as *Other*). Without it, samples
-   coloured by anything but their group are shaped by group.
+   colored by anything but their group are shaped by group.
 ``--color-scale``
-   ``linear`` (default) or ``log10`` for colouring by a number; on the log
+   ``linear`` (default) or ``log10`` for coloring by a number; on the log
    scale zeros are drawn at half the smallest positive value.
 ``--color-map MAP``
-   ``viridis`` (default), ``plasma``, ``magma``, ``cividis`` or any colour
+   ``viridis`` (default), ``plasma``, ``magma``, ``cividis`` or any color
    map of ``--heatmap-color-map``.
 ``--draw-order``
    ``high-on-top`` (default), ``low-on-top`` or ``sample-order``: which
-   samples are drawn last when coloured by a number.
+   samples are drawn last when colored by a number.
 ``--marker-size``, ``--opacity``
    Marker area in square points (default 30) and opacity from 0 to 1
    (default 1).
@@ -762,7 +762,7 @@ The sample dendrogram
 ^^^^^^^^^^^^^^^^^^^^^
 
 ``--plot-type dendrogram`` (``two-groups``, ``multi-groups`` and
-``correlation``, coloured there by ``--group-field``) clusters the samples by
+``correlation``, colored there by ``--group-field``) clusters the samples by
 ``--distance``; see :ref:`plot-dendrogram`. For example, the coal seam gas
 samples by sample type::
 
@@ -817,7 +817,7 @@ axis, with every sample as a point, the groups ordered by their median::
    the filters (default 1).
 ``--box-layout``
    ``grouped`` (default): the features along the axis, a box per group at
-   each, coloured by group. ``panels``: one panel per feature;
+   each, colored by group. ``panels``: one panel per feature;
    ``--box-independent-axes`` gives each panel its own value axis.
 ``--box-log``
    A log10 value axis; zeros are drawn on a line labelled 0 below a break in
@@ -835,7 +835,7 @@ axis, with every sample as a point, the groups ordered by their median::
 ``--box-pairs``
    For ``two-groups`` with a paired test (``--test paired-t`` or
    ``wilcoxon`` and ``--pair-field``): a line between the boxes for every
-   pair of samples, coloured by the group in which the value is higher.
+   pair of samples, colored by the group in which the value is higher.
    Several features get a panel each.
 ``--box-group-order``, ``--box-order-field FIELD``
    The order of the groups: ``given`` (default), ``alphabetical``,
@@ -876,7 +876,7 @@ mountain range but the Rwenzori, three of them named::
 ``--prevalence-view``
    ``panels`` (default, one per group), ``combined`` (every group in one
    panel, or only ``--prevalence-group GROUP``) or ``specificity`` (each
-   feature at the group where it is most prevalent, coloured when its
+   feature at the group where it is most prevalent, colored when its
    prevalence there exceeds that in every other group by at least
    ``--prevalence-specificity`` percentage points, default 50).
 ``--prevalence-group-order``
@@ -902,13 +902,13 @@ Map of sample locations
 
 ``--plot-type map`` (``two-groups``, ``multi-groups`` and ``correlation``)
 draws the :ref:`map of sample locations <plot-map>` from latitude and
-longitude fields of the metadata. Markers are coloured and shaped with
+longitude fields of the metadata. Markers are colored and shaped with
 ``--color-by``, ``--shape-by``, ``--color-scale``, ``--color-map``,
 ``--draw-order``, ``--marker-size`` (the smallest markers) and ``--opacity``,
-as for the :ref:`ordination plots <cli-ordination-colours>`; in the
+as for the :ref:`ordination plots <cli-ordination-colors>`; in the
 correlation command the groups are those of ``--group-field``. For
 example, a world map of the mountain ranges, one marker per site sized by
-its number of samples, and the European Alps alone coloured by the
+its number of samples, and the European Alps alone colored by the
 abundance of Acidobacteriaceae (the area is then found around them, at
 1:50m)::
 
@@ -945,15 +945,15 @@ abundance of Acidobacteriaceae (the area is then found around them, at
    is the area of the largest markers (default 400 square points) and
    ``--map-size-log`` sizes by the logarithm.
 ``--map-aggregate``, ``--no-map-aggregate``
-   One marker per site and colour (default), or one per sample.
+   One marker per site and color (default), or one per sample.
    ``--map-site-precision DEGREES`` sets the size of a site (default:
    about 3 points on the page); ``--map-jitter`` spreads the samples at a
    site when they are drawn one by one.
 ``--map-site-value``
    ``mean`` (default) or ``max``: how the values of the samples at a site
-   colour its marker.
+   color its marker.
 ``--map-graticule``, ``--no-map-graticule``, ``--no-map-ocean``, ``--no-map-borders``
-   Lines of longitude and latitude (drawn by default), the colour of the
+   Lines of longitude and latitude (drawn by default), the color of the
    sea, and the outlines of countries and coasts.
 
 The command line reports how many samples have no coordinates.
@@ -990,9 +990,9 @@ mountain range::
    The N features of highest mean proportion (default 50; 0 for all).
 ``--heatmap-scale``, ``--heatmap-log-floor``
    ``linear`` (default) or ``log10``; on the log scale, values below the
-   floor (default 0.001) take its colour.
+   floor (default 0.001) take its color.
 ``--heatmap-no-grey-zeros``
-   Colour zeros by the scale instead of grey.
+   Color zeros by the scale instead of grey.
 ``--heatmap-values``, ``--heatmap-value-format``, ``--heatmap-value-digits``
    Write each value in its cell, with a number of ``decimals`` (default) or
    ``significant`` digits (default 1).
@@ -1000,17 +1000,17 @@ mountain range::
    Rows: ``cluster`` (default), ``mean-abundance``, ``alphabetical`` or
    ``original``. Columns: ``cluster``, ``category`` (by
    ``--heatmap-order-field``, the default when that is given),
-   ``alphabetical`` or ``original``. The colour map, order, linkage and
+   ``alphabetical`` or ``original``. The color map, order, linkage and
    dendrograms apply to the heatmap of samples too.
 ``--heatmap-labels {samples,groups,none}``
    The names beneath the columns of the heatmap of samples: each sample
    (default), each group (once beneath each run of its samples) or none.
 ``--heatmap-order-field FIELD``
-   A metadata field shown as a coloured strip above the groups, each group
+   A metadata field shown as a colored strip above the groups, each group
    taking the value most common among its samples (host order for groups of
    host species, say).
 ``--heatmap-color-map MAP``
-   One of the colour maps of the window, such as ``yellow-to-orange-to-red``
+   One of the color maps of the window, such as ``yellow-to-orange-to-red``
    (default), ``blues``, ``red-to-blue`` or ``viridis``.
 ``--heatmap-cell-width``, ``--heatmap-cell-height``, ``--heatmap-fixed-size``
    The figure is sized to its cells (0.22 by 0.16 inches) unless

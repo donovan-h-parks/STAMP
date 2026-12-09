@@ -6,6 +6,38 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle. Last finished (2026-12-10, main checkout, rust-port): "Show
+figure border" in the Preferences, and "color" spelt the American way
+throughout; fmt, clippy (Linux, Windows), 1293 tests and Sphinx pass;
+committed and pushed, Windows zip rebuilt from it.**
+
+1. Asked: 'Add a Preferences option called "Show figure border" which is
+   unchecked by default, but when checked draws a 1 px border at the edges
+   of any rendered figure in the "Color of axes" color.' Done:
+   `Figure::border` (figure.rs), `PlotSettings::figure_border` (false),
+   added last in `plots::build`; the row in the Preferences after "Color
+   of axes"; kept by `Saved::up_to_date` and cleared by the Preferences'
+   "Restore defaults". Tests: `a_border_runs_along_the_edges_of_a_figure`
+   (figure.rs), `a_border_is_drawn_around_figures_when_the_preference_is_set`
+   (ui). Docs: main_window.rst, NEW_FEATURES. Not on the command line;
+   the assistant can set it (`figure_border` in `SHARED_OPTION_FIELDS`).
+2. Asked (mid-turn): go through STAMP and make the British spelling of
+   "color" American everywhere. Done in every tracked text file outside
+   `legacy/` (69 files: labels, messages, plot notes, docs, comments,
+   names, test names, doc anchors; `mg_pcoa_colored.png` renamed). The
+   palette's saved name has a serde alias for the old one, so old settings
+   load (test `a_palette_saved_under_its_old_spelling_is_read`). Guard:
+   GUI test `color_is_spelt_the_american_way_everywhere`; convention in
+   CLAUDE.md; change 144. Doc images that showed the old spelling were
+   remade: gui_main_window, gui_frames, gui_plot_progress (same test
+   names), gui_ancom (ancom_table), gui_metadata_table (metadata_table),
+   gui_plot_selector (plot_selector_open), gui_profile_table
+   (profile_table), gui_custom_plot (custom_plot, tests/assistant.rs),
+   mg_pcoa_colored (stamp-cli, the command of its caption). The untracked
+   assessment files at the root were left as they are.
+
+Before that:
+
 **Idle. Last finished (2026-12-10, main checkout, rust-port): a tick box
 on every Font sizes setting, and two groups drawn as the Groups list
 orders them (next entry); fmt, clippy (Linux, Windows), 1289 tests and
@@ -70,10 +102,10 @@ Windows), 1282 tests and Sphinx pass.** Reported: "The "Show samples in group" s
 work in the Distance heatmap." Cause: only the legend followed it; with
 *Cells: Every pair of groups (mean)* the names beside the rows and beneath
 the columns are group names and were written plain, and the dialog greyed
-the box when the group colours were hidden. Fixed: `Square::labels`
+the box when the group colors were hidden. Fixed: `Square::labels`
 (distance_heatmap.rs; names with sizes, measured and drawn; region items
 and tooltips keep plain names); the box applies when the cells are groups
-or the colours are shown. Tests:
+or the colors are shown. Tests:
 `rows_and_columns_of_groups_can_give_their_sizes` (plot),
 `the_distance_heatmap_gives_the_sizes_of_its_groups` and
 `no_plot_names_a_group_without_its_size_when_sizes_are_shown` (ui: every
@@ -248,7 +280,7 @@ command_line.rst, analyses.rst, changes.rst, assistant.rst, NEW_FEATURES.
 
 Before that:
 
-**Idle (2026-12-09, main checkout, rust-port): group colours and shapes
+**Idle (2026-12-09, main checkout, rust-port): group colors and shapes
 by place in the Groups list — done, checks pass (fmt, clippy on both
 targets, 1,248 tests, Sphinx); committed and pushed, Windows zip rebuilt
 from it.** Asked: "I'd like both the color and shape assigned to a group
@@ -256,11 +288,11 @@ to reflect their order in the Groups section. So, moving a group in this
 ordering should change its color and shape." Done: `Groups::position`
 (place in the listed order) replaces `alphabetical_position`;
 `Session::group_color`, `group_markers`, the swatches of the Groups list
-and the colours given to custom plots use it. Places are among all groups
-of the field, ticked or not, so unticking still changes nothing; a colour
+and the colors given to custom plots use it. Places are among all groups
+of the field, ticked or not, so unticking still changes nothing; a color
 chosen for a group stays with it. Tests:
-`a_group_has_the_marker_and_colour_of_its_place_in_the_list` (session),
-`a_group_has_the_shape_and_colour_of_its_place_in_the_list` and
+`a_group_has_the_marker_and_color_of_its_place_in_the_list` (session),
+`a_group_has_the_shape_and_color_of_its_place_in_the_list` and
 `groups_are_put_in_order_by_dragging` (ui), metadata.rs. Docs:
 main_window.rst, plots.rst, CHANGES_FROM_PYTHON row 142 (and 87),
 NEW_FEATURES (groups in any order).
@@ -407,14 +439,14 @@ placed independently. Remove the label from the 'Color by' Legend, e.g.
 before) or one each; the layout takes room on each side, above and
 beneath, and places in-map legends fixed ones first, then "best" (which
 falls back to right of the map for that legend only). No heading over the
-groups or a field's categories (a colour scale keeps its label, shapes
+groups or a field's categories (a color scale keeps its label, shapes
 their field's name); "Samples at site" is "Samples". Configure plot:
-*Legend position* has *Colours and shapes* and *Sizes* (greyed when the
+*Legend position* has *Colors and shapes* and *Sizes* (greyed when the
 markers are one size). Tests: `the_two_legends_are_placed_independently`
 (plot), `map_legends_have_a_position_each` (ui), cli.rs map test updated.
 Docs: plots.rst (map), `images/mg_map.png` regenerated, NEW_FEATURES (map
 entry). No existing default changed, so `DEFAULTS_VERSION` stays; a
-remembered legend position now applies to the colours and shapes only.
+remembered legend position now applies to the colors and shapes only.
 
 Before that:
 
@@ -460,17 +492,17 @@ searched, and the list may open above the box).
 shape when groups are unticked or reordered — done, checks pass (fmt,
 clippy on both targets, 1,237 tests, Sphinx); committed and pushed.** Asked ("Yes, fix shapes"
 after "How are shapes determined for Groups?"). Done:
-`Session::group_markers` (by `Groups::alphabetical_position`, as colours;
+`Session::group_markers` (by `Groups::alphabetical_position`, as colors;
 names that are no group take the next free shape); `group_markers` on
 `ordination_plot::Data`, `correlation_plot::Data`, `Community`,
 `PairGroups` (empty = by place, so the CLI and tests are unchanged);
-ordination coloured by something else uses the groups' own markers when
+ordination colored by something else uses the groups' own markers when
 distinct. Tests: `groups_keep_the_markers_they_are_given` (stamp-plot),
 `a_group_keeps_its_marker_when_groups_are_left_out_or_moved` (session),
 `a_group_keeps_its_shape_when_groups_are_unticked_or_moved` (ui).
 plots.rst, main_window.rst, CHANGES 138 (87 amended). Also asked, as a
 question only: recommend more shapes than the six of `Marker::for_group`
-whose colour stays clear — the user chose eleven ("Yes, eleven shapes"):
+whose color stays clear — the user chose eleven ("Yes, eleven shapes"):
 `Marker::TriangleLeft`/`TriangleRight` added, `Marker::ALL` is twelve
 (pentagon last, for Shape by), `Marker::FOR_GROUPS` = 11 (coprime with
 palette sizes 20, 18, 12, 9, 8; NOT with Pastel's 11 — told the user).
@@ -520,13 +552,13 @@ so `every_plot_has_settings_and_can_be_reset` fails if it is put
 elsewhere. plots.rst, NEW_FEATURES.
 
 **Idle (2026-12-08, main checkout, rust-port): distance heatmap — "Show
-group colours" under Figure elements — done, checks pass (fmt, clippy on
+group colors" under Figure elements — done, checks pass (fmt, clippy on
 both targets, 1,231 tests, Sphinx); committed and pushed.** Asked: a Figure elements
-option to turn the group colour rectangles at the leaves of the
+option to turn the group color rectangles at the leaves of the
 dendrograms on or off. Done: `Options::show_group_colors` (default true;
 off = no strips, no legend, cells take the room), Configure plot check,
-tests `the_strips_of_group_colours_can_be_hidden` (stamp-plot) and ui
-`distance_heatmap_group_colours_can_be_hidden`, plots.rst, NEW_FEATURES.
+tests `the_strips_of_group_colors_can_be_hidden` (stamp-plot) and ui
+`distance_heatmap_group_colors_can_be_hidden`, plots.rst, NEW_FEATURES.
 
 **Idle (2026-12-08, main checkout, rust-port): distance heatmap — legend
 position for the legend of the groups — done, checks pass (fmt, clippy on
@@ -541,7 +573,7 @@ places on a white box; Best = that corner if the legend fits, else Below
 "Show legend of groups". Tests: `the_legend_of_groups_goes_where_asked`
 (stamp-plot), ui `distance_heatmap_legend_position`; plots.rst,
 NEW_FEATURES; docs figure mg_distance_heatmap.png regenerated (legend
-nearer the colour bar). Rendered positions looked at. The command line has no flag for it (`--plot-legend` is the
+nearer the color bar). Rendered positions looked at. The command line has no flag for it (`--plot-legend` is the
 extended error bar plot's only).
 
 **Idle (2026-12-08, main checkout, rust-port, forked session): the
@@ -597,30 +629,30 @@ committed), items A1-A8, B1-B8, C1-C5, D1-D6 with a suggested order. None
 of the recommendations is implemented.
 
 **Idle (2026-12-08, main checkout, rust-port, forked session):
-colour scale range — Full (distance heatmap: 0 to the measure's bound, 1
+color scale range — Full (distance heatmap: 0 to the measure's bound, 1
 for Bray-Curtis) / Smallest to largest / custom limits — done and
 committed, not pushed.** Done: `Distance::upper_bound`; `ColorRange`,
 `color_scale_ends` (axes.rs); distance heatmap, heatmap, group heatmap,
 co-occurrence matrix (`color_range`, `color_limits`); ordination and map
 `color_limits` (`ValueScale::new`); Configure plot rows
-`Rows::color_range` ("Colour scale range:", "Custom colour limits:"); CLI
+`Rows::color_range` ("Color scale range:", "Custom color limits:"); CLI
 `--color-range`, `--color-limits`; unit tests; plots.rst,
 command_line.rst, CHANGES 136, NEW_FEATURES. Committed alone (only these
 hunks; the staged tree passed fmt, clippy, tests and Sphinx on its own).
 
 **Idle (2026-12-08, main checkout, rust-port, forked session): distance
-heatmap — "Notes above the plot" and the colour bar above, below, left or
+heatmap — "Notes above the plot" and the color bar above, below, left or
 right — done, checks pass (fmt, clippy on both targets, 1,227 tests,
 Sphinx; the ordination ui test that failed once earlier passed in the full
 run); committed and pushed, and the Windows zip rebuilt from it.** Done: `distance_heatmap::Options` `show_notes`,
 `note_font_size`, `color_scale_position: ScalePosition` (Above, Below
 [default], Left, Right; names = the legend positions'); upright bar
 `upright_bar`/`upright_bar_width` (label written upwards on the outer
-side); colour-scale values computed before the layout; Configure plot
-(Colours: "Colour bar position:"; Font sizes: "Notes above the plot");
+side); color-scale values computed before the layout; Configure plot
+(Colors: "Color bar position:"; Font sizes: "Notes above the plot");
 tests `the_note_above_the_plot_can_be_hidden`,
-`the_colour_bar_goes_on_any_side`, ui
-`distance_heatmap_notes_and_colour_bar_side`; plots.rst, NEW_FEATURES.
+`the_color_bar_goes_on_any_side`, ui
+`distance_heatmap_notes_and_color_bar_side`; plots.rst, NEW_FEATURES.
 Other sessions' edits share these files (distance_heatmap.rs,
 plot_config.rs, ui.rs).
 
@@ -683,14 +715,14 @@ regenerated), CHANGES 134, NEW_FEATURES.
 **Earlier, idle (2026-12-08, main checkout, rust-port): group palette — done,
 checks pass (fmt, clippy on both targets, 1,196 tests, Sphinx),
 committed (7184eb9) and pushed.**
-Asked: a Palette option in the Groups section for the colours of the
-groups; changing a group's colour switches it to Custom. Done:
+Asked: a Palette option in the Groups section for the colors of the
+groups; changing a group's color switches it to Custom. Done:
 `GroupPalette` (`stamp-plot/src/axes.rs`: Standard = GROUP_COLORS, plus the
-composition feature palettes Classic..Colour-blind safe); session
-`group_palette` (`group_palette()` is None = Custom while any colour is
-chosen; `set_group_palette` clears chosen colours; kept on a new group
+composition feature palettes Classic..Color-blind safe); session
+`group_palette` (`group_palette()` is None = Custom while any color is
+chosen; `set_group_palette` clears chosen colors; kept on a new group
 field), in undo snapshot and SessionState (`#[serde(default)]`); GUI
-`group_palette_row` in app.rs; tests `groups_are_coloured_from_the_palette`,
+`group_palette_row` in app.rs; tests `groups_are_colored_from_the_palette`,
 ui `group_palette_can_be_chosen`; main_window.rst, plots.rst anchor,
 NEW_FEATURES. ui `groups_are_put_in_order_by_dragging` now finds the
 rows by their text (the Palette row moved them down).
@@ -932,15 +964,15 @@ pass. Not committed. Another session ("Glacier dataset plot
 complexity") works in this checkout too and leaves zz_* tests in
 crates/stamp-gui/tests; those are its own.
 
-**Idle (2026-12-06): heatmap colour scale stays inside the figure.**
-Asked: fix the heatmap colour scale running past the right edge. Cause:
+**Idle (2026-12-06): heatmap color scale stays inside the figure.**
+Asked: fix the heatmap color scale running past the right edge. Cause:
 with the group legend lower left, the scale started right of the legend
 at a fixed 1.5 inches, so a long group name in a narrow figure pushed it
 off. Done (heatmap.rs): the scale narrows to the room left (as the group
 heatmap's does); with less than 0.6 inch it goes against the right edge;
 its title is kept inside the figure; the band kept for it is now its real
 height (it was 0.45 inch, a few points short, so the title touched the
-longest column names). Test `the_colour_scale_stays_inside_the_figure`
+longest column names). Test `the_color_scale_stays_inside_the_figure`
 (fails without the fix). fmt, clippy and workspace tests pass.
 Committed, not pushed. Seen, not changed: a long group name in the lower-left legend
 can cover the row dendrogram and cells.
@@ -956,7 +988,7 @@ sample names), profile bar plot, composition plot, heatmap and custom
 plots. Tests with a long second name in each (they fail without the fix),
 plus a unit test of the helper. fmt, clippy and the workspace tests pass
 (only the untracked zz_* scratch tests fail). Committed, not pushed. Seen but not
-changed: a 4-inch heatmap puts its colour-scale label past the right edge.
+changed: a 4-inch heatmap puts its color-scale label past the right edge.
 
 **Idle (2026-12-06): scroll bars that kept swapping (another session,
 forked from the sluggishness one).** Asked: scroll bars sometimes appear
@@ -1311,7 +1343,7 @@ Not verified (Windows only, compiles): W-3 focus, W-10 dialog parent,
 W-9 placement on real monitors, dialogs after the W-5 delay.
 For the user's eye: Classic/Light scroll-bar handle is now black (heavy);
 specificity-view shared grey (150 at 0.7) is about as dark as the pastel
-group colours.
+group colors.
 Follow-up review (`code_review_rust_port_followup.md`) verified; verdicts
 and proposed fixes in `CODE_REVIEW_FOLLOWUP_ASSESSMENT.md` (untracked); no
 fixes asked yet.
@@ -1532,7 +1564,7 @@ share"; NEW_FEATURES.
 - **Composition palettes reordered; Spectral added** (committed as
   556f71f, pushed):
   `composition::Palette::ALL` is Standard, Classic, Classic muted, Paired,
-  Pastel, Vivid, Colour-blind safe, Viridis, Spectral; Spectral steps
+  Pastel, Vivid, Color-blind safe, Viridis, Spectral; Spectral steps
   along ColorBrewer's 11-class Spectral (red to blue) via the new
   `heatmap::interpolate`, shared with `ColorMap::color`. Guide and
   NEW_FEATURES updated.
@@ -1540,10 +1572,10 @@ share"; NEW_FEATURES.
 - **Group names in black; Venn diagram fits and is filled**
   (committed as 2113713; Windows zip packaged): rarefaction curve names (`label_curve_ends`) and the shared
   features plot's group names (UpSet and Venn) are drawn in black, not
-  the group colours. `shared_features::venn` sizes the radius to the
+  the group colors. `shared_features::venn` sizes the radius to the
   space under the note (names above, and below for three groups; half an
   inch at each side; at most 1.8 inches) and centres the diagram, so it
-  no longer runs off the bottom; circles are filled with the group colour
+  no longer runs off the bottom; circles are filled with the group color
   at 50% (fills first, then outlines). Guide figures tg_shared_venn.png,
   mg_rarefaction.png, mg_rarefaction_accumulated.png redrawn (CoalSeamGas,
   Genus, `--plot-dpi 110`).
@@ -1587,9 +1619,9 @@ share"; NEW_FEATURES.
   package rebuilt from it): composition palettes
   Paired, Classic and Classic muted (Tableau's classic 20 from its help
   page and its v10 Tableau 20 from ggthemes, both without their greys, 18
-  colours each; serde aliases for the earlier names; renamed after
+  colors each; serde aliases for the earlier names; renamed after
   9811283, NOT committed), each listed with its
-  number of colours; legends Above/Below (shared `LegendPosition`,
+  number of colors; legends Above/Below (shared `LegendPosition`,
   `axes::outside_legend` grows the figure, `Figure::translate`;
   composition and map have their own); "Truncate group/sample names to"
   (`truncate_names`) on every plot with both kinds of name; horizontal
@@ -1644,7 +1676,7 @@ b3fb531.
     outliers; alpha and distance box options (`DistanceBoxes`,
     `distance_box_show`); ordination ellipses/hulls and sample names
     (`GroupOutline`, `--group-outline`); heatmap z-scores, log scale, grey
-    zeros, cap, values, fit to cells, second colour bar
+    zeros, cap, values, fit to cells, second color bar
     (`heatmap::Annotation`, `heatmap_annotation_field`); composition
     horizontal bars, raw values, palettes; rarefaction line width, log
     axis, standard error band (`rarefaction::richness_standard_error`),
@@ -1693,11 +1725,11 @@ b3fb531.
   reversed).
 - **Configure plot: one order of groups, titles on the frame line** (user
   approved the proposal): Figure size; Values ("Field to plot") and other
-  data groups; arrangement; what is drawn; Colours; Legend position; Font
+  data groups; arrangement; what is drawn; Colors; Legend position; Font
   sizes; Other options. Changed panels: extended error bar, post-hoc,
   ordination (`method_groups` closure of `Dialog::ordination`), map, group
-  heatmap, co-occurrence (Figure split into Figure size, Sorting, Colours),
-  heatmap (Values, Colours), bar (both), box, profile bar, p-value
+  heatmap, co-occurrence (Figure split into Figure size, Sorting, Colors),
+  heatmap (Values, Colors), bar (both), box, profile bar, p-value
   histogram, multiple comparison. `titled_group`, `VALUES` in
   plot_config.rs. NEW_FEATURES, CHANGES #96. Noticed, not changed: the
   co-occurrence Features group is wider than the panel (its long "Against
@@ -1706,7 +1738,7 @@ b3fb531.
   (corrected)" in the two-sample bar plot; "Dendrogram width/height";
   "X-axis limit"; "Custom limits" (group "X-axis limits"); "Sort by"
   (error bar) and "Order" (heatmaps); "Number of features" (composition),
-  "Maximum number of features" (profile bar); "Colour scale" (group
+  "Maximum number of features" (profile bar); "Color scale" (group
   heatmap); groups "Histogram", "Inset size", "Inset histogram"; "Show
   p-values"; "Selected feature against ..." (co-occurrence). A list of
   proposed new settings was given to the user; none is implemented.
@@ -1975,7 +2007,7 @@ the Sphinx build all clean.
   and Yates, DP interval limits, Games-Howell one constant group.
 - Docs: statistics.rst, command_line.rst, example_glacier_streams.rst,
   faq.rst, main_window.rst; images mg_pcoa, mg_nmds, mg_distance_box,
-  mg_pcoa_enterotypes, mg_pcoa_coloured, glacier_pcoa, gui_community,
+  mg_pcoa_enterotypes, mg_pcoa_colored, glacier_pcoa, gui_community,
   gui_plot_selector, gui_plot_progress; NEW_FEATURES; CLAUDE.md.
 - Open, for the user to decide: NMDS (500-iteration cap, single start);
   rank-test rules that follow SciPy rather than R's defaults; three 99%
@@ -2002,7 +2034,7 @@ What was done (CHANGES #84, NEW_FEATURES, user guide):
 - 3. **Design** section at the top of the Statistics frame: "Samples
   paired by" and "Adjust for". A pair field MAKES the design paired
   (`fit_test_to_pairing`); pairing and Adjust for exclude each other.
-- 4. Correlation gains Ordination (coloured by the field, Mantel line),
+- 4. Correlation gains Ordination (colored by the field, Mantel line),
   Composition, Heatmap, Rarefaction, Rank-abundance (window and CLI).
 - 5. ANCOM: its own section (test, level, Run ANCOM), `Frame::Ancom`
   table, run on demand (`Session::update_ancom`). Its tests are ANOVA,
@@ -2025,7 +2057,7 @@ What was done (CHANGES #84, NEW_FEATURES, user guide):
   `plots.rst` (reorganised under the five headings), `main_window.rst`,
   `command_line.rst`, `wizard.rst`, `choosing_a_test.rst`, `changes.rst`,
   `assistant.rst`, `example_glacier_streams.rst` (paired community tests;
-  PCoA coloured by pH, `images/glacier_ph_pcoa.png`). Images regenerated
+  PCoA colored by pH, `images/glacier_ph_pcoa.png`). Images regenerated
   from the `STAMP_SCREENSHOTS` run: `gui_community`, `gui_plot_selector`
   (test screenshot `plot_selector_open`), `gui_plot_progress`,
   `gui_wizard_*`; new `gui_design` (`adjusted_odds_ratios`) and `gui_ancom`
@@ -2035,7 +2067,7 @@ Noted, not asked for: a partial Mantel test; the manuscript
 (`/srv/projects/donovan/stamp/manuscript/manuscript.md`) does not describe
 covariates, the Community section or these design changes.
 
-**Review fixes (2026-11-29, the colour-scheme session). The user asked
+**Review fixes (2026-11-29, the color-scheme session). The user asked
 for a full review of the Community changes and of covariate adjustment
 (e4d20ce), then "Fix every bug listed". Items 1-4 below are FIXED (with
 tests, docs, CHANGES #83; R reference lines added); item 5 (logic and
@@ -2076,7 +2108,7 @@ Windows package is not rebuilt. Findings as reported:**
    relationships.
 
 
-Idle. **Finished and committed** (2026-11-30, the colour-scheme session): **Community section.**
+Idle. **Finished and committed** (2026-11-30, the color-scheme session): **Community section.**
 User asked: community-level tests get their own place, separate from the
 per-feature tests: a Community section in the Statistics panel (distance,
 permutations; runs PERMANOVA, ANOSIM, PERMDISP whatever plot is shown); a
@@ -2203,7 +2235,7 @@ Plan / progress:
 
 Previous status (before this task):
 
-Finished and committed (2026-11-29, the colour-scheme session): **constrained
+Finished and committed (2026-11-29, the color-scheme session): **constrained
 ordination**. The PCoA and NMDS plots are now one "Ordination plot"
 (`PlotKind::Ordination`, settings `ordination_method`, `ordination`,
 `ordination_show_tests`, `ordination_variables`) with Method PCoA, NMDS,
@@ -2225,7 +2257,7 @@ gui_plot_selector.png. Arrow names that would cross a panel edge are moved
 inside it. fmt, clippy and all tests pass. The Sphinx build was not run
 (Sphinx is not installed here).
 
-Finished and committed (2026-11-28, the colour-scheme session): **the
+Finished and committed (2026-11-28, the color-scheme session): **the
 alpha diversity plot uses the analysis's test** (Statistics panel /
 `--test`) instead of always Kruskal-Wallis: `community_plots::AlphaTest`
 (`TwoGroups(GroupTest)`, `MultipleGroups(MultiGroupTest)`) with
@@ -2238,7 +2270,7 @@ wizard.rst; CHANGES #78. Tests: community_plots
 `the_alpha_diversity_plot_runs_the_analysis_test`, ui
 `community_plots_for_groups`.
 
-Finished and committed (2026-11-27, the colour-scheme session):
+Finished and committed (2026-11-27, the color-scheme session):
 - **"Labels for:" on the Bar plot and the Heatmap** (`labels:
   composition::Labels`; Each sample by default, as before) and **"Bar width
   (%)"** on the bar plot (`bar_width_percent`, 45 = v2's width; bars are
@@ -2300,8 +2332,8 @@ PERMANOVA.**
   choosing_a_test.rst, wizard.rst, example_glacier_streams.rst,
   NEW_FEATURES; mg_pcoa.png regenerated.
 
-Finished and committed (2026-11-27, the colour-scheme session):
-**Classic light is the default colour scheme, and the Results table is
+Finished and committed (2026-11-27, the color-scheme session):
+**Classic light is the default color scheme, and the Results table is
 shown at start** (cb3825a). Follow-up: a stored
 Dark from before (the old default) becomes Classic light once
 (`Saved.scheme_version`, `SCHEME_VERSION` = 1, in `Saved::up_to_date`);
@@ -2312,7 +2344,7 @@ front and puts the Metadata table in front (`layout_started`,
 `the_metadata_table_is_in_front_at_start`.
 
 Also: **the group legend of the PCoA/NMDS and correlation
-scatter plots shows each group's marker** (shape and colour) when groups
+scatter plots shows each group's marker** (shape and color) when groups
 have their own shapes (`axes::marker_legend`/`marker_legend_at`; swatches
 otherwise). Tests `the_legend_shows_the_shape_of_each_group` in
 ordination_plot.rs and correlation_plot.rs. plots.rst; figures
@@ -2336,12 +2368,12 @@ plot_config.rs. Tests in composition.rs. plots.rst, NEW_FEATURES;
 mg_composition.png regenerated (enterotypes, Genera, default unclassified,
 dpi 110). No CLI flags (the CLI has no composition options).
 Other is (164,164,164) and Unclassified (216,216,216) by default; the
-colour of Unclassified is a preference (`PlotSettings.unclassified_color`,
-Preferences "Colour of Unclassified:", restored by Restore defaults; passed
+color of Unclassified is a preference (`PlotSettings.unclassified_color`,
+Preferences "Color of Unclassified:", restored by Restore defaults; passed
 to the plot through `composition::Options.unclassified_color`, which is
 `#[serde(skip)]`, by `plots::composition_options`; in the assistant's
 shared option fields). Tests: composition.rs, ui.rs
-`unclassified_is_drawn_in_the_colour_of_the_preferences`. main_window.rst.
+`unclassified_is_drawn_in_the_color_of_the_preferences`. main_window.rst.
 
 Finished and committed (2026-11-27, the glacier/example-data session):
 **The Unclassified setting: new default, applies everywhere, reworded, and
@@ -2418,11 +2450,11 @@ DEFAULTS_VERSION 3. Tests in composition.rs; plots.rst, NEW_FEATURES;
 docs image mg_composition.png regenerated (stamp-cli, dpi 110).
 
 Finished and committed (2026-11-27, the layout/assistant session):
-**Classic light colour scheme** (STAMP v2's colours, sampled from a v2
+**Classic light color scheme** (STAMP v2's colors, sampled from a v2
 screenshot): `ColorScheme::ClassicLight`, `classic_light()` in theme.rs;
 the scheme shown is kept in egui's memory (`ColorScheme::of`) so the plot's
 central panel is white in it (`ColorScheme::plot_area`, app.rs plot_panel).
-ui.rs `colour_schemes` covers it; main_window.rst, NEW_FEATURES, CHANGES #27.
+ui.rs `color_schemes` covers it; main_window.rst, NEW_FEATURES, CHANGES #27.
 
 Finished and committed (2026-11-27, the layout/assistant session):
 **wizard Feature choice**. "Feature" in the wizard's Data used when a
@@ -2441,8 +2473,8 @@ above Undo; `apply_wizard` calls `remember_for_undo`, so Undo assistant's
 last change undoes the wizard's set-up (test in
 `documentation_screenshots_of_the_wizard`). Docs: wizard.rst,
 choosing_a_test.rst, assistant.rst, NEW_FEATURES. Then: Solarized Light and
-Dark colour schemes in theme.rs (palette copied, not the egui_solarized
-crate, whose light scheme is marked dark), ui.rs `colour_schemes`,
+Dark color schemes in theme.rs (palette copied, not the egui_solarized
+crate, whose light scheme is marked dark), ui.rs `color_schemes`,
 main_window.rst, NEW_FEATURES, CHANGES #27. Then: wizard data choices:
 Profile level drop-down on the Comparison page (`data_summary`); "Data used"
 section on the result page (`wizard_ui::data_used`: samples, groups, pair or
@@ -2477,10 +2509,10 @@ removed, Save as PNG/SVG/PDF buttons (PNG asks the resolution in that
 window; `png_resolution_dialog`, `save_vector_plot` in app.rs).
 
 Finished and committed (2026-11-27, the layout/assistant session):
-**colour schemes, menus, assistant dialog, wizard reasons**. Done:
+**color schemes, menus, assistant dialog, wizard reasons**. Done:
 `crates/stamp-gui/src/theme.rs` (`ColorScheme`: Dark, Light and the four
 Catppuccin flavours, palettes copied from catppuccin-egui, which does not
-support egui 0.37); Preferences > Colour scheme (Restore defaults resets it),
+support egui 0.37); Preferences > Color scheme (Restore defaults resets it),
 Settings > Dark mode removed, `Saved.color_scheme` (old `dark_mode` still
 read); View menu: Reset layout removed, Results table under Feature table,
 Assistant and Assistant activity (moved from the Assistant menu) in a group
@@ -2489,7 +2521,7 @@ removed (opening installs if needed), "What is shared" section in
 assistant.rst; wizard reasons for unavailable choices shortened to the fact.
 Wizard At a glance: more space after the intro, after "Loaded:" and above
 each Show button; docs image gui_wizard_glance.png refreshed.
-Tests: theme.rs unit tests, ui.rs `colour_schemes`. fmt, clippy and the full test suite (666 tests) pass.
+Tests: theme.rs unit tests, ui.rs `color_schemes`. fmt, clippy and the full test suite (666 tests) pass.
 
 Finished and committed (2026-11-26, the citation-analysis session): **Welch's ANOVA and
 the Brown-Forsythe test of equal spread**. Asked for: implement both, update
@@ -2970,7 +3002,7 @@ scrolls the scrollback otherwise (3 lines a notch, from raw MouseWheel
 events); a scroll bar beside the terminal (drag/click). Dialog "Don't
 show this again" (`Saved::skip_claude_code_dialog`, Preferences turns it
 back on; `window::open_claude_code_or_ask`). New tool `set_group_colors`
-(names or #rrggbb; colours listed in get_session; undoable via
+(names or #rrggbb; colors listed in get_session; undoable via
 `Session::chosen_group_colors`). Checked with the real Claude Code here:
 the wheel scrolled its view, and "make Enterotype 2 red" worked. Tests,
 fmt, clippy (Linux, wasm, Windows) pass.
@@ -3150,12 +3182,12 @@ window to redraw. Committed on `rust-port-llm`, since merged into `rust-port`.
   619, ~2.2 s / 1.3 GB at 1,307). **Not committed** (instructed to leave
   changes uncommitted).
 
-- **Ordination colours and shapes, and a 20-colour palette** (2026-11-15),
+- **Ordination colors and shapes, and a 20-color palette** (2026-11-15),
   on top of the other uncommitted work. stamp-plot:
   `ordination_style.rs` (`ColorSource`, `ColorScale`, `DrawOrder`,
   `Styling`, `resolve`, `is_numeric_field`, `is_missing`), `pca_plot.rs`
   (`Options::{color_by, shape_by, color_map, color_scale, draw_order,
-  opacity}`, `Data::styling`, legend beside the plot with colour bar and
+  opacity}`, `Data::styling`, legend beside the plot with color bar and
   shape section, hollow grey "No value" points, draw order, tooltips),
   `community_plots::Community::styling` (PCoA note that the tests compare
   the groups), `axes::{GROUP_COLORS (20), group_color cycles,
@@ -3163,12 +3195,12 @@ window to redraw. Committed on `rust-port-llm`, since merged into `rust-port`.
   `heatmap::ColorMap::{Viridis, Plasma, Magma, Cividis}`. CLI:
   `OrdinationArgs` (`--color-by`, `--shape-by`, `--color-scale`,
   `--color-map`, `--draw-order`, `--marker-size`, `--opacity`), warning
-  beyond 20 groups. GUI: "Colours and shapes" group in the PCA/PCoA/NMDS
+  beyond 20 groups. GUI: "Colors and shapes" group in the PCA/PCoA/NMDS
   dialogs (`plot_config::Context::numeric_fields`), styling resolved in
   `plots.rs` (`ordination_styling`), figure cache keyed on the selected
-  feature when colouring by it. Tests (plot, CLI, GUI incl.
+  feature when coloring by it. Tests (plot, CLI, GUI incl.
   `ordination_settings_dialogs`), docs (plots.rst section and figure
-  `mg_pcoa_coloured.png`, command_line.rst), NEW_FEATURES,
+  `mg_pcoa_colored.png`, command_line.rst), NEW_FEATURES,
   CHANGES_FROM_PYTHON 60. No existing default changed, so DEFAULTS_VERSION
   stays 2. **Not committed** (instructed to leave changes uncommitted).
 
@@ -3205,7 +3237,7 @@ window to redraw. Committed on `rust-port-llm`, since merged into `rust-port`.
   `group_heatmap.rs` (separate plot type; reuses `heatmap::{arrange,
   dendrogram, ColorMap, Order}`), `co_occurrence_plot.rs` (matrix and
   one-feature views). CLI: `--plot-type group-heatmap` with `HeatmapArgs`
-  (`--heatmap-*`, flattened into two-groups and multi-groups; colour map,
+  (`--heatmap-*`, flattened into two-groups and multi-groups; color map,
   order, linkage and dendrograms also apply to the sample heatmap);
   `stamp-cli co-occurrence`. GUI: `PlotKind::GroupHeatmap`,
   `PlotKind::CoOccurrence`, their dialogs (`plot_config::show` now takes a

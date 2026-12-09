@@ -7,7 +7,7 @@
 //! input. Desktop only.
 //!
 //! The terminal is always dark, whatever STAMP's theme: Claude Code's
-//! default colours are made for a dark background.
+//! default colors are made for a dark background.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -910,7 +910,7 @@ const CURSOR_RGB: Rgb = Rgb {
     b: 0xad,
 };
 
-/// The sixteen standard colours (those of Visual Studio Code's dark
+/// The sixteen standard colors (those of Visual Studio Code's dark
 /// terminal), then bright versions.
 const ANSI: [u32; 16] = [
     0x000000, 0xcd3131, 0x0dbc79, 0xe5e510, 0x2472c8, 0xbc3fbc, 0x11a8cd, 0xe5e5e5, 0x666666,
@@ -925,7 +925,7 @@ fn rgb(value: u32) -> Rgb {
     }
 }
 
-/// Colour number `index` of the terminal's palette: the sixteen colours,
+/// Color number `index` of the terminal's palette: the sixteen colors,
 /// the 6×6×6 cube, the greys, then the named ones (foreground and so on).
 pub fn palette(index: usize) -> Option<Rgb> {
     match index {
@@ -967,7 +967,7 @@ fn color32(color: Rgb) -> Color32 {
     Color32::from_rgb(color.r, color.g, color.b)
 }
 
-/// The colours a cell is drawn in: its own, with colours the program has
+/// The colors a cell is drawn in: its own, with colors the program has
 /// redefined, bold as bright, dim, inverse, and selected text inverted.
 fn cell_colors(
     fg: AnsiColor,
@@ -1147,7 +1147,7 @@ mod tests {
     }
 
     #[test]
-    fn bold_named_colours_are_bright_and_inverse_swaps() {
+    fn bold_named_colors_are_bright_and_inverse_swaps() {
         let colors = alacritty_terminal::term::color::Colors::default();
         let (fg, _) = cell_colors(
             AnsiColor::Named(NamedColor::Red),

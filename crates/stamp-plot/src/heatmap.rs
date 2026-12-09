@@ -15,7 +15,7 @@ use crate::group_heatmap::{
 pub use crate::group_heatmap::{NumberFormat, Scale};
 use crate::text;
 
-/// Colour scales for the cells, from low to high values: the fourteen of
+/// Color scales for the cells, from low to high values: the fourteen of
 /// STAMP v2, under the same names, and four perceptually uniform maps
 /// (viridis, plasma, magma and cividis) for continuous values elsewhere.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -85,8 +85,8 @@ impl ColorMap {
         }
     }
 
-    /// Anchor colours, evenly spaced from 0 to 1, between which colours
-    /// are interpolated. These follow the matplotlib colour maps STAMP v2
+    /// Anchor colors, evenly spaced from 0 to 1, between which colors
+    /// are interpolated. These follow the matplotlib color maps STAMP v2
     /// used (`Blues`, `brg`, `bwr`, `cool`, `gist_yarg`, `jet`, `OrRd`,
     /// `Paired`, `PRGn`, `Reds`, `RdBu`, `RdYlBu`, `spectral`, `YlOrRd`).
     fn anchors(self) -> &'static [(u8, u8, u8)] {
@@ -259,13 +259,13 @@ impl ColorMap {
         }
     }
 
-    /// Colour for a value between 0 and 1.
+    /// Color for a value between 0 and 1.
     pub fn color(self, fraction: f64) -> Color {
         interpolate(self.anchors(), fraction)
     }
 }
 
-/// The colour a fraction (0 to 1) of the way along a gradient through
+/// The color a fraction (0 to 1) of the way along a gradient through
 /// `anchors`, evenly spaced; not-a-number counts as 0.
 pub(crate) fn interpolate(anchors: &[(u8, u8, u8)], fraction: f64) -> Color {
     let t = if fraction.is_finite() {
@@ -302,11 +302,11 @@ pub struct Data {
     /// Group of each sample, as an index into `groups`.
     pub sample_groups: Vec<usize>,
     pub groups: Vec<String>,
-    /// Label of the colour scale.
+    /// Label of the color scale.
     pub value_label: String,
-    /// Colour of each group; groups beyond the list use the default palette.
+    /// Color of each group; groups beyond the list use the default palette.
     pub group_colors: Vec<Color>,
-    /// Another field of the metadata, shown as a second strip of colour
+    /// Another field of the metadata, shown as a second strip of color
     /// above the columns.
     pub annotation: Option<Annotation>,
 }
@@ -320,13 +320,13 @@ pub struct Annotation {
     pub values: Vec<String>,
 }
 
-/// Colour of samples without a value in the annotation strip.
+/// Color of samples without a value in the annotation strip.
 const NO_ANNOTATION: Color = Color::rgb(0xd0, 0xd0, 0xd0);
 
 impl Annotation {
-    /// The colour of each sample and the entries that explain them in the
+    /// The color of each sample and the entries that explain them in the
     /// legend. A field of numbers with more than six different values is
-    /// coloured along viridis; any other by category.
+    /// colored along viridis; any other by category.
     fn colors(&self) -> (Vec<Color>, Vec<(String, Color)>) {
         let values: Vec<&str> = self.values.iter().map(|v| v.trim()).collect();
         let mut names: Vec<&str> = values.iter().copied().filter(|v| !v.is_empty()).collect();
@@ -367,7 +367,7 @@ impl Annotation {
             None => {
                 let color = |name: &str| {
                     let index = names.iter().position(|n| *n == name).unwrap_or(0);
-                    crate::composition::Palette::ColourBlindSafe.color(index, names.len())
+                    crate::composition::Palette::ColorBlindSafe.color(index, names.len())
                 };
                 entries.extend(names.iter().map(|name| {
                     (
@@ -455,7 +455,7 @@ pub(crate) fn column_name_extent(name: &str, size: f64, angle: Option<f64>) -> (
 }
 
 impl Data {
-    /// Colour of the group at `index`.
+    /// Color of the group at `index`.
     pub fn group_color(&self, index: usize) -> Color {
         self.group_colors
             .get(index)
@@ -575,19 +575,19 @@ pub struct Options {
     pub row_dendrogram_width: f64,
     pub column_dendrogram_height: f64,
     pub color_map: ColorMap,
-    /// Show the scale that relates colours to values.
+    /// Show the scale that relates colors to values.
     pub show_color_scale: bool,
-    /// How far the colour scale reaches: from zero (on a logarithmic scale
+    /// How far the color scale reaches: from zero (on a logarithmic scale
     /// from the smallest value; for z-scores as far below zero as above),
     /// or from the smallest value drawn to the largest.
     pub color_range: ColorRange,
-    /// Ends of the colour scale set by hand (in the values' own units, or
+    /// Ends of the color scale set by hand (in the values' own units, or
     /// z-scores), overriding `color_range`; values beyond them take the
-    /// colour of the nearer end.
+    /// color of the nearer end.
     pub color_limits: Option<(f64, f64)>,
     /// Where the legend naming the groups goes, within the whole figure.
     pub legend: LegendPosition,
-    /// Mark clusters of features with a coloured strip beside the feature
+    /// Mark clusters of features with a colored strip beside the feature
     /// dendrogram.
     pub show_row_clusters: bool,
     /// Features joined below this fraction of the greatest distance in the
@@ -615,16 +615,16 @@ pub struct Options {
     pub fit_to_cells: bool,
     pub cell_width: f64,
     pub cell_height: f64,
-    /// Colours from the values or from their logarithms.
+    /// Colors from the values or from their logarithms.
     pub scale: Scale,
     /// Smallest value on a logarithmic scale; smaller values are drawn as
     /// it.
     pub log_floor: f64,
-    /// Draw cells whose value is zero in grey, apart from the colour scale.
+    /// Draw cells whose value is zero in grey, apart from the color scale.
     pub grey_zeros: bool,
     /// Show only this many features, those of highest mean value.
     pub max_features: Option<usize>,
-    /// Colour each feature by how far each sample lies from the feature's
+    /// Color each feature by how far each sample lies from the feature's
     /// mean, in standard deviations (z-scores), on a scale centred on
     /// zero. The scale is then linear and zeros are not set apart.
     pub standardise: bool,
@@ -676,7 +676,7 @@ impl Default for Options {
     }
 }
 
-/// Colours of the clusters of features (ColorBrewer Set3), used in turn.
+/// Colors of the clusters of features (ColorBrewer Set3), used in turn.
 const CLUSTER_COLORS: [(u8, u8, u8); 12] = [
     (141, 211, 199),
     (255, 255, 179),
@@ -847,7 +847,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     let features: Vec<String> = kept.iter().map(|&r| data.features[r].clone()).collect();
     let original: Vec<Vec<f64>> = kept.iter().map(|&r| data.values[r].clone()).collect();
 
-    // What colours the cells: the values, their logarithms, or how far
+    // What colors the cells: the values, their logarithms, or how far
     // each lies from the mean of its feature.
     let standardised = options.standardise;
     let log = options.scale == Scale::Log10 && !standardised;
@@ -1016,9 +1016,9 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         .map(Annotation::colors);
 
     let margin = 0.15 * INCH;
-    let strip = 6.0; // group colour strip above the columns
+    let strip = 6.0; // group color strip above the columns
     let strips = (strip + 2.0) * if annotation.is_some() { 2.0 } else { 1.0 };
-    // The colour scale along the bottom: its bar and end values (22 points
+    // The color scale along the bottom: its bar and end values (22 points
     // up from the margin) and its title above, clear of the column names.
     let legend_height = if options.show_color_scale {
         22.0 + 3.0 + crate::axes::line_height(fonts().axis_label) + 3.0
@@ -1029,7 +1029,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         .as_ref()
         .filter(|_| options.show_row_clusters)
         .map(|tree| flat_clusters(tree, options.row_cluster_threshold * tree.max_height()));
-    // Room for the strip of cluster colours beside the feature dendrogram.
+    // Room for the strip of cluster colors beside the feature dendrogram.
     let cluster_strip = if row_clusters.is_some() {
         strip + 2.0
     } else {
@@ -1402,10 +1402,10 @@ mod tests {
         }
     }
 
-    /// The colour scale stays inside the figure beside a legend widened by
+    /// The color scale stays inside the figure beside a legend widened by
     /// a long group name, and its title stays clear of the column names.
     #[test]
-    fn the_colour_scale_stays_inside_the_figure() {
+    fn the_color_scale_stays_inside_the_figure() {
         let n = 14;
         let data = Data {
             features: vec!["x".into(), "y".into(), "z".into()],
@@ -1554,7 +1554,7 @@ mod tests {
     }
 
     #[test]
-    fn colour_maps_run_from_light_to_dark() {
+    fn color_maps_run_from_light_to_dark() {
         assert_eq!(ColorMap::Blues.color(0.0), Color::rgb(247, 251, 255));
         assert_eq!(ColorMap::Blues.color(1.0), Color::rgb(8, 48, 107));
         assert_eq!(ColorMap::Grayscale.color(0.5), Color::rgb(128, 128, 128));
@@ -1569,7 +1569,7 @@ mod tests {
         let order = row_order(&figure);
         let position = |name: &str| order.iter().position(|n| n == name).unwrap();
         assert_eq!(position("zeta").abs_diff(position("mid")), 1);
-        // 12 cells, 4 group strips, 3 cluster strips, the colour bar and
+        // 12 cells, 4 group strips, 3 cluster strips, the color bar and
         // the legend.
         let filled = figure
             .shapes
@@ -1671,14 +1671,14 @@ mod tests {
         let ends: Vec<f64> = texts.iter().filter_map(|t| t.parse().ok()).collect();
         assert_eq!(ends.len(), 2);
         assert!(ends[0] < 0.0 && (ends[0] + ends[1]).abs() < 1e-9);
-        // The feature that barely varies is as strongly coloured as the
+        // The feature that barely varies is as strongly colored as the
         // others: its highest sample has the largest z-score of its row.
         let alpha = z_scores(&data().values[1]);
         assert!(alpha[3] > 1.0);
     }
 
     #[test]
-    fn rows_that_do_not_vary_take_the_middle_colour_when_standardised() {
+    fn rows_that_do_not_vary_take_the_middle_color_when_standardised() {
         let mut flat = data();
         for row in &mut flat.values {
             let first = row[0];
@@ -1689,7 +1689,7 @@ mod tests {
             ..Options::default()
         };
         let figure = plot(&flat, &options);
-        // The cells come first (then the colour bar).
+        // The cells come first (then the color bar).
         let cells = flat.values.len() * flat.values[0].len();
         let fills: Vec<Color> = cell_fills(&figure)
             .iter()
@@ -1708,7 +1708,7 @@ mod tests {
     }
 
     #[test]
-    fn logarithmic_colours_grey_zeros_and_values_in_the_cells() {
+    fn logarithmic_colors_grey_zeros_and_values_in_the_cells() {
         let log = plot(
             &data(),
             &Options {
@@ -1862,14 +1862,14 @@ mod tests {
         }
         // The cells are a little shorter for the strip.
         assert!(figure.regions[0].height < plain.regions[0].height);
-        // The two categories have colours of their own.
+        // The two categories have colors of their own.
         let (colors, entries) = annotated.annotation.as_ref().unwrap().colors();
         assert_eq!(colors[0], colors[2]);
         assert_ne!(colors[0], colors[1]);
         assert_eq!(colors[3], NO_ANNOTATION);
         assert_eq!(entries.len(), 3);
 
-        // Numbers with many values are coloured along a scale, explained by
+        // Numbers with many values are colored along a scale, explained by
         // its two ends.
         let depth = Annotation {
             field: "Depth".into(),
@@ -1935,7 +1935,7 @@ mod tests {
     }
 
     #[test]
-    fn every_colour_map_has_a_name_and_colours() {
+    fn every_color_map_has_a_name_and_colors() {
         let mut names: Vec<&str> = ColorMap::ALL.iter().map(|m| m.name()).collect();
         names.sort_unstable();
         names.dedup();
@@ -2031,10 +2031,10 @@ mod tests {
         assert!(left < 100.0 && right > 300.0 && low > 300.0 && high < 100.0);
     }
 
-    /// The colour scale runs from zero (beside grey zeros), from the
+    /// The color scale runs from zero (beside grey zeros), from the
     /// smallest value or between limits set by hand.
     #[test]
-    fn the_colour_scale_runs_from_zero_the_data_or_the_limits() {
+    fn the_color_scale_runs_from_zero_the_data_or_the_limits() {
         let ends = |options: &Options| {
             let shown = texts(&plot(&data(), options));
             (

@@ -283,7 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn transparent_colours() {
+    fn transparent_colors() {
         let mut figure = Figure::new(10.0, 10.0);
         figure.rect(
             0.0,

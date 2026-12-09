@@ -129,7 +129,7 @@ right, **Separate terminal** and **Restart**.
   on sharing until you choose **Assistant > Stop sharing** (see
   :ref:`stop-sharing`).
 - The panel is always dark, whatever STAMP's theme, because Claude Code's
-  colours are made for a dark background.
+  colors are made for a dark background.
 
 The same goes for OpenCode and Google Antigravity in their panels.
 
@@ -222,7 +222,7 @@ replaces the Gemini CLI, which Google stopped offering to these accounts in
 June 2026.)
 
 The first time, sign in with your Google account (Antigravity opens your
-browser for it). Then, with the arrow keys and Enter, choose a colour
+browser for it). Then, with the arrow keys and Enter, choose a color
 scheme, accept Google's terms (sharing usage statistics is yours to tick or
 not), and confirm that you trust the folder it runs in (STAMP's assistant
 folder): choose **Yes, I trust this folder**. Antigravity keeps the sign-in
@@ -287,7 +287,7 @@ of STAMP's (OpenCode names them ``stamp_get_session`` and so on):
    * - ``get_plot_options``
      - Every option of a plot (the settings of the **Plot** panel), with
        what each takes: the choices of an option that has a fixed list
-       (the style of the boxes, the position of the legend, the colour map),
+       (the style of the boxes, the position of the legend, the color map),
        and which options may be left unset.
    * - ``get_distances``
      - The distance between every pair of samples of the analysis: *Give me
@@ -306,7 +306,7 @@ of STAMP's (OpenCode names them ``stamp_get_session`` and so on):
        single-feature plots. A plot can be asked for by the name of one of
        its forms: *Show a violin plot of Bacteroides*, *Show an NMDS*. A
        choice may be given as the Plot panel words it (*Upper right in
-       plot*) and a colour by name or as ``#rrggbb``; a value an option does
+       plot*) and a color by name or as ``#rrggbb``; a value an option does
        not take is answered with the values it does take.
    * - ``set_analysis``
      - Change the analysis: its type, the profile level, the samples or
@@ -329,7 +329,7 @@ of STAMP's (OpenCode names them ``stamp_get_session`` and so on):
        Sans). Text particular to one plot, such as its title or feature
        names, is changed with ``show_plot``.
    * - ``set_group_colors``
-     - Change the colour of any group (and of *All other samples*) in every
+     - Change the color of any group (and of *All other samples*) in every
        plot, by name (*red*, *blue*, ...) or as ``#rrggbb``.
    * - ``show_custom_plot``
      - Draw a plot of its own when none of STAMP's shows what you ask for
@@ -347,7 +347,7 @@ of STAMP's (OpenCode names them ``stamp_get_session`` and so on):
        field Season: the samples whose names end in S were taken in summer,
        the others in winter*. The field can be used at
        once like any other (as the group field, the sample filter, for a
-       correlation or for colours in plots), without a file; with no
+       correlation or for colors in plots), without a file; with no
        metadata loaded, STAMP makes metadata for the profile's samples and
        groups them by the field. The field is kept when you save the
        session (**File > Save session**), and undo takes it away.
@@ -370,7 +370,7 @@ Custom plots
 When none of STAMP's plots shows what you want, ask the assistant to draw
 one: *Plot the proportion of Bacteroidetes in each enterotype as a box
 plot*, *Show the ten most abundant genera in every sample as stacked bars*,
-*Plot the effect size of every feature against its p-value, coloured by
+*Plot the effect size of every feature against its p-value, colored by
 phylum*. The plot appears in the middle of the window like any other, and
 it is listed by name under **Drawn by the assistant** in the plot selector,
 so you can go back to it after looking at other plots. Each new plot the
@@ -380,7 +380,7 @@ shows, and refuses a name another of its plots already has. When you ask it
 to change a plot (*make the boxes narrower*), it changes that plot in place
 instead of adding another; you can also ask it to rename a plot, or to show
 one it drew earlier. Point at it to see the values behind each mark, and save it
-with **File > Save plot as**. Your groups keep their colours, and the font
+with **File > Save plot as**. Your groups keep their colors, and the font
 sizes and font chosen for every plot apply to it too.
 
 .. figure:: images/gui_custom_plot.png

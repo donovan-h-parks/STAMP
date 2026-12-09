@@ -131,7 +131,7 @@ pub fn draw(figure: &mut Figure, markers: &[Dot], noun: &str) -> Vec<(f64, f64, 
     drawn
 }
 
-/// A colour as opaque as `count` layers of it: the opacity of one marker
+/// A color as opaque as `count` layers of it: the opacity of one marker
 /// standing for that many drawn on top of one another.
 fn stacked(color: Color, count: usize) -> Color {
     if count <= 1 || color.a == 255 {
@@ -250,15 +250,15 @@ mod tests {
 
     #[test]
     fn only_markers_drawn_alike_and_mergeable_are_merged() {
-        let mut other_colour = marker(10.0, 10.0, "b");
-        other_colour.fill = Some(Color::rgb(0, 0, 200));
+        let mut other_color = marker(10.0, 10.0, "b");
+        other_color.fill = Some(Color::rgb(0, 0, 200));
         let mut highlighted = marker(10.0, 10.0, "c");
         highlighted.mergeable = false;
         let mut larger = marker(10.0, 10.0, "d");
         larger.radius = 3.0;
         let markers = vec![
             marker(10.0, 10.0, "a"),
-            other_colour,
+            other_color,
             highlighted,
             larger,
             marker(10.0, 10.0, "e"),
@@ -294,7 +294,7 @@ mod tests {
             .filter(|s| matches!(s, Shape::Circle { .. }))
             .collect();
         assert_eq!(circles.len(), 2);
-        // Eight layers at half opacity: 1 - 0.5^8 of the colour.
+        // Eight layers at half opacity: 1 - 0.5^8 of the color.
         let Shape::Circle {
             fill: Some(fill), ..
         } = circles[0]

@@ -707,7 +707,7 @@ impl Rows<'_> {
         self.ui.end_row();
     }
 
-    /// How far a continuous colour scale reaches: its full range (`full`
+    /// How far a continuous color scale reaches: its full range (`full`
     /// names it for the plot) or the range of the values drawn (`data`),
     /// unless limits are set by hand (starting from `default`). `choose`
     /// is false where the two would be the same.
@@ -721,11 +721,11 @@ impl Rows<'_> {
     ) {
         self.choice_if(
             choose && limits.is_none(),
-            "Colour scale range:",
+            "Color scale range:",
             range,
             &[(ColorRange::Full, full), (ColorRange::Data, data)],
         );
-        self.limits("Custom colour limits:", limits, default);
+        self.limits("Custom color limits:", limits, default);
     }
 
     /// Shortening of long feature names.
@@ -1064,7 +1064,7 @@ impl Dialog<'_> {
             rows.opacity(&mut o.opacity);
             rows.check("Assign unique shapes", &mut o.unique_shapes);
         });
-        self.colours_and_shapes(o, context);
+        self.colors_and_shapes(o, context);
         self.legend(&mut o.legend);
         self.group(FONT_SIZES, |rows| {
             rows.font_check(
@@ -1145,10 +1145,10 @@ impl Dialog<'_> {
         });
     }
 
-    /// What colours and shapes the samples of an ordination plot: the
+    /// What colors and shapes the samples of an ordination plot: the
     /// groups, a metadata field (numeric fields marked), or the abundance
     /// of a feature; and a field for the shapes.
-    fn colours_and_shapes(&mut self, o: &mut ordination_plot::Options, context: &Context) {
+    fn colors_and_shapes(&mut self, o: &mut ordination_plot::Options, context: &Context) {
         self.styles(
             Styles {
                 color_by: &mut o.color_by,
@@ -1164,9 +1164,9 @@ impl Dialog<'_> {
         );
     }
 
-    /// The "Colours and shapes" group of the ordination plots and the map.
+    /// The "Colors and shapes" group of the ordination plots and the map.
     /// `no_shape` names the shapes without a field; `extra` adds rows
-    /// after the colour scale, told whether the colours are a scale.
+    /// after the color scale, told whether the colors are a scale.
     fn styles(
         &mut self,
         o: Styles,
@@ -1175,7 +1175,7 @@ impl Dialog<'_> {
         extra: impl FnOnce(&mut Rows, bool),
     ) {
         use stamp_plot::ordination_style::{ColorScale, ColorSource, DrawOrder};
-        self.group("Colours and shapes", |rows| {
+        self.group("Colors and shapes", |rows| {
             let numeric = |field: &str| context.numeric_fields.iter().any(|f| f == field);
             let typed = match &*o.color_by {
                 ColorSource::Feature(name) => name.clone(),
@@ -1208,7 +1208,7 @@ impl Dialog<'_> {
                 .iter()
                 .map(|(source, name)| (source.clone(), name.as_str()))
                 .collect();
-            rows.choice("Colour by:", &mut shown, &named);
+            rows.choice("Color by:", &mut shown, &named);
             let mut name = typed;
             let by_name = matches!(shown, ColorSource::Feature(_));
             rows.when(by_name, |rows| rows.line("Feature:", &mut name));
@@ -1233,12 +1233,12 @@ impl Dialog<'_> {
             ) || (numeric_field && !as_categories);
             let maps: Vec<(ColorMap, &str)> =
                 ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
-            rows.choice_if(scale, "Colour map:", o.color_map, &maps);
+            rows.choice_if(scale, "Color map:", o.color_map, &maps);
             let scales: Vec<(ColorScale, &str)> =
                 ColorScale::ALL.iter().map(|&s| (s, s.name())).collect();
-            rows.choice_if(scale, "Colour scale:", o.color_scale, &scales);
+            rows.choice_if(scale, "Color scale:", o.color_scale, &scales);
             rows.when(scale, |rows| {
-                rows.limits("Custom colour limits:", o.color_limits, (0.0, 1.0))
+                rows.limits("Custom color limits:", o.color_limits, (0.0, 1.0))
             });
             let orders: Vec<(DrawOrder, &str)> =
                 DrawOrder::ALL.iter().map(|&d| (d, d.name())).collect();
@@ -1345,7 +1345,7 @@ impl Dialog<'_> {
             let details: Vec<(Resolution, &str)> =
                 Resolution::ALL.iter().map(|&r| (r, r.name())).collect();
             rows.choice("Detail:", &mut o.resolution, &details);
-            rows.check("Colour the sea", &mut o.ocean);
+            rows.check("Color the sea", &mut o.ocean);
             rows.check("Outline countries and coasts", &mut o.borders);
             rows.check("Lines of longitude and latitude", &mut o.graticule);
         });
@@ -1433,7 +1433,7 @@ impl Dialog<'_> {
             },
         );
         // Two legends, each put where it is asked to go; in the same
-        // place they are one, the sizes under the colours and shapes.
+        // place they are one, the sizes under the colors and shapes.
         let sized = o.size_by != SizeSource::Fixed;
         let (markers, sizes) = (&mut o.legend_position, &mut o.size_legend_position);
         self.group("Legend position", |rows| {
@@ -1441,7 +1441,7 @@ impl Dialog<'_> {
                 .iter()
                 .map(|&position| (position, position.name()))
                 .collect();
-            rows.choice("Colours and shapes:", markers, &positions);
+            rows.choice("Colors and shapes:", markers, &positions);
             rows.choice_if(sized, "Sizes:", sizes, &positions);
         });
         self.group(FONT_SIZES, |rows| {
@@ -1451,7 +1451,7 @@ impl Dialog<'_> {
                 &mut o.note_font_size,
             );
         });
-        // The names in the legend of the colours and shapes: groups, or
+        // The names in the legend of the colors and shapes: groups, or
         // the values of a field.
         self.group(STYLING, |rows| {
             rows.group_sizes(&mut o.show_group_sizes);
@@ -1589,7 +1589,7 @@ impl Dialog<'_> {
 /// The order of the groups of every plot: the figure size; what is
 /// plotted (the values, the features, the method); how it is arranged
 /// (sorting, layout); what is drawn (elements, markers, limits); the
-/// colours; the legend; the font sizes; and last Styling (with
+/// colors; the legend; the font sizes; and last Styling (with
 /// grid lines, for every plot that can have them).
 ///
 /// Title of the frame, after the figure size, for which values are plotted.
@@ -1622,7 +1622,7 @@ const SHARED_ORDER: [&[&str]; 11] = [
     &[FEATURE_NAMES],
     &[SIGNIFICANCE],
     &[AXES],
-    &["Colours", "Colours and shapes"],
+    &["Colors", "Colors and shapes"],
     &["Legend position"],
     &[FONT_SIZES],
 ];
@@ -1790,7 +1790,7 @@ fn round_length(value: f64, range: &std::ops::RangeInclusive<f64>) -> f64 {
     ((value * step).round() / step).clamp(*range.start(), *range.end())
 }
 
-/// The settings of colours and shapes shared by the ordination plots and
+/// The settings of colors and shapes shared by the ordination plots and
 /// the map.
 struct Styles<'a> {
     color_by: &'a mut stamp_plot::ordination_style::ColorSource,
@@ -2578,7 +2578,7 @@ fn show_groups(
                 }
                 rows.check("Horizontal bars", &mut o.horizontal);
             });
-            dialog.group("Colours", |rows| {
+            dialog.group("Colors", |rows| {
                 let labels: Vec<(composition::Palette, String)> = composition::Palette::ALL
                     .iter()
                     .map(|&palette| (palette, palette.label()))
@@ -2965,7 +2965,7 @@ fn show_groups(
                 );
             });
             dialog.group(FIGURE_ELEMENTS, |rows| {
-                rows.check("Colour branches of one group", &mut o.color_branches);
+                rows.check("Color branches of one group", &mut o.color_branches);
             });
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
@@ -3024,13 +3024,13 @@ fn show_groups(
             });
             dialog.group(FIGURE_ELEMENTS, |rows| {
                 rows.count_if(o.show_values, "Digits:", &mut o.digits, 0..=6);
-                rows.check("Show group colours", &mut o.show_group_colors);
+                rows.check("Show group colors", &mut o.show_group_colors);
             });
-            dialog.group("Colours", |rows| {
+            dialog.group("Colors", |rows| {
                 let maps: Vec<(ColorMap, &str)> =
                     ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
-                rows.choice("Colour map:", &mut o.color_map, &maps);
-                rows.check("Reverse the colours", &mut o.reverse_colors);
+                rows.choice("Color map:", &mut o.color_map, &maps);
+                rows.check("Reverse the colors", &mut o.reverse_colors);
                 rows.color_range(
                     true,
                     (&mut o.color_range, &mut o.color_limits),
@@ -3038,12 +3038,12 @@ fn show_groups(
                     "Smallest to largest distance",
                     (0.0, 1.0),
                 );
-                rows.check("Show colour bar", &mut o.show_color_scale);
+                rows.check("Show color bar", &mut o.show_color_scale);
                 let places: Vec<(ScalePosition, &str)> =
                     ScalePosition::ALL.iter().map(|&p| (p, p.name())).collect();
                 rows.choice_if(
                     o.show_color_scale,
-                    "Colour bar position:",
+                    "Color bar position:",
                     &mut o.color_scale_position,
                     &places,
                 );
@@ -3066,7 +3066,7 @@ fn show_groups(
                 rows.when(o.show_labels, |rows| {
                     rows.angle(&mut o.label_angle, "upright")
                 });
-                // In the legend of the groups' colours, and beside the
+                // In the legend of the groups' colors, and beside the
                 // rows and columns that are groups.
                 if grouped {
                     rows.when(o.cells == Cells::Groups || o.show_group_colors, |rows| {
@@ -3192,9 +3192,9 @@ fn show_groups(
                 rows.count_if(o.show_values, "Digits:", &mut o.digits, 0..=6);
                 rows.font_if(o.show_values, "Font size:", &mut o.value_font_size);
             });
-            dialog.group("Colours", |rows| {
+            dialog.group("Colors", |rows| {
                 rows.choice(
-                    "Colour scale:",
+                    "Color scale:",
                     &mut o.scale,
                     &[(Scale::Linear, "Linear"), (Scale::Log10, "Log10")],
                 );
@@ -3207,7 +3207,7 @@ fn show_groups(
                 );
                 let maps: Vec<(ColorMap, &str)> =
                     ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
-                rows.choice("Colour map:", &mut o.color_map, &maps);
+                rows.choice("Color map:", &mut o.color_map, &maps);
                 rows.color_range(
                     o.scale == Scale::Linear,
                     (&mut o.color_range, &mut o.color_limits),
@@ -3216,7 +3216,7 @@ fn show_groups(
                     (0.0, 100.0),
                 );
                 rows.check("Show zeros in grey", &mut o.grey_zeros);
-                rows.check("Show colour bar", &mut o.show_color_scale);
+                rows.check("Show color bar", &mut o.show_color_scale);
             });
             dialog.group(FONT_SIZES, |rows| {
                 rows.font_check(
@@ -3418,11 +3418,11 @@ fn show_groups(
                         &mut o.value_font_size,
                     );
                 });
-                dialog.group("Colours", |rows| {
+                dialog.group("Colors", |rows| {
                     let maps: Vec<(ColorMap, &str)> =
                         ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
-                    rows.choice("Colour map:", &mut o.color_map, &maps);
-                    rows.check("Reverse colours (red for positive)", &mut o.reverse_colors);
+                    rows.choice("Color map:", &mut o.color_map, &maps);
+                    rows.check("Reverse colors (red for positive)", &mut o.reverse_colors);
                     rows.when(co.view == View::Matrix, |rows| {
                         rows.color_range(
                             true,
@@ -3434,7 +3434,7 @@ fn show_groups(
                     });
                     rows.check_if(
                         co.view == View::Matrix,
-                        "Show colour bar",
+                        "Show color bar",
                         &mut o.show_color_scale,
                     );
                 });
@@ -3500,7 +3500,7 @@ fn show_groups(
                     &mut o.row_dendrogram_width,
                     0.1..=10.0,
                 );
-                rows.check_if(tree, "Colour clusters", &mut o.show_row_clusters);
+                rows.check_if(tree, "Color clusters", &mut o.show_row_clusters);
                 rows.number_if(
                     tree && o.show_row_clusters,
                     "Dendrogram clustering threshold:",
@@ -3521,7 +3521,7 @@ fn show_groups(
                 );
                 // A second strip above the columns, beneath that of the
                 // groups.
-                rows.metadata_field("Second colour bar:", annotation, context);
+                rows.metadata_field("Second color bar:", annotation, context);
             });
             dialog.group("Values in the cells", |rows| {
                 rows.check("Show values", &mut o.show_values);
@@ -3537,12 +3537,12 @@ fn show_groups(
                 rows.count_if(o.show_values, "Digits:", &mut o.digits, 0..=6);
                 rows.font_if(o.show_values, "Font size:", &mut o.value_font_size);
             });
-            dialog.group("Colours", |rows| {
+            dialog.group("Colors", |rows| {
                 // Standardised values are neither logged nor zero.
                 let plain = !o.standardise;
                 rows.choice_if(
                     plain,
-                    "Colour scale:",
+                    "Color scale:",
                     &mut o.scale,
                     &[(Scale::Linear, "Linear"), (Scale::Log10, "Log10")],
                 );
@@ -3555,7 +3555,7 @@ fn show_groups(
                 );
                 let maps: Vec<(ColorMap, &str)> =
                     ColorMap::ALL.iter().map(|&m| (m, m.name())).collect();
-                rows.choice("Colour map:", &mut o.color_map, &maps);
+                rows.choice("Color map:", &mut o.color_map, &maps);
                 let log = plain && o.scale == Scale::Log10;
                 rows.color_range(
                     !log,
@@ -3569,7 +3569,7 @@ fn show_groups(
                     if plain { (0.0, 100.0) } else { (-3.0, 3.0) },
                 );
                 rows.check_if(plain, "Show zeros in grey", &mut o.grey_zeros);
-                rows.check("Show colour bar", &mut o.show_color_scale);
+                rows.check("Show color bar", &mut o.show_color_scale);
             });
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
@@ -3624,7 +3624,7 @@ mod tests {
         for grid in [Grid::Horizontal, Grid::Vertical] {
             assert!(has(Mode::TwoGroups, PlotKind::Volcano, grid));
             assert!(!has(Mode::TwoGroups, PlotKind::Composition, grid));
-            // Its only numbers are those of the colour scale.
+            // Its only numbers are those of the color scale.
             assert!(!has(Mode::MultipleGroups, PlotKind::DistanceHeatmap, grid));
         }
         // The bars of an UpSet plot stand on names: lines across only,
@@ -3720,7 +3720,7 @@ mod tests {
             });
             titles
         };
-        let heatmap = ["Sorting", "Significance", "Values in the cells", "Colours"];
+        let heatmap = ["Sorting", "Significance", "Values in the cells", "Colors"];
         let scatter = [FIGURE_ELEMENTS, MARKERS, AXES, "Legend position"];
         let matrix = titles(View::Matrix);
         let pair = titles(View::Pair);

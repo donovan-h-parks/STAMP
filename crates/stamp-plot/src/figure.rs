@@ -5,7 +5,7 @@
 
 use crate::text;
 
-/// An RGBA colour.
+/// An RGBA color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Color {
     pub r: u8,
@@ -44,7 +44,7 @@ impl Color {
         format!("#{:02x}{:02x}{:02x}", self.r, self.g, self.b)
     }
 
-    /// The same colour, see-through: `opacity` runs from 0 (invisible) to 1
+    /// The same color, see-through: `opacity` runs from 0 (invisible) to 1
     /// (solid).
     pub fn with_opacity(self, opacity: f64) -> Color {
         Color {
@@ -380,7 +380,7 @@ impl Figure {
 
     /// The same figure on no background: an image of it is transparent
     /// wherever nothing is drawn (the plot areas, legends and labels keep
-    /// their own colours).
+    /// their own colors).
     pub fn without_background(mut self) -> Figure {
         self.background.a = 0;
         self
@@ -401,9 +401,9 @@ impl Figure {
         })
     }
 
-    /// Replace colours throughout the figure. `map` is given each colour
+    /// Replace colors throughout the figure. `map` is given each color
     /// and whether it is the fill of a shape (as opposed to a line, an
-    /// outline or text), and returns the colour to use instead.
+    /// outline or text), and returns the color to use instead.
     pub fn map_colors(&mut self, map: impl Fn(Color, bool) -> Color) {
         for shape in &mut self.shapes {
             match shape {
@@ -726,6 +726,20 @@ impl Figure {
 
     /// A small figure carrying only a message, for when there is nothing to
     /// plot.
+    /// Draw a border one point wide along the edges of the figure, inside
+    /// them and over everything drawn so far.
+    pub fn border(&mut self, color: Color) {
+        const WIDTH: f64 = 1.0;
+        self.rect(
+            WIDTH / 2.0,
+            WIDTH / 2.0,
+            self.width - WIDTH,
+            self.height - WIDTH,
+            None,
+            Some(Stroke::solid(color, WIDTH)),
+        );
+    }
+
     pub fn message(text: &str) -> Figure {
         let mut figure = Figure::with_size_inches(6.0, 4.0);
         let style = TextStyle::new(8.0).align(HAlign::Center, VAlign::Middle);
@@ -745,8 +759,34 @@ impl Figure {
 mod tests {
     use super::*;
 
+    /// The border lies just inside the edges, one point wide, over what
+    /// was drawn before it, and leaves the size of the figure as it was.
     #[test]
-    fn colours() {
+    fn a_border_runs_along_the_edges_of_a_figure() {
+        let mut figure = Figure::new(200.0, 100.0);
+        figure.rect(10.0, 10.0, 50.0, 50.0, Some(Color::BLACK), None);
+        let color = Color::rgb(10, 20, 30);
+        figure.border(color);
+        assert_eq!((figure.width, figure.height), (200.0, 100.0));
+        assert_eq!(figure.shapes.len(), 2);
+        assert_eq!(
+            figure.shapes[1],
+            Shape::Rect {
+                x: 0.5,
+                y: 0.5,
+                width: 199.0,
+                height: 99.0,
+                fill: None,
+                stroke: Some(Stroke::solid(color, 1.0)),
+            }
+        );
+        // In the SVG that is written, too.
+        let svg = crate::svg::to_svg(&figure);
+        assert!(svg.contains("#0a141e"), "{svg}");
+    }
+
+    #[test]
+    fn colors() {
         assert_eq!(Color::from_hex("#80b1d3"), Some(Color::rgb(128, 177, 211)));
         assert_eq!(Color::from_hex("FDB462"), Some(Color::rgb(253, 180, 98)));
         assert_eq!(Color::rgb(128, 177, 211).to_hex(), "#80b1d3");

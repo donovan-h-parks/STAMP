@@ -31,9 +31,9 @@ pub struct Data {
     /// Name of the metadata field.
     pub field: String,
     pub points: Vec<Point>,
-    /// Names of the groups the points are coloured by; empty for none.
+    /// Names of the groups the points are colored by; empty for none.
     pub groups: Vec<String>,
-    /// Colour of each group; the default palette where missing.
+    /// Color of each group; the default palette where missing.
     pub group_colors: Vec<Color>,
     /// Marker of each group, for a caller that gives the groups shapes of
     /// their own; by the group's place where missing.
@@ -102,7 +102,7 @@ pub struct Options {
     pub show_line: bool,
     /// Write the correlation and its p-value on the plot.
     pub show_statistics: bool,
-    /// Give each group its own marker shape as well as its colour.
+    /// Give each group its own marker shape as well as its color.
     pub unique_shapes: bool,
     pub legend: LegendPosition,
     /// Shorten the feature's name to this many characters.
@@ -160,9 +160,9 @@ impl Default for Options {
     }
 }
 
-/// Colour of the points when the samples are not grouped.
+/// Color of the points when the samples are not grouped.
 const UNGROUPED: Color = Color::rgb(128, 177, 211);
-/// Colour of the fitted line.
+/// Color of the fitted line.
 const LINE: Color = Color::rgb(60, 60, 60);
 
 pub fn plot(data: &Data, options: &Options) -> Figure {

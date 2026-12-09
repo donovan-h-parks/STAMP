@@ -244,9 +244,9 @@ pub struct Session {
     pub custom_plots: Vec<std::sync::Arc<crate::plots::CustomPlot>>,
     /// Which of them is shown when the custom plot is chosen.
     pub shown_custom: usize,
-    /// Colours the user has chosen for groups, by group name.
+    /// Colors the user has chosen for groups, by group name.
     group_colors: std::collections::HashMap<String, stamp_plot::Color>,
-    /// The palette the other groups take their colours from.
+    /// The palette the other groups take their colors from.
     group_palette: stamp_plot::axes::GroupPalette,
     /// The order the user has put the groups of the group field in; empty
     /// for alphabetical order. Groups it does not name follow the others.
@@ -255,7 +255,7 @@ pub struct Session {
     /// revision, group field and order it was made from: it is asked for
     /// many times in every frame.
     grouping_cache: GroupingCache,
-    /// Colour of the "All other samples" group.
+    /// Color of the "All other samples" group.
     pub other_samples_color: stamp_plot::Color,
 
     /// Which analyses are out of date.
@@ -749,7 +749,7 @@ impl Session {
         self.numeric_fields = self.find_numeric_fields();
         self.fields_holding_numbers = self.find_fields_holding_numbers();
         // Without a field there are no groups: those of earlier metadata,
-        // their colours and the results comparing them go.
+        // their colors and the results comparing them go.
         match field {
             Some(field) => self.set_group_field(&field),
             None => {
@@ -807,7 +807,7 @@ impl Session {
     /// A description of what the results table of `mode` is made from: its
     /// results and, when it lists only the features that pass the filters,
     /// those filters. Unlike [`Session::plot_fingerprint`] it leaves out
-    /// what only changes how plots look, such as group colours.
+    /// what only changes how plots look, such as group colors.
     pub fn table_fingerprint(&self, mode: Mode, only_active: bool) -> String {
         let filter = if only_active {
             match mode {
@@ -822,7 +822,7 @@ impl Session {
         format!("{}|{:?}|{filter}", self.generation, self.stats)
     }
 
-    /// The colour of the group at `position` among all groups of the field
+    /// The color of the group at `position` among all groups of the field
     /// in the order they are listed ([`Groups::position`]), as
     /// [`Session::group_color`] gives it, without grouping the samples
     /// again.
@@ -833,7 +833,7 @@ impl Session {
         self.group_palette.color(position)
     }
 
-    /// Colour of a group: the one the user chose, or else one from the
+    /// Color of a group: the one the user chose, or else one from the
     /// group palette by the group's place in the list of the groups of the
     /// field (the Groups section), ticked or not.
     pub fn group_color(&self, group: &str) -> stamp_plot::Color {
@@ -844,16 +844,16 @@ impl Session {
             return self.other_samples_color;
         }
         // By its place in the list, so that the first group listed has
-        // the first colour: moving a group gives it the colour of its new
+        // the first color: moving a group gives it the color of its new
         // place. Unticked groups keep their places, so unticking one
-        // leaves the colours of the others as they were.
+        // leaves the colors of the others as they were.
         let position = self.grouping().and_then(|groups| groups.position(group));
         position.map_or(stamp_plot::Color::BLACK, |p| self.group_palette.color(p))
     }
 
     /// The marker shape of each of `groups` in the plots that give groups
     /// shapes: by the group's place in the list of all the groups of the
-    /// field (the Groups section), as its colour is. The first group
+    /// field (the Groups section), as its color is. The first group
     /// listed has the first shape, so moving a group gives it the shape of
     /// its new place, while unticking other groups leaves it as it was. A
     /// name that is not a group of the field ("All other samples", samples
@@ -886,18 +886,18 @@ impl Session {
     }
 
     /// The palette of the groups as the Groups section shows it: `None`
-    /// ("Custom") once a colour has been chosen for a group.
+    /// ("Custom") once a color has been chosen for a group.
     pub fn group_palette(&self) -> Option<stamp_plot::axes::GroupPalette> {
         self.group_colors.is_empty().then_some(self.group_palette)
     }
 
-    /// The palette the groups without a colour of their own take theirs
-    /// from, whether or not colours have been chosen.
+    /// The palette the groups without a color of their own take theirs
+    /// from, whether or not colors have been chosen.
     pub fn underlying_group_palette(&self) -> stamp_plot::axes::GroupPalette {
         self.group_palette
     }
 
-    /// Colour every group from `palette`, setting aside the colours chosen
+    /// Color every group from `palette`, setting aside the colors chosen
     /// for groups.
     pub fn set_group_palette(&mut self, palette: stamp_plot::axes::GroupPalette) {
         if palette != self.group_palette || !self.group_colors.is_empty() {
@@ -908,7 +908,7 @@ impl Session {
     }
 
     /// Put back a palette returned by
-    /// [`Session::underlying_group_palette`], leaving the chosen colours.
+    /// [`Session::underlying_group_palette`], leaving the chosen colors.
     pub fn restore_group_palette(&mut self, palette: stamp_plot::axes::GroupPalette) {
         if palette != self.group_palette {
             self.group_palette = palette;
@@ -916,19 +916,19 @@ impl Session {
         }
     }
 
-    /// Choose the colour of a group.
+    /// Choose the color of a group.
     pub fn set_group_color(&mut self, group: &str, color: stamp_plot::Color) {
         self.group_colors.insert(group.to_string(), color);
         self.generation += 1;
     }
 
-    /// The colours chosen for groups (others take the palette's), for
+    /// The colors chosen for groups (others take the palette's), for
     /// undoing a change.
     pub fn chosen_group_colors(&self) -> std::collections::HashMap<String, stamp_plot::Color> {
         self.group_colors.clone()
     }
 
-    /// Put back colours returned by [`Session::chosen_group_colors`].
+    /// Put back colors returned by [`Session::chosen_group_colors`].
     pub fn set_chosen_group_colors(
         &mut self,
         colors: std::collections::HashMap<String, stamp_plot::Color>,
@@ -971,7 +971,7 @@ impl Session {
     /// Start the groups of the group field afresh, and drop the results
     /// that compared groups.
     fn reset_groups(&mut self) {
-        // Colours and the order of the groups belong to one field.
+        // Colors and the order of the groups belong to one field.
         self.group_colors.clear();
         self.group_order.clear();
         // The two groups compared start as the first two that can be
@@ -1557,8 +1557,8 @@ impl Session {
     /// List the groups of the group field in this order, in the group
     /// list, the analyses, the tables and the plots. Groups that `order`
     /// does not name follow the others alphabetically; an empty order is
-    /// alphabetical. The groups take the colours and marker shapes of
-    /// their new places (a colour chosen for a group stays with it).
+    /// alphabetical. The groups take the colors and marker shapes of
+    /// their new places (a color chosen for a group stays with it).
     pub fn set_group_order(&mut self, order: Vec<String>) {
         if order == self.group_order {
             return;
@@ -3043,12 +3043,12 @@ mod tests {
         session
     }
 
-    /// Groups take their colours from the chosen palette; choosing a
-    /// colour for a group makes the palette Custom, and choosing a palette
-    /// again sets aside the colours chosen. A new group field keeps the
+    /// Groups take their colors from the chosen palette; choosing a
+    /// color for a group makes the palette Custom, and choosing a palette
+    /// again sets aside the colors chosen. A new group field keeps the
     /// palette.
     #[test]
-    fn groups_are_coloured_from_the_palette() {
+    fn groups_are_colored_from_the_palette() {
         use stamp_plot::axes::GroupPalette;
         let mut session = loaded();
         session.set_group_field("Group");
@@ -3065,7 +3065,7 @@ mod tests {
         assert_eq!(session.underlying_group_palette(), GroupPalette::Vivid);
         assert_eq!(session.group_color("A"), pink);
         assert_eq!(session.group_color("C"), GroupPalette::Vivid.color(2));
-        // The same palette again: its own colours back.
+        // The same palette again: its own colors back.
         let before = session.plot_fingerprint();
         session.set_group_palette(GroupPalette::Vivid);
         assert_eq!(session.group_palette(), Some(GroupPalette::Vivid));
@@ -3360,11 +3360,11 @@ mod tests {
         );
     }
 
-    /// A group's marker and colour go by its place in the list of all the
+    /// A group's marker and color go by its place in the list of all the
     /// groups of the field: unticking another group leaves them, and
     /// moving the group gives it those of its new place.
     #[test]
-    fn a_group_has_the_marker_and_colour_of_its_place_in_the_list() {
+    fn a_group_has_the_marker_and_color_of_its_place_in_the_list() {
         use stamp_plot::axes::GroupPalette;
         use stamp_plot::axes::Marker::{Circle, Diamond, Square, TriangleUp};
         let names = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
@@ -3390,7 +3390,7 @@ mod tests {
             colors(&session),
             [palette.color(0), palette.color(1), palette.color(2)]
         );
-        // Moved to the end, A has the third shape and colour, and the
+        // Moved to the end, A has the third shape and color, and the
         // groups it passed have moved up one.
         session.move_group("A", 2);
         assert_eq!(session.group_order(), ["B", "C", "A"]);
@@ -3406,7 +3406,7 @@ mod tests {
             colors(&session),
             [palette.color(2), palette.color(0), palette.color(1)]
         );
-        // A colour chosen for a group stays with it wherever it goes.
+        // A color chosen for a group stays with it wherever it goes.
         let chosen = stamp_plot::Color::rgb(1, 2, 3);
         session.set_group_color("B", chosen);
         session.move_group("B", 1);

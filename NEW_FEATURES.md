@@ -63,7 +63,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   Claude Code's full-screen view, sent to it as mouse reports; the
   computer's own terminal remains available. Its dialog has "Don't show
   this again" (Preferences turns it back on). The tools include
-  `set_group_colors` for the colour of any group, `switch_samples` to
+  `set_group_colors` for the color of any group, `switch_samples` to
   leave samples out by name or metadata value ("remove the samples from
   the QS company"), and `set_plot_fonts` for the text sizes and font of
   every plot. **OpenCode** (opencode.ai) runs in the same panel
@@ -115,13 +115,13 @@ Add an entry here whenever a feature is added that v2 did not have.
   `crates/stamp-plot/src/custom/`, `docs/site/assistant.rst`). When none of
   STAMP's plots shows what the user asks for, the assistant describes one
   in a subset of Vega-Lite and STAMP draws it in the middle of the window
-  as a figure like its own plots: STAMP's axes, fonts and group colours,
+  as a figure like its own plots: STAMP's axes, fonts and group colors,
   tooltips, saving as PNG, SVG or PDF, and a description for
   `get_current_plot`. The description can use STAMP's data by name
   ("profile", "samples", "results"), taken when the plot is drawn. Marks
   bar, point, circle, square, tick, line, area, rect, rule, text, boxplot
   and errorbar; stacked, grouped (xOffset) and normalised bars and areas;
-  linear, log and sqrt scales; colour schemes; layers; transforms filter,
+  linear, log and sqrt scales; color schemes; layers; transforms filter,
   calculate (with Vega-Lite's expressions), aggregate, joinaggregate,
   window, fold, lookup and bin. What cannot be drawn is refused with the
   reason and changes nothing; what is ignored is reported. Every plot the
@@ -150,7 +150,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   option's place and the settings are read back), so a setting added to a
   plot is described without a list to keep up to date. Options may be
   given loosely: a choice as Configure plot words it ("Upper right in
-  plot") or in any case, a colour as `#rrggbb` or by name; a value that is
+  plot") or in any case, a color as `#rrggbb` or by name; a value that is
   not taken is answered with what is ("box_plot.style cannot be "pie": it
   takes "Box", "Violin" or "Swarm""). A choice that carries a value
   (`{"Cluster": "Ward"}`) now replaces the one before instead of being
@@ -513,7 +513,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   sample's row and highlights it: a point of an ordination (PCoA, NMDS,
   db-RDA, CCA), correlation or map plot, a sample's bar in the bar plot, a
   sample's point in a box plot, a sample's rarefaction or rank-abundance
-  curve, and the name or colour strip of a sample in the composition plot
+  curve, and the name or color strip of a sample in the composition plot
   and heatmap. The pointer turns into a hand over samples that can be
   clicked; clicking a feature still selects the feature. Regions carry a
   kind (`figure::ItemKind`, `Figure::sample_region`);
@@ -595,7 +595,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   both take the Highlight controls' *Feature*; a heatmap outlines a
   highlighted sample's whole column; the profile bar plot puts a red dot
   above a highlighted feature's bars instead of reddening its name.
-  Clicking an entry of an ordination's legend of colours or shapes from
+  Clicking an entry of an ordination's legend of colors or shapes from
   metadata selects the samples drawn so. A click on a legend entry whose
   samples are all selected deselects them, and a marker of the map selects
   every sample at its place, those of markers beneath it too
@@ -629,7 +629,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   a red ring, with a thin white edge inside, round its point (each panel
   of an ordination plot; the start of a rank-abundance curve and the end
   of a rarefaction curve), the marker repainted on top of any others; a
-  red outline round a sample's bar or colour strip. Saved images are
+  red outline round a sample's bar or color strip. Saved images are
   unchanged. Regions carry a `figure::Mark` (ring, outline, none; the
   ring for small square areas); `figure_painter::mark_sample`; the plot
   windows mark it too.
@@ -809,7 +809,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   (W). See *Keyboard shortcuts* in the user guide.
 - **Sessions**: *File > Save session* writes the profile, the metadata and
   the whole state of the window (analysis, design, filters, plots and
-  their options, selected feature, group colours and order, frames,
+  their options, selected feature, group colors and order, frames,
   preferences, table sorting) to one `.stm` file; *File > Load session*,
   or `stamp file.stm`, brings STAMP back exactly as it was. Results are
   recomputed, identically, from the saved seed. `session_file.rs`;
@@ -819,10 +819,10 @@ Add an entry here whenever a feature is added that v2 did not have.
   a handle to drag it by; a line shows where it will go. The
   multiple-group analysis, its tables and every plot list the groups in
   that order (v2 and earlier builds: always alphabetical). A group has
-  the colour and the marker shape of its place in the list (2026-12-09;
+  the color and the marker shape of its place in the list (2026-12-09;
   before, of its place in alphabetical order, so that moving a group left
   them as they were): moving a group gives it those of its new place, and
-  a colour chosen for a group stays with it (`Groups::position`,
+  a color chosen for a group stays with it (`Groups::position`,
   `Session::group_color`, `group_markers`). Undo covers it; another group field starts
   alphabetically (`Session::set_group_order`, `move_group`,
   `Groups::in_order`). Not on the command line.
@@ -880,13 +880,13 @@ Add an entry here whenever a feature is added that v2 did not have.
   all match), numeric `--where "FIELD>=X"` (`<`, `<=`, `>`, `>=`), and
   `--where-not FIELD=VALUE`. Both use `SampleSelection` in
   `stamp-core/src/selection.rs`.
-- **Colour schemes** [27]: Settings > Preferences > Colour scheme chooses dark, light,
-  "Classic light" (STAMP v2's colours: grey panels, white boxes and plot
+- **Color schemes** [27]: Settings > Preferences > Color scheme chooses dark, light,
+  "Classic light" (STAMP v2's colors: grey panels, white boxes and plot
   area), one of the four Catppuccin schemes (Latte, Frappé, Macchiato, Mocha), or
   Solarized Light or Dark (`crates/stamp-gui/src/theme.rs`). Classic light
   is the default.
-- **A colour for each group**, kept across every plot and chosen with a
-  colour picker in the group list [27, 28].
+- **A color for each group**, kept across every plot and chosen with a
+  color picker in the group list [27, 28].
 - **Pool unclassified features into one** ("Pool into a single feature" in
   the Unclassified box, `--unclassified pool`): all the unclassified
   features of a profile level are added together into one feature,
@@ -920,7 +920,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   and placement made the same on every plot 2026-12-03): every plot lists
   Figure size, Values, Sorting (or Sort rows and Sort columns) and its own
   groups, Figure elements, Markers or Boxes, Feature names, Significance,
-  Axes, Colours, Legend position, Font sizes and Styling, in that order,
+  Axes, Colors, Legend position, Font sizes and Styling, in that order,
   showing only those it needs; a setting is in the same group on every
   plot (log axes and custom limits under Axes, marker size and opacity
   under Markers, fitted lines and intervals under Figure elements). A unit
@@ -952,7 +952,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   used, as a second font, with a ToUnicode map so the characters can be
   copied and searched.
 - **Plots kept once drawn.** A plot is redrawn only when something it is
-  drawn from changes: its data, filters, colours or settings, or the
+  drawn from changes: its data, filters, colors or settings, or the
   selected feature for plots of one feature. Returning to a plot, or
   selecting a feature while a plot of the whole data set (ANCOM, PCoA,
   rarefaction) is shown, is immediate.
@@ -992,14 +992,14 @@ Add an entry here whenever a feature is added that v2 did not have.
 
 ## Plots
 
-- **Colour scales that follow the data or limits set by hand**
+- **Color scales that follow the data or limits set by hand**
   (2026-12-08). The distance heatmap, the heatmap, the heatmap of groups
-  and the co-occurrence heatmap have a **Colour scale range**: the full
+  and the co-occurrence heatmap have a **Color scale range**: the full
   range of the values (the default; for the distance heatmap, 0 to the
   largest distance the measure can take, 1 for Bray-Curtis) or **from the
   smallest to the largest value drawn** (`--color-range data`). **Custom
-  colour limits** set both ends by hand on these plots and on the numeric
-  colours of the ordination plot and the map (`--color-limits MIN,MAX`).
+  color limits** set both ends by hand on these plots and on the numeric
+  colors of the ordination plot and the map (`--color-limits MIN,MAX`).
   See `docs/CHANGES_FROM_PYTHON.md` (136).
 - **Two groups are drawn as the Groups list orders them** (reported by the
   user, 2026-12-10: "The Box plot does not respect the ordering of Groups
@@ -1046,7 +1046,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   `crates/stamp-plot/src/merge.rs`). In the volcano, ANCOM, scatter,
   prevalence-abundance, multiple comparison and Mantel test plots, points
   whose centres lie within half a point of the first of a group, drawn in
-  the same colour, are drawn as one point, as opaque as the stack it
+  the same color, are drawn as one point, as opaque as the stack it
   replaces; the scatter plot's spread lines on top of one another are drawn
   once. The picture is the same; the figure is far smaller, on screen and
   in PNG, SVG and PDF. The tooltip says how many features (or pairs of
@@ -1099,7 +1099,7 @@ Add an entry here whenever a feature is added that v2 did not have.
     `LEGEND_OUTSIDE_GAP` 4 pt from the nearest thing drawn, found by
     `drawn_bounds`, in `stamp-plot/src/axes.rs`); the composition bar
     plot's list has columns as wide as their longest name; the map's and
-    ordination's legends of colours, shapes and sizes are laid out across
+    ordination's legends of colors, shapes and sizes are laid out across
     the figure above or below the plot, sections side by side and a long
     section in several columns under its title
     (`ordination_style::legend_flow`). Every plot offers the same positions, named by
@@ -1140,20 +1140,20 @@ Add an entry here whenever a feature is added that v2 did not have.
   - *Ordination*: an **ellipse** (95% of a normal distribution with the
     group's covariance, as vegan's `ordiellipse`) or **convex hull** around
     each group (`--group-outline`), and sample names beside the markers.
-  - *Heatmap*: **z-scores** of each feature, a logarithmic colour scale,
+  - *Heatmap*: **z-scores** of each feature, a logarithmic color scale,
     zeros in grey, the most abundant features only, values in the cells,
-    a figure fitted to cells of a chosen size, and a **second colour bar**
+    a figure fitted to cells of a chosen size, and a **second color bar**
     for any metadata field.
   - *Co-occurrence scatter plot*: the second feature is chosen from a
     searchable list of every feature (2026-12-03); left to *Most strongly
     correlated*, the list shows the feature that is.
   - *Composition*: horizontal bars, raw values, a choice of nine
-    palettes (each listed with its number of colours: matplotlib's tab20
+    palettes (each listed with its number of colors: matplotlib's tab20
     without greys as Standard, Tableau's classic 20 and its version-10
     Tableau 20 as Classic and Classic muted, without their greys,
     ColorBrewer's 12-class Paired, Set3 and Set1 as Paired, Pastel and
-    Vivid, Paul Tol's muted as Colour-blind safe, and the gradients
-    viridis and ColorBrewer's Spectral, one colour per feature), and the
+    Vivid, Paul Tol's muted as Color-blind safe, and the gradients
+    viridis and ColorBrewer's Spectral, one color per feature), and the
     legend on the right, the left, above or below. *Map*:
     the same legend positions.
   - *Rarefaction*: line width, a logarithmic x-axis, a **standard error
@@ -1166,11 +1166,11 @@ Add an entry here whenever a feature is added that v2 did not have.
     samples. *ANCOM*: the W threshold line can be hidden.
 
 - **Plots of the samples of a correlation.** The correlation analysis
-  gains the ordination plot (the samples coloured by the numeric field on
-  a colour scale, the Mantel test above PCoA and NMDS, and the field as
+  gains the ordination plot (the samples colored by the numeric field on
+  a color scale, the Mantel test above PCoA and NMDS, and the field as
   the default explanatory variable of db-RDA and CCA), the composition bar
   plot (samples in the order of the field), the heatmap (the group field
-  as its colour strip; the order of the field when not clustered), and
+  as its color strip; the order of the field when not clustered), and
   rarefaction and rank-abundance curves of each sample. Command line:
   `stamp-cli correlation --plot-type ordination|composition|heatmap|
   rarefaction|rank-abundance`.
@@ -1181,12 +1181,12 @@ Add an entry here whenever a feature is added that v2 did not have.
   longitudes and latitudes, in the Equal Earth (default), Robinson,
   equirectangular or Mercator projection; countries, coasts and large
   lakes from Natural Earth (public domain; 1:110m for wide maps, 1:50m
-  for regions, compiled in: about 170 KB), with optional sea colour,
+  for regions, compiled in: about 170 KB), with optional sea color,
   country outlines and labelled lines of longitude and latitude. Samples at
   one site (within a grid cell sized to the map, or set in degrees) share a
-  marker per colour, sized by the number of samples, a numeric field or a
+  marker per color, sized by the number of samples, a numeric field or a
   feature's abundance (or fixed; linear or log, with a size legend) and
-  coloured and shaped as in the ordination plots (a site takes the mean or
+  colored and shaped as in the ordination plots (a site takes the mean or
   maximum of a number); or one marker per sample, optionally spread around
   the site. Tooltips list the samples, groups and values; samples without
   coordinates or outside the area are counted above the map. Follows the
@@ -1198,26 +1198,26 @@ Add an entry here whenever a feature is added that v2 did not have.
   `--no-map-borders`, and the ordination plots' `--color-by`, `--shape-by`,
   `--color-scale`, `--color-map` (also offered by the correlation command
   for the map). The data are converted by
-  `scripts/naturalearth/convert.py`. The legend of the colours and shapes
+  `scripts/naturalearth/convert.py`. The legend of the colors and shapes
   and the legend of the sizes each have a position (*Legend position*:
-  *Colours and shapes* and *Sizes*; 2026-12-09), so they can go on
+  *Colors and shapes* and *Sizes*; 2026-12-09), so they can go on
   different sides of the map, one in it and one beside it, or one without
   the other; in the same place they are one legend. The groups or a
   field's values are listed without a heading, and the sizes by number of
   samples are headed *Samples* (`map_plot::Options::size_legend_position`,
   `legend_blocks`).
-- **Ordination plots coloured and shaped by any field** (PCoA, NMDS, in
-  every analysis that has them). Colour by the groups (as before), another
-  categorical metadata field, a numeric field on a continuous colour scale
-  (viridis by default, plasma, magma, cividis or any heatmap colour map;
+- **Ordination plots colored and shaped by any field** (PCoA, NMDS, in
+  every analysis that has them). Color by the groups (as before), another
+  categorical metadata field, a numeric field on a continuous color scale
+  (viridis by default, plasma, magma, cividis or any heatmap color map;
   linear or log10 with zeros at a floor of half the smallest positive
-  value; a colour bar beside the plot), or the relative abundance of a
+  value; a color bar beside the plot), or the relative abundance of a
   feature (the selected one, following the selection, or one named). A
   second categorical field gives the marker shapes (twelve shapes; beyond
   them the rarest values share an "Other" shape, with a note); without
-  one, samples coloured by anything else keep a shape per group. Samples
+  one, samples colored by anything else keep a shape per group. Samples
   without a value are small grey hollow markers, counted in the legend.
-  The legend goes beside the plot with a section for colours and one for
+  The legend goes beside the plot with a section for colors and one for
   shapes, each with sample counts; tooltips give the sample, its group and
   both values; high values are drawn on top by default (or low, or in
   sample order); opacity is adjustable. The PCoA community tests still
@@ -1226,21 +1226,21 @@ Add an entry here whenever a feature is added that v2 did not have.
   `--color-scale`, `--color-map`, `--draw-order`, `--marker-size`,
   `--opacity`. Viridis, plasma, magma and cividis are also offered for the
   heatmaps.
-- **Twenty group colours.** The palette continues after v2's ten with ten
-  stronger colours (Tableau 10 without its grey, and a yellow), so up to
-  twenty groups are distinct; beyond twenty the colours repeat (with a
+- **Twenty group colors.** The palette continues after v2's ten with ten
+  stronger colors (Tableau 10 without its grey, and a yellow), so up to
+  twenty groups are distinct; beyond twenty the colors repeat (with a
   warning on the command line) [60].
 - **Group palettes** (`crates/stamp-plot/src/axes.rs`, `GroupPalette`;
-  Palette in the Groups section). The colours of the groups come from
+  Palette in the Groups section). The colors of the groups come from
   Standard (the twenty above) or one of the composition bar plot's lists of
-  colours for features (Classic, Classic muted, Paired, Pastel, Vivid,
-  Colour-blind safe); choosing a group's colour by hand shows the palette as
-  Custom, and choosing a palette again sets the chosen colours aside. Kept
+  colors for features (Classic, Classic muted, Paired, Pastel, Vivid,
+  Color-blind safe); choosing a group's color by hand shows the palette as
+  Custom, and choosing a palette again sets the chosen colors aside. Kept
   in sessions and by Undo.
 
 - **Box plot of several features, on a logarithmic axis.** The box plot
   (two groups, multiple groups) can show several features at once: side by
-  side with a box per group (coloured, with a legend) at each feature, or
+  side with a box per group (colored, with a legend) at each feature, or
   one panel per feature with the same or independent value axes. The
   features are the selected one, the N most significant that pass the
   filters, or a list (typed in Configure plot, or Ctrl+click in the feature
@@ -1258,7 +1258,7 @@ Add an entry here whenever a feature is added that v2 did not have.
 - **Paired samples joined in the box plot.** After a paired test (paired
   t-test or Wilcoxon signed-rank, two groups) the box plot can draw a line
   between the two boxes for every pair of samples, with a point at each
-  end, coloured by the group in which the value is higher (grey for a tie);
+  end, colored by the group in which the value is higher (grey for a tie);
   the tooltip between the boxes counts the pairs each way. It shows what
   the paired test tests, which two boxes cannot. Several features get a
   panel each. *Configure plot > Samples > Join paired samples*;
@@ -1268,9 +1268,9 @@ Add an entry here whenever a feature is added that v2 did not have.
   axis; over all samples of the group or only those where it is present)
   and the percentage of samples in which it is present (above zero, or at
   least a chosen proportion). One panel per group on shared axes; all
-  groups in one panel coloured by group (or one chosen group); or a
+  groups in one panel colored by group (or one chosen group); or a
   specificity view with each feature once, at the group where it is most
-  prevalent, coloured by that group when its prevalence there exceeds that
+  prevalent, colored by that group when its prevalence there exceeds that
   in every other group by a chosen number of percentage points and grey
   when shared. Highlighted features (the selected feature, a typed list or
   the highlight control; `--highlight` on the command line) are drawn in
@@ -1287,7 +1287,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   groups rather than samples, each cell the feature's mean, median or
   largest proportion in the group, or its prevalence (the percentage of the
   group's samples in which it is present, optionally above a minimum
-  proportion). Linear or log10 colours with zeros in grey, values written in
+  proportion). Linear or log10 colors with zeros in grey, values written in
   the cells, the most abundant features (50 by default), clustering of rows
   and columns, or groups ordered and labelled by a coarser metadata field
   (host species by host order, say). It has no limit on the number of
@@ -1309,7 +1309,7 @@ Add an entry here whenever a feature is added that v2 did not have.
 - **Feature against feature scatter plot**: a third view of the
   co-occurrence heatmap ("Selected feature against one other"), a point
   for each sample with the selected feature's proportion against another's
-  (named, or the most strongly correlated), coloured by group, with the
+  (named, or the most strongly correlated), colored by group, with the
   fitted line, the correlation and its p-value. Its size, markers, fitted
   line and axes are set in Configure plot when it is shown, apart from
   those of the correlation scatter plot (2026-12-03). Command line:
@@ -1319,12 +1319,12 @@ Add an entry here whenever a feature is added that v2 did not have.
   as the check that some features truly differ. Command line:
   `--plot-type p-value-histogram`.
 - **Alpha diversity scatter plot** (Correlation tab): the chosen diversity
-  measure of each sample against the numeric field, coloured by group, with
+  measure of each sample against the numeric field, colored by group, with
   the fitted line and the Spearman or Pearson correlation and its p-value.
   Command line: `stamp-cli correlation --plot-type alpha-diversity`.
 - **Volcano plot**, in all three analysis types: the effect size of every
   feature against -log10 of its p-value. Features past the chosen
-  significance level (and, optionally, a minimum effect size) are coloured
+  significance level (and, optionally, a minimum effect size) are colored
   by the sample or group they are more abundant in; the rest are grey.
   Dashed lines mark the thresholds. Corrected or uncorrected p-values can
   be plotted, features can be highlighted, and clicking a point selects
@@ -1335,13 +1335,13 @@ Add an entry here whenever a feature is added that v2 did not have.
   smallest at the top ("Y-axis scale", `--volcano-y-scale linear`).
 - **Correlation scatter plot** (Correlation tab): the proportion of the
   selected feature against the numeric field, one point per sample
-  coloured by the group field, with the least-squares line and the
+  colored by the group field, with the least-squares line and the
   correlation, its p-value and the number of samples written above. The
   line and the text can be switched off. On the command line:
   `stamp-cli correlation --plot FILE` (`--plot-feature`, `--group-field`).
   The **volcano plot** and **p-value histogram** are also available for
   correlations; the volcano plot then shows the correlation of every
-  feature against its p-value, coloured by its direction.
+  feature against its p-value, colored by its direction.
 - **ANCOM plot**, for two groups and multiple groups: W of every feature
   against how much it differs on the centred log-ratio scale (the
   difference in means for two groups, eta-squared for more), with the
@@ -1370,7 +1370,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   the group's samples (50% to start with). Hovering a bar or a count
   lists its features. On the command line: `--plot-type shared-features`,
   with `--shared-style upset|venn` and `--min-prevalence`. The Venn
-  diagram's circles are filled with their group's colour, half
+  diagram's circles are filled with their group's color, half
   see-through, and sized to fit the figure with the group names above and
   below them.
   **A Styling group for its numbers** (asked by the user, 2026-12-10):
@@ -1394,6 +1394,14 @@ Add an entry here whenever a feature is added that v2 did not have.
   2026-12-10): *Genus*, say, in place of *Features*
   (`shared_features::Data::with_level`, from the session's profile level
   in the window and the profile's last heading on the command line).
+- **"Show figure border" in the Preferences** (asked by the user,
+  2026-12-10), unticked to begin with: a border one point wide along the
+  edges of every figure, in the color of axes of the Preferences, drawn
+  over the rest (`Figure::border`, added last in `plots::build`;
+  `PlotSettings::figure_border`). On screen and in saved plots; figures
+  that only hold a message have it too. Remembered between runs, kept
+  when the plot defaults change, and cleared by the Preferences' "Restore
+  defaults". Not on the command line.
 - **Every Font sizes setting is a tick box that shows or hides its text**
   (asked by the user, 2026-12-10, in three messages: split "Titles and
   p-values" into a title and a p-value setting with a box each; give
@@ -1458,7 +1466,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   their "(n=7)" form; settings saved with those are still read. Off to
   begin with, except where the numbers were already written: the map, the
   heatmap of groups and the prevalence-abundance plot. In an ordination
-  or a map coloured or shaped by another field it gives the samples with
+  or a map colored or shaped by another field it gives the samples with
   each value (which the ordination always wrote before; "No value (n)"
   still counts). Plots of two samples have no row. Command line:
   `--group-sizes` for every plot, `--no-group-sizes` for the three that
@@ -1468,13 +1476,13 @@ Add an entry here whenever a feature is added that v2 did not have.
   group's samples. The distance heatmap of every pair of groups also
   writes the sizes beside its rows and beneath its columns (fixed
   2026-12-10: only its legend did, and the box was greyed with the group
-  colours hidden); a test draws every plot of groups with the setting on
+  colors hidden); a test draws every plot of groups with the setting on
   and finds no group named without its size.
 - **A Styling group for the map of sample locations** (asked by the user,
   2026-12-10): *Show samples in group* (ticked, as the map always gave the
   numbers) and *Truncate group names to* (50 characters;
   `map_plot::Options::truncate_names`), for the names in the legend of
-  colours and shapes.
+  colors and shapes.
 - **Rank-abundance curves**, in all three analysis types: each sample's
   (or each group's mean) features from the most abundant to the least,
   against their proportion on a logarithmic scale. On the command line:
@@ -1548,8 +1556,8 @@ Add an entry here whenever a feature is added that v2 did not have.
   community distance (average, nearest, furthest, centroid or Ward linkage,
   as SciPy's `linkage` of the distance matrix, against which it is checked),
   drawn as a tree down the right side or along the bottom, with a strip of
-  group colours beside the leaves and the branches of a single group in its
-  colour. It shares its distances with the distance box plot; with too many
+  group colors beside the leaves and the branches of a single group in its
+  color. It shares its distances with the distance box plot; with too many
   samples to name it keeps the strip and says so. On the command line:
   `--plot-type dendrogram`, `--dendrogram-linkage`, `--dendrogram-vertical`.
   In Configure plot (2026-12-08): one *Show grid lines* switch for lines
@@ -1558,18 +1566,18 @@ Add an entry here whenever a feature is added that v2 did not have.
   hide the note of the linkage, as on the ordination plot.
 - **Distance heatmap** (`crates/stamp-plot/src/distance_heatmap.rs`), for
   two groups, multiple groups and correlation: the community distance
-  between every pair of samples as a square of colours, clustered with any
+  between every pair of samples as a square of colors, clustered with any
   of the dendrogram's linkages (trees above and to the left) or ordered by
   group, with group strips, names when they fit and the distance in each
   cell when it fits. *Cells: Every pair of groups (mean)* draws the mean
   distance between the samples of each pair of groups, and within each
   group on the diagonal. It shares its distances with the distance box plot
-  and the dendrogram. Up to 1000 samples; cell colours are rounded to 100
-  levels and runs of one colour drawn as one rectangle, and the window
+  and the dendrogram. Up to 1000 samples; cell colors are rounded to 100
+  levels and runs of one color drawn as one rectangle, and the window
   paints long runs of cells as one mesh, so a heatmap of 540 samples
   (about 200,000 cells) stays responsive. On the command line: `--plot-type
   distance-heatmap`, `--distance-heatmap-groups`,
-  `--distance-heatmap-by-group`. The colour bar goes above, below, left or
+  `--distance-heatmap-by-group`. The color bar goes above, below, left or
   right of the plot (upright beside it, its label running up along it),
   and *Notes above the plot* sizes or hides the note, as on the ordination
   plot (2026-12-08; `ScalePosition`, `upright_bar`). *Legend position*
@@ -1578,13 +1586,13 @@ Add an entry here whenever a feature is added that v2 did not have.
   place is the empty corner between the trees (below the plot when the
   legend does not fit there) and the others are on a white box
   (2026-12-08; `Options::legend`, in place of `show_legend`). *Show group
-  colours* hides the strips of group colours at the leaves of the trees,
+  colors* hides the strips of group colors at the leaves of the trees,
   and the legend with them (2026-12-08; `show_group_colors`).
 - **Composition bar plot**, in all three analysis types: a stacked bar for
   each sample, or the mean of each group, showing the most abundant
-  features in their own colours, the rest as "Other" and the unclassified
+  features in their own colors, the rest as "Other" and the unclassified
   sequences as "Unclassified" at the top; Other and Unclassified can each be
-  left off, and the axis then reaches only as high as the bars (the colour
+  left off, and the axis then reaches only as high as the bars (the color
   of Unclassified is a preference). A strip beneath
   each bar shows its group. The number of features shown is an option; the
   samples can be sorted within their groups by composition (clustered, the
@@ -1602,7 +1610,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   sample, the number of features expected against the number of its
   sequences read, so that samples of different depth can be compared and it
   can be seen whether sampling has levelled off.
-  - One curve per sample, coloured by group (by sample for two samples),
+  - One curve per sample, colored by group (by sample for two samples),
     with the sample names at the ends of the curves.
   - The expectation is exact (the hypergeometric formula of Hurlbert 1971),
     not an average of random subsamples, so the curves are smooth and the

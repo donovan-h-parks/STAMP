@@ -1307,7 +1307,7 @@ fn jitter(seed: u64, k: usize) -> f64 {
 
 /// The lines of a paired box plot: one per pair of samples, from beside the
 /// first box (`place`) to beside the second (centred on `second_centre`),
-/// coloured by the group whose value is higher, with a point at each end.
+/// colored by the group whose value is higher, with a point at each end.
 /// The space between the boxes gets a tooltip counting the pairs each way.
 fn draw_pairs(
     figure: &mut Figure,
@@ -2719,7 +2719,7 @@ mod tests {
                 .count()
         };
         let figure = plot(&[paired("Nitrospiraceae")], None, &options);
-        // A line per pair in the colour of the higher group; grey for a tie.
+        // A line per pair in the color of the higher group; grey for a tie.
         assert_eq!(lines_of(&figure, group_color(0)), 2);
         assert_eq!(lines_of(&figure, group_color(1)), 1);
         assert_eq!(lines_of(&figure, Color::grey(0.5)), 1);

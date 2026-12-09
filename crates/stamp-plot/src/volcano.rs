@@ -34,7 +34,7 @@ pub struct Data {
     /// The effect size that means "no difference": zero for a difference
     /// and for the logarithm of a ratio.
     pub no_effect: f64,
-    /// The two samples or groups compared, with their colours. A feature
+    /// The two samples or groups compared, with their colors. A feature
     /// that is more abundant in the first lies to the right. `None` when
     /// the effect size has no direction, as for several groups.
     pub sides: Option<[(String, Color); 2]>,
@@ -299,12 +299,12 @@ impl Default for Options {
     }
 }
 
-/// Colours of features that rise and that fall with a metadata field.
+/// Colors of features that rise and that fall with a metadata field.
 const POSITIVE: Color = Color::rgb(215, 95, 75);
 const NEGATIVE: Color = Color::rgb(90, 140, 200);
-/// Colour of the features that are not significant.
+/// Color of the features that are not significant.
 const MUTED: Color = Color::rgb(200, 200, 200);
-/// Colour of significant features when the effect size has no direction.
+/// Color of significant features when the effect size has no direction.
 const UNDIRECTED: Color = Color::rgb(128, 177, 211);
 
 pub fn plot(data: &Data, options: &Options) -> Figure {
@@ -642,7 +642,7 @@ mod tests {
         )
     }
 
-    fn colour_of(figure: &Figure, feature: &str) -> Color {
+    fn color_of(figure: &Figure, feature: &str) -> Color {
         let (x, y) = position(figure, feature);
         circles(figure)
             .into_iter()
@@ -668,9 +668,9 @@ mod tests {
         // A p-value of zero is drawn at the floor rather than at infinity.
         assert!(position(&figure, "certain").1 >= 0.0);
 
-        assert_eq!(colour_of(&figure, "up"), group_color(0));
-        assert_eq!(colour_of(&figure, "down"), group_color(1));
-        assert_eq!(colour_of(&figure, "unsure"), MUTED);
+        assert_eq!(color_of(&figure, "up"), group_color(0));
+        assert_eq!(color_of(&figure, "down"), group_color(1));
+        assert_eq!(color_of(&figure, "unsure"), MUTED);
         let texts: Vec<&str> = figure
             .shapes
             .iter()
@@ -787,28 +787,28 @@ mod tests {
     }
 
     #[test]
-    fn thresholds_decide_what_is_coloured() {
+    fn thresholds_decide_what_is_colored() {
         // With a minimum effect, a small but significant difference is muted.
         let strict = Options {
             min_effect: Some(1.5),
             ..Options::default()
         };
         let figure = plot(&data(), &strict);
-        assert_eq!(colour_of(&figure, "small"), MUTED);
-        assert_eq!(colour_of(&figure, "up"), group_color(0));
-        assert_eq!(colour_of(&figure, "certain"), MUTED);
+        assert_eq!(color_of(&figure, "small"), MUTED);
+        assert_eq!(color_of(&figure, "up"), group_color(0));
+        assert_eq!(color_of(&figure, "certain"), MUTED);
         // Uncorrected p-values: "unsure" (0.04) now passes 0.05.
         let uncorrected = Options {
             corrected: false,
             ..Options::default()
         };
         let figure = plot(&data(), &uncorrected);
-        assert_eq!(colour_of(&figure, "unsure"), group_color(0));
+        assert_eq!(color_of(&figure, "unsure"), group_color(0));
         assert!(figure
             .shapes
             .iter()
             .any(|s| matches!(s, Shape::Text { text, .. } if text == "\u{2212}log10(Uncorrected p-value)")));
-        // Without a level everything is coloured, and no line is drawn for it.
+        // Without a level everything is colored, and no line is drawn for it.
         let dashes = |figure: &Figure| {
             figure
                 .shapes
@@ -820,7 +820,7 @@ mod tests {
             significance: None,
             ..Options::default()
         };
-        assert_eq!(colour_of(&plot(&data(), &none), "unsure"), group_color(0));
+        assert_eq!(color_of(&plot(&data(), &none), "unsure"), group_color(0));
         assert_eq!(dashes(&plot(&data(), &Options::default())), 2);
         assert_eq!(dashes(&plot(&data(), &none)), 1);
         assert_eq!(dashes(&plot(&data(), &strict)), 3);
@@ -849,7 +849,7 @@ mod tests {
             point.effect_size = point.effect_size.abs() / 5.0;
         }
         let figure = plot(&several, &Options::default());
-        assert_eq!(colour_of(&figure, "up"), UNDIRECTED);
+        assert_eq!(color_of(&figure, "up"), UNDIRECTED);
         assert!(figure
             .shapes
             .iter()
@@ -1002,9 +1002,9 @@ mod tests {
             ..Options::default()
         };
         let figure = plot(&data(), &faint);
-        assert_eq!(colour_of(&figure, "down").a, 128);
+        assert_eq!(color_of(&figure, "down").a, 128);
         // A highlighted feature stays solid.
-        assert_eq!(colour_of(&figure, "up").a, 255);
+        assert_eq!(color_of(&figure, "up").a, 255);
     }
 
     /// On the linear scale the p-values themselves are drawn, the smallest

@@ -1,6 +1,6 @@
 //! Map of where the samples were taken: their latitude and longitude from
 //! the metadata on a map of the world or a region (outlines from Natural
-//! Earth, see [`crate::geo`]), with markers coloured and shaped as in the
+//! Earth, see [`crate::geo`]), with markers colored and shaped as in the
 //! ordination plots ([`crate::ordination_style`]) and sized by the number
 //! of samples at a site, a number from the metadata or a feature's
 //! abundance.
@@ -42,9 +42,9 @@ pub struct SizeValues {
 pub struct Data {
     pub samples: Vec<Sample>,
     pub groups: Vec<String>,
-    /// Colour of each group; groups beyond the list use the default palette.
+    /// Color of each group; groups beyond the list use the default palette.
     pub group_colors: Vec<Color>,
-    /// What colours and shapes the markers.
+    /// What colors and shapes the markers.
     pub styling: Styling,
     /// What sizes them, when sized by a number of each sample.
     pub sizes: Option<SizeValues>,
@@ -54,7 +54,7 @@ pub struct Data {
 }
 
 impl Data {
-    /// Colour of the group at `index`.
+    /// Color of the group at `index`.
     pub fn group_color(&self, index: usize) -> Color {
         self.group_colors
             .get(index)
@@ -364,7 +364,7 @@ impl SizeSource {
             SizeSource::SelectedFeature => ColorSource::SelectedFeature,
         };
         match resolve(&color, None, metadata, profile, selected_feature, None)
-            .map_err(|e| e.replace("colour by", "size by"))?
+            .map_err(|e| e.replace("color by", "size by"))?
             .color
         {
             SampleColors::Values { label, values } => Ok(Some(SizeValues { label, values })),
@@ -378,7 +378,7 @@ impl SizeSource {
     }
 }
 
-/// How the numbers of the samples at a site give the site its colour.
+/// How the numbers of the samples at a site give the site its color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum SiteValue {
     #[default]
@@ -417,7 +417,7 @@ pub struct Options {
     pub extent: Extent,
     pub resolution: Resolution,
     /// One marker for the samples at a site (within `site_precision`
-    /// degrees) with the same colour and shape, rather than one per sample.
+    /// degrees) with the same color and shape, rather than one per sample.
     pub aggregate: bool,
     /// Samples whose coordinates round to the same multiple of this many
     /// degrees are at the same site; 0 chooses a size that merges samples
@@ -433,19 +433,19 @@ pub struct Options {
     pub max_marker_size: f64,
     /// Sizes from the logarithms of the numbers.
     pub size_log: bool,
-    /// How the numbers of the samples at a site colour it.
+    /// How the numbers of the samples at a site color it.
     pub site_value: SiteValue,
     pub color_by: ColorSource,
     pub shape_by: Option<String>,
     pub color_map: ColorMap,
     pub color_scale: ColorScale,
-    /// Ends of the colour scale set by hand; otherwise it runs from the
+    /// Ends of the color scale set by hand; otherwise it runs from the
     /// smallest value to the largest.
     pub color_limits: Option<(f64, f64)>,
     pub draw_order: DrawOrder,
     /// Opacity of the markers, from 0 (invisible) to 1.
     pub opacity: f64,
-    /// Colour the sea and lakes.
+    /// Color the sea and lakes.
     pub ocean: bool,
     pub graticule: bool,
     /// Outline the countries (borders and coasts) and lakes; without, the
@@ -453,7 +453,7 @@ pub struct Options {
     pub borders: bool,
     /// Where the legend of the sizes of the markers goes, with the same
     /// choices as `legend_position`. The two are one legend, the sizes
-    /// under the colours, when they are put in the same place.
+    /// under the colors, when they are put in the same place.
     pub size_legend_position: Legend,
     /// Where the legend of the markers goes: beside the map, or beneath
     /// it at the left.
@@ -465,7 +465,7 @@ pub struct Options {
     /// Size of the notes above the map, in points.
     pub note_font_size: f64,
     /// Write the number of located samples after the name of each group,
-    /// and of each value of a field that colours or shapes the samples, in
+    /// and of each value of a field that colors or shapes the samples, in
     /// the legend: "Greenland (7)".
     pub show_group_sizes: bool,
     /// Shorten those names to this many characters.
@@ -985,7 +985,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     figure
 }
 
-/// The legends of a map: of the markers' colours and shapes, and of their
+/// The legends of a map: of the markers' colors and shapes, and of their
 /// sizes.
 struct Legends {
     markers: Vec<LegendItem>,
@@ -993,11 +993,11 @@ struct Legends {
 }
 
 /// A legend as it is drawn: one of the [`Legends`], or both in one, the
-/// sizes under the colours and shapes, when they go in the same place.
+/// sizes under the colors and shapes, when they go in the same place.
 struct LegendBlock {
     items: Vec<LegendItem>,
     position: Legend,
-    /// Whether it holds the legend of the colours and shapes, and that of
+    /// Whether it holds the legend of the colors and shapes, and that of
     /// the sizes.
     markers: bool,
     sizes: bool,
@@ -1177,7 +1177,7 @@ fn graticule(figure: &mut Figure, place: &Placement, bounds: Bounds, whole: bool
     }
 }
 
-/// The markers (one per sample, or one per site and colour and shape),
+/// The markers (one per sample, or one per site and color and shape),
 /// the legends and the notes above the map.
 fn marks(
     data: &Data,
@@ -1197,7 +1197,7 @@ fn marks(
         )
     };
 
-    // The colour of each located sample, as a category or a number.
+    // The color of each located sample, as a category or a number.
     enum Paint {
         Category(usize),
         Value(f64),
@@ -1217,7 +1217,7 @@ fn marks(
                 .map(|g| data.group_color(g))
                 .collect();
             // The names of groups or of a field's values say what they are
-            // without a heading; a colour scale keeps its own.
+            // without a heading; a color scale keeps its own.
             for (g, name) in data.groups.iter().enumerate() {
                 if counts[g] > 0 {
                     color_items.push(LegendItem::Entry {
@@ -1306,7 +1306,7 @@ fn marks(
     let mut groups: HashMap<(i64, i64, i64, String), Vec<usize>> = HashMap::new();
     for (n, &i) in located.iter().enumerate() {
         let location = sample(i).location.expect("located");
-        let colour_key = match paint[&i] {
+        let color_key = match paint[&i] {
             Paint::Category(c) => c as i64,
             Paint::Value(_) => -1,
             Paint::None => -2,
@@ -1314,7 +1314,7 @@ fn marks(
         let shape_key = shape_of(i).1.unwrap_or_default();
         let key = if options.aggregate {
             let (x, y) = site_key(location, precision);
-            (x, y, colour_key, shape_key)
+            (x, y, color_key, shape_key)
         } else {
             (n as i64, 0, 0, String::new())
         };
@@ -1328,7 +1328,7 @@ fn marks(
     }
     let members: Vec<Vec<usize>> = order.iter().map(|k| groups[k].clone()).collect();
 
-    // Colours of numbers, by site.
+    // Colors of numbers, by site.
     let site_values: Vec<Option<f64>> = members
         .iter()
         .map(|m| {
@@ -1585,7 +1585,7 @@ fn marks(
     (out, legends, notes)
 }
 
-/// What the tooltip says about the colour of a marker.
+/// What the tooltip says about the color of a marker.
 fn paint_text(
     color: &SampleColors,
     members: &[usize],
@@ -1958,7 +1958,7 @@ mod tests {
     }
 
     #[test]
-    fn markers_coloured_by_a_number_take_the_site_mean() {
+    fn markers_colored_by_a_number_take_the_site_mean() {
         let mut data = data();
         let values: HashMap<String, f64> = (1..=6).map(|i| (format!("s{i}"), i as f64)).collect();
         data.styling = Styling {
@@ -2184,7 +2184,7 @@ mod tests {
     }
 
     /// The legend of the sizes goes where it is asked to, wherever that of
-    /// the colours is; in the same place the two are one legend.
+    /// the colors is; in the same place the two are one legend.
     #[test]
     fn the_two_legends_are_placed_independently() {
         let data = data();
@@ -2227,37 +2227,37 @@ mod tests {
         let (_, _, plain) = at(Legend::None, Legend::None);
         let middle = plain.width / 2.0;
 
-        // In one place: one legend, the sizes under the colours.
-        let (colours, sizes, together) = at(Legend::Right, Legend::Right);
-        let (colours, sizes) = (colours.unwrap(), sizes.unwrap());
-        assert!(colours.0 > middle && sizes.0 > middle && sizes.1 > colours.1);
+        // In one place: one legend, the sizes under the colors.
+        let (colors, sizes, together) = at(Legend::Right, Legend::Right);
+        let (colors, sizes) = (colors.unwrap(), sizes.unwrap());
+        assert!(colors.0 > middle && sizes.0 > middle && sizes.1 > colors.1);
         let under = sizes.1;
 
         // At either side of the map: each from the top of the map, and the
         // map narrower for both.
-        let (colours, sizes, apart) = at(Legend::Left, Legend::Right);
-        let (colours, sizes) = (colours.unwrap(), sizes.unwrap());
-        assert!(colours.0 < middle && sizes.0 > middle);
+        let (colors, sizes, apart) = at(Legend::Left, Legend::Right);
+        let (colors, sizes) = (colors.unwrap(), sizes.unwrap());
+        assert!(colors.0 < middle && sizes.0 > middle);
         assert!(sizes.1 < under);
         assert!(apart.height < together.height);
 
         // Above and beneath it.
-        let (colours, sizes, _) = at(Legend::Above, Legend::Below);
-        assert!(colours.unwrap().1 < sizes.unwrap().1);
-        let (colours, sizes, _) = at(Legend::Below, Legend::Above);
-        assert!(colours.unwrap().1 > sizes.unwrap().1);
+        let (colors, sizes, _) = at(Legend::Above, Legend::Below);
+        assert!(colors.unwrap().1 < sizes.unwrap().1);
+        let (colors, sizes, _) = at(Legend::Below, Legend::Above);
+        assert!(colors.unwrap().1 > sizes.unwrap().1);
 
         // Either without the other.
-        let (colours, sizes, _) = at(Legend::None, Legend::Right);
-        assert!(colours.is_none() && sizes.is_some());
-        let (colours, sizes, _) = at(Legend::Right, Legend::None);
-        assert!(colours.is_some() && sizes.is_none());
+        let (colors, sizes, _) = at(Legend::None, Legend::Right);
+        assert!(colors.is_none() && sizes.is_some());
+        let (colors, sizes, _) = at(Legend::Right, Legend::None);
+        assert!(colors.is_some() && sizes.is_none());
 
         // In the map, each on its own box at its corner, the map as large
         // as without a legend; in one corner, both on one box.
-        let (colours, sizes, inside) = at(Legend::UpperLeft, Legend::LowerRight);
-        let (colours, sizes) = (colours.unwrap(), sizes.unwrap());
-        assert!(colours.0 < sizes.0 && colours.1 < sizes.1);
+        let (colors, sizes, inside) = at(Legend::UpperLeft, Legend::LowerRight);
+        let (colors, sizes) = (colors.unwrap(), sizes.unwrap());
+        assert!(colors.0 < sizes.0 && colors.1 < sizes.1);
         assert_eq!((inside.width, inside.height), (plain.width, plain.height));
         let drawn = boxes(&inside);
         assert_eq!(drawn.len(), boxes(&plain).len() + 2);
@@ -2265,8 +2265,8 @@ mod tests {
         assert_eq!(boxes(&one).len(), boxes(&plain).len() + 1);
 
         // One in the map and one beside it.
-        let (colours, sizes, mixed) = at(Legend::UpperLeft, Legend::Right);
-        assert!(colours.unwrap().0 < middle && sizes.unwrap().0 > middle);
+        let (colors, sizes, mixed) = at(Legend::UpperLeft, Legend::Right);
+        assert!(colors.unwrap().0 < middle && sizes.unwrap().0 > middle);
         assert_eq!(boxes(&mixed).len(), boxes(&plain).len() + 1);
 
         // Sized alike, there is no legend of sizes to place.

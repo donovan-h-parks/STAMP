@@ -185,7 +185,7 @@ Venn), rarefaction curves and the map.
 
 ## 8. Undo and redo
 
-- [ ] Make several changes (test, filter, plot settings, group colour),
+- [ ] Make several changes (test, filter, plot settings, group color),
       then undo them one by one with Ctrl+Z and redo with Ctrl+Shift+Z and
       Ctrl+Y.
 - [ ] While typing in a text box, Ctrl+Z undoes the typing, not the
@@ -193,7 +193,7 @@ Venn), rarefaction curves and the map.
 
 ## 9. Preferences **[scale]**
 
-- [ ] **Settings > Preferences** (Ctrl+P): switch through every colour
+- [ ] **Settings > Preferences** (Ctrl+P): switch through every color
       scheme. In each, all text is readable, and selected items, disabled
       controls and tooltips can be told apart.
 - [ ] Change the plot font and the font sizes; the plots follow.

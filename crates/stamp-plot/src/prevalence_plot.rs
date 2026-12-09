@@ -8,12 +8,12 @@
 //! * **one panel per group**, on the same axes, so that a feature can be
 //!   followed from group to group (highlighted features are labelled in
 //!   every panel);
-//! * **all groups in one panel**, coloured by group, or only one chosen
+//! * **all groups in one panel**, colored by group, or only one chosen
 //!   group;
 //! * **specificity**: each feature once, at the group where it is most
-//!   prevalent, coloured by that group if its specificity (prevalence there
+//!   prevalent, colored by that group if its specificity (prevalence there
 //!   minus its highest prevalence in any other group) reaches a threshold
-//!   and grey otherwise; coloured points are the specialists of a group,
+//!   and grey otherwise; colored points are the specialists of a group,
 //!   grey points are shared between groups.
 
 use stamp_core::stats::prevalence::{profile_occupancy, FeatureOccupancy, MeanOver, Occupancy};
@@ -37,9 +37,9 @@ use crate::text;
 pub enum View {
     /// One panel per group, on the same axes.
     Panels,
-    /// Every group (or the one chosen) in one panel, coloured by group.
+    /// Every group (or the one chosen) in one panel, colored by group.
     Combined,
-    /// Each feature once, at the group where it is most prevalent, coloured
+    /// Each feature once, at the group where it is most prevalent, colored
     /// by that group if it is specific to it.
     Specificity,
 }
@@ -70,7 +70,7 @@ pub struct Options {
     /// In the combined view, show only this group.
     pub group: Option<String>,
     /// In the specificity view, the smallest specificity (percentage
-    /// points) at which a feature is coloured by its group.
+    /// points) at which a feature is colored by its group.
     pub specificity: f64,
     /// Area of a point, in square points.
     pub marker_size: f64,
@@ -422,7 +422,7 @@ fn panels_of(data: &Data, options: &Options) -> Vec<(Option<String>, Vec<Point>)
     }
 }
 
-/// Colour of the features shared between groups in the specificity view.
+/// Color of the features shared between groups in the specificity view.
 const SHARED: Color = Color::rgb(150, 150, 150);
 
 const NOTHING: &str = "No feature is present in the samples of the groups";
@@ -474,7 +474,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     if panel_width < 0.7 * INCH || panel_height < 0.7 * INCH {
         return Figure::message("The figure is too small for the prevalence-abundance plot");
     }
-    // A legend of the groups where colours tell them apart.
+    // A legend of the groups where colors tell them apart.
     let entries: Vec<(String, Color)> = match options.view {
         _ if panels.is_empty() => Vec::new(),
         View::Panels => Vec::new(),
@@ -496,7 +496,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
                 .map(|&g| {
                     (
                         group_name(data, options, g),
-                        // As the points are coloured.
+                        // As the points are colored.
                         data.group_colors.get(g).copied().unwrap_or(Color::BLACK),
                     )
                 })
@@ -965,7 +965,7 @@ mod tests {
         );
         assert_eq!(one.regions.len(), 2);
         assert!(texts(&one).iter().any(|t| t == "Tapir (2)"));
-        // Fewer colours than groups: the legend does not index past them.
+        // Fewer colors than groups: the legend does not index past them.
         let mut short = data();
         short.group_colors.truncate(1);
         for view in [View::Combined, View::Specificity, View::Panels] {
@@ -981,7 +981,7 @@ mod tests {
     }
 
     #[test]
-    fn specificity_colours_specialists() {
+    fn specificity_colors_specialists() {
         let options = Options {
             view: View::Specificity,
             ..Options::default()

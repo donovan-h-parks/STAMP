@@ -1,21 +1,21 @@
-//! The colour schemes of the window, chosen in Preferences: egui's dark and
-//! light appearance, "Classic light" in the colours of STAMP v2 (a Qt
+//! The color schemes of the window, chosen in Preferences: egui's dark and
+//! light appearance, "Classic light" in the colors of STAMP v2 (a Qt
 //! application on Windows: grey panels, white boxes and plot area, blue
 //! highlights), the four Catppuccin flavours, and Solarized light and dark.
 //!
-//! The Catppuccin colours and the way they are given to egui follow the
+//! The Catppuccin colors and the way they are given to egui follow the
 //! `catppuccin-egui` crate (MIT licence, © 2023 Catppuccin), which does not
-//! support the version of egui STAMP uses; only the colours it needs are
-//! copied. The Solarized colours are Ethan Schoonover's palette (MIT
+//! support the version of egui STAMP uses; only the colors it needs are
+//! copied. The Solarized colors are Ethan Schoonover's palette (MIT
 //! licence), given to egui in the same way; the `egui_solarized` crate was
 //! not used because it marks its light scheme as dark and draws all text in
-//! one colour, which would lose the greyed text STAMP uses. The two shades
-//! between Solarized's base colours, for hovered and pressed controls, are
-//! STAMP's. Plots keep their own colours whatever the scheme.
+//! one color, which would lose the greyed text STAMP uses. The two shades
+//! between Solarized's base colors, for hovered and pressed controls, are
+//! STAMP's. Plots keep their own colors whatever the scheme.
 
 use eframe::egui::{self, style, Color32};
 
-/// A colour scheme of the window.
+/// A color scheme of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum ColorScheme {
     Dark,
@@ -90,7 +90,7 @@ impl ColorScheme {
     }
 
     /// The background of the plot's frame: white in Classic light, as in
-    /// STAMP v2, and the colour of the panels otherwise.
+    /// STAMP v2, and the color of the panels otherwise.
     pub fn plot_area(ctx: &egui::Context, visuals: &egui::Visuals) -> Color32 {
         match ColorScheme::of(ctx) {
             ColorScheme::ClassicLight => Color32::WHITE,
@@ -117,7 +117,7 @@ impl ColorScheme {
 /// Scroll bars take their own room and are always drawn where there is
 /// more to see: egui's floating bars, shown only while scrolling, left no
 /// sign that a plot or a frame went on past its edge (W-7, W-19). The
-/// handle is drawn in the colour of text: in the colour of controls, as
+/// handle is drawn in the color of text: in the color of controls, as
 /// egui draws it, it was white on the white track in Classic light and
 /// barely seen in the Catppuccin and Solarized light schemes.
 pub fn scroll_style() -> style::ScrollStyle {
@@ -132,7 +132,7 @@ fn scheme_id() -> egui::Id {
     egui::Id::NULL.with("stamp-color-scheme")
 }
 
-/// STAMP v2's colours, as Qt drew them on Windows: panels and windows in
+/// STAMP v2's colors, as Qt drew them on Windows: panels and windows in
 /// grey (#f0f0f0, the frames' tab bars a shade darker, as egui_tiles draws
 /// them), boxes and tables white with grey borders, black text, and the
 /// light blue of Windows for hovering, pressing and selecting. Sampled from
@@ -224,7 +224,7 @@ fn mix(from: Color32, to: Color32, share: f32) -> Color32 {
     )
 }
 
-/// The Catppuccin colours STAMP uses, named as in Catppuccin's palette.
+/// The Catppuccin colors STAMP uses, named as in Catppuccin's palette.
 struct Palette {
     rosewater: Color32,
     maroon: Color32,
@@ -304,7 +304,7 @@ const MOCHA: Palette = Palette {
     crust: rgb(17, 17, 27),
 };
 
-/// The Solarized base colours used, from darkest to lightest, and the accents
+/// The Solarized base colors used, from darkest to lightest, and the accents
 /// used.
 const BASE03: Color32 = rgb(0x00, 0x2b, 0x36);
 const BASE02: Color32 = rgb(0x07, 0x36, 0x42);
@@ -351,8 +351,8 @@ const SOLARIZED_DARK: Palette = Palette {
 };
 
 impl Palette {
-    /// egui's appearance in these colours, starting from `old` (egui's
-    /// dark or light appearance) for everything that is not a colour.
+    /// egui's appearance in these colors, starting from `old` (egui's
+    /// dark or light appearance) for everything that is not a color.
     fn visuals(&self, old: egui::Visuals, dark: bool) -> egui::Visuals {
         let shadow = Color32::from_black_alpha(if dark { 96 } else { 25 });
         let widget = |old: style::WidgetVisuals, fill: Color32| style::WidgetVisuals {
@@ -408,7 +408,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_scheme_is_shown_in_its_own_colours() {
+    fn each_scheme_is_shown_in_its_own_colors() {
         let ctx = egui::Context::default();
         for scheme in ColorScheme::ALL {
             scheme.apply(&ctx);
@@ -439,7 +439,7 @@ mod tests {
         );
     }
 
-    /// WCAG's relative luminance of an opaque colour.
+    /// WCAG's relative luminance of an opaque color.
     fn luminance(color: Color32) -> f64 {
         let linear = |channel: u8| {
             let c = f64::from(channel) / 255.0;
@@ -452,13 +452,13 @@ mod tests {
         0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
     }
 
-    /// WCAG's contrast ratio of two opaque colours, 1 to 21.
+    /// WCAG's contrast ratio of two opaque colors, 1 to 21.
     fn contrast(a: Color32, b: Color32) -> f64 {
         let (a, b) = (luminance(a), luminance(b));
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
 
-    /// `top` (premultiplied, as egui keeps colours) painted over `bottom`.
+    /// `top` (premultiplied, as egui keeps colors) painted over `bottom`.
     fn over(top: Color32, bottom: Color32) -> Color32 {
         let keep = 1.0 - f32::from(top.a()) / 255.0;
         let channel = |t: u8, b: u8| (f32::from(t) + f32::from(b) * keep).round().min(255.0) as u8;
@@ -470,7 +470,7 @@ mod tests {
     }
 
     /// A selected row of a table stands out in every scheme: its band is
-    /// opaque, its text (drawn in the selection's stroke colour) is easy to
+    /// opaque, its text (drawn in the selection's stroke color) is easy to
     /// read on it, and it is clearly unlike both the striped rows and the
     /// panel around the table (W-27: in Catppuccin Latte and Solarized Dark
     /// a selected row could hardly be told from a striped one).
@@ -502,7 +502,7 @@ mod tests {
             let style = ctx.global_style();
             assert!(!style.spacing.scroll.floating, "{scheme:?}");
             assert!(style.spacing.scroll.foreground_color, "{scheme:?}");
-            // The handle, in the text colour of controls, on the track.
+            // The handle, in the text color of controls, on the track.
             let visuals = &style.visuals;
             let track = visuals.extreme_bg_color;
             for state in [&visuals.widgets.inactive, &visuals.widgets.hovered] {

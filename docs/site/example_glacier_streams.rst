@@ -66,7 +66,7 @@ Where the samples come from
 
 The :ref:`map <plot-map>` places each sample by its ``Latitude`` and
 ``Longitude``, one marker per site sized by its number of samples and
-coloured by the group::
+colored by the group::
 
    stamp-cli multi-groups \
        --profile examples/GlacierFedStreams/glacier_streams.spf \
@@ -77,7 +77,7 @@ coloured by the group::
 .. figure:: images/glacier_map.png
    :width: 100%
 
-   The 158 samples, coloured by mountain range. Samples within two degrees
+   The 158 samples, colored by mountain range. Samples within two degrees
    of each other share a marker.
 
 Do the mountain ranges differ?
@@ -112,7 +112,7 @@ total of each sample but is not tested; see :doc:`input_files`).
 
 The :ref:`heatmap of groups <plot-group-heatmap>` summarises each range in one
 column; here the mean percentage of the twenty most abundant phyla among
-those that differ between the ranges, on a log colour scale::
+those that differ between the ranges, on a log color scale::
 
    stamp-cli multi-groups \
        --profile examples/GlacierFedStreams/glacier_streams.spf \
@@ -174,7 +174,7 @@ which is why they are invisible without the pairing.
 The extended error bar plot shows means. To see the pairs themselves, the
 :ref:`box plot <plot-box-features>` can join the two samples of each stream
 with a line (**Join paired samples** in the *Plot* panel,
-``--box-pairs``), coloured by the reach in which the family is more
+``--box-pairs``), colored by the reach in which the family is more
 abundant::
 
    stamp-cli two-groups \
@@ -259,13 +259,13 @@ within one.
 
 The community tests of a correlation ask the same of the community as a
 whole, and the ordination plot shows it: the same command with
-``--plot-type ordination`` draws the PCoA of the streams coloured by pH,
+``--plot-type ordination`` draws the PCoA of the streams colored by pH,
 with the Mantel test above it.
 
 .. figure:: images/glacier_ph_pcoa.png
    :width: 85%
 
-   PCoA of the streams (families, Bray-Curtis distance), coloured by the pH
+   PCoA of the streams (families, Bray-Curtis distance), colored by the pH
    of the water.
 
 Streams of similar pH have more similar communities (Mantel test, rho =
@@ -291,7 +291,7 @@ streams the water and the glacier account for, each given the others::
    :width: 100%
 
    The streams placed along the directions that water temperature, pH,
-   conductivity and glacier coverage explain, coloured by mountain range.
+   conductivity and glacier coverage explain, colored by mountain range.
 
 Seven samples lack a measurement and are left out. Together the four
 variables explain 13.4% of the Bray-Curtis variation (adjusted R² = 0.11,

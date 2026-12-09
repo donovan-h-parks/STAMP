@@ -398,7 +398,7 @@ fn plot_options_list_their_choices_and_are_read_loosely() {
         "- fonts.family: \"Arial\", \"TimesNewRoman\", \"CourierNew\" or \"DejaVuSans\"",
         "Forms of this plot:",
         "- violin plot: ",
-        // Colours as they may be given back.
+        // Colors as they may be given back.
         "\"axes_color\": \"#",
     ] {
         assert!(options.contains(expected), "{expected}: {options}");
@@ -846,11 +846,11 @@ fn custom_plots_use_stamps_data_and_can_be_undone() {
     assert_eq!(h.app.plot_kind(), PlotKind::Custom);
     let figure = h.app.figure().clone();
     assert!(stamp_gui::assistant::describe::figure_message(&figure).is_none());
-    // The groups have the colours of STAMP's other plots.
-    let colour = h.app.session.group_color("Enterotype 1");
+    // The groups have the colors of STAMP's other plots.
+    let color = h.app.session.group_color("Enterotype 1");
     assert!(figure.shapes.iter().any(|s| matches!(
         s,
-        stamp_plot::Shape::Rect { fill: Some(fill), .. } if *fill == colour
+        stamp_plot::Shape::Rect { fill: Some(fill), .. } if *fill == color
     )));
     if let Ok(directory) = std::env::var("STAMP_SCREENSHOTS") {
         let app = &mut h.app;
@@ -1097,7 +1097,7 @@ fn custom_plots_are_kept_under_names_of_their_own() {
 }
 
 #[test]
-fn group_colours_can_be_changed_and_undone() {
+fn group_colors_can_be_changed_and_undone() {
     let mut h = Harness::enterotypes();
     let before = h.app.session.group_color("Enterotype 3");
     let outcome = h.call(
@@ -1113,7 +1113,7 @@ fn group_colours_can_be_changed_and_undone() {
         h.app.session.group_color("Enterotype 1"),
         stamp_plot::Color::rgb(0x12, 0x34, 0x56)
     );
-    // The answer waits for the plot to be drawn again in the new colours:
+    // The answer waits for the plot to be drawn again in the new colors:
     // served on its own, without a frame, the change is made but not yet
     // answered.
     let answer = h.send(
@@ -1139,14 +1139,14 @@ fn group_colours_can_be_changed_and_undone() {
     assert!(drawn);
     let session = text(&h.call("get_session", json!({})));
     assert!(
-        session.contains("Enterotype 3 (18 samples, colour #e41a1c)"),
+        session.contains("Enterotype 3 (18 samples, color #e41a1c)"),
         "{session}"
     );
     for (args, expected) in [
         (json!({"colors": {"Martians": "red"}}), "Unknown group"),
         (
             json!({"colors": {"Enterotype 2": "sparkly"}}),
-            "not a colour",
+            "not a color",
         ),
     ] {
         let outcome = h.call("set_group_colors", args);
@@ -1226,8 +1226,8 @@ fn mistakes_are_explained_and_change_nothing() {
         // ignoring them.
         (
             "show_plot",
-            json!({"plot": "Volcano", "colour": "red"}),
-            "show_plot has no setting colour; it takes",
+            json!({"plot": "Volcano", "color": "red"}),
+            "show_plot has no setting color; it takes",
         ),
         (
             "set_plot_fonts",
@@ -2119,7 +2119,7 @@ fn opencode_in_the_panel() {
 /// "gemini"` in its `settings.json`). It connects to its MCP servers only
 /// when it first needs them, so without a prompt set `STAMP_ASSISTANT_KEYS`
 /// to `/mcp,Enter`, after its first-run screens (`Enter,Down,Right,Enter,Enter`
-/// takes the default colours, accepts the terms with the usage statistics
+/// takes the default colors, accepts the terms with the usage statistics
 /// left off, and trusts the folder). Run with `--ignored --nocapture`.
 #[cfg(unix)]
 #[test]
@@ -2276,10 +2276,7 @@ fn load_data_opens_files_by_path() {
     let folder = example_path("CoalSeamGas");
     for (args, expected) in [
         (json!({}), "Give 'profile', 'metadata' or both"),
-        (
-            json!({"profile": coal, "colour": "red"}),
-            "no setting colour",
-        ),
+        (json!({"profile": coal, "color": "red"}), "no setting color"),
         (json!({"profile": "coal.spf"}), "not a full path"),
         (
             json!({"profile": format!("{folder}/missing.spf")}),

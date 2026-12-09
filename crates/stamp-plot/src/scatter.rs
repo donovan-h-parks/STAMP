@@ -51,7 +51,7 @@ pub struct Data {
     /// The two labels with the number of samples of each group after its
     /// name, "Greenland (7) (%)"; `None` for two samples.
     pub sized_labels: Option<(String, String)>,
-    /// Colours of the x and y sample or group.
+    /// Colors of the x and y sample or group.
     pub x_color: Color,
     pub y_color: Color,
 }
@@ -711,7 +711,7 @@ mod tests {
     }
 
     #[test]
-    fn points_take_the_colour_of_the_more_abundant_side() {
+    fn points_take_the_color_of_the_more_abundant_side() {
         let figure = plot(&data(), &Options::default());
         assert_eq!(
             circles(&figure),

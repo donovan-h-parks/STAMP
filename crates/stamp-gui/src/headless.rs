@@ -434,7 +434,7 @@ impl Renderer {
                                 *slot *= t;
                             }
                         }
-                        // Colours are premultiplied: source over destination.
+                        // Colors are premultiplied: source over destination.
                         let destination = &mut canvas[y as usize * width + x as usize];
                         for c in 0..4 {
                             destination[c] = color[c] + destination[c] * (1.0 - color[3]);

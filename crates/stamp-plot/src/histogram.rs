@@ -9,7 +9,7 @@ use crate::axes::{
 use crate::axis::{LinearScale, Ticks};
 use crate::figure::{Color, Figure, HAlign, Stroke, VAlign};
 
-/// One series of a histogram: counts per bin, with a colour.
+/// One series of a histogram: counts per bin, with a color.
 struct Series {
     counts: Vec<usize>,
     color: Color,
@@ -199,7 +199,7 @@ impl Default for PValueOptions {
 }
 
 const GREY: Color = Color::rgb(128, 128, 128);
-/// Colour of the line of the counts expected of evenly spread p-values.
+/// Color of the line of the counts expected of evenly spread p-values.
 const UNIFORM: Color = Color::rgb(170, 0, 0);
 const NOTHING: &str = "Nothing to plot: no feature passes the filters, or the values do not vary.";
 
@@ -636,7 +636,7 @@ mod tests {
             .sample_profile("A", "B", None, "F", Unclassified::Retain)
             .unwrap();
         let figure = sequence_histogram(&profile, &SequenceOptions::default());
-        // Bars of both colours, plus one legend swatch each.
+        // Bars of both colors, plus one legend swatch each.
         assert!(rects(&figure, group_color(0)) > 10 && rects(&figure, group_color(1)) > 10);
         let wide = sequence_histogram(
             &profile,

@@ -3118,10 +3118,10 @@ fn prevalence_against_mean_abundance() {
     assert!(failure(&args).contains("not a group of the analysis"));
 }
 
-/// The ordination plot coloured by a number, a category or a
+/// The ordination plot colored by a number, a category or a
 /// feature's abundance, and shaped by another field.
 #[test]
-fn ordinations_are_coloured_and_shaped_by_other_fields() {
+fn ordinations_are_colored_and_shaped_by_other_fields() {
     let directory =
         std::env::temp_dir().join(format!("stamp-cli-ordination-{}", std::process::id()));
     fs::create_dir_all(&directory).unwrap();
@@ -3189,7 +3189,7 @@ fn ordinations_are_coloured_and_shaped_by_other_fields() {
     assert!(has(&pcoa, "p__Proteobacteria (%)") && has(&pcoa, "log10 scale"));
     assert!(has(
         &pcoa,
-        "The tests compare the groups of Environment, not the colours"
+        "The tests compare the groups of Environment, not the colors"
     ));
     // The groups keep their shapes, listed under the group field.
     assert!(has(&pcoa, "Environment"));

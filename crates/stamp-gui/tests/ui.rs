@@ -109,7 +109,7 @@ impl Harness {
     }
 }
 
-/// Fraction of pixels that are not the most common colour.
+/// Fraction of pixels that are not the most common color.
 fn ink(image: &Image, x0: usize, y0: usize, x1: usize, y1: usize) -> f64 {
     let mut counts = std::collections::HashMap::new();
     let mut total = 0usize;
@@ -555,16 +555,16 @@ fn light_and_dark_modes() {
     assert_eq!(light.pixel(corner.0, corner.1), egui::Color32::WHITE);
 }
 
-/// Each Catppuccin and Solarized scheme colours the panels, dark ones dark
+/// Each Catppuccin and Solarized scheme colors the panels, dark ones dark
 /// and light ones light, and leaves the plot's page white; it is remembered for the next
 /// run, and what an earlier version saved (only light or dark) still
 /// chooses the scheme.
 #[test]
-fn colour_schemes() {
+fn color_schemes() {
     use stamp_gui::app::Saved;
     let mut harness = Harness::enterotypes();
     harness.settle();
-    // Classic light, in STAMP v2's colours, is the scheme of a first run.
+    // Classic light, in STAMP v2's colors, is the scheme of a first run.
     assert_eq!(harness.app.color_scheme(), ColorScheme::ClassicLight);
     assert_eq!(ColorScheme::default(), ColorScheme::ClassicLight);
     let panel = |image: &Image| image.pixel(140, 600);
@@ -623,7 +623,7 @@ fn colour_schemes() {
     assert_eq!(again.app.color_scheme(), ColorScheme::SolarizedDark);
     assert_eq!(ctx.theme(), egui::Theme::Dark);
 
-    // Saved by a version without colour schemes: light mode.
+    // Saved by a version without color schemes: light mode.
     let mut stored = serde_json::to_value(again.app.saved()).unwrap();
     let object = stored.as_object_mut().unwrap();
     object.remove("color_scheme");
@@ -673,7 +673,7 @@ fn an_earlier_default_scheme_becomes_classic_light() {
     let dark = earlier(Some(ColorScheme::Dark), true);
     assert_eq!(dark.color_scheme, Some(ColorScheme::ClassicLight));
     assert_eq!(dark.scheme_version, SCHEME_VERSION);
-    // Saved before there were colour schemes, in dark mode.
+    // Saved before there were color schemes, in dark mode.
     let dark = earlier(None, true);
     assert_eq!(dark.color_scheme, Some(ColorScheme::ClassicLight));
     let light = earlier(None, false);
@@ -805,10 +805,10 @@ fn custom_axis_limits_that_are_not_finite_are_not_restored() {
     assert_eq!(finite_limits(None, (0.0, 1.0)), None);
 }
 
-/// The composition bar plot draws the unclassified sequences in the colour
+/// The composition bar plot draws the unclassified sequences in the color
 /// chosen in the preferences.
 #[test]
-fn unclassified_is_drawn_in_the_colour_of_the_preferences() {
+fn unclassified_is_drawn_in_the_color_of_the_preferences() {
     let mut harness = Harness::enterotypes();
     harness.app.set_plot_kind(PlotKind::Composition);
     harness.settle();
@@ -882,7 +882,7 @@ fn bar_plot_and_heatmap_can_name_the_groups() {
 }
 
 #[test]
-fn group_colours_can_be_changed() {
+fn group_colors_can_be_changed() {
     let mut harness = Harness::enterotypes();
     harness.settle();
     let pink = stamp_plot::Color::rgb(255, 0, 200);
@@ -897,11 +897,11 @@ fn group_colours_can_be_changed() {
     harness.settle();
     assert!(
         uses_pink(&harness.app),
-        "the plot did not pick up the new colour"
+        "the plot did not pick up the new color"
     );
 
     // The swatch beside the group in the left panel shows it too.
-    let image = harness.screenshot("group_colour");
+    let image = harness.screenshot("group_color");
     let pink_pixels = (0..260)
         .flat_map(|x| (180..420).map(move |y| (x, y)))
         .filter(|&(x, y)| image.pixel(x, y) == egui::Color32::from_rgb(255, 0, 200))
@@ -912,8 +912,8 @@ fn group_colours_can_be_changed() {
     );
 }
 
-/// The Palette list of the Groups section colours the groups, shows
-/// Custom once a group's colour is chosen by hand, and is part of Undo and
+/// The Palette list of the Groups section colors the groups, shows
+/// Custom once a group's color is chosen by hand, and is part of Undo and
 /// of saved sessions.
 #[test]
 fn group_palette_can_be_chosen() {
@@ -961,7 +961,7 @@ fn group_palette_can_be_chosen() {
             .shapes
             .iter()
             .any(|s| matches!(s, stamp_plot::Shape::Rect { fill: Some(c), .. } if *c == first)),
-        "the plot did not take the palette's colours"
+        "the plot did not take the palette's colors"
     );
 
     // More than the time within which changes count as one Undo step.
@@ -978,7 +978,7 @@ fn group_palette_can_be_chosen() {
     assert!(shown_beside(&harness, label).contains(&"Custom".to_string()));
     harness.screenshot("group_palette_custom");
 
-    // Saved and opened again: the palette and the colour chosen.
+    // Saved and opened again: the palette and the color chosen.
     let bytes = harness.app.session_bytes().unwrap();
     let mut other = Harness::new();
     other.app.load_session(&other.renderer.ctx, &bytes).unwrap();
@@ -2456,7 +2456,7 @@ fn preferences_reach_the_tables_and_plots() {
     assert!(uses(figure, red) && uses(figure, green));
     assert!(!uses(figure, grey));
     assert!(!uses(figure, stamp_plot::extended_error_bar::SAMPLE1_COLOR));
-    harness.screenshot("preference_colours");
+    harness.screenshot("preference_colors");
 }
 
 #[test]
@@ -2705,7 +2705,7 @@ fn rarefaction_curves_for_samples_and_groups() {
     assert_eq!(curves(&harness.app), in_groups);
     let image = harness.screenshot("rarefaction_two_groups");
     assert!(ink(&image, 300, 120, 950, 700) > 0.01);
-    // The curves take the colours of their groups.
+    // The curves take the colors of their groups.
     let color = harness.app.session.group_color(&first_group);
     assert!(harness
         .app
@@ -3247,6 +3247,7 @@ fn remembered_plot_settings_do_not_outlive_their_defaults() {
     old.plots.axes_color = stamp_plot::Color::rgb(10, 20, 30);
     old.plots.sample_colors[0] = stamp_plot::Color::rgb(40, 50, 60);
     old.plots.unclassified_color = stamp_plot::Color::rgb(70, 80, 90);
+    old.plots.figure_border = true;
     let mut stored: serde_json::Value = serde_json::to_value(&old).unwrap();
     stored.as_object_mut().unwrap().remove("defaults_version");
     // Settings of a plot that no longer exists (the PCA plot) are ignored.
@@ -3268,6 +3269,7 @@ fn remembered_plot_settings_do_not_outlive_their_defaults() {
     assert_eq!(current.plots.min_p_exponent, -6);
     assert_eq!(current.plots.fonts.tick, 13.0);
     assert_eq!(current.plots.axes_color, stamp_plot::Color::rgb(10, 20, 30));
+    assert!(current.plots.figure_border);
     assert_eq!(
         current.plots.sample_colors[0],
         stamp_plot::Color::rgb(40, 50, 60)
@@ -3302,10 +3304,10 @@ fn volcano_and_composition_plots() {
     harness.app.set_plot_kind(PlotKind::Volcano);
     harness.settle();
     // A point for each of the 17 phyla (those on top of one another drawn
-    // as one); the one significant phylum is coloured, the rest muted.
+    // as one); the one significant phylum is colored, the rest muted.
     let figure = harness.app.figure().clone();
     assert_eq!(items_drawn(&figure), 17);
-    let coloured = |figure: &stamp_plot::Figure, color: stamp_plot::Color| {
+    let colored = |figure: &stamp_plot::Figure, color: stamp_plot::Color| {
         figure
             .shapes
             .iter()
@@ -3313,7 +3315,7 @@ fn volcano_and_composition_plots() {
             .count()
     };
     let second_group = harness.app.session.group_color("Enterotype 2");
-    assert_eq!(coloured(&figure, second_group), 1);
+    assert_eq!(colored(&figure, second_group), 1);
     let image = harness.screenshot("volcano");
     assert!(ink(&image, 300, 120, 950, 700) > 0.01);
     // Clicking a point's feature and highlighting work as for other plots.
@@ -3596,7 +3598,7 @@ fn community_plots_for_groups() {
     assert!(shown.contains(&"Core".to_string()) && shown.contains(&"Between groups".to_string()));
     harness.screenshot("distance_box");
 
-    // The samples clustered by the same distances, coloured by group.
+    // The samples clustered by the same distances, colored by group.
     harness.app.set_plot_kind(PlotKind::Dendrogram);
     harness.settle();
     let shown = texts(&harness.app);
@@ -3765,7 +3767,7 @@ fn features_are_correlated_with_a_numeric_field() {
     let shown = figure_texts(&harness.app);
     assert!(shown.contains(&"Depth".to_string()), "{shown:?}");
     assert!(shown.iter().any(|t| t.starts_with("rho = ")), "{shown:?}");
-    // Coloured by the group field.
+    // Colored by the group field.
     assert!(shown.contains(&"Core".to_string()));
     harness.screenshot("correlation_scatter");
 
@@ -4337,7 +4339,7 @@ fn plots_already_drawn_are_reused_until_something_changes() {
     assert_eq!(harness.app.figures_built(), box_built + 1);
     assert_eq!(harness.app.figure().regions.len(), ancom.regions.len());
 
-    // A filter, a colour or a setting draws it again.
+    // A filter, a color or a setting draws it again.
     harness.app.set_p_value_filter(Some(0.05));
     harness.settle();
     let after_filter = harness.app.figures_built();
@@ -4749,7 +4751,7 @@ fn co_occurrence_heatmap_and_one_feature() {
     harness.app.show_plot_config(false);
 
     // The selected feature against one other: a point for each sample,
-    // coloured by group, with the most strongly correlated feature unless
+    // colored by group, with the most strongly correlated feature unless
     // one is named.
     let mut settings = harness.app.plot_settings().clone();
     settings.co_occurrence.view = View::Pair;
@@ -5159,7 +5161,7 @@ fn box_and_prevalence_settings_dialogs() {
 
 /// The ordinations (PCoA with its community tests, NMDS) are computed
 /// once for their data and settings: changing only how the plot looks
-/// (colours, shapes, marker size, opacity, legend, fonts) draws it again
+/// (colors, shapes, marker size, opacity, legend, fonts) draws it again
 /// from the kept layout.
 #[test]
 fn styling_an_ordination_does_not_compute_it_again() {
@@ -5323,11 +5325,11 @@ fn constrained_ordinations_relate_samples_to_metadata() {
     );
 }
 
-/// A group has the marker shape and the colour of its place in the Groups
+/// A group has the marker shape and the color of its place in the Groups
 /// list: moving it gives it those of its new place (and the groups it
 /// passes theirs), and unticking another group leaves them as they are.
 #[test]
-fn a_group_has_the_shape_and_colour_of_its_place_in_the_list() {
+fn a_group_has_the_shape_and_color_of_its_place_in_the_list() {
     use stamp_plot::Shape;
     let mut harness = coal_with_pairs_and_depths();
     harness.app.session.set_group_field("Environment");
@@ -5337,7 +5339,7 @@ fn a_group_has_the_shape_and_colour_of_its_place_in_the_list() {
     harness.app.set_plot_kind(PlotKind::Ordination);
     harness.settle();
     // What the legend draws beside a group's name (the shape just before
-    // the last text that is the name): which shape, and its colour.
+    // the last text that is the name): which shape, and its color.
     fn key(app: &StampApp, name: &str) -> (&'static str, Option<stamp_plot::Color>) {
         let shapes = &app.figure().shapes;
         let at = shapes
@@ -5357,7 +5359,7 @@ fn a_group_has_the_shape_and_colour_of_its_place_in_the_list() {
             other => panic!("{name} has {other:?}"),
         }
     }
-    // The shapes and colours of the first four places, as the groups
+    // The shapes and colors of the first four places, as the groups
     // have them in alphabetical order.
     let listed = ["Core", "Deep cutting", "Produced water", "Shallow cutting"];
     assert_eq!(harness.app.session.group_order(), listed);
@@ -5376,7 +5378,7 @@ fn a_group_has_the_shape_and_colour_of_its_place_in_the_list() {
         );
     }
 
-    // The last group moved to the top takes the first shape and colour,
+    // The last group moved to the top takes the first shape and color,
     // and each group it passed those of the place below its old one.
     harness.app.move_group("Shallow cutting", 0);
     harness.settle();
@@ -5385,11 +5387,11 @@ fn a_group_has_the_shape_and_colour_of_its_place_in_the_list() {
     for (place, group) in moved.iter().enumerate() {
         assert_eq!(key(&harness.app, group), places[place], "{group}");
     }
-    // The swatches of the Groups list show the same colours.
-    harness.screenshot("groups_moved_take_colours_of_their_places");
+    // The swatches of the Groups list show the same colors.
+    harness.screenshot("groups_moved_take_colors_of_their_places");
 
     // Unticked, a group keeps its place: the others keep their shapes
-    // and colours.
+    // and colors.
     harness.app.session.set_group_ticked("Core", false);
     harness.settle();
     assert!(!figure_texts(&harness.app).contains(&"Core".to_string()));
@@ -5400,7 +5402,7 @@ fn a_group_has_the_shape_and_colour_of_its_place_in_the_list() {
     }
     harness.screenshot("ordination_shapes_without_core");
 
-    // Undo puts the groups, and so their shapes and colours, back.
+    // Undo puts the groups, and so their shapes and colors, back.
     harness.app.session.set_group_ticked("Core", true);
     harness.app.session.set_group_order(Vec::new());
     harness.settle();
@@ -5409,10 +5411,10 @@ fn a_group_has_the_shape_and_colour_of_its_place_in_the_list() {
     }
 }
 
-/// PCoA and NMDS plots coloured by a metadata field (a number or a
+/// PCoA and NMDS plots colored by a metadata field (a number or a
 /// category) or by the abundance of a feature, and shaped by another field.
 #[test]
-fn ordinations_are_coloured_and_shaped_by_other_fields() {
+fn ordinations_are_colored_and_shaped_by_other_fields() {
     use stamp_plot::ordination_style::{ColorScale, ColorSource};
     let mut harness = coal_with_pairs_and_depths();
     harness.app.session.set_group_field("Environment");
@@ -5421,12 +5423,12 @@ fn ordinations_are_coloured_and_shaped_by_other_fields() {
     harness.app.set_mode(Mode::MultipleGroups);
     harness.app.set_plot_kind(PlotKind::Ordination);
     harness.settle();
-    // Coloured by group: the legend inside the frame names the groups.
+    // Colored by group: the legend inside the frame names the groups.
     let plain = figure_texts(&harness.app);
     assert!(plain.contains(&"Core".to_string()));
     let samples = harness.app.figure().regions.len() / 3;
 
-    // By a number: a colour bar titled with the field; the sample whose
+    // By a number: a color bar titled with the field; the sample whose
     // depth is "unknown" is drawn hollow and counted.
     let mut settings = harness.app.plot_settings().clone();
     settings.ordination.color_by = ColorSource::Field("Depth".to_string());
@@ -5445,7 +5447,7 @@ fn ordinations_are_coloured_and_shaped_by_other_fields() {
         tooltip.contains("Depth: ") && tooltip.contains("Company: "),
         "{tooltip}"
     );
-    harness.screenshot("pcoa_coloured_by_depth");
+    harness.screenshot("pcoa_colored_by_depth");
 
     // The same field drawn by category.
     settings.ordination.color_by = ColorSource::Category("Depth".to_string());
@@ -5490,7 +5492,7 @@ fn ordinations_are_coloured_and_shaped_by_other_fields() {
     harness.settle();
     let second = format!("{} (%)", features[1]);
     assert!(figure_texts(&harness.app).contains(&second));
-    // Coloured by abundance, the groups keep their shapes in the legend.
+    // Colored by abundance, the groups keep their shapes in the legend.
     assert!(figure_texts(&harness.app)
         .iter()
         .any(|t| t.starts_with("Core (")));
@@ -5515,10 +5517,10 @@ fn ordinations_are_coloured_and_shaped_by_other_fields() {
     let shown = figure_texts(&harness.app);
     assert!(shown
         .iter()
-        .any(|t| t == "The tests compare the groups of Environment, not the colours"));
+        .any(|t| t == "The tests compare the groups of Environment, not the colors"));
     assert!(shown.contains(&"Company".to_string()));
     assert_eq!(harness.app.figure().regions.len(), samples);
-    harness.screenshot("pcoa_coloured_by_company");
+    harness.screenshot("pcoa_colored_by_company");
 
     // NMDS too.
     settings.ordination_method = OrdinationMethod::Nmds;
@@ -5529,7 +5531,7 @@ fn ordinations_are_coloured_and_shaped_by_other_fields() {
     assert!(figure_texts(&harness.app).contains(&"Depth".to_string()));
 }
 
-/// The colour and shape settings of the ordination plots, drawn on their
+/// The color and shape settings of the ordination plots, drawn on their
 /// own so that they can be looked at.
 #[test]
 fn ordination_settings_dialogs() {
@@ -5840,7 +5842,7 @@ fn samples_are_placed_on_a_map() {
         .any(|r| r.tooltip.contains("35.68°N, 139.69°E")));
     harness.screenshot("map");
 
-    // Coloured by a feature, on a log scale; sized by a numeric field is
+    // Colored by a feature, on a log scale; sized by a numeric field is
     // refused for a text field.
     let mut settings = harness.app.plot_settings().clone();
     settings.map.color_by =
@@ -5991,7 +5993,7 @@ fn map_notes_are_hidden_by_their_tick_box() {
     harness.screenshot("map_without_notes");
 }
 
-/// The map has a legend of the colours and shapes and one of the sizes,
+/// The map has a legend of the colors and shapes and one of the sizes,
 /// each with its own position in Configure plot; the names of the groups
 /// have no heading and the sizes are headed "Samples".
 #[test]
@@ -6012,7 +6014,7 @@ fn map_legends_have_a_position_each() {
         );
     };
     renderer.run(2, &mut ui);
-    assert!(!renderer.text_rects("Colours and shapes:").is_empty());
+    assert!(!renderer.text_rects("Colors and shapes:").is_empty());
     let label = renderer.text_rects("Sizes:")[0];
     let shown = renderer
         .text_rects("Right of plot")
@@ -7967,7 +7969,7 @@ fn community_tests_have_their_own_section_and_table() {
 }
 
 /// A correlation analysis has the plots of the samples too: an ordination
-/// coloured by the numeric field with the Mantel test above it (db-RDA
+/// colored by the numeric field with the Mantel test above it (db-RDA
 /// takes the field as its variable), the composition of the samples along
 /// the field, the heatmap, and the rarefaction and rank-abundance curves.
 #[test]
@@ -8004,10 +8006,10 @@ fn a_correlation_has_plots_of_its_samples() {
             .any(|t| t.starts_with("Mantel test against Depth: rho = ")),
         "{shown:?}"
     );
-    // Coloured by the field: a colour scale named for it, and no note that
+    // Colored by the field: a color scale named for it, and no note that
     // the tests compare groups.
     assert!(shown.iter().any(|t| t == "Depth"), "{shown:?}");
-    assert!(!shown.iter().any(|t| t.contains("not the colours")));
+    assert!(!shown.iter().any(|t| t.contains("not the colors")));
     harness.screenshot("correlation_ordination");
     // db-RDA: the numeric field is the explanatory variable.
     let mut settings = harness.app.plot_settings().clone();
@@ -8172,7 +8174,7 @@ fn the_help_menu_links_to_the_documentation_and_the_forum() {
 
 /// The groups can be put in another order, by dragging a group's handle
 /// in the group list: the analyses and plots list them in that order, and
-/// each group takes the colour of its new place.
+/// each group takes the color of its new place.
 #[test]
 fn groups_are_put_in_order_by_dragging() {
     let mut harness = Harness::enterotypes();
@@ -8191,7 +8193,7 @@ fn groups_are_put_in_order_by_dragging() {
     assert_eq!(order[0], "Infant");
     assert_eq!(order[1], "Enterotype 1");
     assert_eq!(harness.app.session.multi.active_groups[0], "Infant");
-    // The colours stay with the places: the group now first has the
+    // The colors stay with the places: the group now first has the
     // first, and the one it displaced the second.
     assert_eq!(harness.app.session.group_color("Infant"), first);
     assert_eq!(harness.app.session.group_color("Enterotype 1"), second);
@@ -8992,7 +8994,7 @@ fn diversity_tests_are_named_as_they_run() {
 }
 
 /// Grid lines, which most plots can have, and the options that reach a
-/// plot through the session: only the active features, the second colour
+/// plot through the session: only the active features, the second color
 /// bar of the heatmap, the brackets of the box plot, the boxes of the
 /// distances.
 #[test]
@@ -9091,7 +9093,7 @@ fn grid_lines_and_options_that_use_the_session() {
     assert!(!settings.volcano_only_active);
     harness.app.set_plot_settings(settings);
 
-    // Heatmap: a second colour bar, of a metadata field.
+    // Heatmap: a second color bar, of a metadata field.
     harness.app.set_plot_kind(PlotKind::Heatmap);
     harness.settle();
     assert!(!texts(harness.app.figure())
@@ -9104,7 +9106,7 @@ fn grid_lines_and_options_that_use_the_session() {
     assert!(texts(harness.app.figure())
         .iter()
         .any(|t| t.starts_with("Gender: ")));
-    harness.screenshot("heatmap_second_colour_bar");
+    harness.screenshot("heatmap_second_color_bar");
 
     // Box plot of two groups: one bracket, with the p-value of the test.
     harness.app.set_plot_kind(PlotKind::Box);
@@ -10079,7 +10081,7 @@ fn a_frame_dropped_at_an_edge_takes_the_band_its_preview_shows() {
     let app = &mut harness.app;
     harness.renderer.run(2, |ui| app.draw(ui));
     let image = harness.screenshot("drop_at_left_edge");
-    // The band: a third of the row at its left, tinted with the colour of
+    // The band: a third of the row at its left, tinted with the color of
     // selections, and nothing beyond it.
     let band = harness
         .renderer
@@ -12075,7 +12077,7 @@ fn highlighting_is_the_same_however_it_is_chosen() {
     }
 }
 
-/// An entry of an ordination's legend of colours or shapes from metadata
+/// An entry of an ordination's legend of colors or shapes from metadata
 /// stands for the samples drawn so: clicking it selects them, and the plot
 /// highlights them.
 #[test]
@@ -12121,14 +12123,14 @@ fn clicking_an_ordination_legend_entry_selects_its_samples() {
             .item
             .clone()
     };
-    let (colour, shape) = (entry("american ("), entry("F ("));
+    let (color, shape) = (entry("american ("), entry("F ("));
     let sorted = |mut v: Vec<String>| {
         v.sort();
         v
     };
     assert!(harness
         .app
-        .click_group_in_legend(&colour, egui::Modifiers::NONE));
+        .click_group_in_legend(&color, egui::Modifiers::NONE));
     harness.settle();
     assert_eq!(
         sorted(harness.app.selected_samples()),
@@ -12143,7 +12145,7 @@ fn clicking_an_ordination_legend_entry_selects_its_samples() {
         sorted(female.clone())
     );
     // With Ctrl, added to those selected.
-    assert!(harness.app.click_group_in_legend(&colour, CTRL));
+    assert!(harness.app.click_group_in_legend(&color, CTRL));
     harness.settle();
     let mut both = female.clone();
     both.extend(american.into_iter().filter(|s| !female.contains(s)));
@@ -12628,11 +12630,11 @@ fn dendrogram_has_one_grid_switch() {
     assert!(!shown("Show horizontal grid lines:") && !shown("Show vertical grid lines:"));
 }
 
-/// The side of the distance heatmap's colour bar and its note above the
+/// The side of the distance heatmap's color bar and its note above the
 /// plot, as set in Configure plot (beneath the panel's fold here), change
 /// the plot.
 #[test]
-fn distance_heatmap_notes_and_colour_bar_side() {
+fn distance_heatmap_notes_and_color_bar_side() {
     use stamp_plot::distance_heatmap::ScalePosition;
     let mut harness = Harness::enterotypes();
     harness.app.set_mode(Mode::MultipleGroups);
@@ -12700,11 +12702,11 @@ fn distance_heatmap_legend_position() {
     assert_eq!(edges(&harness).0, 0);
 }
 
-/// Without "Show group colours" the distance heatmap has neither the
-/// strips of the groups' colours at the leaves of its trees nor the legend
+/// Without "Show group colors" the distance heatmap has neither the
+/// strips of the groups' colors at the leaves of its trees nor the legend
 /// that names them.
 #[test]
-fn distance_heatmap_group_colours_can_be_hidden() {
+fn distance_heatmap_group_colors_can_be_hidden() {
     let mut harness = Harness::enterotypes();
     harness.app.set_mode(Mode::MultipleGroups);
     harness.app.set_plot_kind(PlotKind::DistanceHeatmap);
@@ -12730,7 +12732,7 @@ fn distance_heatmap_group_colours_can_be_hidden() {
     harness.settle();
     assert_eq!(strips(&harness), 0);
     assert!(harness.app.figure().legend.is_empty());
-    harness.screenshot("distance_heatmap_no_group_colours");
+    harness.screenshot("distance_heatmap_no_group_colors");
 }
 
 /// Press and release `key`, then let the window settle.
@@ -13528,8 +13530,8 @@ fn the_shared_features_plot_has_grid_lines() {
 }
 
 /// "Show samples in group" in the distance heatmap: in the legend of the
-/// group colours, and, with a row and a column for each group, beside the
-/// rows and beneath the columns, which stay named when the group colours
+/// group colors, and, with a row and a column for each group, beside the
+/// rows and beneath the columns, which stay named when the group colors
 /// are hidden (the box is greyed only when nothing names a group).
 #[test]
 fn the_distance_heatmap_gives_the_sizes_of_its_groups() {
@@ -13537,7 +13539,7 @@ fn the_distance_heatmap_gives_the_sizes_of_its_groups() {
     use stamp_gui::plots::PlotSettings;
     use stamp_plot::distance_heatmap::Cells;
     const LABEL: &str = "Show samples in group:";
-    // The box, by what the heatmap shows: (cells, group colours) and
+    // The box, by what the heatmap shows: (cells, group colors) and
     // whether a click changes it.
     let context = Context::default();
     for (cells, colors, works) in [
@@ -13602,7 +13604,7 @@ fn the_distance_heatmap_gives_the_sizes_of_its_groups() {
     assert_eq!(count(&harness, &sized), 3);
     assert_eq!(count(&harness, "Enterotype 1"), 0);
     harness.screenshot("distance_heatmap_groups_group_sizes");
-    // Without the group colours there is no legend; the names remain.
+    // Without the group colors there is no legend; the names remain.
     set(&mut harness, Cells::Groups, false, true);
     assert_eq!(count(&harness, &sized), 2);
     // The legend entry still stands for its group.
@@ -13961,7 +13963,7 @@ fn the_two_groups_of_a_plot_are_drawn_as_the_groups_list_orders_them() {
         );
         let after: Vec<f64> = results.rows.iter().map(|r| r.p_value).collect();
         assert_eq!(after, p_values, "{kind:?}");
-        // Each takes the colour of its new place in the list.
+        // Each takes the color of its new place in the list.
         assert_eq!(harness.app.session.group_color(&compared[1]), colors[0]);
         harness.screenshot(&format!("two_groups_listed_order_{kind:?}"));
 
@@ -14463,4 +14465,180 @@ fn text_is_removed_from_a_plot_by_the_tick_box_of_its_font_size() {
         );
         harness.screenshot(&format!("hidden_{kind:?}_{}", what.replace(' ', "_")));
     }
+}
+
+/// "Show figure border" in the Preferences, unticked to begin with: ticked,
+/// every figure has a border one point wide along its edges in the color
+/// of axes, drawn over the rest; it is remembered, and "Restore defaults"
+/// clears it.
+#[test]
+fn a_border_is_drawn_around_figures_when_the_preference_is_set() {
+    use stamp_plot::{Color, Shape, Stroke};
+    // The border of a figure, if its last shape is one.
+    let border = |figure: &stamp_plot::Figure| -> Option<Color> {
+        match figure.shapes.last() {
+            Some(Shape::Rect {
+                x,
+                y,
+                width,
+                height,
+                fill: None,
+                stroke: Some(Stroke {
+                    color, width: line, ..
+                }),
+            }) if (*x, *y) == (0.5, 0.5)
+                && (*width - (figure.width - 1.0)).abs() < 1e-9
+                && (*height - (figure.height - 1.0)).abs() < 1e-9
+                && *line == 1.0 =>
+            {
+                Some(*color)
+            }
+            _ => None,
+        }
+    };
+    let mut harness = Harness::enterotypes();
+    harness.settle();
+    assert!(!harness.app.plot_settings().figure_border);
+    assert_eq!(border(harness.app.figure()), None);
+    let plain = harness.app.figure().clone();
+
+    // The row of the Preferences, after the color of axes: a tick box.
+    harness.app.show_preferences(true);
+    harness.settle();
+    let label = harness.renderer.text_rects("Show figure border:");
+    assert_eq!(label.len(), 1);
+    let label = label[0];
+    // The tick box is in the second column, which starts after the widest
+    // label of the first.
+    let column = harness
+        .renderer
+        .texts()
+        .iter()
+        .filter(|(text, rect)| text.ends_with(':') && (rect.left() - label.left()).abs() < 0.5)
+        .map(|(_, rect)| rect.right())
+        .fold(0.0, f32::max);
+    click_at(&mut harness, egui::pos2(column + 16.0, label.center().y));
+    harness.settle();
+    assert!(harness.app.plot_settings().figure_border);
+    let grey = stamp_plot::axes::AXES_COLOR;
+    assert_eq!(border(harness.app.figure()), Some(grey));
+    // Nothing else of the figure changes.
+    let figure = harness.app.figure().clone();
+    assert_eq!(figure.shapes.len(), plain.shapes.len() + 1);
+    assert_eq!(figure.shapes[..plain.shapes.len()], plain.shapes[..]);
+    assert_eq!((figure.width, figure.height), (plain.width, plain.height));
+    assert_eq!(figure.regions, plain.regions);
+    harness.screenshot("figure_border_preference");
+    harness.app.show_preferences(false);
+    harness.settle();
+    let image = harness.screenshot("figure_border");
+    assert!(ink(&image, 0, 0, 1280, 800) > 0.0);
+
+    // In the color of axes of the Preferences, for every plot of every
+    // analysis, and around a figure that only holds a message.
+    let red = Color::rgb(200, 0, 0);
+    let mut settings = harness.app.plot_settings().clone();
+    settings.axes_color = red;
+    harness.app.set_plot_settings(settings);
+    for mode in [
+        Mode::TwoSamples,
+        Mode::TwoGroups,
+        Mode::MultipleGroups,
+        Mode::Correlation,
+    ] {
+        harness.app.set_mode(mode);
+        for &kind in PlotKind::available(mode) {
+            if kind == PlotKind::Custom {
+                continue;
+            }
+            harness.app.set_plot_kind(kind);
+            harness.settle();
+            assert_eq!(border(harness.app.figure()), Some(red), "{mode:?} {kind:?}");
+        }
+    }
+
+    // In a saved plot.
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Box);
+    harness.settle();
+    let svg = stamp_plot::svg::to_svg(harness.app.figure());
+    assert!(svg.contains("#c80000"), "the border is in the SVG");
+
+    // Remembered between runs.
+    let saved = harness.app.saved();
+    let text = serde_json::to_string(&saved).unwrap();
+    let read: stamp_gui::app::Saved = serde_json::from_str(&text).unwrap();
+    assert!(read.plots.figure_border);
+
+    // Restore defaults, in the Preferences, clears it.
+    harness.app.show_preferences(true);
+    harness.settle();
+    let at = harness
+        .renderer
+        .text_rects("Restore defaults")
+        .into_iter()
+        .max_by(|a, b| a.center().x.total_cmp(&b.center().x))
+        .expect("the Preferences have a Restore defaults button");
+    click_at(&mut harness, at.center());
+    harness.settle();
+    assert!(!harness.app.plot_settings().figure_border);
+    assert_eq!(border(harness.app.figure()), None);
+}
+
+/// STAMP writes "color" the American way everywhere: in labels, messages,
+/// the documentation, comments and names. `legacy/` (STAMP v2, kept as it
+/// was) is the exception, with the one name under which old settings are
+/// still read and the two lines that record what v2 wrote (they say "spelt
+/// the American way"). Data are not looked at: the words of a metadata
+/// file are its author's.
+#[test]
+fn color_is_spelt_the_american_way_everywhere() {
+    // Put together here so that this file passes its own test.
+    let british = ["col", "our"].concat();
+    let kept = format!("C{}BlindSafe", &british[1..]);
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut found = Vec::new();
+    let mut pending: Vec<std::path::PathBuf> = ["crates", "docs", "scripts", "tests"]
+        .iter()
+        .map(|folder| root.join(folder))
+        .collect();
+    for file in [
+        "CLAUDE.md",
+        "README.md",
+        "NEW_FEATURES.md",
+        "CURRENT_TASK.md",
+    ] {
+        pending.push(root.join(file));
+    }
+    let text_file = |path: &std::path::Path| {
+        let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        [
+            "rs", "toml", "md", "rst", "py", "R", "css", "sh", "yml", "yaml",
+        ]
+        .contains(&extension)
+    };
+    while let Some(path) = pending.pop() {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if path.is_dir() {
+            // What is built, and what git does not track.
+            if ["target", "_build", ".pixi", "node_modules"].contains(&name) {
+                continue;
+            }
+            pending.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+        } else if name.to_lowercase().contains(&british) {
+            found.push(path.display().to_string());
+        } else if text_file(&path) {
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                for (number, line) in text.lines().enumerate() {
+                    let line = line.replace(&kept, "");
+                    if line.to_lowercase().contains(&british)
+                        && !line.contains("spelt the American way")
+                    {
+                        found.push(format!("{}:{}", path.display(), number + 1));
+                    }
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "written the British way: {found:#?}");
 }

@@ -1,6 +1,6 @@
 //! The distance heatmap: the community distance between every pair of
 //! samples (or the mean distance between the samples of every pair of
-//! groups), as a square of coloured cells with the same order along both
+//! groups), as a square of colored cells with the same order along both
 //! sides: by default that of the clustering the sample dendrogram draws,
 //! with the tree in the margins.
 
@@ -19,7 +19,7 @@ use crate::group_heatmap::{color_bar, color_bar_height, text_color_on, ZERO_COLO
 use crate::heatmap::{column_name_extent, column_name_style, dendrogram, ColorMap};
 use crate::text;
 
-/// Where the colour bar goes: above or below the plot, level, or left or
+/// Where the color bar goes: above or below the plot, level, or left or
 /// right of it, upright with its label running beside it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum ScalePosition {
@@ -88,15 +88,15 @@ pub struct Options {
     /// Space given to each dendrogram.
     pub dendrogram_size: f64,
     pub color_map: ColorMap,
-    /// The colour map runs from the largest distance to the smallest.
+    /// The color map runs from the largest distance to the smallest.
     pub reverse_colors: bool,
-    /// How far the colour scale reaches: from 0 to the largest the
+    /// How far the color scale reaches: from 0 to the largest the
     /// distance can be (to the largest distance drawn, rounded up, for the
     /// Aitchison distance), or from the smallest distance between two
     /// samples to the largest.
     pub color_range: ColorRange,
-    /// Ends of the colour scale set by hand, overriding `color_range`;
-    /// distances beyond them take the colour of the nearer end.
+    /// Ends of the color scale set by hand, overriding `color_range`;
+    /// distances beyond them take the color of the nearer end.
     pub color_limits: Option<(f64, f64)>,
     pub show_color_scale: bool,
     pub color_scale_position: ScalePosition,
@@ -115,11 +115,11 @@ pub struct Options {
     pub show_values: bool,
     pub digits: usize,
     pub value_font_size: f64,
-    /// The strips of group colours beside the rows and above the columns
+    /// The strips of group colors beside the rows and above the columns
     /// (at the leaves of the trees); without them there is no legend.
     pub show_group_colors: bool,
-    /// Where the legend naming the groups' colours goes. Outside the
-    /// plot it is beside the trees, cells, names and colour bar; in the
+    /// Where the legend naming the groups' colors goes. Outside the
+    /// plot it is beside the trees, cells, names and color bar; in the
     /// plot, in a corner or at a side of the trees and cells, on a white
     /// box where it covers them. The best place is the corner the trees
     /// leave empty, upper left, when the legend fits there, and otherwise
@@ -168,13 +168,13 @@ pub const MAX_SAMPLES: usize = 1000;
 const MOST_CELL_TIPS: usize = 200;
 /// Names smaller than this are not written.
 const SMALLEST_LABEL: f64 = 3.0;
-/// Width of the strips of group colours along the sides, in points.
+/// Width of the strips of group colors along the sides, in points.
 const STRIP: f64 = 6.0;
 const GAP: f64 = 3.0;
-/// Colour of a group's diagonal cell when it has a single sample.
+/// Color of a group's diagonal cell when it has a single sample.
 const NO_VALUE: Color = ZERO_COLOR;
 
-/// What the heatmap draws: a name, a colour and a group for each row, and
+/// What the heatmap draws: a name, a color and a group for each row, and
 /// the value of each cell.
 struct Square {
     names: Vec<String>,
@@ -215,7 +215,7 @@ pub fn draw_distance_heatmap(
     let mut used: Vec<usize> = (0..n).filter_map(group_of).collect();
     used.sort_unstable();
     used.dedup();
-    // With one group, colour tells nothing.
+    // With one group, color tells nothing.
     let colored = used.len() >= 2;
     let square = match options.cells {
         Cells::Samples => {
@@ -353,7 +353,7 @@ fn plot_square(
     let n = order.len();
     let mut figure = Figure::with_size_inches(options.width, options.height);
     let padding = 0.2 * INCH;
-    // The note, then a colour bar above the plot.
+    // The note, then a color bar above the plot.
     let notes_end = if options.show_notes {
         padding + line_height(options.note_font_size) + 4.0
     } else {
@@ -367,7 +367,7 @@ fn plot_square(
     let colored = colored && options.show_group_colors;
     let strip = if colored { STRIP + 1.0 } else { 0.0 };
 
-    // The colour of a distance: from the bottom of the scale to its top.
+    // The color of a distance: from the bottom of the scale to its top.
     // A sample's distance to itself, always 0, is not counted among the
     // distances drawn.
     let drawn: Vec<f64> = (0..n)
@@ -402,7 +402,7 @@ fn plot_square(
         .zip(ticks.labels())
         .collect();
 
-    // The room the colour bar takes: above or below the plot, a band
+    // The room the color bar takes: above or below the plot, a band
     // across; beside it, a column.
     let position = options.color_scale_position;
     let shown = |p: ScalePosition| options.show_color_scale && position == p;
@@ -512,7 +512,7 @@ fn plot_square(
     let cells_top = top + dendro + strip;
 
     // In a hundred steps, which the eye cannot tell apart, so that more
-    // neighbouring cells share a colour and are drawn as one.
+    // neighbouring cells share a color and are drawn as one.
     let color_of = |value: f64| {
         let fraction = ((value - low) / (high - low)).clamp(0.0, 1.0);
         let fraction = (fraction * 100.0).round() / 100.0;
@@ -528,7 +528,7 @@ fn plot_square(
     let label = format!("{} distance", distance.name());
     for (row, &i) in order.iter().enumerate() {
         let y = cells_top + row as f64 * cell;
-        // Cells of one colour side by side are drawn as one, which keeps
+        // Cells of one color side by side are drawn as one, which keeps
         // the figure of hundreds of samples small.
         let mut run: Option<(usize, Color)> = None;
         let flush = |figure: &mut Figure, from: usize, to: usize, color: Color| {
@@ -610,7 +610,7 @@ fn plot_square(
         Some(Stroke::solid(Color::grey(0.5), 0.5)),
     );
 
-    // The strips of group colours and the names, with the areas that stand
+    // The strips of group colors and the names, with the areas that stand
     // for each sample (or group).
     let name_style = TextStyle::new(size).color(POINT_LABEL_COLOR);
     for (p, &i) in order.iter().enumerate() {
@@ -706,7 +706,7 @@ fn plot_square(
         dendrogram(&mut figure, tree, &rows, &beside, false);
     }
 
-    // The note above, the colour bar where it was asked for, and the
+    // The note above, the color bar where it was asked for, and the
     // legend of the groups.
     if options.show_notes {
         figure.text(
@@ -818,7 +818,7 @@ fn upright_bar_width(ticks: &[(f64, String)]) -> f64 {
     line_height(fonts().axis_label) + 6.0 + UPRIGHT_BAR + 3.5 + widest
 }
 
-/// An upright colour scale with its top-left corner at `(x, y)`,
+/// An upright color scale with its top-left corner at `(x, y)`,
 /// `length` tall: `color` from `low` (bottom) to `high`, ticks at the
 /// given values with their labels away from the plot, and the label
 /// running up beside them, furthest from the plot. `on_left` puts the
@@ -1033,12 +1033,12 @@ mod tests {
         }
     }
 
-    /// The colour scale of a bounded distance runs to its bound (Bray-Curtis
+    /// The color scale of a bounded distance runs to its bound (Bray-Curtis
     /// to 1, however far apart the samples are), of the Aitchison distance
     /// to the largest distance rounded up; or from the smallest distance
     /// between two samples to the largest; or between limits set by hand.
     #[test]
-    fn the_colour_scale_reaches_the_bound_the_data_or_the_limits() {
+    fn the_color_scale_reaches_the_bound_the_data_or_the_limits() {
         let (community, matrix) = community();
         // Half as far apart: the largest distance is 0.525.
         let matrix = DistanceMatrix::from_fn(6, |i, j| matrix.get(i, j) / 2.0);
@@ -1057,7 +1057,7 @@ mod tests {
         };
         // The cell of the two samples furthest apart, S1 and S6.
         let fill_of = |figure: &Figure| {
-            // Neighbouring cells of one colour are drawn as one rectangle:
+            // Neighbouring cells of one color are drawn as one rectangle:
             // the last filled one under the middle of the cell.
             let region = figure.regions.iter().find(|r| r.item == "S1 : S6").unwrap();
             let (cx, cy) = (
@@ -1103,7 +1103,7 @@ mod tests {
         assert!(texts(&aitchison).iter().any(|t| t == "0.6"));
         assert!(!texts(&aitchison).iter().any(|t| t == "1.0"));
 
-        // Limits by hand win; distances beyond them take the end colours.
+        // Limits by hand win; distances beyond them take the end colors.
         let limited = draw(Distance::BrayCurtis, ColorRange::Full, Some((0.0, 0.25)));
         assert_eq!(fill_of(&limited), viridis(1.0));
         assert!(texts(&limited).iter().any(|t| t == "0.25"));
@@ -1178,7 +1178,7 @@ mod tests {
             &Options::default(),
         );
         // No names in cells this small, no tooltips for 90,000 cells, but
-        // every sample to point at, and cells of one colour drawn as one.
+        // every sample to point at, and cells of one color drawn as one.
         assert!(!texts(&figure).iter().any(|t| t.starts_with("Sample")));
         assert!(!figure.regions.iter().any(|r| r.item.contains(" : ")));
         assert_eq!(
@@ -1257,11 +1257,11 @@ mod tests {
         assert_eq!(note(&at(true, 11.0)), Some(11.0));
     }
 
-    /// The colour bar goes above, below, left or right of the cells; beside
+    /// The color bar goes above, below, left or right of the cells; beside
     /// them it is upright, with its label written upwards along it, and the
     /// figure keeps its size.
     #[test]
-    fn the_colour_bar_goes_on_any_side() {
+    fn the_color_bar_goes_on_any_side() {
         let (community, matrix) = community();
         let label = "Bray-Curtis distance";
         for position in ScalePosition::ALL {
@@ -1293,7 +1293,7 @@ mod tests {
                     }
                     _ => None,
                 })
-                .expect("the colour bar's label");
+                .expect("the color bar's label");
             assert_eq!(rotation, if position.is_upright() { 90.0 } else { 0.0 });
             match position {
                 ScalePosition::Above => assert!(y < top),
@@ -1316,7 +1316,7 @@ mod tests {
                     } if stroke.color == Color::BLACK => Some((*width, *height)),
                     _ => None,
                 })
-                .expect("the colour bar");
+                .expect("the color bar");
             if position.is_upright() {
                 assert!(height > 5.0 * width, "{position:?}");
             } else {
@@ -1475,15 +1475,15 @@ mod tests {
         assert!(legend(&figure).1 > cells(&figure).3);
     }
 
-    /// The strips of the groups' colours can be left out: the trees then
+    /// The strips of the groups' colors can be left out: the trees then
     /// meet the cells, which have their room, and no legend is drawn.
     #[test]
-    fn the_strips_of_group_colours_can_be_hidden() {
+    fn the_strips_of_group_colors_can_be_hidden() {
         let (community, matrix) = community();
         let draw = |options: Options| {
             draw_distance_heatmap(&community, Distance::BrayCurtis, &matrix, &options)
         };
-        // Filled rectangles of the first group's colour: its strips and
+        // Filled rectangles of the first group's color: its strips and
         // its entry of the legend.
         let color = community.group_color(0);
         let of_group = |figure: &Figure| {
@@ -1547,7 +1547,7 @@ mod tests {
 
     /// With a row and a column for each group, the names beside the rows
     /// and beneath the columns carry the sizes too, with or without the
-    /// legend and the strips of group colours; what the areas stand for,
+    /// legend and the strips of group colors; what the areas stand for,
     /// and their tooltips, keep the plain names.
     #[test]
     fn rows_and_columns_of_groups_can_give_their_sizes() {
@@ -1571,7 +1571,7 @@ mod tests {
         for (g, name) in community.groups.iter().enumerate() {
             let size = community.sample_groups.iter().filter(|&&s| s == g).count();
             let sized = format!("{name} ({size})");
-            // A row, a column and the legend; without the colours, no legend.
+            // A row, a column and the legend; without the colors, no legend.
             for (colors, times) in [(true, 3), (false, 2)] {
                 let plain = drawn(false, colors);
                 assert_eq!(count(&plain, name), times, "{name}");

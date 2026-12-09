@@ -1,5 +1,5 @@
 //! Ordination plots (PCoA, NMDS, db-RDA and CCA): samples placed on the
-//! first axes of an ordination, in up to three panels, coloured and shaped
+//! first axes of an ordination, in up to three panels, colored and shaped
 //! by group or by metadata, with the explanatory variables of a
 //! constrained ordination drawn over them (arrows for numbers, centroids
 //! for categories). The ordination itself is computed elsewhere
@@ -39,7 +39,7 @@ pub struct BiplotItem {
     pub tooltip: String,
 }
 
-/// The colour of the arrows and centroids of the explanatory variables.
+/// The color of the arrows and centroids of the explanatory variables.
 pub const BIPLOT_COLOR: Color = Color::rgb(31, 78, 145);
 
 /// The gap between the tip of an arrow and its name, in points.
@@ -70,13 +70,13 @@ pub struct Sample {
 pub struct Data {
     pub samples: Vec<Sample>,
     pub groups: Vec<String>,
-    /// Colour of each group; groups beyond the list use the default palette.
+    /// Color of each group; groups beyond the list use the default palette.
     pub group_colors: Vec<Color>,
     /// Marker of each group, for a caller that gives the groups shapes of
     /// their own (so that a group keeps its shape when others are left
     /// out); groups beyond the list take theirs by their place.
     pub group_markers: Vec<Marker>,
-    /// What colours and shapes the samples, if not only their groups.
+    /// What colors and shapes the samples, if not only their groups.
     pub styling: Styling,
 }
 
@@ -89,7 +89,7 @@ impl Data {
             .unwrap_or_else(|| Marker::for_group(index))
     }
 
-    /// Colour of the group at `index`.
+    /// Color of the group at `index`.
     pub fn group_color(&self, index: usize) -> Color {
         self.group_colors
             .get(index)
@@ -117,7 +117,7 @@ pub struct Options {
     /// distances between samples compare across panels. The height of the
     /// figure then follows from its width.
     pub fixed_scale: bool,
-    /// Give each group its own marker shape as well as its own colour.
+    /// Give each group its own marker shape as well as its own color.
     pub unique_shapes: bool,
     pub legend: LegendPosition,
     /// Write the notes above the plot (the distance, the stress and the
@@ -126,21 +126,21 @@ pub struct Options {
     /// Size of the notes above the plot (the distance and the community
     /// tests, for PCoA and NMDS), in points.
     pub note_font_size: f64,
-    /// What colours the samples: their group (the default), a metadata
+    /// What colors the samples: their group (the default), a metadata
     /// field, or a feature's relative abundance. Resolved into
     /// [`Data::styling`] by [`crate::ordination_style::resolve`].
     pub color_by: ColorSource,
     /// A categorical metadata field that gives the samples their marker
     /// shapes (`None`: by group if `unique_shapes`, else circles).
     pub shape_by: Option<String>,
-    /// The colour scale and how numbers are placed on it, when the samples
-    /// are coloured by a number.
+    /// The color scale and how numbers are placed on it, when the samples
+    /// are colored by a number.
     pub color_map: ColorMap,
     pub color_scale: ColorScale,
-    /// Ends of the colour scale set by hand; otherwise it runs from the
+    /// Ends of the color scale set by hand; otherwise it runs from the
     /// smallest value to the largest.
     pub color_limits: Option<(f64, f64)>,
-    /// Which samples are drawn on top when coloured by a number.
+    /// Which samples are drawn on top when colored by a number.
     pub draw_order: DrawOrder,
     /// Opacity of the markers, from 0 (invisible) to 1.
     pub opacity: f64,
@@ -163,7 +163,7 @@ pub struct Options {
     /// Shorten the names of the samples to this many characters.
     pub truncate_labels: Option<usize>,
     /// Write the number of samples after the name of each group, and of
-    /// each value of a field that colours or shapes the samples, in the
+    /// each value of a field that colors or shapes the samples, in the
     /// legend: "Greenland (7)".
     pub show_group_sizes: bool,
 }
@@ -339,8 +339,8 @@ struct Look {
 /// The name and samples of each entry of a legend, in order.
 type Members = Vec<(String, Vec<String>)>;
 
-/// The colours, shapes and tooltips of the samples, the order to draw them
-/// in, and the legend beside the plot (empty for a plot coloured and shaped
+/// The colors, shapes and tooltips of the samples, the order to draw them
+/// in, and the legend beside the plot (empty for a plot colored and shaped
 /// only by group, whose legend goes inside the frame) with the name and
 /// samples of each of its entries.
 fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendItem>, Members) {
@@ -372,7 +372,7 @@ fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendIt
         label: format!("No value ({count})"),
     };
 
-    // Colours: a colour per sample, or `None` for a sample without a value.
+    // Colors: a color per sample, or `None` for a sample without a value.
     let mut fills: Vec<Option<Color>> = Vec::new();
     let mut color_text: Vec<Option<String>> = vec![None; data.samples.len()];
     let mut sort_keys: Option<Vec<f64>> = None;
@@ -469,7 +469,7 @@ fn looks(data: &Data, options: &Options) -> (Vec<Look>, Vec<usize>, Vec<LegendIt
     let mut shapes = vec![Marker::Circle; data.samples.len()];
     let mut shape_text: Vec<Option<String>> = vec![None; data.samples.len()];
     let mut shape_items = Vec::new();
-    // Coloured by something else, the groups keep their own shapes (if
+    // Colored by something else, the groups keep their own shapes (if
     // wanted), treated like a shape field.
     let group_shapes =
         (styling.shape.is_none() && options.unique_shapes && styling.color != SampleColors::Group)
@@ -722,7 +722,7 @@ pub fn plot_ordination(
 
     let width = options.width * INCH;
     let padding = 0.25 * INCH;
-    // The legend of the colours and shapes: right of the plot within the
+    // The legend of the colors and shapes: right of the plot within the
     // width of the figure, or placed once the plot is drawn ("Best" in the
     // plot, or right of it when every place in it would cover samples).
     let (legend_width, legend_height) = legend_size(&items);
@@ -1081,7 +1081,7 @@ pub fn plot_ordination(
                 (name, data.group_color(i))
             })
             .collect();
-        // Each group's shape beside its colour, when the groups have their
+        // Each group's shape beside its color, when the groups have their
         // own shapes.
         let markers: Vec<Marker> = (0..entries.len()).map(|g| data.group_marker(g)).collect();
         let draw_at = |figure: &mut Figure, x: f64, y: f64| {
@@ -1427,7 +1427,7 @@ mod tests {
                 Shape::Rect { width, height, fill: Some(c), .. }
                     if width == height && *c == group_color(1)
             ));
-            // Every group a circle: colour swatches.
+            // Every group a circle: color swatches.
             let swatches = with(false);
             for name in ["A", "B"] {
                 assert!(matches!(
@@ -1638,7 +1638,7 @@ mod tests {
             .count();
         assert_eq!(circles, 0);
 
-        // Coloured by something else, the legend of the groups' shapes
+        // Colored by something else, the legend of the groups' shapes
         // lists the same markers.
         let values = [
             ("a1", 1.0),
@@ -1727,7 +1727,7 @@ mod tests {
         }
     }
 
-    /// The fill colour of the marker drawn for each sample, in drawing
+    /// The fill color of the marker drawn for each sample, in drawing
     /// order (circles only).
     fn circle_fills(figure: &Figure) -> Vec<Option<Color>> {
         figure
@@ -1751,7 +1751,7 @@ mod tests {
     }
 
     #[test]
-    fn samples_are_coloured_by_a_number() {
+    fn samples_are_colored_by_a_number() {
         let values = [("a1", 1.0), ("a2", 5.0), ("a3", 3.0), ("b1", 0.0)]
             .iter()
             .map(|(s, v)| (s.to_string(), *v))
@@ -1785,7 +1785,7 @@ mod tests {
         assert_eq!(items, ["b2", "b1", "a1", "a3", "a2"]);
         // The first five circles are the samples: without a value first,
         // then from low to high, the highest drawn last in the brightest
-        // colour of viridis.
+        // color of viridis.
         let fills = circle_fills(&figure);
         assert_eq!(fills[0], None);
         assert_eq!(fills[1], Some(ColorMap::Viridis.color(0.0)));
@@ -1870,7 +1870,7 @@ mod tests {
     }
 
     #[test]
-    fn samples_are_coloured_by_category_and_shaped_by_another_field() {
+    fn samples_are_colored_by_category_and_shaped_by_another_field() {
         let categories = [("a1", "x"), ("a2", "y"), ("b1", "y"), ("b2", "z")]
             .iter()
             .map(|(s, v)| (s.to_string(), v.to_string()))
@@ -1943,7 +1943,7 @@ mod tests {
         let texts = self::texts(&plot(&data, &two_panels()));
         assert!(texts.iter().any(|t| t.starts_with("Other: ")), "{texts:?}");
         assert!(texts.iter().any(|t| t == "14 values but 12 shapes"));
-        // Coloured by group with a shape field, the groups are listed under
+        // Colored by group with a shape field, the groups are listed under
         // the name of their field.
         assert!(texts.contains(&"Diet".to_string()));
     }
@@ -1965,7 +1965,7 @@ mod tests {
             values,
         };
         let texts = texts(&plot(&data, &two_panels()));
-        assert!(texts.iter().any(|t| t.contains("22 values but 20 colours")));
+        assert!(texts.iter().any(|t| t.contains("22 values but 20 colors")));
     }
 
     /// The ellipse against `vegan:::veganCovEllipse(cov(x), colMeans(x),

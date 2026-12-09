@@ -805,8 +805,8 @@ mod tests {
         assert!(plot(&empty, &Options::default()).regions.is_empty());
     }
 
-    /// The colour of each curve, in the order the curves are drawn: the
-    /// lines in the colour of a group.
+    /// The color of each curve, in the order the curves are drawn: the
+    /// lines in the color of a group.
     fn curve_colors(figure: &Figure) -> Vec<Color> {
         let groups = [crate::axes::group_color(0), crate::axes::group_color(1)];
         figure

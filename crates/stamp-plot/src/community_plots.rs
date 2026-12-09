@@ -109,7 +109,7 @@ pub struct Explanatory {
 }
 
 /// The metadata fields `fields` as explanatory variables of `samples`. A
-/// field of numbers (as the colours of the ordination plots take it: an
+/// field of numbers (as the colors of the ordination plots take it: an
 /// occasional other value, such as "unknown", is then missing) is numeric;
 /// any other is categorical. Samples without a value for every field are
 /// left out.
@@ -192,12 +192,12 @@ pub struct Community {
     /// Group of each sample, as an index into `groups`.
     pub sample_groups: Vec<usize>,
     pub groups: Vec<String>,
-    /// Colour of each group; groups beyond the list use the default palette.
+    /// Color of each group; groups beyond the list use the default palette.
     pub group_colors: Vec<Color>,
     /// Marker of each group in the plots that give groups shapes; groups
     /// beyond the list take theirs by their place.
     pub group_markers: Vec<crate::axes::Marker>,
-    /// What colours and shapes the samples of the ordination plots, if not
+    /// What colors and shapes the samples of the ordination plots, if not
     /// only their groups. The community tests always compare the groups.
     pub styling: crate::ordination_style::Styling,
     /// The hierarchical level of the features, which the alpha diversity
@@ -465,7 +465,7 @@ fn alpha_comparisons(
 /// each (`values[i]` for sample `i`), with their correlation as the
 /// community analysis tests it (adjusted for `covariates`, in the order of
 /// the samples, if there are any): what [`correlation_plot::plot`] draws.
-/// The samples are coloured by the community's groups if it has more than
+/// The samples are colored by the community's groups if it has more than
 /// one. `Err` holds a message for the plot.
 pub fn alpha_correlation(
     community: &Community,
@@ -693,7 +693,7 @@ const PLOTTED_AXES: usize = 3;
 
 /// What an ordination plot of a community shows, apart from how it looks:
 /// the slow part of drawing it, kept by the window so that changing the
-/// colours, shapes or sizes does not compute it again.
+/// colors, shapes or sizes does not compute it again.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout {
     /// Coordinates of each sample on the first (up to three) axes.
@@ -825,7 +825,7 @@ pub fn pcoa_plot(
 }
 
 /// The notes above an unconstrained ordination: the layout's, then the
-/// community tests, which compare the groups whatever colours the samples.
+/// community tests, which compare the groups whatever colors the samples.
 fn with_tests(community: &Community, layout: &Layout, tests: Option<&[String]>) -> Vec<String> {
     let mut notes = layout.notes.clone();
     if let Some(tests) = tests {
@@ -836,7 +836,7 @@ fn with_tests(community: &Community, layout: &Layout, tests: Option<&[String]>) 
             && community.styling.color != crate::ordination_style::SampleColors::Group
         {
             notes.push(format!(
-                "The tests compare the groups of {}, not the colours",
+                "The tests compare the groups of {}, not the colors",
                 community.styling.group_label()
             ));
         }
@@ -1312,7 +1312,7 @@ pub fn draw_mantel(
     figure
 }
 
-/// Colour of the distances between samples of different groups.
+/// Color of the distances between samples of different groups.
 const BETWEEN_COLOR: Color = Color::rgb(190, 190, 190);
 
 /// Box plot of the distances between samples of the same group, group by

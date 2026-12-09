@@ -295,7 +295,7 @@ pub(crate) fn shorten(text_: &str, limit: Option<usize>) -> String {
 pub(crate) const NOTHING: &str =
     "Nothing to plot: no feature passes the filters, or the values do not vary.";
 
-/// Bar plot: one bar per sample, grouped and coloured by group.
+/// Bar plot: one bar per sample, grouped and colored by group.
 pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
     if data.is_empty() {
         return Figure::message(NOTHING);
@@ -633,7 +633,7 @@ pub fn bar_plot(data: &FeatureData, options: &BarOptions) -> Figure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BoxLayout {
     /// The features along the category axis, with a box per group side by
-    /// side at each, coloured by group.
+    /// side at each, colored by group.
     Grouped,
     /// One panel per feature (small multiples), with the groups along the
     /// category axis of each.
@@ -735,7 +735,7 @@ pub struct BoxOptions {
     #[serde(skip)]
     pub groups_list: Vec<String>,
     /// For two groups of paired samples ([`FeatureData::paired`]): join the
-    /// two samples of each pair with a line between the boxes, coloured by
+    /// two samples of each pair with a line between the boxes, colored by
     /// the group in which the value is higher. Several features are then
     /// drawn one panel each.
     pub show_pairs: bool,
@@ -1091,7 +1091,7 @@ mod tests {
             ["O1", "O2", "L1", "L2", "L3"]
         );
         // With the samples of each group in order too, and keeping their
-        // colours.
+        // colors.
         assert_eq!(
             order(GroupOrder::Median, BarOrder::Descending),
             ["O2", "O1", "L3", "L2", "L1"]

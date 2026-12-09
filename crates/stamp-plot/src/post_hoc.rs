@@ -50,7 +50,7 @@ pub fn plot(
     )
 }
 
-/// As [`plot`], with a colour for each group of the profile, in order. Groups
+/// As [`plot`], with a color for each group of the profile, in order. Groups
 /// beyond the list use the default palette.
 pub fn plot_with_colors(
     profile: &MultiGroupProfile,
@@ -205,7 +205,7 @@ mod tests {
     }
 
     #[test]
-    fn shows_each_pair_with_its_groups_colours() {
+    fn shows_each_pair_with_its_groups_colors() {
         let profile = profile();
         let result = run_post_hoc(&profile, "x", PostHocTest::TukeyKramer, 0.95).unwrap();
         let figure = plot(&profile, "x", &result, 0.95, false, &Options::default());
@@ -227,7 +227,7 @@ mod tests {
                 "missing {expected} in {texts:?}"
             );
         }
-        // Bars of pair A : C use the first and third group colours.
+        // Bars of pair A : C use the first and third group colors.
         let has = |color| {
             figure
                 .shapes

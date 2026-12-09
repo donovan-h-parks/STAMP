@@ -55,7 +55,7 @@ pub fn about(mode: Mode, kind: PlotKind) -> About {
             forms: &[],
         },
         PlotKind::Bar => About {
-            shows: "The selected feature in every sample, a bar each, coloured by group, \
+            shows: "The selected feature in every sample, a bar each, colored by group, \
                     with a line at each group's mean.",
             also_called: &["bar chart"],
             forms: &[],
@@ -128,7 +128,7 @@ pub fn about(mode: Mode, kind: PlotKind) -> About {
              against uncorrected, and the number of features significant at each threshold.",
         ),
         PlotKind::Heatmap => About {
-            shows: "Proportions of features (rows) as colours, a column for each sample, \
+            shows: "Proportions of features (rows) as colors, a column for each sample, \
                     rows and columns clustered with their trees along the edges.",
             also_called: &["clustered heatmap", "heat map", "heatmap of samples"],
             forms: &[],
@@ -218,7 +218,7 @@ pub fn about(mode: Mode, kind: PlotKind) -> About {
         PlotKind::Ordination => About {
             shows: "The samples placed so that those with similar communities sit \
                     together, by the distance of the analysis (set_analysis 'distance'), \
-                    with the community tests above. Samples are coloured by group, a \
+                    with the community tests above. Samples are colored by group, a \
                     metadata field or a feature (ordination.color_by) and shaped by a \
                     field (shape_by); group_outline draws an ellipse or hull round each \
                     group.",
@@ -288,7 +288,7 @@ pub fn about(mode: Mode, kind: PlotKind) -> About {
             forms: &[],
         },
         PlotKind::DistanceHeatmap => About {
-            shows: "The distance between every pair of samples as a square of coloured \
+            shows: "The distance between every pair of samples as a square of colored \
                     cells, clustered. get_distances gives the values.",
             also_called: &[
                 "distance matrix",
@@ -376,7 +376,7 @@ pub fn about(mode: Mode, kind: PlotKind) -> About {
         },
         PlotKind::Ancom => plain(
             "ANCOM, a test of its own: each feature's W against its effect size on the \
-             CLR scale, the features called different coloured.",
+             CLR scale, the features called different colored.",
         ),
         PlotKind::Mantel => plain(
             "One point per pair of samples: the difference in the numeric metadata field \
@@ -432,14 +432,14 @@ pub fn about(mode: Mode, kind: PlotKind) -> About {
                 Form {
                     names: &["specificity plot", "prevalence-abundance specificity"],
                     what: "each feature once, at the group where it is most prevalent, \
-                           coloured by that group if it is particular to it",
+                           colored by that group if it is particular to it",
                     options: r#"{"prevalence": {"view": "Specificity"}}"#,
                 },
             ],
         },
         PlotKind::Map => About {
             shows: "Each sample on a map of the world or a region, by latitude and \
-                    longitude fields of the metadata; coloured and sized by group, a field \
+                    longitude fields of the metadata; colored and sized by group, a field \
                     or a feature (map.color_by, map.size_by).",
             also_called: &["map", "sample map", "world map"],
             forms: &[],

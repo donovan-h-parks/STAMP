@@ -73,12 +73,12 @@ const MAX_MARKS: usize = 200_000;
 const DEFAULT_STEP: f64 = 20.0;
 const DEFAULT_WIDTH: f64 = 300.0;
 const DEFAULT_HEIGHT: f64 = 220.0;
-/// Colour of marks that no colour is given.
+/// Color of marks that no color is given.
 const DEFAULT_COLOR: Color = Color::rgb(31, 119, 180);
 
 /// Draw the plot that `spec` describes. `tables` are the named data it may
-/// use; `known_colors` are colours of categories (groups) that the plot
-/// uses when every category of a colour encoding has one.
+/// use; `known_colors` are colors of categories (groups) that the plot
+/// uses when every category of a color encoding has one.
 pub fn plot(
     spec: &Value,
     tables: &HashMap<String, Arc<Table>>,
@@ -151,7 +151,7 @@ fn collect_units(
         if spec.contains_key(key) {
             return Err(format!(
                 "'{key}' is not supported: STAMP draws a single panel. Draw one plot, with \
-                 colour, xOffset or layers to compare groups."
+                 color, xOffset or layers to compare groups."
             ));
         }
     }
@@ -594,7 +594,7 @@ fn prepare(
             "row" | "column" | "facet" => {
                 return Err(format!(
                     "'{name}' (small multiples) is not supported: STAMP draws a single panel; \
-                     use colour or xOffset to compare groups"
+                     use color or xOffset to compare groups"
                 ))
             }
             "theta" | "radius" | "latitude" | "longitude" | "longitude2" | "latitude2" => {
@@ -1003,7 +1003,7 @@ fn sort_order(unit: &Unit, channel: &str) -> Result<Order, String> {
     }
 }
 
-/// How colours are given to values.
+/// How colors are given to values.
 enum ColorScale {
     None,
     Nominal {
@@ -1117,7 +1117,7 @@ fn nominal_scheme(name: &str) -> Option<Vec<Color>> {
     }))
 }
 
-/// A colour from CSS: `#rgb`, `#rrggbb`, `rgb(r, g, b)` or a name.
+/// A color from CSS: `#rgb`, `#rrggbb`, `rgb(r, g, b)` or a name.
 pub fn parse_color(text: &str) -> Option<Color> {
     let text = text.trim();
     if let Some(hex) = text.strip_prefix('#') {
@@ -1387,15 +1387,15 @@ impl<'a> Builder<'a> {
         known_colors: &HashMap<String, Color>,
         notes: &mut Notes,
     ) -> Result<Builder<'a>, String> {
-        // The colour scale, shared by every layer.
+        // The color scale, shared by every layer.
         let mut colors = ColorScale::None;
         let mut color_title = None;
         let mut color_hidden = false;
-        let coloured: Vec<&Unit> = units
+        let colored: Vec<&Unit> = units
             .iter()
             .filter(|u| u.ch.get("color").is_some_and(Channel::has_field))
             .collect();
-        if let Some(first) = coloured.first() {
+        if let Some(first) = colored.first() {
             let c = &first.ch["color"];
             color_title = match &c.legend_title {
                 Some(t) => t.clone(),
@@ -1404,7 +1404,7 @@ impl<'a> Builder<'a> {
             color_hidden = c.legend_hidden;
             if c.ty == Some(Ty::Quantitative) {
                 let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
-                for u in &coloured {
+                for u in &colored {
                     let col = u
                         .table
                         .field(u.ch["color"].field.as_deref().unwrap_or(""))?;
@@ -1439,14 +1439,12 @@ impl<'a> Builder<'a> {
                         if stops.len() >= 2 {
                             stops
                         } else {
-                            return Err(
-                                "the colour range must list at least two colours".to_string()
-                            );
+                            return Err("the color range must list at least two colors".to_string());
                         }
                     }
                     (_, Some(name)) => sequential_scheme(&name).unwrap_or_else(|| {
                         notes.add(format!(
-                            "the colour scheme '{name}' is not known; viridis was used (known: \
+                            "the color scheme '{name}' is not known; viridis was used (known: \
                              viridis, plasma, blues, greens, reds, oranges, purples, greys, \
                              yellowgreenblue, redblue, blueorange, redyellowblue)"
                         ));
@@ -1464,7 +1462,7 @@ impl<'a> Builder<'a> {
             } else {
                 let mut cats: Vec<String> = Vec::new();
                 let mut seen = HashSet::new();
-                for u in &coloured {
+                for u in &colored {
                     let col = u
                         .table
                         .field(u.ch["color"].field.as_deref().unwrap_or(""))?;
@@ -1489,7 +1487,7 @@ impl<'a> Builder<'a> {
                             .filter_map(|v| v.as_str().and_then(parse_color))
                             .collect();
                         if colors.len() != range.len() {
-                            notes.add("colours of the range that could not be read were left out");
+                            notes.add("colors of the range that could not be read were left out");
                         }
                         (!colors.is_empty()).then_some(colors)
                     }
@@ -1514,7 +1512,7 @@ impl<'a> Builder<'a> {
                         })
                         .unwrap_or_else(|| {
                             notes.add(format!(
-                                "the colour scheme '{name}' is not known; STAMP's colours were \
+                                "the color scheme '{name}' is not known; STAMP's colors were \
                                  used (known: tableau10, category10, set1, set2, set3, dark2, \
                                  paired, pastel1, and the sequential schemes)"
                             ));
@@ -3382,7 +3380,7 @@ fn stack_mode(
 }
 
 /// Where each row's piece of a stack begins and ends, rows taken in the
-/// order of the colour scale. Rows stack together where they share a
+/// order of the color scale. Rows stack together where they share a
 /// place along `band`: the same category (its label), or with `exact` the
 /// same number.
 #[allow(clippy::too_many_arguments)]

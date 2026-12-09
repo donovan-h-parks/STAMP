@@ -357,7 +357,7 @@ Where each path leads
      - Co-occurrence heatmap
    * -
      - Do the communities differ?
-     - Mantel test plot; ordination plot coloured by the variable
+     - Mantel test plot; ordination plot colored by the variable
    * -
      - Does diversity differ?
      - Alpha diversity scatter plot

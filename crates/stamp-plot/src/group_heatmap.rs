@@ -15,7 +15,7 @@ use crate::figure::{Color, Figure, HAlign, Stroke, TextStyle, VAlign};
 use crate::heatmap::{arrange, column_name_extent, column_name_style, dendrogram, ColorMap, Order};
 use crate::text;
 
-/// How values are turned into colours.
+/// How values are turned into colors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Scale {
     Linear,
@@ -87,7 +87,7 @@ pub struct Data {
     /// Mean relative abundance (%) of each feature across all samples.
     pub mean_abundance: Vec<f64>,
     pub statistic: GroupStatistic,
-    /// Label of the colour scale.
+    /// Label of the color scale.
     pub value_label: String,
     pub categories: Option<Categories>,
     /// Number of features before the cap on their number, if it removed any.
@@ -286,7 +286,7 @@ pub struct Options {
     /// Smallest value on a logarithmic scale, in the units of the statistic.
     pub log_floor: f64,
     pub color_map: ColorMap,
-    /// Draw cells whose value is zero in grey, apart from the colour scale.
+    /// Draw cells whose value is zero in grey, apart from the color scale.
     pub grey_zeros: bool,
     /// Write each cell's value in it.
     pub show_values: bool,
@@ -303,12 +303,12 @@ pub struct Options {
     /// "Greenland (7)".
     pub show_group_sizes: bool,
     pub show_color_scale: bool,
-    /// How far the colour scale reaches: from zero (on a logarithmic scale
+    /// How far the color scale reaches: from zero (on a logarithmic scale
     /// from the smallest value), or from the smallest value drawn to the
     /// largest.
     pub color_range: ColorRange,
-    /// Ends of the colour scale set by hand, in the statistic's units,
-    /// overriding `color_range`; values beyond them take the colour of the
+    /// Ends of the color scale set by hand, in the statistic's units,
+    /// overriding `color_range`; values beyond them take the color of the
     /// nearer end.
     pub color_limits: Option<(f64, f64)>,
     /// Shorten the features' names to this many characters.
@@ -359,7 +359,7 @@ impl Default for Options {
     }
 }
 
-/// Colour of cells whose value is zero, with `grey_zeros`.
+/// Color of cells whose value is zero, with `grey_zeros`.
 pub const ZERO_COLOR: Color = Color::rgb(0xd0, 0xd0, 0xd0);
 
 /// Black or white, whichever reads better on a background.
@@ -374,7 +374,7 @@ pub(crate) fn text_color_on(background: Color) -> Color {
     }
 }
 
-/// A horizontal colour scale: `map` from `low` (left) to `high`, ticks at
+/// A horizontal color scale: `map` from `low` (left) to `high`, ticks at
 /// the given values, and a label above it. Returns its height below `top`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn color_bar(
@@ -469,7 +469,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
     let log = options.scale == Scale::Log10;
     let floor = options.log_floor.max(1e-12);
     let is_zero = |v: f64| v == 0.0 && options.grey_zeros;
-    // Value on the colour scale.
+    // Value on the color scale.
     let scaled = |v: f64| {
         if log {
             v.max(floor).log10()
@@ -603,7 +603,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         .map(|name| name_extent(name).0)
         .fold(0.0, f64::max);
 
-    // Categories of the groups, in column order, and their colours.
+    // Categories of the groups, in column order, and their colors.
     let categories: Option<(&str, Vec<&str>)> = data.categories.as_ref().map(|k| {
         (
             k.field.as_str(),
@@ -866,7 +866,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         dendrogram(&mut figure, tree, &leaf, &across, true);
     }
 
-    // Colour scale, with a grey swatch for zero, below the names of the
+    // Color scale, with a grey swatch for zero, below the names of the
     // groups; then the categories that could not be named above the strip.
     let mut y = bottom + 4.0 + column_label_height + 0.12 * INCH;
     if options.show_color_scale {
@@ -920,7 +920,7 @@ pub fn plot(data: &Data, options: &Options) -> Figure {
         y += scale_height;
     }
     if unnamed_categories {
-        // A wrapped list of the categories and their colours, which needs
+        // A wrapped list of the categories and their colors, which needs
         // room the figure grows to give.
         let (field, _) = categories.as_ref().expect("categories exist");
         let size = fonts().legend;
@@ -1259,10 +1259,10 @@ mod tests {
         assert_eq!(text_color_on(Color::WHITE), Color::BLACK);
     }
 
-    /// The colour scale starts at zero, at the smallest value drawn or
+    /// The color scale starts at zero, at the smallest value drawn or
     /// at a limit set by hand.
     #[test]
-    fn the_colour_scale_runs_from_zero_the_data_or_the_limits() {
+    fn the_color_scale_runs_from_zero_the_data_or_the_limits() {
         let data = Data {
             values: vec![
                 vec![2.0, 9.0, 2.2, 9.5],

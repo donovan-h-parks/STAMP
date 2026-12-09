@@ -401,7 +401,7 @@ fn group_label(data: &Data, options: &Options, g: usize) -> String {
     }
 }
 
-/// Colour of the bars of combinations of several groups, and of the
+/// Color of the bars of combinations of several groups, and of the
 /// matrix's dots for groups not in a combination.
 const SHARED: Color = Color::rgb(80, 80, 80);
 const ABSENT: Color = Color::rgb(220, 220, 220);
@@ -783,7 +783,7 @@ mod tests {
             ordered.groups.clone()
         };
         assert_eq!(rows(GroupOrder::MostFeatures), ["B", "C", "Z"]);
-        // The presence and colours go with their groups.
+        // The presence and colors go with their groups.
         let ordered = data.in_group_order(GroupOrder::Alphabetical);
         assert_eq!(ordered.presence, data.presence);
         let reversed = Data {
@@ -905,7 +905,7 @@ mod tests {
         );
         assert_eq!(venn.regions.len(), 4);
         assert!(texts(&venn).contains(&"C (2)".to_string()));
-        // Each circle is filled with its group's colour, half see-through,
+        // Each circle is filled with its group's color, half see-through,
         // and outlined in it.
         let fills: Vec<Color> = venn
             .shapes
@@ -966,7 +966,7 @@ mod tests {
                 .unwrap();
             assert!(below + NOTE_SIZE + 2.0 <= figure.height, "{width}x{height}");
         }
-        // Group names are black in both styles, not in the groups' colours.
+        // Group names are black in both styles, not in the groups' colors.
         for (figure, name) in [(&upset, "A (3)"), (&venn, "C (2)")] {
             assert!(figure.shapes.iter().any(|s| matches!(s,
                 Shape::Text { text, style, .. } if text == name && style.color == Color::BLACK)));

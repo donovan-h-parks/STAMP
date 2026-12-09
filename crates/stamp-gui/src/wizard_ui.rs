@@ -24,7 +24,7 @@ const SMALL: f32 = 11.5;
 /// Height of the drawing at the top of a card.
 const PICTURE: f32 = 56.0;
 
-/// Colours of the drawings: two groups, two more, and a neutral ink.
+/// Colors of the drawings: two groups, two more, and a neutral ink.
 const BLUE: Color32 = Color32::from_rgb(86, 148, 204);
 const ORANGE: Color32 = Color32::from_rgb(235, 140, 60);
 const GREEN: Color32 = Color32::from_rgb(110, 170, 90);
@@ -1099,17 +1099,17 @@ fn section(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
         .show(ui, add);
 }
 
-/// How a drawing is made: the colour of its lines, and how much it is
+/// How a drawing is made: the color of its lines, and how much it is
 /// faded (for a choice that cannot be made).
 struct Pens {
     ink: Color32,
     fade: f32,
-    /// The colour of the card behind the drawing.
+    /// The color of the card behind the drawing.
     background: Color32,
 }
 
 impl Pens {
-    /// Pens for a drawing on `background`, with lines the colour of the
+    /// Pens for a drawing on `background`, with lines the color of the
     /// text, at a strength from 0 to 1.
     fn new(text: Color32, background: Color32, fade: f32) -> Pens {
         let mut pens = Pens {
@@ -1121,13 +1121,13 @@ impl Pens {
         pens
     }
 
-    /// A colour of the drawing, faded towards the card if the choice
+    /// A color of the drawing, faded towards the card if the choice
     /// cannot be made. Opaque, so that shapes that overlap do not show.
     fn color(&self, color: Color32) -> Color32 {
         self.mix(color, self.fade)
     }
 
-    /// `color` at a strength from 0 (the card's own colour) to 1.
+    /// `color` at a strength from 0 (the card's own color) to 1.
     fn mix(&self, color: Color32, strength: f32) -> Color32 {
         let channel = |from: u8, to: u8| {
             (from as f32 + (to as f32 - from as f32) * strength.clamp(0.0, 1.0)).round() as u8

@@ -20,7 +20,7 @@ use crate::session::{Mode, Session};
 /// The slow parts of plots already computed (the layouts of the ordination
 /// plots, PCoA, NMDS, db-RDA and CCA with their tests, the distances,
 /// ANCOM), by what they were computed from, so that changing how a
-/// plot looks (colours, shapes, sizes, fonts, the legend) draws it again
+/// plot looks (colors, shapes, sizes, fonts, the legend) draws it again
 /// without computing it again.
 ///
 /// The window builds every plot on another thread (see
@@ -814,12 +814,15 @@ pub struct PlotSettings {
     #[serde(skip)]
     pub raised_samples: Vec<String>,
     /// Preferences that apply to every plot: p-values below ten to this
-    /// power are shown as a bound; the colour of axes; and the colours of
+    /// power are shown as a bound; the color of axes; and the colors of
     /// the two samples of a two-sample analysis.
     pub min_p_exponent: i32,
     pub axes_color: Color,
+    /// Draw a border, in the color of axes, along the edges of every
+    /// figure.
+    pub figure_border: bool,
     pub sample_colors: [Color; 2],
-    /// The colour of "Unclassified" in the composition bar plot.
+    /// The color of "Unclassified" in the composition bar plot.
     pub unclassified_color: Color,
     /// Font sizes of the tick labels, axis labels and legends of every
     /// plot, set in the preferences.
@@ -933,7 +936,7 @@ impl PlotSettings {
         }
     }
 
-    /// True if the plot `kind` colours samples by the abundance of the
+    /// True if the plot `kind` colors samples by the abundance of the
     /// selected feature, so that it changes with the selection.
     pub fn colors_by_selected_feature(&self, kind: PlotKind) -> bool {
         use stamp_plot::ordination_style::ColorSource;
@@ -1089,6 +1092,7 @@ impl Default for PlotSettings {
             raised_samples: Vec::new(),
             min_p_exponent: -15,
             axes_color: AXES_COLOR,
+            figure_border: false,
             sample_colors: [SAMPLE1_COLOR, SAMPLE2_COLOR],
             unclassified_color: composition::UNCLASSIFIED_COLOR,
             fonts: stamp_plot::axes::Fonts::default(),
@@ -1584,7 +1588,7 @@ impl CustomPlot {
         }
     }
 
-    /// Draw it. Groups take the colours they have in STAMP's other plots.
+    /// Draw it. Groups take the colors they have in STAMP's other plots.
     pub fn build(&self, session: &Session) -> Result<stamp_plot::custom::Built, String> {
         let mut colors = std::collections::HashMap::new();
         if let Some(groups) = session.grouping() {
@@ -1780,9 +1784,9 @@ pub fn build(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSetti
             build_plain(session, mode, kind, settings)
         })
     });
-    // The colours chosen in the preferences replace the built-in ones: the
+    // The colors chosen in the preferences replace the built-in ones: the
     // grey of axes wherever it draws lines or text, and, for two samples,
-    // the colours the plots give the first and second sample.
+    // the colors the plots give the first and second sample.
     let samples = settings.sample_colors;
     let recolor_samples = mode == Mode::TwoSamples && samples != [SAMPLE1_COLOR, SAMPLE2_COLOR];
     if recolor_samples || settings.axes_color != AXES_COLOR {
@@ -1806,6 +1810,10 @@ pub fn build(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSetti
         figure.highlight_features(&settings.highlighted);
     }
     describe_group_legends(session, &mut figure);
+    // Last, so that nothing is drawn over it.
+    if settings.figure_border {
+        figure.border(settings.axes_color);
+    }
     figure
 }
 
@@ -1918,7 +1926,7 @@ pub fn map_fields(
     )
 }
 
-/// What colours and shapes the samples of an ordination plot, as its
+/// What colors and shapes the samples of an ordination plot, as its
 /// options ask, from the session's metadata and `profile` (the analysis
 /// profile, for a feature's relative abundance).
 fn ordination_styling(
@@ -2005,10 +2013,10 @@ fn community_plot(
     let Some(tree) = &session.tree else {
         return Figure::message(NO_RESULTS);
     };
-    // What colours and shapes the samples of the ordinations, found first
+    // What colors and shapes the samples of the ordinations, found first
     // so that a mistake (a feature name being typed) is reported at once.
     let styling = if kind == PlotKind::Ordination {
-        // Samples along a variable are coloured by it, unless something
+        // Samples along a variable are colored by it, unless something
         // else is chosen; the groups of the group field, if wanted, are a
         // field like any other.
         let mut options = settings.ordination.clone();
@@ -2027,7 +2035,7 @@ fn community_plot(
     let distance = session.community.distance;
     let method = settings.ordination_method;
     // The slow plots (ordinations, distances) are kept by what they are
-    // computed from, so that a change of colours, shapes or sizes does not
+    // computed from, so that a change of colors, shapes or sizes does not
     // compute them again, and computed in a job.
     if matches!(
         kind,
@@ -2423,7 +2431,7 @@ fn composition_sort_keys(
         .collect()
 }
 
-/// The options of the composition bar plot, with the colour of
+/// The options of the composition bar plot, with the color of
 /// "Unclassified" chosen in the preferences.
 fn composition_options(settings: &PlotSettings) -> composition::Options {
     composition::Options {
@@ -2561,7 +2569,7 @@ fn mantel_figure(
     }
 }
 
-/// The rarefaction curves of some samples, coloured by group.
+/// The rarefaction curves of some samples, colored by group.
 fn rarefaction_curves(
     session: &Session,
     samples: &[String],
@@ -2826,8 +2834,8 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     sample_plots::multiple_comparison(results, &settings.multiple_comparison)
                 }
                 PlotKind::Rarefaction => {
-                    // Each sample is its own "group"; their colours are the
-                    // two sample colours.
+                    // Each sample is its own "group"; their colors are the
+                    // two sample colors.
                     let names = profile.profile.sample_names.clone();
                     // With two samples there are only the samples to draw.
                     let mut settings = settings.clone();
@@ -3131,7 +3139,7 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     else {
                         return Figure::message(NO_FEATURE);
                     };
-                    // Coloured by the groups of the group field, if any.
+                    // Colored by the groups of the group field, if any.
                     if let Some(groups) = session.grouping() {
                         let names: Vec<String> = groups.names().map(str::to_string).collect();
                         for point in &mut data.points {
@@ -3191,7 +3199,7 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                     let Some(tree) = &session.tree else {
                         return Figure::message(NO_RESULTS);
                     };
-                    // Coloured by the groups of the group field, if any.
+                    // Colored by the groups of the group field, if any.
                     let samples = &profile.profile.sample_names;
                     let (sample_groups, groups) = correlation_groups(session, samples);
                     let community = Community::from_tree(
@@ -3227,7 +3235,7 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                 }
                 PlotKind::Ordination | PlotKind::Dendrogram | PlotKind::DistanceHeatmap => {
                     // The samples by the groups of the group field, if any
-                    // (their shapes; their colours follow the numeric field
+                    // (their shapes; their colors follow the numeric field
                     // unless something else is chosen).
                     let samples = &profile.profile.sample_names;
                     let (sample_groups, groups) = correlation_groups(session, samples);
@@ -3279,7 +3287,7 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                 PlotKind::Heatmap => {
                     // The samples in the order of the numeric field (shown
                     // when the samples are not clustered), with the groups
-                    // of the group field, if any, in the colour bar.
+                    // of the group field, if any, in the color bar.
                     let mut order: Vec<usize> = (0..profile.values.len()).collect();
                     order.sort_by(|&a, &b| profile.values[a].total_cmp(&profile.values[b]));
                     let names = &profile.profile.sample_names;
@@ -3747,7 +3755,7 @@ mod tests {
     }
 
     #[test]
-    fn group_colours_chosen_by_the_user_reach_the_plots() {
+    fn group_colors_chosen_by_the_user_reach_the_plots() {
         let mut session = session();
         let pink = Color::rgb(255, 0, 200);
         session.set_group_color("B", pink);
@@ -3777,10 +3785,10 @@ mod tests {
             let figure = build(&session, mode, kind, &PlotSettings::default());
             assert!(
                 uses_pink(&figure),
-                "{mode:?} {kind:?} ignores the chosen colour"
+                "{mode:?} {kind:?} ignores the chosen color"
             );
         }
-        // Groups without a chosen colour keep theirs from the palette.
+        // Groups without a chosen color keep theirs from the palette.
         assert_eq!(session.group_color("A"), stamp_plot::axes::group_color(0));
         assert_eq!(session.group_color("C"), stamp_plot::axes::group_color(2));
     }

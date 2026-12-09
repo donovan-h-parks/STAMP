@@ -256,7 +256,7 @@ pub fn strongest_partner(
         .ok_or_else(|| "No other feature varies among these samples".to_string())
 }
 
-/// The groups that colour the samples of a [`pair_plot`].
+/// The groups that color the samples of a [`pair_plot`].
 #[derive(Debug, Clone, Copy)]
 pub struct PairGroups<'a> {
     /// The group of each sample of the profile, in the order of its
@@ -380,18 +380,18 @@ pub struct Options {
     pub show_dendrogram: bool,
     pub dendrogram_size: f64,
     pub color_map: ColorMap,
-    /// Run the colour map from +1 down to -1, so that the red end of a map
+    /// Run the color map from +1 down to -1, so that the red end of a map
     /// from red to blue marks positive correlations.
     pub reverse_colors: bool,
     /// Write each correlation in its cell.
     pub show_values: bool,
     pub value_font_size: f64,
     pub show_color_scale: bool,
-    /// How far the colour scale of the matrix reaches: from -1 to 1, or
+    /// How far the color scale of the matrix reaches: from -1 to 1, or
     /// from the weakest correlation drawn to the strongest.
     pub color_range: ColorRange,
-    /// Ends of the colour scale set by hand, overriding `color_range`;
-    /// correlations beyond them take the colour of the nearer end.
+    /// Ends of the color scale set by hand, overriding `color_range`;
+    /// correlations beyond them take the color of the nearer end.
     pub color_limits: Option<(f64, f64)>,
     pub truncate_labels: Option<usize>,
     pub label_font_size: f64,
@@ -433,13 +433,13 @@ impl Default for Options {
 }
 
 impl Options {
-    /// Colour of a correlation from -1 to 1.
+    /// Color of a correlation from -1 to 1.
     fn color(&self, r: f64) -> Color {
         self.color_between(r, (-1.0, 1.0))
     }
 
-    /// Colour of a correlation on a scale from `low` to `high`; beyond
-    /// them, the colour of the nearer end.
+    /// Color of a correlation on a scale from `low` to `high`; beyond
+    /// them, the color of the nearer end.
     fn color_between(&self, r: f64, (low, high): (f64, f64)) -> Color {
         let fraction = ((r - low) / (high - low)).clamp(0.0, 1.0);
         self.color_map.color(if self.reverse_colors {
@@ -491,7 +491,7 @@ pub fn matrix_plot(data: &Data, settings: &Settings, options: &Options) -> Figur
                 .collect()
         })
         .collect();
-    // The ends of the colour scale; the correlation of a feature with
+    // The ends of the color scale; the correlation of a feature with
     // itself is not drawn.
     let data_range = (0..n)
         .flat_map(|i| (0..n).filter(move |&j| j != i).map(move |j| (i, j)))
@@ -1048,7 +1048,7 @@ mod tests {
     }
 
     #[test]
-    fn colours_run_from_blue_to_red() {
+    fn colors_run_from_blue_to_red() {
         let options = Options::default();
         let negative = options.color(-1.0);
         let positive = options.color(1.0);
@@ -1097,10 +1097,10 @@ mod tests {
         assert!(data.result.features.contains(&"b".to_string()));
     }
 
-    /// The colour scale of the matrix runs from -1 to 1, between the
+    /// The color scale of the matrix runs from -1 to 1, between the
     /// smallest and largest coefficients, or between limits set by hand.
     #[test]
-    fn the_colour_scale_runs_over_all_coefficients_the_data_or_the_limits() {
+    fn the_color_scale_runs_over_all_coefficients_the_data_or_the_limits() {
         let settings = Settings {
             top: 5,
             ..Settings::default()

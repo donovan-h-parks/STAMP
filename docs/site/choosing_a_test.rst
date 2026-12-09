@@ -210,7 +210,7 @@ within subjects, and with fields in *Adjust for* they allow for them.
      - **Rarefaction curves**
    * - Does composition change with a measured number?
      - The Mantel test (Community statistics section, of a correlation analysis);
-       **Mantel test plot**, and the **ordination plot** coloured by the
+       **Mantel test plot**, and the **ordination plot** colored by the
        number
    * - Which features differ, robustly to compositional effects?
      - ANCOM; **ANCOM plot** and ANCOM table, which hold its settings

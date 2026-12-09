@@ -510,7 +510,7 @@ mod tests {
         );
         assert!(message.contains("tab-separated table") && message.contains("MetaPhlAn"));
         // A header with tabs, but no numbers beneath it.
-        assert_eq!(error("Name\tColour\nx\tred\n"), not_a_profile());
+        assert_eq!(error("Name\tColor\nx\tred\n"), not_a_profile());
         assert_eq!(error("just one line\n"), not_a_profile());
         // A real table of one sample is told that it needs two.
         assert_eq!(

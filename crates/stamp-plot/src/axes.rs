@@ -67,7 +67,7 @@ thread_local! {
     static GRID: std::cell::Cell<(bool, bool)> = const { std::cell::Cell::new((false, false)) };
 }
 
-/// Colour of grid lines.
+/// Color of grid lines.
 pub const GRID_COLOR: Color = Color::rgb(0xe4, 0xe4, 0xe4);
 
 /// True if axes are drawing horizontal grid lines, at the ticks of a
@@ -184,16 +184,16 @@ pub fn legend_style() -> TextStyle {
 pub fn line_height(size: f64) -> f64 {
     text::ascent(size) + text::descent(size)
 }
-/// Default colour of axis lines and ticks.
+/// Default color of axis lines and ticks.
 pub const AXES_COLOR: Color = Color::rgb(0x7f, 0x7f, 0x7f);
 pub const TICK_LENGTH: f64 = 4.0;
 pub const TICK_PAD: f64 = 4.0;
 
-/// Colours given to groups, in order. The first ten are STAMP v2's (which
-/// drew every further group black); the next ten are the strong colours of
+/// Colors given to groups, in order. The first ten are STAMP v2's (which
+/// drew every further group black); the next ten are the strong colors of
 /// Tableau 10 without its grey, which the first ten already have, and a
 /// yellow from ColorBrewer's Set3, so that twenty groups are told apart.
-/// Groups beyond the twentieth take the colours again from the start
+/// Groups beyond the twentieth take the colors again from the start
 /// ([`group_color`]); plots with markers also give them other shapes.
 pub const GROUP_COLORS: [Color; 20] = [
     Color::rgb(128, 177, 211),
@@ -218,15 +218,15 @@ pub const GROUP_COLORS: [Color; 20] = [
     Color::rgb(255, 237, 111),
 ];
 
-/// Colour of the group at `index`: the palette's colours in order, again
+/// Color of the group at `index`: the palette's colors in order, again
 /// from the start after the twentieth.
 pub fn group_color(index: usize) -> Color {
     GROUP_COLORS[index % GROUP_COLORS.len()]
 }
 
-/// The colours of the groups, chosen in the Groups section of the window:
-/// STAMP's own list ([`GROUP_COLORS`]) or one of the lists of colours the
-/// composition bar plot offers for features. A group takes the colour at
+/// The colors of the groups, chosen in the Groups section of the window:
+/// STAMP's own list ([`GROUP_COLORS`]) or one of the lists of colors the
+/// composition bar plot offers for features. A group takes the color at
 /// its place among the groups in alphabetical order, from the start again
 /// after the last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -238,7 +238,10 @@ pub enum GroupPalette {
     Paired,
     Pastel,
     Vivid,
-    ColourBlindSafe,
+    /// Written `ColourBlindSafe` in settings saved before the spelling
+    /// changed, which are still read.
+    #[serde(alias = "ColourBlindSafe")]
+    ColorBlindSafe,
 }
 
 impl GroupPalette {
@@ -250,10 +253,10 @@ impl GroupPalette {
         GroupPalette::Paired,
         GroupPalette::Pastel,
         GroupPalette::Vivid,
-        GroupPalette::ColourBlindSafe,
+        GroupPalette::ColorBlindSafe,
     ];
 
-    /// The palette of features with the same colours, if any.
+    /// The palette of features with the same colors, if any.
     fn feature_palette(self) -> Option<crate::composition::Palette> {
         use crate::composition::Palette;
         match self {
@@ -263,7 +266,7 @@ impl GroupPalette {
             GroupPalette::Paired => Some(Palette::Paired),
             GroupPalette::Pastel => Some(Palette::Pastel),
             GroupPalette::Vivid => Some(Palette::Vivid),
-            GroupPalette::ColourBlindSafe => Some(Palette::ColourBlindSafe),
+            GroupPalette::ColorBlindSafe => Some(Palette::ColorBlindSafe),
         }
     }
 
@@ -271,9 +274,9 @@ impl GroupPalette {
         self.feature_palette().map_or("Standard", |p| p.name())
     }
 
-    /// The name with the number of colours: "Standard (20 colours)".
+    /// The name with the number of colors: "Standard (20 colors)".
     pub fn label(self) -> String {
-        format!("{} ({} colours)", self.name(), self.colors().len())
+        format!("{} ({} colors)", self.name(), self.colors().len())
     }
 
     pub fn colors(self) -> &'static [Color] {
@@ -282,14 +285,14 @@ impl GroupPalette {
             .unwrap_or(&GROUP_COLORS)
     }
 
-    /// The colour of the group at `index` (its place in alphabetical order).
+    /// The color of the group at `index` (its place in alphabetical order).
     pub fn color(self, index: usize) -> Color {
         let colors = self.colors();
         colors[index % colors.len()]
     }
 }
 
-/// How far a continuous colour scale reaches when no limits are set for it.
+/// How far a continuous color scale reaches when no limits are set for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum ColorRange {
     /// The whole range the values can take: 0 to 1 for the Bray-Curtis
@@ -301,7 +304,7 @@ pub enum ColorRange {
     Data,
 }
 
-/// The ends of a colour scale: the `limits` set for it (in the units the
+/// The ends of a color scale: the `limits` set for it (in the units the
 /// scale is drawn in), or else the `full` range or the range of the
 /// `data`, as `range` says. Ends the wrong way round are swapped, and a
 /// scale of no width is widened.
@@ -331,11 +334,11 @@ pub fn color_scale_ends(
 }
 
 /// A note for a plot whose groups (or categories) outnumber the palette,
-/// so that some share a colour; `None` if every one has its own.
+/// so that some share a color; `None` if every one has its own.
 pub fn repeated_colors_note(count: usize) -> Option<String> {
     (count > GROUP_COLORS.len()).then(|| {
         format!(
-            "{count} groups but {} colours: colours repeat after the {}th",
+            "{count} groups but {} colors: colors repeat after the {}th",
             GROUP_COLORS.len(),
             GROUP_COLORS.len()
         )
@@ -668,7 +671,7 @@ pub fn corner_note(figure: &mut Figure, frame: &Frame, text: &str, size: f64) {
     );
 }
 
-/// Colour of the names written beside points, and beside those that are
+/// Color of the names written beside points, and beside those that are
 /// highlighted.
 pub const POINT_LABEL_COLOR: Color = Color::rgb(60, 60, 60);
 pub const HIGHLIGHT_LABEL_COLOR: Color = Color::rgb(170, 0, 0);
@@ -698,7 +701,7 @@ pub fn point_labels(figure: &mut Figure, frame: &Frame, labels: &[PointLabel], s
 /// A rectangle: left, top, width and height.
 type Place = (f64, f64, f64, f64);
 
-/// A line from a point to its name: its two ends and colour.
+/// A line from a point to its name: its two ends and color.
 type Leader = ((f64, f64), (f64, f64), Color);
 
 /// The rectangles already taken, in a grid of square cells over the
@@ -1220,7 +1223,7 @@ pub enum Marker {
 impl Marker {
     /// Every shape, in the order they are given to categories: those of
     /// [`Marker::for_group`] first. All are filled, so that a marker's
-    /// colour can be read from any of them.
+    /// color can be read from any of them.
     pub const ALL: [Marker; 12] = [
         Marker::Circle,
         Marker::Square,
@@ -1238,10 +1241,10 @@ impl Marker {
 
     /// The number of shapes groups take in turn: every shape but the
     /// pentagon, which is hard to tell from the hexagon at the size of a
-    /// marker. Eleven has no factor in common with the number of colours of
-    /// the palettes of the groups (20, 18, 12, 9 and 8), so that a colour
+    /// marker. Eleven has no factor in common with the number of colors of
+    /// the palettes of the groups (20, 18, 12, 9 and 8), so that a color
     /// and a shape come together again only after every pair of them has
-    /// been used; the exception is Pastel, whose eleven colours meet the
+    /// been used; the exception is Pastel, whose eleven colors meet the
     /// same shapes again from the twelfth group.
     pub const FOR_GROUPS: usize = 11;
 
@@ -1356,7 +1359,7 @@ pub fn marker_styled(
     }
 }
 
-/// Width of the mark of a legend's entry (a colour swatch, or the room a
+/// Width of the mark of a legend's entry (a color swatch, or the room a
 /// marker is drawn in), in points. Legends are kept compact, so that a
 /// figure of the size a journal prints (3.5 or 7 inches wide) has room for
 /// its plot.
@@ -1375,7 +1378,7 @@ pub fn legend_line() -> f64 {
 }
 
 /// Width of a swatch, the space between it and its name, and the height
-/// of a line of a legend of colour swatches.
+/// of a line of a legend of color swatches.
 fn swatch_legend_metrics() -> (f64, f64, f64) {
     (LEGEND_MARK, LEGEND_MARK_GAP, legend_line())
 }
@@ -1468,7 +1471,7 @@ pub(crate) fn clearest_place(
         .unwrap_or((LegendPosition::UpperRight, 0))
 }
 
-/// Where a legend of colour swatches asked to be at `position` goes: "Best"
+/// Where a legend of color swatches asked to be at `position` goes: "Best"
 /// becomes the place within `frame` that covers the least of what has been
 /// drawn so far, or [`LegendPosition::Above`] the plot when every place
 /// within it would cover something. Other positions are returned as they
@@ -1489,7 +1492,7 @@ pub fn legend_place(
     }
 }
 
-/// Top-left corner of a legend of colour swatches at `position` in
+/// Top-left corner of a legend of color swatches at `position` in
 /// `frame`; `None` if there is no legend to draw. "Best" is the place that
 /// covers the least of what has been drawn so far, even when that covers
 /// something: callers that can put the legend outside the plot ask
@@ -1511,14 +1514,14 @@ pub fn swatch_legend_origin(
     Some(place.origin(frame, width, height))
 }
 
-/// A vertical list of colour swatches with names, its top-left corner at
+/// A vertical list of color swatches with names, its top-left corner at
 /// (`x`, `y`).
 pub fn swatch_legend_at(figure: &mut Figure, entries: &[(String, Color)], x: f64, y: f64) {
     keyed_legend_at(figure, entries, None, x, y);
 }
 
 /// A vertical list of markers with names, its top-left corner at (`x`,
-/// `y`): each entry's marker is `markers[i]` in its colour, of about
+/// `y`): each entry's marker is `markers[i]` in its color, of about
 /// `area` square points (kept to the height of a line). It takes the room
 /// of [`swatch_legend_at`]'s legend of the same entries.
 pub fn marker_legend_at(
@@ -1578,7 +1581,7 @@ fn keyed_legend_at(
     }
 }
 
-/// A vertical list of colour swatches with names, in a corner of a frame,
+/// A vertical list of color swatches with names, in a corner of a frame,
 /// or above or below it ("Best" goes above when every corner and side
 /// would cover something; see [`legend_place`]).
 pub fn legend(
@@ -2035,8 +2038,23 @@ mod tests {
         assert!((frame.left - left - y_axis_width(&ticks, true)).abs() < 3.0);
     }
 
+    /// Settings saved when the palette was spelt the British way are
+    /// still read, and written back in the spelling of today.
     #[test]
-    fn markers_and_colours() {
+    fn a_palette_saved_under_its_old_spelling_is_read() {
+        let old = "\"ColourBlindSafe\"";
+        let groups: GroupPalette = serde_json::from_str(old).unwrap();
+        assert_eq!(groups, GroupPalette::ColorBlindSafe);
+        let features: crate::composition::Palette = serde_json::from_str(old).unwrap();
+        assert_eq!(features, crate::composition::Palette::ColorBlindSafe);
+        assert_eq!(
+            serde_json::to_string(&groups).unwrap(),
+            "\"ColorBlindSafe\""
+        );
+    }
+
+    #[test]
+    fn markers_and_colors() {
         let mut figure = Figure::new(50.0, 50.0);
         for i in 0..7 {
             marker(
@@ -2056,13 +2074,13 @@ mod tests {
         assert_eq!(Marker::for_group(10), Marker::TriangleRight);
         assert_eq!(Marker::for_group(11), Marker::Circle);
         assert!((0..40).all(|i| Marker::for_group(i) != Marker::Pentagon));
-        // A colour and a shape come together again only after every pair.
-        for colours in [8, 9, 12, 18, 20] {
-            assert!((1..colours * Marker::FOR_GROUPS)
-                .all(|i| i % colours != 0 || i % Marker::FOR_GROUPS != 0));
+        // A color and a shape come together again only after every pair.
+        for colors in [8, 9, 12, 18, 20] {
+            assert!((1..colors * Marker::FOR_GROUPS)
+                .all(|i| i % colors != 0 || i % Marker::FOR_GROUPS != 0));
         }
         assert_eq!(group_color(0), Color::rgb(128, 177, 211));
-        // Twenty colours, the first ten STAMP v2's, then again from the
+        // Twenty colors, the first ten STAMP v2's, then again from the
         // start.
         assert_eq!(group_color(9), Color::rgb(204, 235, 197));
         assert_eq!(group_color(10), Color::rgb(31, 119, 180));

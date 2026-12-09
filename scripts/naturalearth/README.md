@@ -35,7 +35,7 @@ URL pattern:
 
 Only the outer ring of each polygon is kept. In the country files the holes
 are enclaves (Lesotho, San Marino and the like), which are countries of
-their own drawn in the same colour; names and other attributes are not
+their own drawn in the same color; names and other attributes are not
 kept.
 
 ## Format

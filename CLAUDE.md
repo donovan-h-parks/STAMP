@@ -94,6 +94,7 @@ Inside `stamp-gui`:
 - Numerics: `libm` for `erfc`/`lgamma` and the project's own distribution functions in `stats/dist.rs`; do not swap in another crate's special functions without re-checking the reference tests, which are sensitive at the 1e-9 level.
 - Random numbers are seeded (ChaCha8) so resampling results are repeatable; a change in the order random numbers are drawn changes results and reference tests.
 - User-visible labels follow STAMP v2's wording where v2 has the control (see the Python `*.ui` files and `configGUI/*UI.py`).
+- "color" is spelt the American way everywhere outside `legacy/`: labels, messages, documentation, comments and names (v2 wrote "Colour map:" and "Axis colour:"; change 144). The GUI test `color_is_spelt_the_american_way_everywhere` fails on the British spelling.
 - Prefer pure-Rust dependencies; nothing that needs a C library to be installed, so the release binaries stay self-contained.
 - Plot settings are remembered between runs. When a default in `PlotSettings::default()` changes, increase `DEFAULTS_VERSION` in `crates/stamp-gui/src/app.rs`; otherwise anyone who has run an earlier build keeps the old value.
 - rustfmt rewraps code narrowly, so re-read a file after `cargo fmt` before making exact-text edits to it.

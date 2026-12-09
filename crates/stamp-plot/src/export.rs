@@ -174,7 +174,7 @@ mod tests {
     }
 
     /// The resolution a PNG image records, in pixels per metre across and
-    /// down, and the colour of its first pixel.
+    /// down, and the color of its first pixel.
     fn recorded_resolution(png: &[u8]) -> (u32, u32, [u8; 4]) {
         let decoder = png::Decoder::new(std::io::Cursor::new(png));
         let mut reader = decoder.read_info().unwrap();
@@ -194,7 +194,7 @@ mod tests {
         assert_eq!(first, [255, 0, 0, 255], "the red square");
         let (x, _, _) = recorded_resolution(&to_png(&sample(), 72.0).unwrap());
         assert_eq!(x, 2835);
-        // A partly transparent colour is written as it is, not
+        // A partly transparent color is written as it is, not
         // premultiplied by its opacity.
         let mut figure = Figure::new(10.0, 10.0).without_background();
         figure.rect(

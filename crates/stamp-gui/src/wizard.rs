@@ -2634,7 +2634,7 @@ fn follow(facts: &Facts) -> Recommendation {
         ),
         caution: Some(
             "A correlation across samples from different groups can come from the groups alone: \
-             examine the scatter plot, in which the points are coloured by group.",
+             examine the scatter plot, in which the points are colored by group.",
         ),
         change: Change {
             method: Some(CorrelationMethod::Spearman),
@@ -2702,7 +2702,7 @@ fn communities(comparison: Comparison) -> Recommendation {
                 ),
                 (
                     PlotKind::Ordination,
-                    "an ordination of the samples (PCoA), coloured by the measurement",
+                    "an ordination of the samples (PCoA), colored by the measurement",
                 ),
             ],
             None,
@@ -2719,7 +2719,7 @@ fn communities(comparison: Comparison) -> Recommendation {
                 ),
                 (
                     PlotKind::Dendrogram,
-                    "the samples clustered by their distances, coloured by group",
+                    "the samples clustered by their distances, colored by group",
                 ),
                 (
                     PlotKind::DistanceHeatmap,

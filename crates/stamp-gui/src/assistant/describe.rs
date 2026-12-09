@@ -104,7 +104,7 @@ pub fn session(app: &StampApp) -> String {
             .names()
             .map(|g| {
                 format!(
-                    "{g} ({} samples, colour {})",
+                    "{g} ({} samples, color {})",
                     groups.samples(g).map_or(0, <[String]>::len),
                     s.group_color(g).to_hex()
                 )
@@ -112,13 +112,13 @@ pub fn session(app: &StampApp) -> String {
             .collect();
         let _ = writeln!(
             out,
-            "- Group field: {}; groups (samples switched on, colour in plots): {}",
+            "- Group field: {}; groups (samples switched on, color in plots): {}",
             groups.field,
             sizes.join(", ")
         );
         let _ = writeln!(
             out,
-            "- Colour of \"All other samples\": {}",
+            "- Color of \"All other samples\": {}",
             s.other_samples_color.to_hex()
         );
     }
@@ -607,12 +607,13 @@ pub fn option_fields(mode: Mode, kind: PlotKind) -> &'static [&'static str] {
 /// Fields of the plot settings shared by every plot.
 /// `no_horizontal_grid` and `no_vertical_grid` list the ids of the plots
 /// drawn without grid lines in each direction.
-pub const SHARED_OPTION_FIELDS: [&str; 8] = [
+pub const SHARED_OPTION_FIELDS: [&str; 9] = [
     "no_horizontal_grid",
     "no_vertical_grid",
     "highlighted",
     "min_p_exponent",
     "axes_color",
+    "figure_border",
     "sample_colors",
     "unclassified_color",
     "fonts",
@@ -627,8 +628,8 @@ pub fn plot_options(app: &StampApp, kind: PlotKind) -> serde_json::Value {
             options.insert((*field).to_string(), value.clone());
         }
     }
-    // Colours as a model may give them back: "#rrggbb".
-    super::options::with_hex_colours(&serde_json::Value::Object(options))
+    // Colors as a model may give them back: "#rrggbb".
+    super::options::with_hex_colors(&serde_json::Value::Object(options))
 }
 
 fn plot_options_json(app: &StampApp, kind: PlotKind) -> String {

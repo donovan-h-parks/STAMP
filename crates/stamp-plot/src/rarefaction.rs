@@ -39,10 +39,10 @@ pub struct Sample {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Data {
     pub samples: Vec<Sample>,
-    /// What the curves are coloured by: groups of samples or, for a pair of
+    /// What the curves are colored by: groups of samples or, for a pair of
     /// samples, the samples themselves.
     pub groups: Vec<String>,
-    /// Colour of each group; groups beyond the list use the default palette.
+    /// Color of each group; groups beyond the list use the default palette.
     pub group_colors: Vec<Color>,
     /// The hierarchical level the features are of ("Genus"), which the
     /// axis of features names; empty to name none.
@@ -404,7 +404,7 @@ fn grouped(value: u64) -> String {
     out
 }
 
-/// Names at the ends of curves. Each is `(x, y, name, colour)`, with `x`
+/// Names at the ends of curves. Each is `(x, y, name, color)`, with `x`
 /// where the name starts. Where names would overlap, a name is moved up or
 /// down by whole lines to the nearest free place; one that would have to
 /// move too far from its curve to mean anything is left out, and the curve
@@ -1216,7 +1216,7 @@ mod tests {
         let along = (ten - first) / (last - first);
         assert!((along - 10f64.ln() / 140f64.ln()).abs() < 0.01, "{along}");
 
-        // The band of each curve: shaded, in the colour of its group, and
+        // The band of each curve: shaded, in the color of its group, and
         // around the curve.
         let bands = |figure: &Figure| -> Vec<Vec<(f64, f64)>> {
             figure
@@ -1366,7 +1366,7 @@ mod tests {
         heights.sort_by(f64::total_cmp);
         assert_eq!(heights.len(), 3);
         assert!(heights.windows(2).all(|p| p[1] - p[0] >= NOTE_SIZE));
-        // Named in black, not in the colour of the sample's group.
+        // Named in black, not in the color of the sample's group.
         assert!(figure.shapes.iter().all(|s| match s {
             Shape::Text { text, style, .. } if ["one", "two", "three"].contains(&text.as_str()) =>
                 style.color == Color::BLACK,

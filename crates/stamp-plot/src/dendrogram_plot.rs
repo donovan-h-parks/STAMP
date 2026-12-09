@@ -1,7 +1,7 @@
 //! The sample dendrogram: the samples clustered by the community distance
 //! between them (Bray-Curtis, Jaccard, Aitchison or Euclidean, as the
 //! community analysis measures it), drawn as a tree whose leaves are the
-//! samples, coloured by group. Samples that join low in the tree are alike;
+//! samples, colored by group. Samples that join low in the tree are alike;
 //! groups whose samples sit together in it differ from one another.
 
 use stamp_core::stats::cluster::{cluster_distances, Dendrogram, Linkage};
@@ -28,7 +28,7 @@ pub struct Options {
     /// The samples listed down the right, the tree growing from the left;
     /// otherwise along the bottom, the tree growing upwards.
     pub horizontal: bool,
-    /// Branches whose samples are all of one group drawn in its colour.
+    /// Branches whose samples are all of one group drawn in its color.
     pub color_branches: bool,
     /// The names of the samples beside the leaves. They are left out when
     /// the leaves are too close together for them.
@@ -73,11 +73,11 @@ impl Default for Options {
 
 /// Names smaller than this are not written.
 const SMALLEST_LABEL: f64 = 3.0;
-/// Width of the strip of group colours beside the leaves, in points.
+/// Width of the strip of group colors beside the leaves, in points.
 const STRIP: f64 = 6.0;
 /// Space between the leaves and the strip, and the strip and the names.
 const GAP: f64 = 3.0;
-/// Colour of branches that join samples of different groups.
+/// Color of branches that join samples of different groups.
 const MIXED: Color = Color::BLACK;
 
 /// The dendrogram of a community's samples from the distances between them
@@ -117,7 +117,7 @@ fn plot_tree(
     let n = community.samples.len();
     let mut figure = Figure::with_size_inches(options.width, options.height);
     let padding = 0.2 * INCH;
-    // The groups the samples are in; with only one, colour tells nothing.
+    // The groups the samples are in; with only one, color tells nothing.
     let mut used: Vec<usize> = (0..n).filter_map(|s| group_of(community, s)).collect();
     used.sort_unstable();
     used.dedup();
@@ -242,7 +242,7 @@ fn plot_tree(
         }
     };
 
-    // The branches, each cluster in the colour of its group if all its
+    // The branches, each cluster in the color of its group if all its
     // samples are of one.
     let mut position = vec![0usize; n];
     for (p, &sample) in tree.order.iter().enumerate() {
@@ -264,8 +264,8 @@ fn plot_tree(
             };
             Stroke::solid(color, options.line_width)
         };
-        // Each child's stem in its own colour, the bar joining them in the
-        // colour of the two together.
+        // Each child's stem in its own color, the bar joining them in the
+        // color of the two together.
         let top = merge.height;
         figure.line(
             &[place(middle[l], height[l]), place(middle[l], top)],
@@ -284,7 +284,7 @@ fn plot_tree(
         group.push(joined);
     }
 
-    // The strip of group colours and the names beside the leaves.
+    // The strip of group colors and the names beside the leaves.
     let label_style = TextStyle::new(size).color(POINT_LABEL_COLOR);
     for (p, &sample) in tree.order.iter().enumerate() {
         let name = &community.samples[sample];
@@ -541,7 +541,7 @@ mod tests {
     }
 
     #[test]
-    fn branches_take_the_colour_of_a_group_they_hold_alone() {
+    fn branches_take_the_color_of_a_group_they_hold_alone() {
         let (community, matrix) = community();
         let figure = draw_dendrogram(
             &community,
