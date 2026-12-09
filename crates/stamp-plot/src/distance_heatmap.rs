@@ -125,8 +125,9 @@ pub struct Options {
     /// leave empty, upper left, when the legend fits there, and otherwise
     /// below the plot.
     pub legend: LegendPosition,
-    /// Write the number of samples of each group after its name in the
-    /// legend, as in "Greenland (7)".
+    /// Write the number of samples of each group after its name, as in
+    /// "Greenland (7)": in the legend, and beside the rows and beneath the
+    /// columns when they are groups.
     pub show_group_sizes: bool,
 }
 
@@ -177,6 +178,10 @@ const NO_VALUE: Color = ZERO_COLOR;
 /// the value of each cell.
 struct Square {
     names: Vec<String>,
+    /// The names as they are written beside the rows and beneath the
+    /// columns: those of groups with their numbers of samples after them,
+    /// if asked for.
+    labels: Vec<String>,
     colors: Vec<Color>,
     /// For the tooltips: the group of each row (samples), if any.
     groups: Vec<Option<String>>,
@@ -223,6 +228,7 @@ pub fn draw_distance_heatmap(
             }
             Square {
                 names: community.samples.clone(),
+                labels: community.samples.clone(),
                 colors: (0..n)
                     .map(|s| match group_of(s) {
                         Some(g) if colored => community.group_color(g),
@@ -249,6 +255,10 @@ pub fn draw_distance_heatmap(
             let values = group_means(matrix, &members);
             Square {
                 names: used.iter().map(|&g| community.groups[g].clone()).collect(),
+                labels: used
+                    .iter()
+                    .map(|&g| community.group_name(g, options.show_group_sizes))
+                    .collect(),
                 colors: used.iter().map(|&g| community.group_color(g)).collect(),
                 groups: vec![None; used.len()],
                 values,
@@ -429,7 +439,7 @@ fn plot_square(
     // little.
     let widest_at = |size: f64| {
         square
-            .names
+            .labels
             .iter()
             .map(|s| text::width(s, size))
             .fold(0.0, f64::max)
@@ -438,7 +448,7 @@ fn plot_square(
     // and how far each reaches left of the middle of its column.
     let column_names_at = |size: f64| {
         square
-            .names
+            .labels
             .iter()
             .map(|s| column_name_extent(s, size, options.label_angle))
             .fold((0.0, 0.0), |a: (f64, f64), b| (a.0.max(b.0), a.1.max(b.1)))
@@ -485,7 +495,7 @@ fn plot_square(
                 let at = (p as f64 + 0.5) / n as f64;
                 (
                     start + side * at,
-                    column_name_extent(&square.names[i], size, options.label_angle).1,
+                    column_name_extent(&square.labels[i], size, options.label_angle).1,
                     1.0 - at,
                 )
             }),
@@ -633,13 +643,13 @@ fn plot_square(
             figure.text(
                 left + side + GAP,
                 cells_top + along + cell / 2.0,
-                name.clone(),
+                square.labels[i].clone(),
                 name_style.align(HAlign::Left, VAlign::Middle),
             );
             figure.text(
                 left + along + cell / 2.0,
                 cells_top + side + GAP,
-                name.clone(),
+                square.labels[i].clone(),
                 column_name_style(size, options.label_angle).color(POINT_LABEL_COLOR),
             );
         }
@@ -1532,6 +1542,57 @@ mod tests {
         for (g, name) in groups.iter().enumerate() {
             let size = community.sample_groups.iter().filter(|&&s| s == g).count();
             assert!(sized.contains(&format!("{name} ({size})")), "{sized:?}");
+        }
+    }
+
+    /// With a row and a column for each group, the names beside the rows
+    /// and beneath the columns carry the sizes too, with or without the
+    /// legend and the strips of group colours; what the areas stand for,
+    /// and their tooltips, keep the plain names.
+    #[test]
+    fn rows_and_columns_of_groups_can_give_their_sizes() {
+        let (community, matrix) = community();
+        let drawn = |show_group_sizes, show_group_colors| {
+            draw_distance_heatmap(
+                &community,
+                Distance::BrayCurtis,
+                &matrix,
+                &Options {
+                    cells: Cells::Groups,
+                    legend: LegendPosition::Right,
+                    show_group_colors,
+                    show_group_sizes,
+                    ..Options::default()
+                },
+            )
+        };
+        let count =
+            |figure: &Figure, wanted: &str| texts(figure).iter().filter(|t| *t == wanted).count();
+        for (g, name) in community.groups.iter().enumerate() {
+            let size = community.sample_groups.iter().filter(|&&s| s == g).count();
+            let sized = format!("{name} ({size})");
+            // A row, a column and the legend; without the colours, no legend.
+            for (colors, times) in [(true, 3), (false, 2)] {
+                let plain = drawn(false, colors);
+                assert_eq!(count(&plain, name), times, "{name}");
+                assert_eq!(count(&plain, &sized), 0, "{name}");
+                let with_sizes = drawn(true, colors);
+                assert_eq!(count(&with_sizes, &sized), times, "{name}");
+                assert_eq!(count(&with_sizes, name), 0, "{name}");
+                assert!(with_sizes.regions.iter().any(|r| r.item == *name));
+                assert!(!with_sizes
+                    .regions
+                    .iter()
+                    .any(|r| r.item == sized || r.tooltip.contains(&sized)));
+            }
+        }
+        // The longer names are given their room: inside the figure.
+        let with_sizes = drawn(true, true);
+        for shape in &with_sizes.shapes {
+            if let Shape::Text { x, y, .. } = shape {
+                assert!(*x >= 0.0 && *x <= with_sizes.width);
+                assert!(*y >= 0.0 && *y <= with_sizes.height);
+            }
         }
     }
 }

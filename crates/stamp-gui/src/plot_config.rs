@@ -621,10 +621,10 @@ impl Rows<'_> {
         );
     }
 
-    /// The fitted line of a plot of one value against another, and what is
-    /// written about it; `statistics` names what is written, and `band`
-    /// says whether the line can be given its confidence band.
-    fn fitted_line(&mut self, o: &mut correlation_plot::Options, statistics: &str, band: bool) {
+    /// The fitted line of a plot of one value against another; `band` says
+    /// whether the line can be given its confidence band. (Whether the
+    /// correlation is written is with its font size: [`Rows::scatter_fonts`].)
+    fn fitted_line(&mut self, o: &mut correlation_plot::Options, band: bool) {
         self.check("Show fitted line (least squares)", &mut o.show_line);
         if band {
             self.check_if(o.show_line, "Show confidence band", &mut o.show_band);
@@ -643,7 +643,14 @@ impl Rows<'_> {
                 o.band_coverage = percent / 100.0;
             }
         }
-        self.check(statistics, &mut o.show_statistics);
+    }
+
+    /// The title and the line of statistics above a plot of one value
+    /// against another, named `statistics`: each a tick box that shows or
+    /// hides it, with its font size.
+    fn scatter_fonts(&mut self, o: &mut correlation_plot::Options, statistics: &str) {
+        self.font_check("Title", &mut o.show_title, &mut o.title_font_size);
+        self.font_check(statistics, &mut o.show_statistics, &mut o.note_font_size);
     }
 
     /// The axes of a plot of one value against another.
@@ -2425,7 +2432,7 @@ fn show_groups(
             let o = &mut settings.correlation;
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
             dialog.group(FIGURE_ELEMENTS, |rows| {
-                rows.fitted_line(o, "Show correlation and p-value", true);
+                rows.fitted_line(o, true);
             });
             dialog.group(MARKERS, |rows| {
                 rows.marker_size(&mut o.marker_size);
@@ -2435,8 +2442,7 @@ fn show_groups(
             dialog.group(AXES, |rows| rows.value_axes(o));
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Title:", &mut o.title_font_size);
-                rows.font("Correlation and p-value:", &mut o.note_font_size);
+                rows.scatter_fonts(o, "Correlation and p-value");
             });
             dialog.group(STYLING, |rows| {
                 rows.truncate(&mut o.truncate_labels);
@@ -2454,7 +2460,7 @@ fn show_groups(
                 rows.choice("Measure:", metric, &metrics);
             });
             dialog.group(FIGURE_ELEMENTS, |rows| {
-                rows.fitted_line(o, "Show correlation and p-value", true);
+                rows.fitted_line(o, true);
             });
             dialog.group(MARKERS, |rows| {
                 rows.marker_size(&mut o.marker_size);
@@ -2464,8 +2470,7 @@ fn show_groups(
             dialog.group(AXES, |rows| rows.value_axes(o));
             dialog.legend(&mut o.legend);
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Title:", &mut o.title_font_size);
-                rows.font("Correlation and p-value:", &mut o.note_font_size);
+                rows.scatter_fonts(o, "Correlation and p-value");
             });
             dialog.group(STYLING, |rows| {
                 rows.truncate_names(&mut o.truncate_names);
@@ -2708,15 +2713,14 @@ fn show_groups(
             let o = &mut settings.mantel;
             dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
             dialog.group(FIGURE_ELEMENTS, |rows| {
-                rows.fitted_line(o, "Show Mantel test", false);
+                rows.fitted_line(o, false);
             });
             dialog.group(MARKERS, |rows| {
                 rows.marker_size(&mut o.marker_size);
                 rows.opacity(&mut o.opacity);
             });
             dialog.group(FONT_SIZES, |rows| {
-                rows.font("Title:", &mut o.title_font_size);
-                rows.font("Mantel test:", &mut o.note_font_size);
+                rows.scatter_fonts(o, "Mantel test");
             });
         }
         PlotKind::Ancom => {
@@ -3040,9 +3044,10 @@ fn show_groups(
                 rows.when(o.show_labels, |rows| {
                     rows.angle(&mut o.label_angle, "upright")
                 });
-                // In the legend of the groups' colours.
+                // In the legend of the groups' colours, and beside the
+                // rows and columns that are groups.
                 if grouped {
-                    rows.when(o.show_group_colors, |rows| {
+                    rows.when(o.cells == Cells::Groups || o.show_group_colors, |rows| {
                         rows.group_sizes(&mut o.show_group_sizes)
                     });
                 }
@@ -3318,7 +3323,7 @@ fn show_groups(
                 // The scatter plot of two features has the settings of the
                 // correlation scatter plot, kept apart from it.
                 dialog.group(FIGURE_ELEMENTS, |rows| {
-                    rows.fitted_line(scatter, "Show correlation and p-value", true);
+                    rows.fitted_line(scatter, true);
                 });
                 dialog.group(MARKERS, |rows| {
                     rows.marker_size(&mut scatter.marker_size);
@@ -3328,8 +3333,7 @@ fn show_groups(
                 dialog.group(AXES, |rows| rows.value_axes(scatter));
                 dialog.legend(&mut scatter.legend);
                 dialog.group(FONT_SIZES, |rows| {
-                    rows.font("Title:", &mut scatter.title_font_size);
-                    rows.font("Correlation and p-value:", &mut scatter.note_font_size);
+                    rows.scatter_fonts(scatter, "Correlation and p-value");
                 });
                 dialog.group(STYLING, |rows| {
                     rows.truncate(&mut scatter.truncate_labels);

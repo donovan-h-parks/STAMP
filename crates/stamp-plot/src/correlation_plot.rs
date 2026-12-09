@@ -112,6 +112,8 @@ pub struct Options {
     /// Write the number of samples drawn of each group after its name, as
     /// in "Greenland (7)".
     pub show_group_sizes: bool,
+    /// Write the title (the feature's name) above the plot.
+    pub show_title: bool,
     /// Size of the title (the feature's name), in points.
     pub title_font_size: f64,
     /// Size of the correlation and p-value written above the plot.
@@ -144,6 +146,7 @@ impl Default for Options {
             truncate_labels: Some(50),
             truncate_names: Some(50),
             show_group_sizes: false,
+            show_title: true,
             title_font_size: crate::axes::TITLE_SIZE,
             note_font_size: crate::axes::NOTE_SIZE,
             opacity: 1.0,
@@ -228,12 +231,18 @@ fn plot_points(data: &Data, options: &Options, pairs: bool) -> Figure {
     } else {
         0.0
     };
+    let title_line = if options.show_title {
+        options.title_font_size + 4.0
+    } else {
+        0.0
+    };
     let mut figure = Figure::with_size_inches(options.width, options.height);
     let padding = 0.2 * INCH;
     let frame = Frame {
         left: padding + y_axis_.room(true),
-        // A line for the title, and one for the correlation beneath it.
-        top: padding + options.title_font_size + 9.0 + statistics_line,
+        // A line for the title, and one for the correlation beneath it,
+        // each only if it is written.
+        top: padding + title_line + statistics_line + 5.0,
         right: figure.width - padding,
         bottom: figure.height - padding - crate::axes::x_axis_room(),
     };
@@ -454,12 +463,14 @@ fn plot_points(data: &Data, options: &Options, pairs: bool) -> Figure {
     y_axis_.draw_break(&mut figure, &frame, &y, false);
     // The title above the line of the correlation, so that the two never
     // overlap.
-    figure.text(
-        (frame.left + frame.right) / 2.0,
-        frame.top - 5.0 - statistics_line,
-        crate::feature_plots::shorten(&data.feature, options.truncate_labels),
-        TextStyle::new(options.title_font_size).align(HAlign::Center, VAlign::Baseline),
-    );
+    if options.show_title {
+        figure.text(
+            (frame.left + frame.right) / 2.0,
+            frame.top - 5.0 - statistics_line,
+            crate::feature_plots::shorten(&data.feature, options.truncate_labels),
+            TextStyle::new(options.title_font_size).align(HAlign::Center, VAlign::Baseline),
+        );
+    }
     if let (true, Some(statistics)) = (options.show_statistics, &data.statistics) {
         figure.text(
             frame.left,
@@ -839,5 +850,71 @@ mod tests {
         let sized = written(true);
         assert!(sized.contains(&"Shallow (2)".to_string()), "{sized:?}");
         assert!(sized.contains(&"Deep (3)".to_string()), "{sized:?}");
+    }
+
+    /// The title and the line of the correlation are each written only if
+    /// asked for, and the plot takes the room of what is left out.
+    #[test]
+    fn the_title_and_the_correlation_can_be_left_out() {
+        const TITLE: &str = "Bacteroides";
+        const STATISTICS: &str = "rho = 0.900, p = 0.037";
+        let drawn = |show_title, show_statistics| {
+            plot(
+                &data(),
+                &Options {
+                    show_title,
+                    show_statistics,
+                    ..Options::default()
+                },
+            )
+        };
+        // The top of the highest point: the plot reaches higher when there
+        // is less above it.
+        let top = |figure: &Figure| {
+            figure
+                .regions
+                .iter()
+                .map(|r| r.y)
+                .fold(f64::INFINITY, f64::min)
+        };
+        let both = drawn(true, true);
+        assert!(Options::default().show_title && Options::default().show_statistics);
+        for (show_title, show_statistics) in [(true, false), (false, true), (false, false)] {
+            let figure = drawn(show_title, show_statistics);
+            let texts = texts(&figure);
+            assert_eq!(texts.contains(&TITLE.to_string()), show_title, "{texts:?}");
+            assert_eq!(
+                texts.contains(&STATISTICS.to_string()),
+                show_statistics,
+                "{texts:?}"
+            );
+            // The axes, the legend and the points are as they were.
+            for kept in ["Depth (m)", "Proportions (%)", "Shallow", "Deep"] {
+                assert!(texts.contains(&kept.to_string()), "{kept}: {texts:?}");
+            }
+            assert_eq!(figure.regions.len(), both.regions.len());
+            assert!(top(&figure) < top(&both) - 1.0);
+            assert_eq!(
+                (figure.width, figure.height),
+                (both.width, both.height),
+                "the figure keeps its size"
+            );
+        }
+        // Without the title the plot is higher than without the smaller
+        // line of the correlation, and highest without either.
+        let (no_title, no_statistics, neither) =
+            (drawn(false, true), drawn(true, false), drawn(false, false));
+        assert!(top(&no_title) < top(&no_statistics));
+        assert!(top(&neither) < top(&no_title));
+        // What is written keeps its place above the plot.
+        for figure in [&no_title, &no_statistics] {
+            for shape in &figure.shapes {
+                if let Shape::Text { y, text, .. } = shape {
+                    if text == TITLE || text == STATISTICS {
+                        assert!(*y > 0.0 && *y < top(figure), "{text} at {y}");
+                    }
+                }
+            }
+        }
     }
 }

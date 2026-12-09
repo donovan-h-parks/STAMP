@@ -6,6 +6,44 @@ meaningful step, and when it finishes.
 
 ## Status
 
+**Idle. Last finished (2026-12-10, main checkout, rust-port): tick boxes
+for the title and the correlation line of the scatter plots, and "Show
+samples in group" in the distance heatmap of groups (next entry); fmt,
+clippy (Linux, Windows), 1284 tests and Sphinx pass; committed and pushed,
+Windows zip rebuilt from it.** Asked: "The Correlation scattplot needs
+checkboxes next to the Title and "COrrelation and p-value" settings so
+these can be turned off." `correlation_plot::Options::show_title` (new,
+default true; no `DEFAULTS_VERSION` bump); `Rows::scatter_fonts`
+(plot_config.rs) writes *Title* and *Correlation and p-value* / *Mantel
+test* as `font_check` rows under Font sizes for CorrelationScatter,
+AlphaScatter, Mantel and the co-occurrence pair view; the old "Show
+correlation and p-value" / "Show Mantel test" rows under Figure elements
+are gone (same `show_statistics` field). Tests:
+`the_title_and_the_correlation_can_be_left_out` (plot),
+`the_title_and_statistics_of_a_scatter_plot_can_be_hidden` (ui). Docs:
+plots.rst, NEW_FEATURES. Not on the command line (neither was
+`show_statistics`).
+
+Before that:
+
+**Done, committed with the entry above (2026-12-10, main checkout, rust-port): "Show
+samples in group" in the distance heatmap of groups; fmt, clippy (Linux,
+Windows), 1282 tests and Sphinx pass.** Reported: "The "Show samples in group" setting doesn't
+work in the Distance heatmap." Cause: only the legend followed it; with
+*Cells: Every pair of groups (mean)* the names beside the rows and beneath
+the columns are group names and were written plain, and the dialog greyed
+the box when the group colours were hidden. Fixed: `Square::labels`
+(distance_heatmap.rs; names with sizes, measured and drawn; region items
+and tooltips keep plain names); the box applies when the cells are groups
+or the colours are shown. Tests:
+`rows_and_columns_of_groups_can_give_their_sizes` (plot),
+`the_distance_heatmap_gives_the_sizes_of_its_groups` and
+`no_plot_names_a_group_without_its_size_when_sizes_are_shown` (ui: every
+plot of TwoGroups and MultipleGroups, found nothing else). Docs:
+plots.rst, NEW_FEATURES.
+
+Before that:
+
 **Idle. Last finished (2026-12-10, main checkout, rust-port): "Show grid
 lines" for the shared-features plot, and its bar axis titled with the
 profile level; fmt, clippy (Linux, Windows), 1279 tests and Sphinx pass;

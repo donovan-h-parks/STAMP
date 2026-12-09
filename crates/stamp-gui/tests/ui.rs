@@ -13521,3 +13521,356 @@ fn the_shared_features_plot_has_grid_lines() {
     assert!(shown(harness.app.plot_settings()));
     assert_eq!(lines(&harness.app), with_lines);
 }
+
+/// "Show samples in group" in the distance heatmap: in the legend of the
+/// group colours, and, with a row and a column for each group, beside the
+/// rows and beneath the columns, which stay named when the group colours
+/// are hidden (the box is greyed only when nothing names a group).
+#[test]
+fn the_distance_heatmap_gives_the_sizes_of_its_groups() {
+    use stamp_gui::plot_config::{show, Context};
+    use stamp_gui::plots::PlotSettings;
+    use stamp_plot::distance_heatmap::Cells;
+    const LABEL: &str = "Show samples in group:";
+    // The box, by what the heatmap shows: (cells, group colours) and
+    // whether a click changes it.
+    let context = Context::default();
+    for (cells, colors, works) in [
+        (Cells::Samples, true, true),
+        (Cells::Samples, false, false),
+        (Cells::Groups, true, true),
+        (Cells::Groups, false, true),
+    ] {
+        let mut settings = PlotSettings::default();
+        settings.distance_heatmap.cells = cells;
+        settings.distance_heatmap.show_group_colors = colors;
+        let mut renderer = Renderer::new(420.0, 4000.0, 1.0);
+        let mut ui = |ui: &mut egui::Ui| {
+            show(
+                ui,
+                Mode::MultipleGroups,
+                PlotKind::DistanceHeatmap,
+                &mut settings,
+                &context,
+            );
+        };
+        renderer.run(2, &mut ui);
+        let at = renderer.text_rects(LABEL)[0].center();
+        renderer.click(at, &mut ui);
+        assert_eq!(
+            settings.distance_heatmap.show_group_sizes, works,
+            "{cells:?} {colors}"
+        );
+    }
+
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::DistanceHeatmap);
+    harness.settle();
+    let members = harness.app.session.group_members("Enterotype 1").len();
+    let sized = format!("Enterotype 1 ({members})");
+    let count = |harness: &Harness, wanted: &str| {
+        figure_texts(&harness.app)
+            .iter()
+            .filter(|t| *t == wanted)
+            .count()
+    };
+    let set = |harness: &mut Harness, cells, colors, sizes| {
+        let mut settings = harness.app.plot_settings().clone();
+        settings.distance_heatmap.cells = cells;
+        settings.distance_heatmap.show_group_colors = colors;
+        settings.distance_heatmap.show_group_sizes = sizes;
+        harness.app.set_plot_settings(settings);
+        harness.settle();
+    };
+    // Every pair of samples: the legend alone names the groups.
+    set(&mut harness, Cells::Samples, true, false);
+    assert_eq!(count(&harness, "Enterotype 1"), 1);
+    set(&mut harness, Cells::Samples, true, true);
+    assert_eq!(count(&harness, &sized), 1);
+    assert_eq!(count(&harness, "Enterotype 1"), 0);
+    harness.screenshot("distance_heatmap_samples_group_sizes");
+    // Every pair of groups: the row, the column and the legend.
+    set(&mut harness, Cells::Groups, true, false);
+    assert_eq!(count(&harness, "Enterotype 1"), 3);
+    set(&mut harness, Cells::Groups, true, true);
+    assert_eq!(count(&harness, &sized), 3);
+    assert_eq!(count(&harness, "Enterotype 1"), 0);
+    harness.screenshot("distance_heatmap_groups_group_sizes");
+    // Without the group colours there is no legend; the names remain.
+    set(&mut harness, Cells::Groups, false, true);
+    assert_eq!(count(&harness, &sized), 2);
+    // The legend entry still stands for its group.
+    set(&mut harness, Cells::Samples, true, true);
+    let entry = harness
+        .app
+        .figure()
+        .legend
+        .iter()
+        .find(|r| r.item == sized)
+        .expect("the group is in the legend")
+        .clone();
+    assert!(
+        entry.tooltip.starts_with("Enterotype 1: "),
+        "{}",
+        entry.tooltip
+    );
+    assert!(harness
+        .app
+        .click_group_in_legend(&sized, egui::Modifiers::NONE));
+    assert_eq!(harness.app.selected_samples().len(), members);
+}
+
+/// With "Show samples in group" on, no plot of groups writes the name of a
+/// group without the number of its samples: every plot of every analysis
+/// of groups, as it starts and with its groups named wherever it can name
+/// them. (The shared-features plot writes numbers of features after the
+/// names, under a setting of its own.)
+#[test]
+fn no_plot_names_a_group_without_its_size_when_sizes_are_shown() {
+    use stamp_plot::axes::LegendPosition;
+    use stamp_plot::composition::{Bars, Labels};
+    let mut bare = Vec::new();
+    let mut sized = Vec::new();
+    for mode in [Mode::MultipleGroups, Mode::TwoGroups] {
+        let mut harness = Harness::enterotypes();
+        harness.app.set_mode(mode);
+        harness.settle();
+        // "Unclassified" is also the name of a feature, which plots write
+        // as it is.
+        let groups: Vec<String> = harness
+            .app
+            .session
+            .group_order()
+            .into_iter()
+            .filter(|group| group != "Unclassified")
+            .collect();
+        assert!(groups.len() >= 2);
+        let mut longest_first = groups.clone();
+        longest_first.sort_by_key(|group| std::cmp::Reverse(group.len()));
+        for &kind in PlotKind::available(mode) {
+            if matches!(kind, PlotKind::SharedFeatures | PlotKind::Custom) {
+                continue;
+            }
+            // As the plot starts; with its groups named wherever it can
+            // name them; and, for the heatmap, with a column for each
+            // group (the heatmap of groups).
+            for (named_everywhere, group_columns) in [(false, false), (true, false), (true, true)] {
+                if group_columns && kind != PlotKind::Heatmap {
+                    continue;
+                }
+                let drawn = if group_columns {
+                    PlotKind::GroupHeatmap
+                } else {
+                    kind
+                };
+                let mut s = stamp_gui::plots::PlotSettings::default();
+                s.error_bar.show_group_sizes = true;
+                s.post_hoc.show_group_sizes = true;
+                s.scatter.show_group_sizes = true;
+                s.bar.show_group_sizes = true;
+                s.box_plot.show_group_sizes = true;
+                s.heatmap.show_group_sizes = true;
+                s.rarefaction.show_group_sizes = true;
+                s.volcano.show_group_sizes = true;
+                s.composition.show_group_sizes = true;
+                s.correlation.show_group_sizes = true;
+                s.alpha_box.show_group_sizes = true;
+                s.ordination.show_group_sizes = true;
+                s.distance_box.show_group_sizes = true;
+                s.dendrogram.show_group_sizes = true;
+                s.distance_heatmap.show_group_sizes = true;
+                s.rank_abundance.show_group_sizes = true;
+                s.group_heatmap.show_group_sizes = true;
+                s.co_occurrence_pair_options.show_group_sizes = true;
+                s.prevalence.show_group_sizes = true;
+                s.map.show_group_sizes = true;
+                if group_columns {
+                    s.heatmap_columns = stamp_gui::plots::HeatmapColumns::Groups;
+                }
+                if named_everywhere {
+                    s.error_bar.legend = stamp_plot::extended_error_bar::Legend::Below;
+                    s.post_hoc.legend = stamp_plot::extended_error_bar::Legend::Below;
+                    s.bar.labels = Labels::Groups;
+                    s.bar.legend = LegendPosition::Right;
+                    s.heatmap.labels = Labels::Groups;
+                    s.heatmap.legend = LegendPosition::Right;
+                    s.composition.bars = Bars::Groups;
+                    s.volcano.legend = LegendPosition::Right;
+                    s.rarefaction.curves = stamp_plot::rarefaction::Curves::GroupsAccumulated;
+                    s.rarefaction.legend = LegendPosition::Right;
+                    s.rank_abundance.curves = stamp_plot::rank_abundance::Curves::Groups;
+                    s.rank_abundance.legend = LegendPosition::Right;
+                    s.dendrogram.legend = LegendPosition::Right;
+                    s.distance_heatmap.cells = stamp_plot::distance_heatmap::Cells::Groups;
+                    s.distance_heatmap.legend = LegendPosition::Right;
+                    s.prevalence.view = stamp_plot::prevalence_plot::View::Combined;
+                }
+                harness.app.set_plot_settings(s);
+                harness.app.set_plot_kind(kind);
+                harness.settle();
+                for text in figure_texts(&harness.app) {
+                    // What is left of the text without the groups named
+                    // with their sizes, longest names first (one group's
+                    // name may begin another's).
+                    let mut rest = text.clone();
+                    for group in &longest_first {
+                        let with_size = format!("{group} (");
+                        if rest.contains(&with_size) {
+                            sized.push(drawn);
+                            rest = rest.replace(&with_size, "(");
+                        }
+                    }
+                    // The notes on the tests of pairs of groups name them
+                    // as the tests do.
+                    let note = text.contains(" vs ") || text.contains(": ");
+                    // A highlighted feature's point in the combined
+                    // prevalence plot is labelled "Feature (Group)": the
+                    // name of a point, not of a group.
+                    let point = groups
+                        .iter()
+                        .any(|group| text.ends_with(&format!(" ({group})")));
+                    if !note && !point && groups.iter().any(|group| rest.contains(group.as_str())) {
+                        bare.push(format!("{mode:?} {drawn:?} ({named_everywhere}): {text}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(bare.is_empty(), "{bare:#?}");
+    // The plots that name groups did so with their sizes.
+    for kind in [
+        PlotKind::ExtendedErrorBar,
+        PlotKind::PostHoc,
+        PlotKind::Bar,
+        PlotKind::Box,
+        PlotKind::Scatter,
+        PlotKind::Volcano,
+        PlotKind::Heatmap,
+        PlotKind::Composition,
+        PlotKind::Rarefaction,
+        PlotKind::RankAbundance,
+        PlotKind::AlphaDiversity,
+        PlotKind::Ordination,
+        PlotKind::DistanceBox,
+        PlotKind::Dendrogram,
+        PlotKind::DistanceHeatmap,
+        PlotKind::GroupHeatmap,
+        PlotKind::PrevalenceAbundance,
+    ] {
+        assert!(sized.contains(&kind), "{kind:?} named no group");
+    }
+}
+
+/// The title and the line of statistics of the scatter plots of one value
+/// against another (the correlation scatter plot, diversity against a
+/// number, the Mantel plot and the scatter plot of two features) each have
+/// a tick box beside their font size that shows or hides them.
+#[test]
+fn the_title_and_statistics_of_a_scatter_plot_can_be_hidden() {
+    use stamp_gui::plot_config::{show, Context};
+    use stamp_gui::plots::PlotSettings;
+    use stamp_plot::co_occurrence_plot::View;
+    use stamp_plot::correlation_plot::Options;
+    // The tick boxes of each dialog, and the options they change.
+    type Pick = fn(&PlotSettings) -> &Options;
+    let dialogs: [(Mode, PlotKind, &str, Pick); 4] = [
+        (
+            Mode::Correlation,
+            PlotKind::CorrelationScatter,
+            "Correlation and p-value",
+            |s| &s.correlation,
+        ),
+        (
+            Mode::Correlation,
+            PlotKind::AlphaScatter,
+            "Correlation and p-value",
+            |s| &s.correlation,
+        ),
+        (Mode::Correlation, PlotKind::Mantel, "Mantel test", |s| {
+            &s.mantel
+        }),
+        (
+            Mode::MultipleGroups,
+            PlotKind::CoOccurrence,
+            "Correlation and p-value",
+            |s| &s.co_occurrence_pair_options,
+        ),
+    ];
+    let context = Context::default();
+    for (mode, kind, statistics, options) in dialogs {
+        let mut settings = PlotSettings::default();
+        settings.co_occurrence.view = View::Pair;
+        assert!(options(&settings).show_title && options(&settings).show_statistics);
+        let mut renderer = Renderer::new(420.0, 4000.0, 1.0);
+        let mut ui = |ui: &mut egui::Ui| {
+            show(ui, mode, kind, &mut settings, &context);
+        };
+        renderer.run(2, &mut ui);
+        // The switch is with the font size, not also among the figure
+        // elements.
+        for gone in ["Show correlation and p-value", "Show Mantel test"] {
+            assert!(renderer.text_rects(gone).is_empty(), "{kind:?}: {gone}");
+        }
+        let title = renderer.text_rects("Title");
+        let line = renderer.text_rects(statistics);
+        assert_eq!((title.len(), line.len()), (1, 1), "{kind:?}");
+        renderer.click(title[0].center(), &mut ui);
+        renderer.click(line[0].center(), &mut ui);
+        assert!(!options(&settings).show_title, "{kind:?}");
+        assert!(!options(&settings).show_statistics, "{kind:?}");
+        // And back.
+        let mut ui = |ui: &mut egui::Ui| {
+            show(ui, mode, kind, &mut settings, &context);
+        };
+        let at = renderer.text_rects("Title")[0].center();
+        renderer.click(at, &mut ui);
+        assert!(options(&settings).show_title, "{kind:?}");
+    }
+
+    // In the window: the correlation scatter plot and the Mantel plot.
+    let mut harness = coal_with_pairs_and_depths();
+    harness.app.set_mode(Mode::Correlation);
+    harness.settle();
+    assert_eq!(harness.app.plot_kind(), PlotKind::CorrelationScatter);
+    let feature = harness
+        .app
+        .session
+        .selected_feature
+        .clone()
+        .expect("a feature is selected");
+    let shown = figure_texts(&harness.app);
+    assert!(shown.contains(&feature), "{shown:?}");
+    assert!(shown.iter().any(|t| t.starts_with("rho = ")), "{shown:?}");
+    let mut settings = harness.app.plot_settings().clone();
+    settings.correlation.show_title = false;
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    let shown = figure_texts(&harness.app);
+    assert!(!shown.contains(&feature), "{shown:?}");
+    assert!(shown.iter().any(|t| t.starts_with("rho = ")), "{shown:?}");
+    settings.correlation.show_statistics = false;
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    let shown = figure_texts(&harness.app);
+    assert!(!shown.iter().any(|t| t.starts_with("rho = ")), "{shown:?}");
+    assert!(shown.contains(&"Depth".to_string()), "{shown:?}");
+    harness.app.show_plot_config(true);
+    harness.settle();
+    harness.screenshot("correlation_scatter_no_title_or_statistics");
+    harness.app.show_plot_config(false);
+
+    harness.app.set_plot_kind(PlotKind::Mantel);
+    harness.settle();
+    let with_both = figure_texts(&harness.app);
+    settings.mantel.show_title = false;
+    settings.mantel.show_statistics = false;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    let without = figure_texts(&harness.app);
+    assert_eq!(
+        without.len() + 2,
+        with_both.len(),
+        "{with_both:?}\n{without:?}"
+    );
+}

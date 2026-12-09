@@ -216,7 +216,8 @@ has it:
   groups of samples (``--group-sizes`` on the command line): write the
   number of samples of each group in parentheses after its name, as in
   *Greenland (7)*, wherever the plot names the group: in its legend, along
-  an axis, above a panel or beside a run of bars. The number is that of
+  an axis, above a panel, beside a run of bars, or beside the rows and
+  beneath the columns of a distance heatmap of groups. The number is that of
   the samples the plot draws, so samples that are switched off or filtered
   out are not counted, and it follows a shortened name whole. It is off to
   begin with, except in the `Map of sample locations`_, the
@@ -428,6 +429,14 @@ where the line itself lies with that confidence, which is narrowest at the
 mean of the field and widens towards the ends. It is not the range of the
 samples. *Band coverage* changes the 95%. Either axis can be logarithmic
 and given limits of your choosing (*Axes*).
+
+Under *Font sizes*, **Title** (the feature's name) and **Correlation and
+p-value** (the line above the plot) each have a tick box beside their size:
+clear it and that line is not written, and the plot takes its room. The
+same two boxes are on the other plots of one value against another: the
+`Alpha diversity scatter plot`_, the `Mantel test plot`_ (where the second
+is **Mantel test**) and the scatter plot of two features of the
+co-occurrence plot.
 
 Post-hoc plot
 ^^^^^^^^^^^^^

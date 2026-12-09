@@ -1378,6 +1378,15 @@ Add an entry here whenever a feature is added that v2 did not have.
   2026-12-10): *Genus*, say, in place of *Features*
   (`shared_features::Data::with_level`, from the session's profile level
   in the window and the profile's last heading on the command line).
+- **The title and the correlation of the scatter plots can be hidden**
+  (asked by the user, 2026-12-10). Under *Font sizes*, *Title* and
+  *Correlation and p-value* (*Mantel test* on the Mantel plot) are tick
+  boxes beside their sizes; cleared, the line is not written and the plot
+  takes its room (`correlation_plot::Options::show_title`, beside the
+  existing `show_statistics`, whose own row "Show correlation and p-value"
+  under *Figure elements* this replaces). The correlation scatter plot, the
+  alpha diversity scatter plot, the Mantel plot and the co-occurrence
+  plot's scatter plot of two features.
 - **The number of samples after a group's name, in every plot that names
   groups** (asked by the user, 2026-12-10). *Show samples in group*, a
   tick box under Styling, writes each group's number of samples in
@@ -1403,7 +1412,11 @@ Add an entry here whenever a feature is added that v2 did not have.
   write them unasked (`PlotArgs::group_sizes`); `--box-counts` stays.
   A legend entry written with its size still stands for its group
   (`axes::group_of_label`): its tooltip and the click that selects the
-  group's samples.
+  group's samples. The distance heatmap of every pair of groups also
+  writes the sizes beside its rows and beneath its columns (fixed
+  2026-12-10: only its legend did, and the box was greyed with the group
+  colours hidden); a test draws every plot of groups with the setting on
+  and finds no group named without its size.
 - **A Styling group for the map of sample locations** (asked by the user,
   2026-12-10): *Show samples in group* (ticked, as the map always gave the
   numbers) and *Truncate group names to* (50 characters;
