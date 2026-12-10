@@ -1077,8 +1077,13 @@ fn plot_unfitted(data: &Data, options: &Options) -> Figure {
     if options.label_angle.is_some() {
         let columns = columns as f64;
         let fixed_cell = options.fit_to_cells.then_some(fitted_cell_w);
-        let shared =
-            Figure::with_size_inches(options.width, options.height).width - left - right_of_cells;
+        // The set width is asked for only where the cells share it: cells
+        // of a set size make the figure as wide as they need.
+        let shared = if options.fit_to_cells {
+            0.0
+        } else {
+            crate::axes::set_width(options.width) - left - right_of_cells
+        };
         left += crate::axes::room_for_names(
             margin,
             column_names.iter().map(|(first, count, name)| {
@@ -1111,7 +1116,7 @@ fn plot_unfitted(data: &Data, options: &Options) -> Figure {
             figure.width - left - right_of_cells,
             figure.height - top - below_cells,
         );
-        if w < 0.5 * INCH || h < 0.5 * INCH {
+        if !crate::axes::room(w - 0.5 * INCH, h - 0.5 * INCH) {
             return Figure::message("The figure is too small for this heatmap; increase its size or shorten the dendrograms");
         }
         (w / columns as f64, h / rows as f64, figure)

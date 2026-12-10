@@ -406,7 +406,7 @@ fn plot_unfitted(data: &Data, options: &Options) -> Figure {
         (0.0, 0.0)
     };
     let effect_left = plots_left + bar_width + gap;
-    if plots_right - effect_left < 0.5 * INCH {
+    if !crate::axes::room(plots_right - effect_left - 0.5 * INCH, f64::INFINITY) {
         return Figure::message("The plot is too narrow for its labels; increase the figure width");
     }
 

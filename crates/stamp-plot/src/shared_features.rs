@@ -467,7 +467,7 @@ fn upset_unfitted(data: &Data, options: &Options) -> Figure {
         right: figure.width - padding,
         bottom: figure.height - padding - matrix_height - 8.0,
     };
-    if frame.width() < INCH || frame.height() < INCH {
+    if !crate::axes::room(frame.width() - INCH, frame.height() - INCH) {
         return Figure::message("The figure is too small for an UpSet plot");
     }
     let y = frame.y_scale(y_ticks.min, y_ticks.max);
@@ -599,10 +599,15 @@ fn venn_unfitted(data: &Data, options: &Options) -> Figure {
     );
     let names = if three { 2.0 * line } else { line };
     // A margin of half an inch at each side, and no larger than looks right.
-    let radius = ((width - 2.0 * padding - INCH) / 3.1)
-        .min((area_bottom - area_top - names) / (lowest - highest + 2.0))
-        .min(1.8 * INCH);
-    if radius < 0.5 * INCH {
+    let (across, down) = (
+        (width - 2.0 * padding - INCH) / 3.1,
+        (area_bottom - area_top - names) / (lowest - highest + 2.0),
+    );
+    let radius = across.min(down).min(1.8 * INCH);
+    if !crate::axes::room(
+        (across - 0.5 * INCH) * 3.1,
+        (down - 0.5 * INCH) * (lowest - highest + 2.0),
+    ) {
         return Figure::message("The figure is too small for a Venn diagram");
     }
     // The diagram, names included, in the middle of that space.

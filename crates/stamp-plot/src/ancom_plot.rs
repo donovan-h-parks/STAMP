@@ -130,7 +130,7 @@ fn plot_unfitted(
         right: figure.width - padding,
         bottom: figure.height - padding - crate::axes::x_axis_room(),
     };
-    if frame.width() < INCH || frame.height() < INCH {
+    if !crate::axes::room(frame.width() - INCH, frame.height() - INCH) {
         return Figure::message("The figure is too small for an ANCOM plot");
     }
     let (x, y) = (

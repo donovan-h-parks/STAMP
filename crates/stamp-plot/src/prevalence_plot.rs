@@ -477,7 +477,10 @@ fn plot_unfitted(data: &Data, options: &Options) -> Figure {
         - gap * (columns - 1) as f64)
         / columns as f64;
     let panel_height = (figure.height - padding) / rows as f64 - title_room - bottom_room;
-    if panel_width < 0.7 * INCH || panel_height < 0.7 * INCH {
+    if !crate::axes::room(
+        (panel_width - 0.7 * INCH) * columns as f64,
+        (panel_height - 0.7 * INCH) * rows as f64,
+    ) {
         return Figure::message("The figure is too small for the prevalence-abundance plot");
     }
     // A legend of the groups where colors tell them apart.

@@ -3524,11 +3524,18 @@ fn write_figure(path: &Path, figure: &stamp_plot::Figure, plot: &PlotArgs) -> Cl
             path.display()
         )
     })?;
-    if figure.regions.is_empty() && figure.shapes.len() == 1 {
-        // A figure holding only a message: nothing could be plotted.
-        if let stamp_plot::Shape::Text { text, .. } = &figure.shapes[0] {
-            eprintln!("warning: the plot is empty: {text}");
-        }
+    // A figure holding only a message, of one line or several: nothing
+    // could be plotted.
+    let lines: Option<Vec<&str>> = figure
+        .shapes
+        .iter()
+        .map(|shape| match shape {
+            stamp_plot::Shape::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    if let Some(lines) = lines.filter(|lines| figure.regions.is_empty() && !lines.is_empty()) {
+        eprintln!("warning: the plot is empty: {}", lines.join(" "));
     }
     let _task = Task::start(&format!("Writing {}", path.display()));
     let bytes = export(figure, format, dpi).map_err(|e| e.to_string())?;

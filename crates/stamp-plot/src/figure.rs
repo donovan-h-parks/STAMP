@@ -339,6 +339,11 @@ pub struct Figure {
     pub legend: Vec<Region>,
     /// The font of all its text: the one in force when it was made.
     pub font: crate::text::PlotFont,
+    /// The width and height in points that the plot's settings set, which
+    /// the figure is held to ([`crate::axes::fitted`]): it is no larger.
+    /// `None` for a width or height that follows what is drawn, and for a
+    /// figure that was not fitted.
+    pub set_size: (Option<f64>, Option<f64>),
 }
 
 impl Figure {
@@ -433,6 +438,7 @@ impl Figure {
             regions: Vec::new(),
             legend: Vec::new(),
             font: crate::axes::fonts().family,
+            set_size: (None, None),
         }
     }
 
@@ -746,7 +752,9 @@ impl Figure {
     }
 
     pub fn message(text: &str) -> Figure {
-        let mut figure = Figure::with_size_inches(6.0, 4.0);
+        // Not `with_size_inches`: a message is the same size whatever room
+        // the plot it stands for was being given.
+        let mut figure = Figure::new(6.0 * 72.0, 4.0 * 72.0);
         let style = TextStyle::new(8.0).align(HAlign::Center, VAlign::Middle);
         // One line of text for each line of the message, centred together.
         let lines: Vec<&str> = text.lines().collect();

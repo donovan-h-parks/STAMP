@@ -277,7 +277,7 @@ fn profile_bar_unfitted<'a>(
         right: left + column * rows.len() as f64,
         bottom: height - padding - longest - axes::TICK_PAD,
     };
-    if frame.height() < 0.5 * INCH {
+    if !crate::axes::room(f64::INFINITY, frame.height() - 0.5 * INCH) {
         return Figure::message("The plot is too short for its labels; increase the figure height");
     }
     let mut figure = Figure::new(frame.right + padding, height);
@@ -618,7 +618,7 @@ fn stat_bar_unfitted<'a>(
         right: figure.width - padding,
         bottom: figure.height - crate::axes::x_axis_room(),
     };
-    if frame.width() < INCH {
+    if !crate::axes::room(frame.width() - INCH, f64::INFINITY) {
         return Figure::message("The plot is too narrow for its labels; increase the figure width");
     }
     let x = frame.x_scale(ticks.min, ticks.max);
@@ -760,7 +760,7 @@ fn multiple_comparison_unfitted(results: &SampleResults, options: &MultCompOptio
     let mut figure = Figure::with_size_inches(options.width, options.height);
     let (left_margin, gap) = (0.55 * INCH, 0.6 * INCH);
     let panel_width = (figure.width - left_margin - 0.2 * INCH - 2.0 * gap) / 3.0;
-    if panel_width < 0.7 * INCH || figure.height < 1.5 * INCH {
+    if !crate::axes::room((panel_width - 0.7 * INCH) * 3.0, figure.height - 1.5 * INCH) {
         return Figure::message("The figure is too small for these plots");
     }
     let panel_bottom = figure.height - 0.45 * INCH;

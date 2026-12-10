@@ -390,7 +390,7 @@ fn plot_unfitted(data: &Data, options: &Options) -> Figure {
         right: figure.width - padding,
         bottom: figure.height - padding - crate::axes::x_axis_room(),
     };
-    if frame.width() < INCH || frame.height() < INCH {
+    if !crate::axes::room(frame.width() - INCH, frame.height() - INCH) {
         return Figure::message("The figure is too small for a volcano plot");
     }
     let (x, y) = (

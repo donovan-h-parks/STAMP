@@ -483,7 +483,7 @@ fn bar_plot_unfitted(data: &FeatureData, options: &BarOptions) -> Figure {
         right: left + column * num_samples,
         bottom: height - padding - label_height - axes::TICK_PAD,
     };
-    if frame.height() < 0.5 * INCH {
+    if !crate::axes::room(f64::INFINITY, frame.height() - 0.5 * INCH) {
         return Figure::message("The plot is too short for its labels; increase the figure height");
     }
     let mut figure = Figure::new(frame.right + padding, height);

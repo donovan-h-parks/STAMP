@@ -107,12 +107,47 @@ has it:
   same white space around what it draws, a tenth of an inch at each edge
   (ten pixels in a PNG of 100 dots per inch), and the plot fills the rest,
   so a figure set to 7 inches wide is 7 inches wide with the plot reaching
-  to a tenth of an inch from each side. A figure is smaller than its
-  settings only where the plot cannot use the room: the square of a
-  distance heatmap, a map, or an ordination with a fixed scale has a shape
-  of its own, and the figure is cut to it and its margin. Sizes that
-  follow what is drawn (a *Row height* or *Column width* times the number
-  of rows or columns) have the same margin added.
+  to a tenth of an inch from each side. Sizes that follow what is drawn (a
+  *Row height* or *Column width* times the number of rows or columns) have
+  the same margin added.
+
+  The boxes show the size the figure has. A plot with a shape of its own
+  cannot be given both a width and a height, so one of the two follows
+  from the other and its box shows what it came to:
+
+  - the **map** and an **ordination with a fixed scale** are sized by
+    their *Width*; *Height* is greyed out and shows the height of the
+    figure at that width;
+  - the **distance heatmap**, and the **co-occurrence heatmap** when it is
+    not fitted to its cells, are squares of cells. Set the *Width* and the
+    plot is drawn that wide, with *Height* updated to the height the
+    figure then has; set the *Height* and it is the other way about. The
+    length set last is the one that decides. (Until either is set the
+    plot is as large as fits in both, and the box of the one it does not
+    reach shows the smaller size the figure has.)
+
+  Any other plot is exactly the size set. Where it cannot take up all of
+  the room (its layout changes in steps, as when a note wraps onto another
+  line), it is drawn in the middle with a little more white space at the
+  two sides.
+
+  A figure is never larger than the *Width* and *Height* set, whatever
+  else is changed: everything drawn counts, the titles of the axes, the
+  names of features and samples, notes above the plot and a legend placed
+  outside it. Move the legend to the right of a plot, turn the names
+  beneath an axis, or enlarge a font, and the plot itself is given less
+  room so that the figure stays the size set. A plot that cannot be drawn
+  in that size (the room left for the data would be under about an inch,
+  or a title or legend alone is larger than the figure) is not drawn;
+  in its place a message names the least size that holds it::
+
+     The plot does not fit in the figure size set.
+     It needs a width of at least 5.35 in.
+
+  The message names the width, the height or both, to the next twentieth
+  of an inch; set the size to that, or take away what is using the room
+  (move the legend into the plot, shorten or truncate names, reduce a
+  font).
 * **Fit to window**, beside each length under *Figure size*, sets that
   length so the plot just fits the plot area at the current zoom, with a
   margin of 2% of the area at each side: across for *Width*, *Column
@@ -125,9 +160,11 @@ has it:
   row height, or a plot with labels of a fixed size), the setting is
   adjusted again over the next few redraws until the plot fits. Resize the
   window or change the zoom, and press it again to fit the new area. While
-  the zoom's **Fit** is ticked, the length is fitted at 100%. A length
-  that the figure does not follow (the *Width* of a distance heatmap whose
-  square is already as large as its *Height* allows) is left as it was.
+  the zoom's **Fit** is ticked, the length is fitted at 100%. Beside
+  either length of a distance heatmap or a co-occurrence heatmap it fits
+  the whole square, across and down, and that length becomes the one that
+  decides the size. A length that the figure does not follow is left as
+  it was.
   (The zoom's
   Fit is different: it shrinks or enlarges the plot on screen without
   changing its size; see :doc:`main_window`.) A
@@ -1374,6 +1411,10 @@ to the left. Strips beside the trees give each sample's group color, and
 the names are written beside the rows and beneath the columns when there is
 room for them (at least 3 points). Pointing at a cell shows its two samples
 and their distance.
+
+The cells are square, so the figure's width and height go together: under
+*Figure size*, set either and the other is updated to the size the figure
+then has (see *Figure size* under :ref:`plot-common-settings`).
 
 .. figure:: images/mg_distance_heatmap.png
    :width: 90%

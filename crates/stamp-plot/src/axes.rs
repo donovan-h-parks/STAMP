@@ -67,14 +67,22 @@ pub fn with_fonts<R>(fonts: Fonts, build: impl FnOnce() -> R) -> R {
 /// inch, seven on screen at 100% zoom).
 pub const FIGURE_MARGIN: f64 = 7.2;
 
-/// What [`fitted`] keeps while a plot is being built: the room it adds to
-/// a figure's set width and height, and whether the plot took each from
-/// its settings ([`set_width`], [`set_height`]) rather than from what it
-/// draws.
-#[derive(Clone, Copy, Default)]
+/// What [`fitted`] keeps while a plot is being built.
+#[derive(Clone, Copy)]
 struct Fit {
+    /// The room added to a figure's set width and height.
     extra: (f64, f64),
-    set: (bool, bool),
+    /// The width and height the plot took from its settings ([`set_width`],
+    /// [`set_height`]), in points; `None` for one that follows what the
+    /// plot draws.
+    set: (Option<f64>, Option<f64>),
+    /// The least room across and down the plot said it has beyond what it
+    /// needs ([`room`]); negative where it is short.
+    spare: (f64, f64),
+    /// The plot's shape is fixed and both its width and height are limits
+    /// ([`SizedBy::Smaller`]): its figure is cut to it, smaller than one
+    /// of them.
+    shaped: bool,
 }
 
 thread_local! {
@@ -83,55 +91,147 @@ thread_local! {
 
 /// The width in points of a figure whose settings ask for `inches`. A plot
 /// takes the width of its figure from here (or from
-/// [`Figure::with_size_inches`]), so that [`fitted`] can give the plot the
-/// room that would otherwise be white space beside it.
+/// [`Figure::with_size_inches`]), so that [`fitted`] can hold the figure to
+/// that width: it gives the plot the room that would otherwise be white
+/// space beside it, and takes away the room of what the plot draws outside
+/// the figure it laid out (a legend beside the plot).
 pub fn set_width(inches: f64) -> f64 {
+    let points = inches * 72.0;
     let extra = FIT.with(|fit| {
         let mut state = fit.get();
         if let Some(state) = &mut state {
-            state.set.0 = true;
+            state.set.0.get_or_insert(points);
         }
         fit.set(state);
         state.map_or(0.0, |state| state.extra.0)
     });
-    (inches * 72.0 + extra).max(1.0)
+    (points + extra).max(1.0)
 }
 
 /// The height in points of a figure whose settings ask for `inches`; see
 /// [`set_width`].
 pub fn set_height(inches: f64) -> f64 {
+    let points = inches * 72.0;
     let extra = FIT.with(|fit| {
         let mut state = fit.get();
         if let Some(state) = &mut state {
-            state.set.1 = true;
+            state.set.1.get_or_insert(points);
         }
         fit.set(state);
         state.map_or(0.0, |state| state.extra.1)
     });
-    (inches * 72.0 + extra).max(1.0)
+    (points + extra).max(1.0)
+}
+
+/// Which of the width and height set for a plot of fixed shape (a square
+/// of cells) decides how large it is drawn. The other cannot be met as
+/// well: the figure is as wide, or as high, as the plot then comes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum SizedBy {
+    /// Both are limits: the plot is as large as fits in the two, and the
+    /// figure is smaller than one of them.
+    #[default]
+    Smaller,
+    /// The figure is as wide as set, and as high as the plot needs.
+    Width,
+    /// The figure is as high as set, and as wide as the plot needs.
+    Height,
+}
+
+impl SizedBy {
+    /// A figure of the width and height in inches that a plot's settings
+    /// ask for; the one that does not decide the size is only a start,
+    /// which [`SizedBy::close`] replaces.
+    pub fn figure(self, width: f64, height: f64) -> Figure {
+        match self {
+            SizedBy::Smaller => {
+                FIT.with(|fit| {
+                    if let Some(mut state) = fit.get() {
+                        state.shaped = true;
+                        fit.set(Some(state));
+                    }
+                });
+                Figure::with_size_inches(width, height)
+            }
+            SizedBy::Width => Figure::new(set_width(width), height * 72.0),
+            SizedBy::Height => Figure::new(width * 72.0, set_height(height)),
+        }
+    }
+
+    /// The side of a square with `across` and `down` of room.
+    pub fn side(self, across: f64, down: f64) -> f64 {
+        match self {
+            SizedBy::Smaller => across.min(down),
+            SizedBy::Width => across,
+            SizedBy::Height => down,
+        }
+    }
+
+    /// What [`room`] is told when the square needs `least` each way:
+    /// the room to spare across and down, of which only what decides the
+    /// size can be short.
+    pub fn spare(self, across: f64, down: f64, least: f64) -> (f64, f64) {
+        match self {
+            SizedBy::Smaller => (across - least, down - least),
+            SizedBy::Width => (across - least, f64::INFINITY),
+            SizedBy::Height => (f64::INFINITY, down - least),
+        }
+    }
+
+    /// Make `figure` as wide, or as high, as a square of `side` needs,
+    /// where it had `across` and `down` of room and that length does not
+    /// decide the size. The plot is laid out from the left and the top.
+    pub fn close(self, figure: &mut Figure, across: f64, down: f64, side: f64) {
+        match self {
+            SizedBy::Smaller => {}
+            SizedBy::Width => figure.height -= down - side,
+            SizedBy::Height => figure.width -= across - side,
+        }
+    }
+}
+
+/// Whether a plot has room to be drawn: `width` and `height` are the room
+/// in points it has across and down beyond the least it can be drawn in
+/// (negative where it is short; infinite for a direction that sets no
+/// limit). A plot calls this where it decides whether its figure is large
+/// enough and shows a message when it is not. From what is short,
+/// [`fitted`] works out the smallest figure the plot fits in, and its
+/// message names that size instead.
+pub fn room(width: f64, height: f64) -> bool {
+    FIT.with(|fit| {
+        if let Some(mut state) = fit.get() {
+            state.spare = (state.spare.0.min(width), state.spare.1.min(height));
+            fit.set(Some(state));
+        }
+    });
+    width >= 0.0 && height >= 0.0
 }
 
 /// The figure `build` makes, with [`FIGURE_MARGIN`] of white space between
 /// what it draws and each of its edges, whatever margins the plot itself
-/// leaves.
+/// leaves, and no larger than its settings ask.
 ///
 /// A plot whose width or height is set (not worked out from the rows or
-/// columns it draws) keeps the size it had: it is built again with the
-/// white space beyond the margin added to that size, so that the plot
-/// grows into it, and then cut back. Where what is drawn does not grow
-/// with the figure (a map or an ordination with a fixed scale, a square of
-/// cells), and for sizes that follow the content, the figure is cut to
-/// what is drawn and the margin. A figure that holds only text (a message
-/// in place of a plot) is left as it is.
+/// columns it draws) is held to that size, with everything it draws
+/// inside it: it is built again with the white space beyond the margin
+/// added to that size, so that the plot grows into it, or with the room
+/// of what reached outside the figure (a legend beside the plot, names
+/// longer than the room left for them) taken away, and then cut back.
+/// Where what is drawn does not grow with the figure (a map or an
+/// ordination with a fixed scale, a square of cells), and for sizes that
+/// follow the content, the figure is cut to what is drawn and the margin,
+/// so it can be smaller than asked but not larger.
+///
+/// A plot that cannot be drawn in the size set (it says so with [`room`],
+/// or what it draws stays larger however little room the plot is given)
+/// becomes a message naming the smallest width and height it can be drawn
+/// in ([`too_small`]). A figure that holds only text (a message in place
+/// of a plot) is left as it is.
 ///
 /// Text is measured here, so this is called with the plot's fonts in
 /// force ([`with_fonts`]). A call inside another builds once: the outer
 /// one fits.
 pub fn fitted(mut build: impl FnMut() -> Figure) -> Figure {
-    use crate::figure::Shape;
-    // How close a set size is brought to what was asked: within this, the
-    // margins take the difference.
-    const CLOSE: f64 = 0.5;
     if FIT.with(std::cell::Cell::get).is_some() {
         return build();
     }
@@ -148,12 +248,81 @@ pub fn fitted(mut build: impl FnMut() -> Figure) -> Figure {
         }
     }
     let _clear = Clear;
-    FIT.with(|fit| fit.set(Some(Fit::default())));
-    let mut figure = build();
-    let set = FIT
-        .with(std::cell::Cell::get)
-        .map_or((false, false), |fit| fit.set);
-    let target = (figure.width, figure.height);
+    let built = std::cell::Cell::new(0_usize);
+    let mut run = |extra: (f64, f64)| {
+        built.set(built.get() + 1);
+        FIT.with(|fit| {
+            fit.set(Some(Fit {
+                extra,
+                set: (None, None),
+                spare: (f64::INFINITY, f64::INFINITY),
+                shaped: false,
+            }))
+        });
+        let figure = build();
+        let fit = FIT.with(std::cell::Cell::get).expect("set above");
+        (figure, fit)
+    };
+    let first = run((0.0, 0.0));
+    let set = first.1.set;
+    let shaped = first.1.shaped;
+    let asked = (set.0.unwrap_or(0.0), set.1.unwrap_or(0.0));
+    let is_set = (set.0.is_some(), set.1.is_some());
+    let mut figure = match fit_in(&mut run, asked, is_set, asked, Some(first)) {
+        Fitted::Fits(figure) => figure,
+        Fitted::Message(figure) => return figure,
+        Fitted::Needs(needed) => {
+            return match least_size(&mut run, &built, asked, is_set, needed) {
+                Ok(needed) => too_small(set, needed),
+                Err(message) => *message,
+            }
+        }
+    };
+    // The figure is the size set, with the plot in the middle of whatever
+    // room it could not take up (a layout that jumps past the size leaves
+    // a few points). Only a plot of fixed shape held to both a width and
+    // a height is cut smaller than one of them.
+    cut(&mut figure, set, !shaped);
+    figure.set_size = set;
+    figure
+}
+
+/// What came of fitting a plot in a figure of one size ([`fit_in`]).
+enum Fitted {
+    /// The plot, no larger than the size where that is set; not yet cut
+    /// to its margins.
+    Fits(Figure),
+    /// A message in place of the plot that is not for want of room.
+    Message(Figure),
+    /// The plot cannot be drawn in that size: it takes at least this
+    /// width and height (an estimate; the size on trial where that way
+    /// there was room).
+    Needs((f64, f64)),
+}
+
+/// Build a plot and measure it: `run` is given the room to add to the set
+/// width and height, and gives the figure and what the plot reported.
+type Run<'a> = &'a mut dyn FnMut((f64, f64)) -> (Figure, Fit);
+
+/// Fit a plot in a figure of the size `trial` (in points, across and
+/// down; only the directions in `is_set` are held to it): build it with
+/// more or less room than `trial` until what it draws, with the margin, is
+/// that size. `asked` is the size the plot's settings ask for, which `run`
+/// adds to, and `first` the plot as built with no room added, where that
+/// has been done.
+fn fit_in(
+    run: Run,
+    asked: (f64, f64),
+    is_set: (bool, bool),
+    trial: (f64, f64),
+    first: Option<(Figure, Fit)>,
+) -> Fitted {
+    use crate::figure::Shape;
+    // How close a set size is brought to what was asked: within this, the
+    // margins take the difference.
+    const CLOSE: f64 = 0.5;
+    // The most times the plot is built. Most plots are right after two.
+    const MOST: usize = 10;
     // The size of a figure cut to what it draws and the margin.
     let cut_size = |figure: &Figure| {
         let plot = figure
@@ -166,46 +335,292 @@ pub fn fitted(mut build: impl FnMut() -> Figure) -> Figure {
             bottom - top + 2.0 * FIGURE_MARGIN,
         ))
     };
-    let mut adjusting = set;
-    let mut extra = (0.0, 0.0);
+    let base = (trial.0 - asked.0, trial.1 - asked.1);
+    // The room given to the plot beyond the size on trial, and the least
+    // it can be given: less, and the plot said it was short ([`room`]).
+    let mut given = (0.0, 0.0);
+    let mut least = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut adjusting = is_set;
     let mut last: Option<((f64, f64), (f64, f64))> = None;
-    // At most two more times: most plots are right after one.
-    for _ in 0..2 {
-        let Some(size) = cut_size(&figure) else {
-            break;
-        };
-        if let Some((before, added)) = last {
-            // What is drawn did not follow the figure: its shape is fixed.
-            let follows = |before: f64, now: f64, added: f64| {
-                added == 0.0 || (now - before) * added.signum() >= 0.25 * added.abs()
-            };
-            adjusting.0 &= follows(before.0, size.0, added.0);
-            adjusting.1 &= follows(before.1, size.1, added.1);
+    let short = |set: bool, spare: f64| {
+        if set && spare.is_finite() {
+            (-spare).max(0.0)
+        } else {
+            0.0
         }
-        let step = |adjusting: bool, target: f64, size: f64| {
-            if adjusting && (target - size).abs() > CLOSE {
-                target - size
-            } else {
-                0.0
+    };
+    // The room given at each build so far, and the most of it among the
+    // builds that were within the size on trial: a plot whose layout jumps
+    // (a note that wraps, a legend that moves) can go back and forth
+    // across that size, and is then left a little smaller than it.
+    let mut tried: Vec<(f64, f64)> = Vec::new();
+    let mut within: Option<(f64, f64)> = None;
+    // The most room given each way with the plot within the size that way.
+    let mut widest: (Option<f64>, Option<f64>) = (None, None);
+    let (mut figure, mut fit) = first.unwrap_or_else(|| run(base));
+    for built in 1.. {
+        let Some(size) = cut_size(&figure) else {
+            // A message. Where it is for want of room in a size that is
+            // set, the plot is given the room it is short of.
+            let short = (short(is_set.0, fit.spare.0), short(is_set.1, fit.spare.1));
+            if short == (0.0, 0.0) {
+                return Fitted::Message(figure);
+            }
+            if built >= MOST {
+                return Fitted::Needs((trial.0 + short.0, trial.1 + short.1));
+            }
+            if short.0 > 0.0 {
+                least.0 = given.0 + short.0 + 0.05;
+                given.0 = least.0;
+            }
+            if short.1 > 0.0 {
+                least.1 = given.1 + short.1 + 0.05;
+                given.1 = least.1;
+            }
+            last = None;
+            (figure, fit) = run((base.0 + given.0, base.1 + given.1));
+            continue;
+        };
+        // How one direction is moved towards the size on trial: the room
+        // to add, and whether the plot is still being adjusted that way.
+        let step = |set: bool, adjusting: bool, trial: f64, size: f64, last: Option<(f64, f64)>| {
+            if !set {
+                return (0.0, false);
+            }
+            let over = size - trial;
+            // Whether what is drawn followed the room it was last given.
+            let followed = last.is_none_or(|(before, added)| {
+                added == 0.0 || (size - before) * added.signum() >= 0.25 * added.abs()
+            });
+            match last {
+                // What is drawn did not shrink and is still too large: it
+                // may be limited the other way (a square), so more is taken.
+                Some((_, added)) if !followed && over > CLOSE => (2.0 * added.min(-over), true),
+                // It did not grow: its shape is fixed, and it is left
+                // smaller than asked.
+                _ if !followed => (0.0, false),
+                _ if adjusting && over.abs() > CLOSE => (-over, true),
+                _ => (0.0, adjusting),
             }
         };
-        let add = (
-            step(adjusting.0, target.0, size.0),
-            step(adjusting.1, target.1, size.1),
+        let (add_x, on_x) = step(
+            is_set.0,
+            adjusting.0,
+            trial.0,
+            size.0,
+            last.map(|(size, added)| (size.0, added.0)),
         );
-        if add == (0.0, 0.0) {
-            break;
+        let (add_y, on_y) = step(
+            is_set.1,
+            adjusting.1,
+            trial.1,
+            size.1,
+            last.map(|(size, added)| (size.1, added.1)),
+        );
+        adjusting = (on_x, on_y);
+        // Not less room than the plot can be drawn in.
+        let add = (add_x.max(least.0 - given.0), add_y.max(least.1 - given.1));
+        let over = |set: bool, trial: f64, size: f64| set && size > trial + 1.0;
+        let over = (
+            over(is_set.0, trial.0, size.0),
+            over(is_set.1, trial.1, size.1),
+        );
+        let next = (given.0 + add.0, given.1 + add.1);
+        // Back where it has been: the layout jumps across the size.
+        let again = tried
+            .iter()
+            .any(|been| (been.0 - next.0).abs() < 0.25 && (been.1 - next.1).abs() < 0.25);
+        let most = |best: Option<f64>, given: f64| Some(best.map_or(given, |best| best.max(given)));
+        if !over.0 {
+            widest.0 = most(widest.0, given.0);
         }
-        extra = (extra.0 + add.0, extra.1 + add.1);
-        FIT.with(|fit| fit.set(Some(Fit { extra, set })));
+        if !over.1 {
+            widest.1 = most(widest.1, given.1);
+        }
+        if add == (0.0, 0.0) || again || built >= MOST {
+            let fits = !(over.0 || over.1);
+            if add == (0.0, 0.0) && fits {
+                return Fitted::Fits(figure);
+            }
+            // Not settled: the most room each way that kept the plot
+            // within the size, if together they still do; else the
+            // largest of the plots that were within it.
+            let settled = (widest.0.unwrap_or(given.0), widest.1.unwrap_or(given.1));
+            if settled == given && fits {
+                return Fitted::Fits(figure);
+            }
+            if add != (0.0, 0.0) && settled != given {
+                let (figure, _) = run((base.0 + settled.0, base.1 + settled.1));
+                let fits = cut_size(&figure).is_some_and(|size| {
+                    !(is_set.0 && size.0 > trial.0 + 1.0 || is_set.1 && size.1 > trial.1 + 1.0)
+                });
+                if fits {
+                    return Fitted::Fits(figure);
+                }
+            }
+            if let Some(best) = within.filter(|_| add != (0.0, 0.0)) {
+                return Fitted::Fits(run((base.0 + best.0, base.1 + best.1)).0);
+            }
+            if fits {
+                return Fitted::Fits(figure);
+            }
+            // Larger than the size on trial where nothing more can be
+            // taken from the plot: that much is needed.
+            return Fitted::Needs((
+                if over.0 { size.0 } else { trial.0 },
+                if over.1 { size.1 } else { trial.1 },
+            ));
+        }
+        tried.push(given);
+        if !(over.0 || over.1) && within.is_none_or(|best| given.0 + given.1 > best.0 + best.1) {
+            within = Some(given);
+        }
+        given = next;
         last = Some((size, add));
-        figure = build();
+        (figure, fit) = run((base.0 + given.0, base.1 + given.1));
     }
-    // A set size that came out within a point of what was asked is made
-    // exact, the plot in the middle.
-    let kept = (set.0.then_some(target.0), set.1.then_some(target.1));
-    cut_to_margin(&mut figure, kept);
-    figure
+    unreachable!("the loop returns")
+}
+
+/// The width and height named as the least a plot can be drawn in are
+/// whole numbers of this: a twentieth of an inch.
+const SIZE_STEP: f64 = 3.6;
+
+/// The least width and height, in points, that a plot which does not fit
+/// in the size `asked` can be drawn in, starting from the estimate
+/// `needed` of [`fit_in`]: first a size it does fit in, then, one
+/// direction at a time, the smallest multiple of [`SIZE_STEP`] that it
+/// still fits in (the estimate is usually that already, which one more
+/// fitting a step smaller shows). The size given was fitted in, the way a
+/// plot set to it would be, unless that took too many builds. `Err` holds
+/// the message of a plot that turned out not to be drawn for another
+/// reason.
+fn least_size(
+    run: Run,
+    built: &std::cell::Cell<usize>,
+    asked: (f64, f64),
+    is_set: (bool, bool),
+    needed: (f64, f64),
+) -> Result<(f64, f64), Box<Figure>> {
+    // The most times the plot is built before the search settles for the
+    // size it has.
+    const MOST: usize = 60;
+    let up = |points: f64| (points / SIZE_STEP - 1e-6).ceil() * SIZE_STEP;
+    let fits = |run: Run, size: (f64, f64)| match fit_in(run, asked, is_set, size, None) {
+        Fitted::Fits(_) => Ok(None),
+        Fitted::Needs(needed) => Ok(Some(needed)),
+        Fitted::Message(message) => Err(Box::new(message)),
+    };
+    // A size it fits in: the size asked where that does, a whole number
+    // of steps where more is needed.
+    let more = |size: f64, needed: f64| {
+        if needed > size {
+            up(needed).max(up(size + 1e-3))
+        } else {
+            size
+        }
+    };
+    let mut size = (more(asked.0, needed.0), more(asked.1, needed.1));
+    let mut found = false;
+    for _ in 0..12 {
+        match fits(run, size)? {
+            None => {
+                found = true;
+                break;
+            }
+            Some(needed) => {
+                let next = (more(size.0, needed.0), more(size.1, needed.1));
+                size = if next == size {
+                    // No estimate of more: a step each way that is set.
+                    let step = |set: bool, size: f64| if set { up(size + 1e-3) } else { size };
+                    (step(is_set.0, size.0), step(is_set.1, size.1))
+                } else {
+                    next
+                };
+            }
+        }
+    }
+    if !found {
+        return Ok(size);
+    }
+    // The least of each, the other as found so far: steps down, twice as
+    // far each time, until it no longer fits, then halving between.
+    for across in [true, false] {
+        let (asked_one, most) = if across {
+            (asked.0, size.0)
+        } else {
+            (asked.1, size.1)
+        };
+        if most <= asked_one {
+            continue;
+        }
+        let with = |size: (f64, f64), one: f64| {
+            if across {
+                (one, size.1)
+            } else {
+                (size.0, one)
+            }
+        };
+        // In steps: the least that is more than the size asked, the
+        // largest known not to fit, and the smallest known to fit.
+        let first = (asked_one / SIZE_STEP + 1e-6).floor() + 1.0;
+        let mut high = (most / SIZE_STEP).round();
+        let mut low = None;
+        let mut down = 1.0;
+        while low.is_none() && high > first && built.get() < MOST {
+            let next = (high - down).max(first);
+            if fits(run, with(size, next * SIZE_STEP))?.is_none() {
+                high = next;
+                down *= 2.0;
+            } else {
+                low = Some(next);
+            }
+        }
+        match low {
+            Some(mut low) => {
+                while high - low > 1.0 && built.get() < MOST {
+                    let middle = ((low + high) / 2.0).floor();
+                    if fits(run, with(size, middle * SIZE_STEP))?.is_none() {
+                        high = middle;
+                    } else {
+                        low = middle;
+                    }
+                }
+                size = with(size, high * SIZE_STEP);
+            }
+            // Down to the first step above the size asked: that size
+            // itself may do, now that the other is large enough.
+            None if built.get() < MOST && fits(run, with(size, asked_one))?.is_none() => {
+                size = with(size, asked_one);
+            }
+            None => size = with(size, high * SIZE_STEP),
+        }
+    }
+    Ok(size)
+}
+
+/// The message shown in place of a plot that does not fit in the size its
+/// settings ask for (`set`, in points; `None` for a width or height that
+/// follows what is drawn): it names the least width and height the plot
+/// can be drawn in (`needed`, in points), in inches rounded up to the
+/// next twentieth.
+pub fn too_small(set: (Option<f64>, Option<f64>), needed: (f64, f64)) -> Figure {
+    let inches = |points: f64| (points / SIZE_STEP - 1e-6).ceil() * SIZE_STEP / 72.0;
+    let more = |set: Option<f64>, needed: f64| {
+        set.filter(|&set| needed > set + 1e-9)
+            .map(|_| format!("{:.2} in", inches(needed)))
+    };
+    let needs = match (more(set.0, needed.0), more(set.1, needed.1)) {
+        (Some(width), Some(height)) => {
+            format!("It needs a width of at least {width} and a height of at least {height}.")
+        }
+        (Some(width), None) => format!("It needs a width of at least {width}."),
+        (None, Some(height)) => format!("It needs a height of at least {height}."),
+        (None, None) => String::new(),
+    };
+    Figure::message(&format!(
+        "The plot does not fit in the figure size set.\n{needs}"
+    ))
 }
 
 /// Cut a figure to what it draws and [`FIGURE_MARGIN`] around it, moving
@@ -215,6 +630,12 @@ pub fn fitted(mut build: impl FnMut() -> Figure) -> Figure {
 /// [`fitted`] does this last; a plot whose size follows what it draws
 /// (the custom plots) needs no more.
 pub fn cut_to_margin(figure: &mut Figure, keep: (Option<f64>, Option<f64>)) {
+    cut(figure, keep, false);
+}
+
+/// [`cut_to_margin`]; with `fill`, a width or height in `keep` is kept
+/// whenever what is drawn is no larger, however much smaller it is.
+fn cut(figure: &mut Figure, keep: (Option<f64>, Option<f64>), fill: bool) {
     use crate::figure::Shape;
     let plot = figure
         .shapes
@@ -226,7 +647,7 @@ pub fn cut_to_margin(figure: &mut Figure, keep: (Option<f64>, Option<f64>)) {
     let fit_axis = |low: f64, high: f64, keep: Option<f64>| {
         let size = high - low + 2.0 * FIGURE_MARGIN;
         match keep {
-            Some(kept) if (size - kept).abs() <= 1.0 => {
+            Some(kept) if (size - kept).abs() <= 1.0 || fill && size < kept => {
                 (FIGURE_MARGIN - low + (kept - size) / 2.0, kept)
             }
             _ => (FIGURE_MARGIN - low, size),
@@ -1592,6 +2013,16 @@ pub(crate) fn drawn_bounds(figure: &Figure) -> (f64, f64, f64, f64) {
 /// The left, top, right and bottom of everything a figure draws, text
 /// included, wherever it lies; None if it draws nothing.
 pub fn content_bounds(figure: &Figure) -> Option<(f64, f64, f64, f64)> {
+    // Text is measured in the figure's own font, whichever is in force.
+    let fonts = Fonts {
+        family: figure.font,
+        ..fonts()
+    };
+    with_fonts(fonts, || bounds_in_font(figure))
+}
+
+/// [`content_bounds`], with text measured in the font in force.
+fn bounds_in_font(figure: &Figure) -> Option<(f64, f64, f64, f64)> {
     use crate::figure::Shape;
     let mut bounds = (
         f64::INFINITY,
@@ -1973,6 +2404,7 @@ pub fn legend_backdrop(figure: &mut Figure, x: f64, y: f64, width: f64, height: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::figure::Shape;
 
     #[test]
     fn room_for_names_is_set_by_whichever_name_reaches_furthest() {
@@ -2295,23 +2727,31 @@ mod tests {
         }
     }
 
-    /// A plot whose shape is fixed (a square that the height decides) does
-    /// not grow when its figure is made wider: the figure is cut to it,
-    /// narrower than asked, after no more than three builds.
-    #[test]
-    fn a_fitted_plot_of_fixed_shape_is_cut_to_what_it_draws() {
+    /// A square that the height decides, in a figure made by `figure`
+    /// (6 by 3 inches); how many times it was built.
+    fn square(figure: impl Fn() -> Figure) -> (Figure, usize) {
         let builds = std::cell::Cell::new(0);
         let figure = fitting(|| {
             fitted(|| {
                 builds.set(builds.get() + 1);
-                let mut figure = Figure::with_size_inches(6.0, 3.0);
+                let mut figure = figure();
                 let side = figure.height - 40.0;
                 let left = (figure.width - side) / 2.0;
                 figure.rect(left, 20.0, side, side, Some(Color::BLACK), None);
                 figure
             })
         });
-        assert!(builds.get() <= 3, "{}", builds.get());
+        (figure, builds.get())
+    }
+
+    /// A plot whose shape is fixed (a square that the height decides) does
+    /// not grow when its figure is made wider. Held to both its width and
+    /// its height ([`SizedBy::Smaller`]), its figure is cut to it,
+    /// narrower than asked, after no more than three builds.
+    #[test]
+    fn a_fitted_plot_of_fixed_shape_is_cut_to_what_it_draws() {
+        let (figure, builds) = square(|| SizedBy::Smaller.figure(6.0, 3.0));
+        assert!(builds <= 3, "{builds}");
         // As tall as asked; as wide as the square and its margins.
         assert_eq!(figure.height, 216.0);
         assert!(
@@ -2322,6 +2762,87 @@ mod tests {
         for space in white_space(&figure) {
             assert!((space - FIGURE_MARGIN).abs() < 1e-9, "{space}");
         }
+        assert_eq!(figure.set_size, (Some(432.0), Some(216.0)));
+    }
+
+    /// Any other plot is the size set, even where it cannot take up the
+    /// room: what it draws is in the middle, with the margin above and
+    /// below and more at the sides.
+    #[test]
+    fn a_fitted_plot_is_the_size_set_even_where_it_cannot_fill_it() {
+        let (figure, builds) = square(|| Figure::with_size_inches(6.0, 3.0));
+        assert!(builds <= 3, "{builds}");
+        assert_eq!((figure.width, figure.height), (432.0, 216.0));
+        let [left, top, right, bottom] = white_space(&figure);
+        assert!((top - FIGURE_MARGIN).abs() < 1e-9 && (bottom - FIGURE_MARGIN).abs() < 1e-9);
+        assert!(
+            (left - right).abs() < 1e-9 && left > 100.0,
+            "{left} {right}"
+        );
+    }
+
+    /// A plot of fixed shape sized by its width alone, or its height
+    /// alone, is held to that one: the other is whatever the plot comes
+    /// to, and is not recorded as set.
+    #[test]
+    fn a_plot_sized_by_one_length_is_as_large_the_other_way_as_it_comes() {
+        // A square as wide as the figure less 40 points, with 30 above.
+        let by = |sized_by: SizedBy| {
+            fitting(|| {
+                fitted(|| {
+                    let mut figure = sized_by.figure(4.0, 2.0);
+                    let (across, down) = (figure.width - 40.0, figure.height - 60.0);
+                    let side = sized_by.side(across, down);
+                    let spare = sized_by.spare(across, down, 72.0);
+                    if !room(spare.0, spare.1) {
+                        return Figure::message("The figure is too small for this plot");
+                    }
+                    sized_by.close(&mut figure, across, down, side);
+                    figure.rect(20.0, 30.0, side, side, Some(Color::BLACK), None);
+                    figure
+                })
+            })
+        };
+        let side = |figure: &Figure| match &figure.shapes[0] {
+            Shape::Rect { width, .. } => *width,
+            _ => panic!("a square"),
+        };
+        // By both: the height limits it.
+        let both = by(SizedBy::Smaller);
+        assert_eq!(both.height, 144.0);
+        assert!(both.width < 288.0 - 100.0, "{}", both.width);
+        // By its width: 4 inches wide, and as high as that makes it.
+        let wide = by(SizedBy::Width);
+        assert_eq!(wide.width, 288.0);
+        assert_eq!(wide.set_size, (Some(288.0), None));
+        assert!((side(&wide) - (288.0 - 2.0 * FIGURE_MARGIN)).abs() < 1e-9);
+        assert!((wide.height - 288.0).abs() < 1e-9, "{}", wide.height);
+        // By its height: 2 inches high, and as wide as that makes it.
+        let high = by(SizedBy::Height);
+        assert_eq!(high.height, 144.0);
+        assert_eq!(high.set_size, (None, Some(144.0)));
+        assert!((high.width - 144.0).abs() < 1e-9, "{}", high.width);
+        for figure in [&both, &wide, &high] {
+            for space in white_space(figure) {
+                assert!((space - FIGURE_MARGIN).abs() < 1e-9, "{space}");
+            }
+        }
+        // Too small by the length that decides, and only that one is named.
+        let small = fitting(|| {
+            fitted(|| {
+                let figure = SizedBy::Width.figure(1.0, 9.0);
+                let spare = SizedBy::Width.spare(figure.width - 40.0, figure.height - 60.0, 72.0);
+                assert!(!room(spare.0, spare.1) || figure.width >= 112.0);
+                if !room(spare.0, spare.1) {
+                    return Figure::message("The figure is too small for this plot");
+                }
+                let mut figure = figure;
+                figure.rect(20.0, 30.0, 72.0, 72.0, Some(Color::BLACK), None);
+                figure
+            })
+        });
+        assert!(lines(&small)[1].starts_with("It needs a width of at least "));
+        assert!(!lines(&small)[1].contains("height"));
     }
 
     /// A size that follows what is drawn (so many rows of a set height) is
@@ -2361,6 +2882,190 @@ mod tests {
         let [left, top, right, _] = white_space(&close);
         assert!((left - 7.5).abs() < 1e-9 && (right - 7.5).abs() < 1e-9);
         assert!((top - FIGURE_MARGIN).abs() < 1e-9);
+    }
+
+    /// The text of a figure, line by line.
+    fn lines(figure: &Figure) -> Vec<String> {
+        figure
+            .shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Text { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A plot `width` by `height` inches that draws a legend 62 points
+    /// wide outside the figure it laid out, to the right, making the
+    /// figure that much wider, and that needs its data area to be at
+    /// least an inch each way (it leaves 100 points across and 50 down
+    /// for its labels).
+    fn with_legend_outside(width: f64, height: f64) -> Figure {
+        fitted(|| {
+            let mut figure = Figure::with_size_inches(width, height);
+            let (across, down) = (figure.width, figure.height);
+            if !room(across - 100.0 - 72.0, down - 50.0 - 72.0) {
+                return Figure::message("The figure is too small for this plot");
+            }
+            figure.rect(
+                10.0,
+                10.0,
+                across - 20.0,
+                down - 20.0,
+                Some(Color::BLACK),
+                None,
+            );
+            figure.rect(across + 5.0, 10.0, 62.0, 30.0, Some(Color::BLACK), None);
+            figure.width = across + 72.0;
+            figure
+        })
+    }
+
+    /// What a plot draws outside the figure it laid out (a legend beside
+    /// it) does not make the figure larger than its settings say: the
+    /// plot is given that much less room. The figure records the size it
+    /// was held to.
+    #[test]
+    fn a_fitted_plot_is_held_to_its_set_size() {
+        let figure = fitting(|| with_legend_outside(4.0, 3.0));
+        assert_eq!((figure.width, figure.height), (288.0, 216.0));
+        assert_eq!(figure.set_size, (Some(288.0), Some(216.0)));
+        for space in white_space(&figure) {
+            assert!((space - FIGURE_MARGIN).abs() < 1e-9, "{space}");
+        }
+        // The plot gave up the room of the legend and of the space before
+        // it: 77 points.
+        let Shape::Rect { width, .. } = &figure.shapes[0] else {
+            panic!("the plot is drawn first");
+        };
+        assert!(
+            (width - (288.0 - 2.0 * FIGURE_MARGIN - 77.0)).abs() < 1e-9,
+            "{width}"
+        );
+        // A size that follows what is drawn is not recorded as set.
+        let free = fitting(|| {
+            fitted(|| {
+                let mut figure = Figure::new(300.0, 200.0);
+                figure.rect(10.0, 10.0, 280.0, 180.0, Some(Color::BLACK), None);
+                figure
+            })
+        });
+        assert_eq!(free.set_size, (None, None));
+    }
+
+    /// A plot that cannot be drawn in the size set is replaced by a
+    /// message naming the least width and height it can be drawn in, to
+    /// the next twentieth of an inch: set to that size it is drawn, a
+    /// twentieth less and it is not.
+    #[test]
+    fn a_plot_that_does_not_fit_names_the_size_it_needs() {
+        // Across, the data area needs 72 points beside 100 for labels;
+        // drawn so, the plot and its legend are 229 points wide, and the
+        // margins add 14.4: 243.4 points, 3.381 inches.
+        let narrow = fitting(|| with_legend_outside(2.0, 3.0));
+        assert_eq!(
+            lines(&narrow),
+            [
+                "The plot does not fit in the figure size set.",
+                "It needs a width of at least 3.40 in."
+            ]
+        );
+        assert_eq!(narrow.set_size, (None, None));
+        let enough = fitting(|| with_legend_outside(3.4, 3.0));
+        assert!(lines(&enough).is_empty());
+        assert!((enough.width - 3.4 * 72.0).abs() < 1e-9 && enough.height == 216.0);
+        let less = fitting(|| with_legend_outside(3.35, 3.0));
+        assert_eq!(lines(&less), lines(&narrow));
+
+        // Down, 72 points beside 50, less the 20 of white space the plot
+        // leaves and with the margins: 116.4 points, 1.617 inches.
+        let short = fitting(|| with_legend_outside(4.0, 1.0));
+        assert_eq!(lines(&short)[1], "It needs a height of at least 1.65 in.");
+        assert!(lines(&fitting(|| with_legend_outside(4.0, 1.65))).is_empty());
+        assert!(!lines(&fitting(|| with_legend_outside(4.0, 1.6))).is_empty());
+
+        let both = fitting(|| with_legend_outside(2.0, 1.0));
+        assert_eq!(
+            lines(&both)[1],
+            "It needs a width of at least 3.40 in and a height of at least 1.65 in."
+        );
+        assert!(lines(&fitting(|| with_legend_outside(3.4, 1.65))).is_empty());
+
+        // What is too large however little room the plot is given (a
+        // title wider than the figure) is needed in full.
+        let titled = |width: f64| {
+            fitting(|| {
+                fitted(|| {
+                    let mut figure = Figure::with_size_inches(width, 3.0);
+                    let (across, down) = (figure.width, figure.height);
+                    if !room(across - 100.0, down - 100.0) {
+                        return Figure::message("The figure is too small for this plot");
+                    }
+                    figure.rect(
+                        10.0,
+                        30.0,
+                        across - 20.0,
+                        down - 40.0,
+                        Some(Color::BLACK),
+                        None,
+                    );
+                    figure.rect(10.0, 10.0, 300.0, 10.0, Some(Color::BLACK), None);
+                    figure
+                })
+            })
+        };
+        // 300 points and the margins: 314.4 points, 4.367 inches.
+        assert_eq!(
+            lines(&titled(3.0))[1],
+            "It needs a width of at least 4.40 in."
+        );
+        assert!(lines(&titled(4.4)).is_empty());
+
+        // A message for another reason is left as it is.
+        let other = fitting(|| {
+            fitted(|| {
+                let _ = Figure::with_size_inches(2.0, 2.0);
+                Figure::message("Nothing to plot")
+            })
+        });
+        assert_eq!(lines(&other), ["Nothing to plot"]);
+    }
+
+    /// A plot whose layout jumps as its room changes (a note that wraps)
+    /// can pass the set size from one build to the next without meeting
+    /// it: it is drawn a little smaller in a figure of the size set, not
+    /// turned away.
+    #[test]
+    fn a_plot_whose_layout_jumps_is_drawn_a_little_smaller() {
+        let builds = std::cell::Cell::new(0);
+        let figure = fitting(|| {
+            fitted(|| {
+                builds.set(builds.get() + 1);
+                let mut figure = Figure::with_size_inches(4.0, 3.0);
+                let (across, down) = (figure.width, figure.height);
+                figure.rect(
+                    10.0,
+                    10.0,
+                    across - 20.0,
+                    down - 20.0,
+                    Some(Color::BLACK),
+                    None,
+                );
+                // From 290 points of room, something 20 points past the edge.
+                if across >= 290.0 {
+                    figure.rect(across, 10.0, 10.0, 10.0, Some(Color::BLACK), None);
+                }
+                figure
+            })
+        });
+        assert!(builds.get() <= 6, "{}", builds.get());
+        assert!(lines(&figure).is_empty());
+        // The size set, the plot in the middle of the few points it could
+        // not take.
+        assert_eq!((figure.width, figure.height), (288.0, 216.0));
+        let [left, _, right, _] = white_space(&figure);
+        assert!((left - right).abs() < 1e-9 && left > FIGURE_MARGIN && left < 12.0);
     }
 
     /// Every plot of this crate goes through `fitted`: with the fitting

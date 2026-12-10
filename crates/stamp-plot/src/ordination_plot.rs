@@ -780,8 +780,14 @@ fn plot_ordination_unfitted(
         // One length per unit of distance, set by what must fit across.
         let across = span(0) + if beside { span(2) } else { 0.0 };
         let room = inner_width - if beside { gap } else { 0.0 };
-        if !(across > 0.0 && span(1) > 0.0 && room > 0.0) {
+        if !(span(0) > 0.0 && span(1) > 0.0) {
             return Figure::message("Degenerate plot");
+        }
+        // Room for a main panel three quarters of an inch wide, before
+        // the height the scale gives is looked at: a figure too narrow
+        // says so, with the width it needs.
+        if !crate::axes::room(room - 0.75 * INCH * across / span(0), f64::INFINITY) {
+            return Figure::message("The figure is too small for this plot");
         }
         let unit = room / across;
         main_w = span(0) * unit;
@@ -812,7 +818,22 @@ fn plot_ordination_unfitted(
         beside_w = inner_width - gap - main_w;
         beneath_h = inner_height - gap - main_h;
     }
-    if main_w < 0.75 * INCH || main_h < 0.75 * INCH {
+    // The main panel takes a share of the room where there are others.
+    let share = |main: f64, inner: f64| {
+        if inner > 0.0 {
+            (main / inner).clamp(0.2, 1.0)
+        } else {
+            1.0
+        }
+    };
+    if !crate::axes::room(
+        (main_w - 0.75 * INCH) / share(main_w, inner_width),
+        if options.fixed_scale {
+            f64::INFINITY
+        } else {
+            (main_h - 0.75 * INCH) / 0.6
+        },
+    ) {
         return Figure::message("The figure is too small for this plot");
     }
     // A tall legend makes the figure taller.

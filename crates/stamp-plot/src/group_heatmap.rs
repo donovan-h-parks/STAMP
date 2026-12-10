@@ -704,7 +704,7 @@ fn plot_unfitted(data: &Data, options: &Options) -> Figure {
             figure.width - left - right_of_cells,
             figure.height - top - below_cells - margin,
         );
-        if w < 0.5 * INCH || h < 0.5 * INCH {
+        if !crate::axes::room(w - 0.5 * INCH, h - 0.5 * INCH) {
             return Figure::message(
                 "The figure is too small for this heatmap; enlarge it or fit it to its cells",
             );

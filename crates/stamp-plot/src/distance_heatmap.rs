@@ -81,6 +81,9 @@ pub enum Order {
 pub struct Options {
     pub width: f64,
     pub height: f64,
+    /// Which of the two decides the size of the square; both are limits
+    /// unless one is named.
+    pub sized_by: crate::axes::SizedBy,
     pub cells: Cells,
     pub order: Order,
     /// Draw the tree of a clustered order above and beside the cells.
@@ -136,6 +139,7 @@ impl Default for Options {
         Options {
             width: 7.0,
             height: 7.5,
+            sized_by: crate::axes::SizedBy::Smaller,
             cells: Cells::Samples,
             order: Order::Cluster(Linkage::Average),
             show_dendrogram: true,
@@ -372,7 +376,7 @@ fn plot_square_unfitted(
     colored: bool,
 ) -> Figure {
     let n = order.len();
-    let mut figure = Figure::with_size_inches(options.width, options.height);
+    let mut figure = options.sized_by.figure(options.width, options.height);
     let padding = 0.2 * INCH;
     // The note, then a color bar above the plot.
     let notes_end = if options.show_notes {
@@ -486,18 +490,21 @@ fn plot_square_unfitted(
             - before
             - scale_right;
         let down = figure.height - top - padding - dendro - strip - beneath - scale_room;
-        across.min(down)
+        (across, down)
     };
     let largest = if options.show_labels {
         options.label_size
     } else {
         0.0
     };
-    let first = side_for(
-        widest_at(largest) + GAP,
-        column_names_at(largest).0 + GAP,
-        0.0,
-    );
+    let first = {
+        let (across, down) = side_for(
+            widest_at(largest) + GAP,
+            column_names_at(largest).0 + GAP,
+            0.0,
+        );
+        options.sized_by.side(across, down)
+    };
     let size = largest.min(first / n as f64 * 0.9);
     let labels = options.show_labels && size >= SMALLEST_LABEL;
     let (names_room, beneath_room) = if labels {
@@ -509,7 +516,8 @@ fn plot_square_unfitted(
     // edge: the cells move over.
     let before = if labels {
         let start = padding + scale_left + dendro + strip;
-        let side = side_for(names_room, beneath_room, 0.0);
+        let (across, down) = side_for(names_room, beneath_room, 0.0);
+        let side = options.sized_by.side(across, down);
         crate::axes::room_for_names(
             padding,
             order.iter().enumerate().map(|(p, &i)| {
@@ -524,10 +532,15 @@ fn plot_square_unfitted(
     } else {
         0.0
     };
-    let side = side_for(names_room, beneath_room, before);
-    if side < INCH {
+    let (across, down) = side_for(names_room, beneath_room, before);
+    let side = options.sized_by.side(across, down);
+    let spare = options.sized_by.spare(across, down, INCH);
+    if !crate::axes::room(spare.0, spare.1) {
         return Figure::message("The figure is too small for the distance heatmap");
     }
+    // Sized by its width or its height alone, the figure is as large the
+    // other way as the square makes it.
+    options.sized_by.close(&mut figure, across, down, side);
     let cell = side / n as f64;
     let left = padding + scale_left + dendro + strip + before;
     let cells_top = top + dendro + strip;

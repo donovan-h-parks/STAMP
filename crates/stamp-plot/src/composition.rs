@@ -1419,13 +1419,13 @@ fn plot_bars_unfitted(data: &Data, options: &Options) -> Figure {
                     0.0
                 },
         };
-        if frame.width() < INCH || frame.height() < INCH {
+        if !crate::axes::room(frame.width() - INCH, frame.height() - INCH) {
             return too_small();
         }
         let x = frame.x_scale(y_ticks.min, y_ticks.max);
         let cell = (frame.height() - spaces) / bars as f64;
         // The spaces between groups can leave no room for the bars.
-        if cell < MIN_BAR {
+        if !crate::axes::room(f64::INFINITY, (cell - MIN_BAR) * bars as f64) {
             return too_small();
         }
         let gap = (cell * 0.1).min(3.0);
@@ -1588,7 +1588,7 @@ fn plot_bars_unfitted(data: &Data, options: &Options) -> Figure {
     let left = left_of(group_angle);
     let cell = (right - left - spaces) / bars as f64;
     // The spaces between groups can leave no room for the bars.
-    if cell < MIN_BAR {
+    if !crate::axes::room((cell - MIN_BAR) * bars as f64, f64::INFINITY) {
         return too_small();
     }
     let slanted_height = |name: &str, angle: f64| name_height(name, angle, sizes.tick);
@@ -1630,7 +1630,7 @@ fn plot_bars_unfitted(data: &Data, options: &Options) -> Figure {
             - if label_height > 0.0 { 3.0 } else { 0.0 }
             - label_height,
     };
-    if frame.width() < INCH || frame.height() < INCH {
+    if !crate::axes::room(frame.width() - INCH, frame.height() - INCH) {
         return too_small();
     }
     let y = frame.y_scale(y_ticks.min, y_ticks.max);

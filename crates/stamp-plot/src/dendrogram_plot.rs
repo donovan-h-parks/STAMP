@@ -229,7 +229,7 @@ fn plot_tree_unfitted(
             bottom: figure.height - padding - beside,
         }
     };
-    if frame.width() < INCH || frame.height() < INCH {
+    if !crate::axes::room(frame.width() - INCH, frame.height() - INCH) {
         return Figure::message("The figure is too small for the dendrogram");
     }
     // Leaves at the middle of equal shares of the frame, in the tree's order.

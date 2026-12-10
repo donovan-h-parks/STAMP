@@ -371,6 +371,10 @@ fn coefficient_label(method: CorrelationMethod, clr: bool) -> String {
 pub struct Options {
     pub width: f64,
     pub height: f64,
+    /// Which of the two decides the size of the square of the heatmap
+    /// when it is not fitted to its cells; both are limits unless one is
+    /// named.
+    pub sized_by: crate::axes::SizedBy,
     /// Size the figure to give every cell `cell_size` (or every bar
     /// `cell_size` of height).
     pub fit_to_cells: bool,
@@ -411,6 +415,7 @@ impl Default for Options {
         Options {
             width: 7.0,
             height: 7.0,
+            sized_by: crate::axes::SizedBy::Smaller,
             fit_to_cells: true,
             cell_size: 0.16,
             order: Order::Cluster(Linkage::Average),
@@ -561,10 +566,16 @@ fn matrix_plot_unfitted(data: &Data, settings: &Settings, options: &Options) -> 
         let height = top + cell * n as f64 + below;
         (cell, Figure::new(width, height))
     } else {
-        let figure = Figure::with_size_inches(options.width, options.height);
-        let cell = ((figure.width - left - right_space) / n as f64)
-            .min((figure.height - top - below) / n as f64);
-        if cell * (n as f64) < 0.5 * INCH {
+        let mut figure = options.sized_by.figure(options.width, options.height);
+        let (across, down) = (
+            figure.width - left - right_space,
+            figure.height - top - below,
+        );
+        let side = options.sized_by.side(across, down);
+        let cell = side / n as f64;
+        let spare = options.sized_by.spare(across, down, 0.5 * INCH);
+        options.sized_by.close(&mut figure, across, down, side);
+        if !crate::axes::room(spare.0, spare.1) {
             return Figure::message(
                 "The figure is too small for this heatmap; enlarge it or fit it to its cells",
             );
@@ -776,7 +787,7 @@ fn partner_plot_unfitted(
     let top = margin + title_height;
     let (row, mut figure) = if options.fit_to_cells {
         let row = options.cell_size * INCH;
-        let width = crate::axes::set_width(options.width.max(3.5));
+        let width = crate::axes::set_width(options.width);
         (
             row,
             Figure::new(width, top + row * shown.len() as f64 + below),
@@ -784,13 +795,13 @@ fn partner_plot_unfitted(
     } else {
         let figure = Figure::with_size_inches(options.width, options.height);
         let row = (figure.height - top - below) / shown.len() as f64;
-        if row < 2.0 {
+        if !crate::axes::room(f64::INFINITY, (row - 2.0) * shown.len() as f64) {
             return Figure::message("The figure is too small for this many correlations");
         }
         (row, figure)
     };
     let right = figure.width - margin - 0.3 * INCH;
-    if right - left < INCH {
+    if !crate::axes::room(right - left - INCH, f64::INFINITY) {
         return Figure::message("The figure is too narrow for these feature names");
     }
     let bottom = top + row * shown.len() as f64;
@@ -991,6 +1002,44 @@ mod tests {
             Data::compute(&profile(), None, &plain).unwrap(),
         );
         assert_ne!(a.result.coefficients[0][1], b.result.coefficients[0][1]);
+    }
+
+    /// The cells of the matrix are square. With a set size the figure is
+    /// as large as fits in the width and the height both, or, sized by
+    /// one of them, exactly that and as large the other way as the
+    /// square makes it.
+    #[test]
+    fn the_matrix_is_sized_by_its_width_or_its_height() {
+        use crate::axes::SizedBy;
+        let settings = Settings {
+            top: 5,
+            ..Settings::default()
+        };
+        let data = Data::compute(&profile(), None, &settings).unwrap();
+        let sized = |sized_by: SizedBy| {
+            let options = Options {
+                fit_to_cells: false,
+                width: 6.0,
+                height: 4.0,
+                sized_by,
+                ..Options::default()
+            };
+            crate::axes::fitting(|| matrix_plot(&data, &settings, &options))
+        };
+        let cell = |figure: &Figure| figure.regions[0].width;
+        let both = sized(SizedBy::Smaller);
+        assert!(both.width <= 6.0 * INCH && both.height <= 4.0 * INCH);
+        assert!(both.width < 6.0 * INCH || both.height < 4.0 * INCH);
+        let wide = sized(SizedBy::Width);
+        assert_eq!(wide.width, 6.0 * INCH);
+        assert_eq!(wide.set_size, (Some(6.0 * INCH), None));
+        let high = sized(SizedBy::Height);
+        assert_eq!(high.height, 4.0 * INCH);
+        assert_eq!(high.set_size, (None, Some(4.0 * INCH)));
+        // The larger of the two squares is the one the other length
+        // would have held back.
+        assert!(cell(&wide).max(cell(&high)) > cell(&both) + 1.0);
+        assert!((cell(&wide).min(cell(&high)) - cell(&both)).abs() < 0.5);
     }
 
     #[test]

@@ -791,7 +791,7 @@ fn plot_unfitted(data: &Data, options: &Options) -> Figure {
     let top = notes_end + outside(Legend::Above).map_or(0.0, |block| block.size.1 + outside_gap);
     let mut map_w = width - 2.0 * padding - lat_label_room - left_room - right_room;
     let aspect = (frame.top - frame.bottom) / (frame.right - frame.left);
-    if !(map_w > INCH && aspect.is_finite() && aspect > 0.0) {
+    if !(crate::axes::room(map_w - INCH, f64::INFINITY) && aspect.is_finite() && aspect > 0.0) {
         return Figure::message("The figure is too narrow for the map and its legend");
     }
     let max_height = 9.0 * INCH;

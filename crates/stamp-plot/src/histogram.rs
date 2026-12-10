@@ -287,7 +287,7 @@ fn p_value_histogram_unfitted(p_values: &[f64], options: &PValueOptions) -> Figu
         right: figure.width - 0.2 * INCH,
         bottom: figure.height - crate::axes::x_axis_room(),
     };
-    if frame.width() < INCH || frame.height() < INCH {
+    if !crate::axes::room(frame.width() - INCH, frame.height() - INCH) {
         return Figure::message("The figure is too small for a histogram");
     }
     one_histogram(
@@ -447,7 +447,7 @@ fn sequence_histogram_unfitted(profile: &SampleProfile, options: &SequenceOption
         right: figure.width - 0.2 * INCH,
         bottom: figure.height - crate::axes::x_axis_room(),
     };
-    if frame.width() < INCH || frame.height() < INCH {
+    if !crate::axes::room(frame.width() - INCH, frame.height() - INCH) {
         return Figure::message("The figure is too small for a histogram");
     }
     let (x_min, x_max) = options

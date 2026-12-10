@@ -572,7 +572,13 @@ features left after the filters.
 ``--plot-width``, ``--plot-height``, ``--plot-row-height``
    Size in inches. The width and height are those of the whole figure;
    every plot leaves a tenth of an inch of white space at each edge and
-   fills the rest (see *Figure size* under :doc:`plots`).
+   fills the rest (see *Figure size* under :doc:`plots`). The figure is
+   never larger than this: a legend outside the plot, long names and
+   large fonts take their room from the plot. A plot that cannot be drawn
+   in the size asked is replaced by a message naming the least width and
+   height it needs, and the same message is printed as a warning::
+
+      warning: the plot is empty: The plot does not fit in the figure size set. It needs a width of at least 5.35 in.
 ``--plot-dpi``
    Resolution of PNG files (default 300).
 ``--plot-transparent``

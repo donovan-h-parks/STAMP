@@ -617,7 +617,10 @@ fn panels_unfitted(
         rotation = turn;
         let bottom = depth.max(0.3 * INCH);
         let panel_height = (figure.height - padding) / rows as f64 - title_room - bottom;
-        if panel_width < 0.6 * INCH || panel_height < 0.6 * INCH {
+        if !crate::axes::room(
+            (panel_width - 0.6 * INCH) * columns as f64,
+            (panel_height - 0.6 * INCH) * rows as f64,
+        ) {
             return Figure::message("The figure is too small for a box plot");
         }
         frames = (0..n)
@@ -644,7 +647,10 @@ fn panels_unfitted(
             - gap * (columns - 1) as f64)
             / columns as f64;
         let panel_height = (figure.height - padding) / rows as f64 - title_room - bottom;
-        if panel_width < 0.6 * INCH || panel_height < 0.6 * INCH {
+        if !crate::axes::room(
+            (panel_width - 0.6 * INCH) * columns as f64,
+            (panel_height - 0.6 * INCH) * rows as f64,
+        ) {
             return Figure::message("The figure is too small for a box plot");
         }
         frames = (0..n)
@@ -695,7 +701,7 @@ fn panels_unfitted(
         let needed = options.title_font_size * 1.3 + options.p_value_font_size * 1.25 + 6.0;
         if needed > title_room {
             frames[0].top += needed - title_room;
-            if frames[0].height() < 0.6 * INCH {
+            if !crate::axes::room(f64::INFINITY, frames[0].height() - 0.6 * INCH) {
                 return Figure::message("The figure is too small for a box plot");
             }
         }
@@ -969,7 +975,7 @@ fn grouped_unfitted(
             bottom: figure.height - padding - depth.max(0.3 * INCH),
         }
     };
-    if frame.width() < INCH || frame.height() < INCH {
+    if !crate::axes::room(frame.width() - INCH, frame.height() - INCH) {
         return Figure::message("The figure is too small for a box plot");
     }
     let (category_start, category_end) = if options.horizontal {

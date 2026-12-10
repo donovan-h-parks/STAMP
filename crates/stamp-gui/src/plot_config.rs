@@ -166,6 +166,46 @@ impl Rows<'_> {
         self.fitted("Height:", height, 2.0..=40.0, FitAxis::Down);
     }
 
+    /// The width and height of a plot whose shape is fixed (a square of
+    /// cells), which cannot both be met. Each box shows the size the
+    /// figure has. The one set last decides how large the plot is drawn
+    /// (`sized_by`); the other follows from it and shows what it came to,
+    /// and setting it makes it the one that decides. "Fit to window"
+    /// beside either fits the whole plot, across and down.
+    fn shaped_size(
+        &mut self,
+        width: &mut f64,
+        height: &mut f64,
+        sized_by: &mut stamp_plot::axes::SizedBy,
+    ) {
+        use stamp_plot::axes::SizedBy;
+        let drawn = self.fit.map(|fit| {
+            let inches = |points: f64| (points / 72.0 * 100.0).round() / 100.0;
+            (inches(fit.figure.0), inches(fit.figure.1))
+        });
+        for across in [true, false] {
+            let (label, value, decides) = if across {
+                ("Width:", &mut *width, SizedBy::Width)
+            } else {
+                ("Height:", &mut *height, SizedBy::Height)
+            };
+            // What follows shows the figure's size, whatever that is.
+            // (So does a length that is switched off: the figure is
+            // then sized some other way.)
+            let followed = drawn.filter(|_| self.disabled || *sized_by != decides);
+            let (shown, range) = match followed {
+                Some(drawn) => (if across { drawn.0 } else { drawn.1 }, 0.0..=1000.0),
+                None => (*value, 2.0..=40.0),
+            };
+            let mut length = shown;
+            self.fitted(label, &mut length, range, FitAxis::Both);
+            if length != shown {
+                *value = length.clamp(2.0, 40.0);
+                *sized_by = decides;
+            }
+        }
+    }
+
     /// A length in inches that decides the size of the figure, with a "Fit
     /// to window" button beside it: pressed, it sets the length so the plot
     /// just fits the plot area along `axis`, with a margin of
@@ -1274,6 +1314,11 @@ impl Dialog<'_> {
             // The height follows from the width (the map keeps its shape),
             // so fitting the width fits the whole map, across and down.
             rows.fitted("Width:", &mut o.width, 2.0..=40.0, FitAxis::Both);
+            // The height the map has at this width, shown but not set.
+            if let Some(fit) = rows.fit {
+                let mut drawn = (fit.figure.1 / 72.0 * 100.0).round() / 100.0;
+                rows.fitted_if(false, "Height:", &mut drawn, 0.0..=1000.0, FitAxis::Both);
+            }
         });
         let (lat_field, lon_field) = (&mut settings.map_lat_field, &mut settings.map_lon_field);
         self.group("Sample locations", |rows| {
@@ -3007,7 +3052,11 @@ fn show_groups(
         PlotKind::DistanceHeatmap => {
             use stamp_plot::distance_heatmap::{Cells, Order as DistanceOrder, ScalePosition};
             let o = &mut settings.distance_heatmap;
-            dialog.group("Figure size", |rows| rows.size(&mut o.width, &mut o.height));
+            dialog.group("Figure size", |rows| {
+                // The cells are square, so the width and the height go
+                // together.
+                rows.shaped_size(&mut o.width, &mut o.height, &mut o.sized_by)
+            });
             dialog.group(VALUES, |rows| {
                 rows.choice(
                     "Cells:",
@@ -3281,14 +3330,17 @@ fn show_groups(
                         0.02..=2.0,
                         if bars { FitAxis::Down } else { FitAxis::Both },
                     );
-                    rows.fitted_if(
-                        !cells || bars,
-                        "Width:",
-                        &mut o.width,
-                        2.0..=40.0,
-                        FitAxis::Across,
-                    );
-                    rows.fitted_if(!cells, "Height:", &mut o.height, 2.0..=40.0, FitAxis::Down);
+                    if bars {
+                        rows.fitted("Width:", &mut o.width, 2.0..=40.0, FitAxis::Across);
+                        rows.fitted_if(!cells, "Height:", &mut o.height, 2.0..=40.0, FitAxis::Down);
+                    } else {
+                        // The cells are square, so the width and the
+                        // height go together; fitted to its cells, the
+                        // figure's size is shown.
+                        rows.when(!cells, |rows| {
+                            rows.shaped_size(&mut o.width, &mut o.height, &mut o.sized_by)
+                        });
+                    }
                 }
             });
             dialog.group("Correlation", |rows| {

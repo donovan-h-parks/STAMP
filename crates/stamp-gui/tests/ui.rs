@@ -9438,8 +9438,23 @@ fn fit_to_window_fits_the_map_both_ways() {
     harness.app.set_plot_settings(settings);
     harness.settle();
     let buttons = harness.renderer.text_rects("Fit to window");
-    assert_eq!(buttons.len(), 1, "one button, beside Width");
+    assert_eq!(
+        buttons.len(),
+        2,
+        "beside Width, and switched off beside the height shown"
+    );
+    // The height the map has at its width is shown, not set.
+    let figure = harness.app.figure();
+    assert_eq!(
+        lengths_shown(&harness),
+        [20.0, (figure.height / 72.0 * 100.0).round() / 100.0]
+    );
     click_and_refine(&mut harness, buttons[0].center());
+    let figure = harness.app.figure();
+    assert_eq!(
+        lengths_shown(&harness)[1],
+        (figure.height / 72.0 * 100.0).round() / 100.0
+    );
     let (across, down) = plot_shares(&harness);
     let fits = |share: f32| (share - 0.96).abs() < 0.01;
     assert!(across < 0.97 && down < 0.97, "{across} across, {down} down");
@@ -14766,4 +14781,492 @@ fn every_plot_leaves_the_same_margin() {
             );
         }
     }
+}
+
+/// Whether `figure` is a message in place of a plot, and its text.
+fn message_of(figure: &stamp_plot::Figure) -> Option<String> {
+    let lines: Vec<&str> = figure
+        .shapes
+        .iter()
+        .map(|shape| match shape {
+            stamp_plot::Shape::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    Some(lines.join(" "))
+}
+
+/// The width and height a message says a plot needs, in inches.
+fn size_needed(message: &str) -> (Option<f64>, Option<f64>) {
+    let number = |after: &str| {
+        message.split_once(after).and_then(|(_, rest)| {
+            rest.split_whitespace()
+                .next()
+                .and_then(|n| n.parse::<f64>().ok())
+        })
+    };
+    (number("width of at least "), number("height of at least "))
+}
+
+/// Every plot of `mode` is the width and height set under "Figure size",
+/// whatever its other settings (only the square plots, held to both a
+/// width and a height, are smaller than one of them): each setting of each
+/// plot is changed in turn (ticked or unticked, every choice of a list,
+/// numbers doubled and halved), at the default size and, for the settings
+/// that move a legend, in a figure two inches each way. Each time the
+/// figure is the size set, with the margin all round (and a little more
+/// where the plot could not take up the room), or it is a message that
+/// says how large the figure must be; a figure of the size named holds the
+/// plot, and (in the small figures) one a tenth of an inch less does not.
+fn set_sizes_hold(mode: Mode) {
+    use serde_json::{json, Value};
+    use stamp_gui::assistant::describe::option_fields;
+    use stamp_gui::assistant::options::{kind_at, set_at, Shape, Step};
+    use stamp_gui::plots::PlotSettings;
+    let margin = stamp_plot::axes::FIGURE_MARGIN;
+    let mut harness = coal_with_pairs_and_depths();
+    harness.settle();
+    harness.app.set_mode(mode);
+    let mut wrong: Vec<String> = Vec::new();
+    // Plots drawn within a set size, and messages naming a size.
+    let (mut held, mut named) = (0, 0);
+    // Plots with more than the margin beside them.
+    let mut roomy: Vec<String> = Vec::new();
+    for &kind in PlotKind::available(mode) {
+        if kind == PlotKind::Custom {
+            continue;
+        }
+        harness.app.set_plot_kind(kind);
+        harness.settle();
+        let base = harness.app.plot_settings().clone();
+        let fields = option_fields(mode, kind);
+        // The settings with the width and height of this plot set to
+        // `size` inches (less `less` across and down), where it has them.
+        let sized = |root: &Value, size: (Option<f64>, Option<f64>), less: (f64, f64)| {
+            let mut changed = root.clone();
+            for field in fields {
+                for (name, size, less) in [("width", size.0, less.0), ("height", size.1, less.1)] {
+                    let has = changed.get(*field).and_then(|v| v.get(name)).is_some();
+                    if let (Some(size), true) = (size, has) {
+                        let path = [
+                            Step::Field((*field).to_string()),
+                            Step::Field(name.to_string()),
+                        ];
+                        set_at(&mut changed, &path, json!(size - less));
+                    }
+                }
+            }
+            changed
+        };
+        for small in [None, Some(2.0)] {
+            let root = sized(
+                &serde_json::to_value(&base).unwrap(),
+                (small, small),
+                (0.0, 0.0),
+            );
+            let mut variants: Vec<(String, Value)> = vec![("as it is".to_string(), root.clone())];
+            // The settings of this plot, one by one, and the font sizes
+            // that all plots share.
+            let mut paths: Vec<(String, Vec<Step>, Value)> = Vec::new();
+            for field in fields.iter().copied().chain(["fonts"]) {
+                match root.get(field) {
+                    Some(Value::Object(map)) => {
+                        for (name, now) in map {
+                            paths.push((
+                                format!("{field}.{name}"),
+                                vec![Step::Field(field.to_string()), Step::Field(name.clone())],
+                                now.clone(),
+                            ));
+                        }
+                    }
+                    Some(now) => paths.push((
+                        field.to_string(),
+                        vec![Step::Field(field.to_string())],
+                        now.clone(),
+                    )),
+                    None => {}
+                }
+            }
+            for (name, path, now) in paths {
+                let last = name.rsplit('.').next().unwrap_or_default();
+                if last == "width" || last == "height" {
+                    continue;
+                }
+                let kind_of = kind_at(&root, &path, false);
+                // In the small figure, only where a legend is put.
+                let places_legend =
+                    last.contains("legend") && matches!(kind_of.shape, Shape::Choice(_));
+                if small.is_some() && !places_legend {
+                    continue;
+                }
+                let mut values: Vec<Value> = Vec::new();
+                match kind_of.shape {
+                    Shape::Bool => values.push(json!(!now.as_bool().unwrap_or(false))),
+                    Shape::Choice(choices) => values.extend(
+                        choices
+                            .into_iter()
+                            .filter(|choice| {
+                                choice.carries.is_none() && now.as_str() != Some(&choice.name)
+                            })
+                            .map(|choice| json!(choice.name)),
+                    ),
+                    Shape::Number => match now.as_f64() {
+                        Some(n) => values.extend([json!(n * 2.0), json!(n * 0.5)]),
+                        None if kind_of.optional => values.extend([json!(45.0), json!(90.0)]),
+                        None => {}
+                    },
+                    Shape::Integer => match now.as_u64() {
+                        Some(n) => values.push(json!(n * 2 + 1)),
+                        None if kind_of.optional => values.push(json!(5)),
+                        None => {}
+                    },
+                    _ => {}
+                }
+                for value in values {
+                    let mut changed = root.clone();
+                    set_at(&mut changed, &path, value.clone());
+                    variants.push((format!("{name} = {value}"), changed));
+                }
+            }
+            for (what, value) in variants {
+                let what = match small {
+                    Some(size) => format!("{kind:?}, {what}, {size} in"),
+                    None => format!("{kind:?}, {what}"),
+                };
+                let Ok(settings) = serde_json::from_value::<PlotSettings>(value.clone()) else {
+                    continue;
+                };
+                // The figure these settings give: a message, or else what
+                // is wrong with the plot, if anything.
+                let shaped = matches!(kind, PlotKind::DistanceHeatmap | PlotKind::CoOccurrence);
+                let mut draw = |settings: PlotSettings| -> (Option<String>, Option<String>) {
+                    harness.app.set_plot_settings(settings);
+                    harness.settle();
+                    let figure = harness.app.figure();
+                    if let Some(message) = message_of(figure) {
+                        return (Some(message), None);
+                    }
+                    let (set_width, set_height) = figure.set_size;
+                    let fault = if set_width.is_some_and(|set| figure.width > set + 0.01) {
+                        Some(format!(
+                            "{:.1} points wide, set to {:.1}",
+                            figure.width,
+                            set_width.unwrap_or(0.0)
+                        ))
+                    } else if set_height.is_some_and(|set| figure.height > set + 0.01) {
+                        Some(format!(
+                            "{:.1} points high, set to {:.1}",
+                            figure.height,
+                            set_height.unwrap_or(0.0)
+                        ))
+                    } else if !shaped
+                        && (set_width.is_some_and(|set| figure.width != set)
+                            || set_height.is_some_and(|set| figure.height != set))
+                    {
+                        // Only a square held to both its lengths is cut
+                        // smaller than one of them.
+                        Some(format!(
+                            "{:.1} by {:.1} points, set to {set_width:.1?} by {set_height:.1?}",
+                            figure.width, figure.height
+                        ))
+                    } else {
+                        // The margin all round; more, the same at both
+                        // sides, only where the plot could not take up a
+                        // length that is set.
+                        let [left, top, right, bottom] = white_space(figure);
+                        let even = (left - right).abs() < 0.02 && (top - bottom).abs() < 0.02;
+                        let right_size = |space: f64, set: Option<f64>| {
+                            let most = if set.is_some() { 18.0 } else { margin + 0.5 };
+                            space >= margin - 0.5 && space <= most
+                        };
+                        if left > margin + 0.5 || top > margin + 0.5 {
+                            roomy.push(format!("{what}: {left:.1} {top:.1}"));
+                        }
+                        (!(even && right_size(left, set_width) && right_size(top, set_height)))
+                            .then(|| format!("margins of {:.1?}", white_space(figure)))
+                    };
+                    if set_width.is_some() || set_height.is_some() {
+                        held += 1;
+                    }
+                    (None, fault)
+                };
+                let (message, fault) = draw(settings);
+                if let Some(fault) = fault {
+                    wrong.push(format!("{what}: {fault}"));
+                }
+                let Some(message) = message else {
+                    continue;
+                };
+                // A plot's own word that it is too small is no longer
+                // seen: the size it needs is named.
+                if ["too small", "too narrow", "too short"]
+                    .iter()
+                    .any(|vague| message.contains(vague))
+                {
+                    wrong.push(format!("{what}: {message}"));
+                }
+                if !message.contains("does not fit") {
+                    continue;
+                }
+                named += 1;
+                let needed = size_needed(&message);
+                if needed == (None, None) {
+                    wrong.push(format!("{what}: no size in \"{message}\""));
+                    continue;
+                }
+                let at = |less: (f64, f64)| {
+                    serde_json::from_value::<PlotSettings>(sized(&value, needed, less)).unwrap()
+                };
+                let (still, fault) = draw(at((0.0, 0.0)));
+                if let Some(problem) = still.or(fault) {
+                    wrong.push(format!("{what}: at the size of \"{message}\": {problem}"));
+                }
+                if small.is_some() {
+                    for (need, less) in [(needed.0, (0.1, 0.0)), (needed.1, (0.0, 0.1))] {
+                        if need.is_some() && draw(at(less)).0.is_none() {
+                            wrong.push(format!(
+                                "{what}: fits in {less:?} in less than \"{message}\""
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        harness.app.set_plot_settings(base);
+        harness.settle();
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of them:\n{}",
+        wrong.len(),
+        wrong[..wrong.len().min(40)].join("\n")
+    );
+    // Enough was looked at: plots within a set size, and plots turned away
+    // with the size they need.
+    // Few plots are left with more than the margin beside them: those
+    // whose layout jumps past the size set, mostly in the figure of the
+    // least size, which is rounded up.
+    assert!(
+        roomy.len() * 10 < held,
+        "{mode:?}: {} of {held} plots with room to spare:\n{}",
+        roomy.len(),
+        roomy.join("\n")
+    );
+    assert!(held > 300, "{mode:?}: {held} plots within a set size");
+    assert!(named > 20, "{mode:?}: {named} messages naming a size");
+}
+
+#[test]
+fn every_setting_keeps_a_plot_of_two_samples_within_its_set_size() {
+    set_sizes_hold(Mode::TwoSamples);
+}
+
+#[test]
+fn every_setting_keeps_a_plot_of_two_groups_within_its_set_size() {
+    set_sizes_hold(Mode::TwoGroups);
+}
+
+#[test]
+fn every_setting_keeps_a_plot_of_multiple_groups_within_its_set_size() {
+    set_sizes_hold(Mode::MultipleGroups);
+}
+
+#[test]
+fn every_setting_keeps_a_correlation_plot_within_its_set_size() {
+    set_sizes_hold(Mode::Correlation);
+}
+
+/// A legend moved to the right of a plot does not make its figure wider
+/// than the width set: the plot gives up the room. In a figure too narrow
+/// for the plot and the legend, a message names the least width; set to
+/// it, the plot is drawn, exactly that wide.
+#[test]
+fn a_legend_beside_a_plot_stays_within_the_width_set() {
+    use stamp_plot::axes::LegendPosition;
+    let mut harness = coal_with_pairs_and_depths();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::RankAbundance);
+    harness.settle();
+    let base = harness.app.plot_settings().clone();
+    let (width, height) = (
+        base.rank_abundance.width * 72.0,
+        base.rank_abundance.height * 72.0,
+    );
+    // Where the middle of the plot's data area is: the title of the x
+    // axis is centred beneath it.
+    let plot_middle = |figure: &stamp_plot::Figure| {
+        figure
+            .shapes
+            .iter()
+            .find_map(|shape| match shape {
+                stamp_plot::Shape::Text { text, x, .. } if text.starts_with("Rank") => Some(*x),
+                _ => None,
+            })
+            .expect("the x axis has a title")
+    };
+    let inside = harness.app.figure().clone();
+    assert_eq!((inside.width, inside.height), (width, height));
+    assert_eq!(inside.set_size, (Some(width), Some(height)));
+
+    let mut settings = base.clone();
+    settings.rank_abundance.legend = LegendPosition::Right;
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    let beside = harness.app.figure().clone();
+    assert!(message_of(&beside).is_none());
+    assert_eq!((beside.width, beside.height), (width, height));
+    assert!(
+        plot_middle(&beside) < plot_middle(&inside) - 20.0,
+        "the plot is centred on {:.1}, and on {:.1} with the legend in it",
+        plot_middle(&beside),
+        plot_middle(&inside)
+    );
+    for space in white_space(&beside) {
+        assert!((space - 7.2).abs() <= 0.5, "{space}");
+    }
+
+    // Too narrow for the two.
+    settings.rank_abundance.width = 2.0;
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    let message = message_of(harness.app.figure()).expect("the plot does not fit");
+    assert!(
+        message.starts_with(
+            "The plot does not fit in the figure size set. It needs a width of at least "
+        ),
+        "{message}"
+    );
+    let (Some(needed), None) = size_needed(&message) else {
+        panic!("{message}");
+    };
+    assert!(needed > 2.0 && needed < 5.0, "{message}");
+    harness.screenshot("figure_too_small");
+    settings.rank_abundance.width = needed;
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    let fitted = harness.app.figure();
+    assert!(message_of(fitted).is_none());
+    assert!(
+        (fitted.width - needed * 72.0).abs() < 1e-6,
+        "{}",
+        fitted.width
+    );
+    // A twentieth of an inch less, and it does not fit.
+    settings.rank_abundance.width = needed - 0.05;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert!(message_of(harness.app.figure()).is_some());
+}
+
+/// The lengths in the Width and Height boxes of Configure plot, in
+/// inches, for those of the two that are shown.
+fn lengths_shown(harness: &Harness) -> Vec<f64> {
+    ["Width:", "Height:"]
+        .iter()
+        .filter_map(|label| {
+            let label = *harness.renderer.text_rects(label).first()?;
+            harness.renderer.texts().iter().find_map(|(text, rect)| {
+                let beside =
+                    (rect.center().y - label.center().y).abs() < 6.0 && rect.left() > label.right();
+                text.parse::<f64>().ok().filter(|_| beside)
+            })
+        })
+        .collect()
+}
+
+/// The cells of a distance heatmap are square, so its width and height
+/// cannot both be as set: the boxes under Figure size show the size the
+/// figure has. Setting one of them draws the plot to it, and the other
+/// follows; "Fit to window" beside either fits the whole plot.
+#[test]
+fn the_size_boxes_of_a_square_plot_show_the_size_of_its_figure() {
+    use stamp_plot::axes::SizedBy;
+    let inches = |points: f64| (points / 72.0 * 100.0).round() / 100.0;
+    let mut harness = coal_with_pairs_and_depths();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::DistanceHeatmap);
+    harness.settle();
+    harness.app.show_plot_config(true);
+    harness.settle();
+    // As it comes: both lengths are limits, and the figure is narrower
+    // than the width set. The boxes show the figure, not the settings.
+    let settings = harness.app.plot_settings().clone();
+    let o = &settings.distance_heatmap;
+    assert_eq!(o.sized_by, SizedBy::Smaller);
+    let figure = harness.app.figure().clone();
+    assert!(figure.width < o.width * 72.0 - 10.0, "{}", figure.width);
+    assert_eq!(figure.height, o.height * 72.0);
+    assert_eq!(
+        lengths_shown(&harness),
+        [inches(figure.width), inches(figure.height)]
+    );
+
+    // Sized by its width: the figure is as wide as set, whatever height
+    // that makes it, and the height shown is the figure's.
+    let mut wide = settings.clone();
+    wide.distance_heatmap.width = 6.0;
+    wide.distance_heatmap.sized_by = SizedBy::Width;
+    harness.app.set_plot_settings(wide.clone());
+    harness.settle();
+    let figure = harness.app.figure().clone();
+    assert_eq!(figure.width, 6.0 * 72.0);
+    assert_eq!(figure.set_size, (Some(6.0 * 72.0), None));
+    assert!((figure.height - wide.distance_heatmap.height * 72.0).abs() > 5.0);
+    assert_eq!(lengths_shown(&harness), [6.0, inches(figure.height)]);
+    for space in white_space(&figure) {
+        assert!((space - 7.2).abs() <= 0.5, "{space}");
+    }
+    // The square is larger for a wider figure, and the height follows.
+    let mut wider = wide.clone();
+    wider.distance_heatmap.width = 8.0;
+    harness.app.set_plot_settings(wider);
+    harness.settle();
+    let larger = harness.app.figure().clone();
+    assert_eq!(larger.width, 8.0 * 72.0);
+    assert!(larger.height > figure.height + 100.0);
+    assert_eq!(lengths_shown(&harness), [8.0, inches(larger.height)]);
+
+    // Sized by its height, the other way about.
+    let mut high = wide.clone();
+    high.distance_heatmap.height = 5.0;
+    high.distance_heatmap.sized_by = SizedBy::Height;
+    harness.app.set_plot_settings(high);
+    harness.settle();
+    let figure = harness.app.figure().clone();
+    assert_eq!(figure.height, 5.0 * 72.0);
+    assert_eq!(figure.set_size, (None, Some(5.0 * 72.0)));
+    assert_eq!(lengths_shown(&harness), [inches(figure.width), 5.0]);
+
+    // "Fit to window" beside the width, which follows the height here,
+    // makes the width the length that decides, and fits the whole plot.
+    let button = harness.renderer.text_rects("Fit to window")[0];
+    click_and_refine(&mut harness, button.center());
+    let o = &harness.app.plot_settings().distance_heatmap;
+    assert_eq!(o.sized_by, SizedBy::Width);
+    let figure = harness.app.figure().clone();
+    assert!((figure.width - o.width * 72.0).abs() < 1e-6);
+    let (across, down) = plot_shares(&harness);
+    assert!(across < 0.97 && down < 0.97, "{across} across, {down} down");
+    assert!(
+        (across - 0.96).abs() < 0.01 || (down - 0.96).abs() < 0.01,
+        "{across} across, {down} down"
+    );
+    assert_eq!(
+        lengths_shown(&harness),
+        [inches(figure.width), inches(figure.height)]
+    );
+    harness.screenshot("square_plot_sizes");
+
+    // A plot too small for its width says so, naming the width alone.
+    let mut small = harness.app.plot_settings().clone();
+    small.distance_heatmap.width = 2.0;
+    harness.app.set_plot_settings(small);
+    harness.settle();
+    let message = message_of(harness.app.figure()).expect("too small");
+    assert!(
+        size_needed(&message).0.is_some() && size_needed(&message).1.is_none(),
+        "{message}"
+    );
+    // The boxes then show what is set.
+    assert_eq!(lengths_shown(&harness)[0], 2.0);
 }

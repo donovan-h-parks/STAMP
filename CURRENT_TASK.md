@@ -6,9 +6,52 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished (2026-12-10, main checkout, rust-port): the same
-white space around every plot; fmt, clippy (Linux, Windows), 1299 tests
-and Sphinx pass; committed and pushed, Windows zip rebuilt from it.**
+**Idle. Last finished (2026-12-10, main checkout, rust-port), committed
+and pushed, Windows zip rebuilt from it; fmt, clippy for Linux and
+Windows, 1312 tests and Sphinx pass: two requests, one change set of 33
+files. (2, the later) "Fixed-shape plots should update
+the dimension (Width or Height) that is being dynamically updated so it
+always reflects the actual size of the full plot": `axes::SizedBy`
+(Smaller/Width/Height) in the options of the distance heatmap and the
+co-occurrence heatmap; `Rows::shaped_size` in plot_config.rs shows the
+figure's size in the box that follows and makes the length set last the
+one that decides; the map shows its height greyed out; every other plot
+is exactly the size set (`axes::cut` with `fill`; only `Smaller` is cut).
+Tests added in axes.rs, co_occurrence_plot.rs and ui.rs
+(`the_size_boxes_of_a_square_plot_show_the_size_of_its_figure`); docs:
+plots.rst, NEW_FEATURES, CHANGES row 147, CLAUDE.md. Not done: the plot
+images in docs/site/images predate both changes. (1, the earlier:) a figure
+is never larger than the Width and Height set; a plot that cannot fit
+says the least size it needs.** Asked: "The Width and Height set in
+Figure size always needs to be properly respected. That is, a plot should
+never exceed these settings. If a plot can't fit ... an errors message
+should indicate the minimum required size. This constraint includes all
+figures labels and the legend ... enforced whenever a plot settings is
+changed ... Go through all plots and all settings". Done in code:
+`axes::fitted` (stamp-plot) fits to the size the settings set
+(`set_width`/`set_height` record it; `Figure::set_size` keeps it), in
+`fit_in`; every plot's "too small" check goes through `axes::room(spare
+across, spare down)`; `least_size` finds the least size when a plot does
+not fit and `too_small` writes the message. Fixed on the way: heatmap
+asked for a set width in cells mode, co-occurrence pairs view widened a
+width under 3.5 in, ordination fixed scale said "Degenerate plot"/"too
+tall" when too narrow, the CLI's "the plot is empty" warning for messages
+of several lines. Tests: three in axes.rs (`a_fitted_plot_is_held_...`,
+`a_plot_that_does_not_fit_names_...`, `a_plot_whose_layout_jumps_...`),
+`every_setting_keeps_*_within_its_set_size` (4) and
+`a_legend_beside_a_plot_stays_within_the_width_set` in ui.rs. Docs:
+plots.rst (Figure size), command_line.rst, CLAUDE.md, NEW_FEATURES.md,
+CHANGES row 146. Also: `content_bounds` measures text in the figure's
+own font. Checked by hand as well: the same sweep on the enterotypes and
+glacier data, with every setting at 2 and 3.5 inches. Decided without
+asking (told to the user): a plot's own least data area stands as
+"cannot fit"; row height, column width and cell size are not limited;
+the command line writes the message figure and warns. Not done: the
+plot figures in docs/site/images are from before. No default changed
+(no DEFAULTS_VERSION bump).
+
+Before that: **the same white space around every plot; committed
+(7bb87c5) and pushed, Windows zip rebuilt from it.**
 Asked:
 "different plots have different amounts of white space surrounding them
 ... adjust them so they have a consistent amount of white space around

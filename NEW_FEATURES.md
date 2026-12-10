@@ -1394,6 +1394,67 @@ Add an entry here whenever a feature is added that v2 did not have.
   2026-12-10): *Genus*, say, in place of *Features*
   (`shared_features::Data::with_level`, from the session's profile level
   in the window and the profile's last heading on the command line).
+- **The Figure size boxes show the size the figure has** (asked by the
+  user, 2026-12-10: "Fixed-shape plots should update the dimension (Width
+  or Height) that is being dynamically updated so it always reflects the
+  actual size of the full plot"). A plot with a shape of its own cannot be
+  given both a width and a height. The distance heatmap and the
+  co-occurrence heatmap (when not fitted to its cells) are squares of
+  cells: set *Width* and the plot is drawn that wide and *Height* shows
+  the height the figure then has; set *Height* and it is the other way
+  about; the one set last decides (`sized_by` in their options,
+  `stamp_plot::axes::SizedBy`). "Fit to window" beside either fits the
+  whole square and makes that length the one that decides. Until one is
+  set, and on the command line, both are limits as before and the figure
+  is cut to the square (`SizedBy::Smaller`); the box of the length it
+  does not reach then shows the figure's size, not the setting. The map
+  shows its height, greyed out, beneath its *Width*, as the ordination
+  with a fixed scale already did. Every other plot is now exactly the
+  size set: one that cannot take up the room is drawn in the middle of
+  it, not cut smaller. Tests:
+  `a_plot_sized_by_one_length_is_as_large_the_other_way_as_it_comes`,
+  `a_fitted_plot_is_the_size_set_even_where_it_cannot_fill_it` (axes.rs),
+  `the_matrix_is_sized_by_its_width_or_its_height`
+  (co_occurrence_plot.rs),
+  `the_size_boxes_of_a_square_plot_show_the_size_of_its_figure` and
+  `fit_to_window_fits_the_map_both_ways` (ui).
+- **A figure is never larger than the width and height set** (asked by
+  the user, 2026-12-10: "The Width and Height set in Figure size always
+  needs to be properly respected ... If a plot can't fit within the
+  specified width or height an error message should indicate the minimum
+  required size. This constraint includes all figure labels and the
+  legend"). Everything a plot draws counts towards the *Width* and
+  *Height* under *Figure size*: axis titles, names, notes and a legend
+  outside the plot. Changing a setting that needs more room (a legend
+  moved beside the plot, names turned, a larger font) makes the plot
+  itself smaller and leaves the figure the size set; before, a legend
+  outside the plot made the figure that much larger. A plot that cannot
+  be drawn in the size set is replaced by "The plot does not fit in the
+  figure size set. It needs a width of at least 5.35 in." (the width, the
+  height or both, to the next twentieth of an inch); the command line
+  writes that figure and prints the message as a warning. The size named
+  is the least that works: set to it the plot is drawn, a tenth of an
+  inch less and it is not. How: `axes::fitted` now fits each plot to the
+  size its settings set (it used to keep whatever size the plot's first
+  layout came to), giving the plot less room as well as more; each
+  plot's own check that its figure is large enough goes through
+  `axes::room`, which tells `fitted` how much is short, and `fitted`
+  searches for the least size (`least_size`), fitting the plot at each
+  size the way a plot set to it would be. A plot whose layout jumps
+  across the set size (a note that wraps) is drawn a few points smaller,
+  in the middle of a figure of the size set, rather than turned away.
+  Sizes that follow what is drawn (row height, column width, cell size)
+  are not limited. Also: the pairs view of the co-occurrence
+  plot no longer widens a *Width* under 3.5 inches to 3.5; an ordination
+  with a fixed scale in a figure too narrow says what width it needs
+  (it said "Degenerate plot" or "The plot would be too tall"). Tests:
+  `a_fitted_plot_is_held_to_its_set_size`,
+  `a_plot_that_does_not_fit_names_the_size_it_needs`,
+  `a_plot_whose_layout_jumps_is_left_smaller_than_its_set_size`
+  (axes.rs); `every_setting_keeps_a_plot_of_two_samples_within_its_set_size`
+  and its three fellows (every setting of every plot changed in turn, at
+  the default size and in a two-inch figure, on the coal data) and
+  `a_legend_beside_a_plot_stays_within_the_width_set` (ui).
 - **The same white space around every plot** (asked by the user,
   2026-12-10: box plots had a lot around them, extended error bar plots
   little). Every figure, on screen, saved and from the command line, has a

@@ -1120,6 +1120,78 @@ fn problems_are_reported_clearly() {
     );
 }
 
+/// A figure is never larger than `--plot-width` and `--plot-height`: a
+/// plot that cannot be drawn in the size asked is replaced by a message
+/// naming the least size it needs, which is also printed as a warning;
+/// given that size, the plot is drawn, exactly that wide.
+#[test]
+fn a_plot_too_large_for_its_size_says_what_it_needs() {
+    let directory = std::env::temp_dir().join(format!("stamp-cli-fit-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    let iron = [
+        "--profile",
+        "examples/IronMineEdwards/EdwardsIronMine.spf",
+        "--sample1",
+        "Black",
+        "--sample2",
+        "Red",
+        "--profile-level",
+        "Classification",
+        "--correction",
+        "bonferroni",
+        "--significance",
+        "0.05",
+    ];
+    let path = directory.join("narrow.svg");
+    let plot = |width: &str| {
+        let output = stamp(&with(
+            "two-samples",
+            &iron,
+            &["--plot", path.to_str().unwrap(), "--plot-width", width],
+        ));
+        assert!(output.status.success());
+        (
+            fs::read_to_string(&path).unwrap(),
+            String::from_utf8_lossy(&output.stderr).to_string(),
+        )
+    };
+    let (svg, warnings) = plot("2");
+    assert!(svg.contains(">The plot does not fit in the figure size set.</text>"));
+    let needs = "It needs a width of at least ";
+    let warning = warnings
+        .lines()
+        .find(|line| line.starts_with("warning: the plot is empty: "))
+        .unwrap_or_else(|| panic!("no warning in {warnings}"));
+    assert!(
+        warning.contains(&format!(
+            "The plot does not fit in the figure size set. {needs}"
+        )),
+        "{warning}"
+    );
+    let width = warning
+        .split_once(needs)
+        .and_then(|(_, rest)| rest.split_whitespace().next())
+        .unwrap();
+    let inches: f64 = width.parse().unwrap();
+    assert!(inches > 2.0 && inches < 7.0, "{warning}");
+    assert!(svg.contains(&format!(">{needs}{width} in.</text>")));
+
+    // At that width the plot is drawn, and the figure is that wide.
+    let (svg, warnings) = plot(width);
+    assert!(!warnings.contains("the plot is empty"), "{warnings}");
+    assert!(svg.contains(">95% confidence intervals</text>"));
+    let points = inches * 72.0;
+    assert!(
+        svg.contains(&format!("width=\"{points}pt\"")),
+        "{}",
+        &svg[..svg.len().min(300)]
+    );
+    // A twentieth of an inch less is too little.
+    let (_, warnings) = plot(&format!("{:.2}", inches - 0.05));
+    assert!(warnings.contains(needs), "{warnings}");
+    fs::remove_dir_all(&directory).ok();
+}
+
 #[test]
 fn plots_are_written_in_each_format() {
     let directory = std::env::temp_dir().join(format!("stamp-cli-plots-{}", std::process::id()));
