@@ -1420,14 +1420,6 @@ Where the names go, and what they are, is set under *Styling*:
   the rows unnamed, and the cells take the room.
 * **Column label position**: the same for the columns, **Bottom** (the
   default), **Top** (between the tree and the cells) or **None**.
-* **Column labels**: what the columns of samples are named by. *Sample
-  names* (the default) writes the samples' names, as beside the rows; any
-  field of the metadata writes each sample's value in that field instead,
-  so that the rows can carry the sample names and the columns, say, the
-  site or the date of each sample. The list can be searched when there are
-  more than ten fields. Pointing at a column's name shows the sample, its
-  group and its value in the field. Columns of groups are always named by
-  the groups.
 * **Column label angle**: tick it to write the columns' names at an angle
   (unticked, they are upright). Names beneath the columns end at their
   column; names above them start there.

@@ -1394,23 +1394,20 @@ Add an entry here whenever a feature is added that v2 did not have.
   2026-12-10): *Genus*, say, in place of *Features*
   (`shared_features::Data::with_level`, from the session's profile level
   in the window and the profile's last heading on the command line).
-- **The distance heatmap names its rows and columns where asked, and its
-  columns by a metadata field** (asked by the user, 2026-12-11). Under
-  *Styling*: **Row label position** (a tick box, and Left, Right or None),
-  **Column label position** (a tick box, and Top, Bottom or None),
-  **Column labels** (*Sample names*, or any field of the metadata, whose
-  values then name the columns of samples while the rows keep the samples'
-  names; the list is searched like every long list) and **Column label
-  angle** (the former *Label angle*, which only ever turned the columns'
-  names). On the side of a tree the names are between the tree and the
+- **The distance heatmap names its rows and columns where asked** (asked
+  by the user, 2026-12-11). Under *Styling*: **Row label position** (a
+  tick box, and Left, Right or None), **Column label position** (a tick
+  box, and Top, Bottom or None) and **Column label angle** (the former
+  *Label angle*, which only ever turned the columns' names). A fourth
+  setting made with them, **Column labels**, which named the columns by a
+  metadata field, was taken out again the same day at the user's request
+  ("Remove the 'Column labels' setting from the Distance heatmap"). On the side of a tree the names are between the tree and the
   cells. Choosing None unticks the box and greys the list; ticking the box
   puts the names back on their default side. Options `row_labels`,
-  `column_labels` (`distance_heatmap::RowLabels`, `ColumnLabels`), the
-  setting `distance_heatmap_column_field`, and
-  `draw_distance_heatmap_labelled` with `FieldLabels`. Not on the command
-  line, which draws the default. Tests:
-  `the_names_of_rows_and_columns_go_on_the_side_chosen`,
-  `the_columns_can_be_named_by_a_metadata_field` (distance_heatmap.rs),
+  `column_labels` (`distance_heatmap::RowLabels`, `ColumnLabels`). Not on
+  the command line, which draws the default. Tests:
+  `the_names_of_rows_and_columns_go_on_the_side_chosen`
+  (distance_heatmap.rs),
   `the_distance_heatmap_names_its_rows_and_columns_where_asked` (ui).
 - **The Figure size boxes show the size the figure has** (asked by the
   user, 2026-12-10: "Fixed-shape plots should update the dimension (Width

@@ -122,16 +122,6 @@ impl ColumnLabels {
     }
 }
 
-/// What is written at the columns of samples in place of their names:
-/// the value each sample has in a metadata field.
-#[derive(Debug, Clone, PartialEq)]
-pub struct FieldLabels {
-    pub field: String,
-    /// The value of each sample, in the order of the community's samples;
-    /// empty where a sample has none.
-    pub values: Vec<String>,
-}
-
 /// Appearance of the plot. Lengths are in inches.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -249,11 +239,6 @@ struct Square {
     /// columns: those of groups with their numbers of samples after them,
     /// if asked for.
     labels: Vec<String>,
-    /// What is written at the columns: `labels`, or the samples' values
-    /// in a metadata field.
-    column_labels: Vec<String>,
-    /// The metadata field of `column_labels`, for the tooltips.
-    column_field: Option<String>,
     colors: Vec<Color>,
     /// For the tooltips: the group of each row (samples), if any.
     groups: Vec<Option<String>>,
@@ -273,22 +258,7 @@ pub fn draw_distance_heatmap(
     matrix: &DistanceMatrix,
     options: &Options,
 ) -> Figure {
-    draw_distance_heatmap_labelled(community, distance, matrix, None, options)
-}
-
-/// [`draw_distance_heatmap`] with the columns of samples named by their
-/// values in a metadata field (`column_labels`) instead of by the samples'
-/// names; the rows keep the names. Columns of groups are named by the
-/// groups either way.
-pub fn draw_distance_heatmap_labelled(
-    community: &Community,
-    distance: Distance,
-    matrix: &DistanceMatrix,
-    column_labels: Option<&FieldLabels>,
-    options: &Options,
-) -> Figure {
     let n = community.samples.len();
-    let column_labels = column_labels.filter(|labels| labels.values.len() == n);
     if matrix.size() != n || n < 2 {
         return Figure::message("A distance heatmap needs at least two samples");
     }
@@ -316,11 +286,6 @@ pub fn draw_distance_heatmap_labelled(
             Square {
                 names: community.samples.clone(),
                 labels: community.samples.clone(),
-                column_labels: match column_labels {
-                    Some(labels) => labels.values.clone(),
-                    None => community.samples.clone(),
-                },
-                column_field: column_labels.map(|labels| labels.field.clone()),
                 colors: (0..n)
                     .map(|s| match group_of(s) {
                         Some(g) if colored => community.group_color(g),
@@ -345,15 +310,12 @@ pub fn draw_distance_heatmap_labelled(
                 .map(|&g| (0..n).filter(|&s| group_of(s) == Some(g)).collect())
                 .collect();
             let values = group_means(matrix, &members);
-            let labels: Vec<String> = used
-                .iter()
-                .map(|&g| community.group_name(g, options.show_group_sizes))
-                .collect();
             Square {
                 names: used.iter().map(|&g| community.groups[g].clone()).collect(),
-                column_labels: labels.clone(),
-                column_field: None,
-                labels,
+                labels: used
+                    .iter()
+                    .map(|&g| community.group_name(g, options.show_group_sizes))
+                    .collect(),
                 colors: used.iter().map(|&g| community.group_color(g)).collect(),
                 groups: vec![None; used.len()],
                 values,
@@ -568,7 +530,7 @@ fn plot_square_unfitted(
         |name: &str, size: f64| column_name_reach(name, size, options.label_angle, above);
     let column_names_at = |size: f64| {
         square
-            .column_labels
+            .labels
             .iter()
             .map(|s| column_name(s, size).0)
             .fold(0.0, f64::max)
@@ -638,7 +600,7 @@ fn plot_square_unfitted(
             .iter()
             .enumerate()
             .map(|(p, &i)| {
-                let (_, left, right) = column_name(&square.column_labels[i], size);
+                let (_, left, right) = column_name(&square.labels[i], size);
                 ((p as f64 + 0.5) / n as f64, left, right)
             })
             .collect();
@@ -831,7 +793,6 @@ fn plot_square_unfitted(
             cell,
         );
         // The column's.
-        let column_label = &square.column_labels[i];
         if column_names {
             let (y, style) = match options.column_labels {
                 ColumnLabels::Top => (
@@ -846,7 +807,7 @@ fn plot_square_unfitted(
             figure.text(
                 left + along + cell / 2.0,
                 y,
-                column_label.clone(),
+                square.labels[i].clone(),
                 style.color(POINT_LABEL_COLOR),
             );
         }
@@ -859,15 +820,11 @@ fn plot_square_unfitted(
             cell,
             beyond_room,
         );
-        let column_tip = match &square.column_field {
-            Some(field) if !column_label.is_empty() => format!("{tip}\n{field}: {column_label}"),
-            _ => tip.clone(),
-        };
-        for ((x, y, width, height), tip) in [(row_area, tip), (column_area, column_tip)] {
+        for (x, y, width, height) in [row_area, column_area] {
             if square.samples {
-                figure.sample_region(x, y, width, height, name, tip);
+                figure.sample_region(x, y, width, height, name, tip.clone());
             } else {
-                figure.region(x, y, width, height, name, tip);
+                figure.region(x, y, width, height, name, tip.clone());
             }
         }
     }
@@ -1959,76 +1916,5 @@ mod tests {
         // On the left the names take the same room as on the right.
         let left = drawn(RowLabels::Left, ColumnLabels::Bottom, None);
         assert!((side(&left) - side(&both)).abs() < 1.0);
-    }
-
-    /// The columns of samples can be named by a metadata field; the rows
-    /// keep the samples' names, and pointing at a column's name gives both.
-    #[test]
-    fn the_columns_can_be_named_by_a_metadata_field() {
-        let (community, matrix) = community();
-        let sites = FieldLabels {
-            field: "Site".to_string(),
-            values: [
-                "North",
-                "North",
-                "East",
-                "East",
-                "",
-                "A far longer site name",
-            ]
-            .map(String::from)
-            .to_vec(),
-        };
-        let drawn = |cells: Cells, labels: Option<&FieldLabels>| {
-            draw_distance_heatmap_labelled(
-                &community,
-                Distance::BrayCurtis,
-                &matrix,
-                labels,
-                &Options {
-                    cells,
-                    ..Options::default()
-                },
-            )
-        };
-        let figure = drawn(Cells::Samples, Some(&sites));
-        let (_, top, _, bottom) = cells(&figure);
-        // Each sample's name once, beside its row; each site beneath the
-        // columns of its samples.
-        for sample in &community.samples {
-            let named = boxes(&figure, sample);
-            assert_eq!(named.len(), 1, "{sample}");
-            assert!(named[0].1 > top && named[0].3 < bottom, "{sample}");
-        }
-        for (site, count) in [("North", 2), ("East", 2), ("A far longer site name", 1)] {
-            let named = boxes(&figure, site);
-            assert_eq!(named.len(), count, "{site}");
-            assert!(named.iter().all(|b| b.1 > bottom - 0.5), "{site}");
-        }
-        // The room beneath the columns is that of the longest site.
-        let plain = drawn(Cells::Samples, None);
-        assert!(cells(&figure).3 - top < cells(&plain).3 - cells(&plain).1 - 20.0);
-        // The areas of a sample: its row's says the sample and its group,
-        // its column's the site as well; a sample with no value has none.
-        let tips = |figure: &Figure, sample: &str| -> Vec<String> {
-            let areas = figure.regions.iter().filter(|r| r.item == sample);
-            areas.map(|r| r.tooltip.clone()).collect()
-        };
-        assert_eq!(
-            tips(&figure, "S1"),
-            ["S1\nGroup: A", "S1\nGroup: A\nSite: North"]
-        );
-        assert_eq!(tips(&figure, "S5"), ["S5\nGroup: B", "S5\nGroup: B"]);
-        // Columns of groups are named by the groups, and labels that are
-        // not one for each sample are not used.
-        let groups = drawn(Cells::Groups, Some(&sites));
-        assert!(!texts(&groups).iter().any(|t| t == "North"));
-        // (Its row, its column and the legend.)
-        assert_eq!(boxes(&groups, "A").len(), 3);
-        let short = FieldLabels {
-            field: "Site".to_string(),
-            values: vec!["North".to_string()],
-        };
-        assert_eq!(drawn(Cells::Samples, Some(&short)), plain);
     }
 }

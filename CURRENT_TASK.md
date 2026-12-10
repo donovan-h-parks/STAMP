@@ -8,6 +8,19 @@ meaningful step, and when it finishes.
 
 **Idle. Last finished (2026-12-11, main checkout, rust-port), committed
 and pushed, Windows zip rebuilt from it; fmt, clippy for Linux and
+Windows, 1314 tests and Sphinx pass: the distance heatmap's "Column
+labels" setting is removed.** Asked: "Remove
+the 'Column labels' setting from the Distance heatmap." Done: the row of
+the Styling group, `PlotSettings::distance_heatmap_column_field`,
+`FieldLabels` and `draw_distance_heatmap_labelled` are gone (a saved
+settings file that has the field is read as before: unknown fields are
+ignored); the unit test of it is removed and the GUI test
+`the_distance_heatmap_names_its_rows_and_columns_where_asked` checks the
+row is absent; plots.rst and NEW_FEATURES. Row/Column label position and
+Column label angle stay.
+
+Before that: **Finished 2026-12-11 (main checkout, rust-port), committed as 291f8b5
+and pushed, Windows zip rebuilt from it; fmt, clippy for Linux and
 Windows, 1315 tests and Sphinx pass: the figure border is for the screen
 only.** Asked: "The border drawn with the
 'Show figure border' setting should NOT be saved as part of saved images

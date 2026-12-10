@@ -755,9 +755,6 @@ pub struct PlotSettings {
     pub distance_box_show: community_plots::DistanceBoxes,
     /// A metadata field drawn as a second strip above the heatmap.
     pub heatmap_annotation_field: Option<String>,
-    /// The metadata field whose values name the columns of the distance
-    /// heatmap of samples; `None` names them by the samples, as the rows.
-    pub distance_heatmap_column_field: Option<String>,
     /// Whether the heatmap's columns are the samples or the groups (in the
     /// analyses with groups); each has its own settings, `heatmap` and
     /// `group_heatmap`.
@@ -1067,7 +1064,6 @@ impl Default for PlotSettings {
             co_occurrence_only_active: false,
             distance_box_show: community_plots::DistanceBoxes::Both,
             heatmap_annotation_field: None,
-            distance_heatmap_column_field: None,
             heatmap_columns: HeatmapColumns::Samples,
             no_horizontal_grid: std::collections::BTreeSet::new(),
             no_vertical_grid: std::collections::BTreeSet::new(),
@@ -1232,10 +1228,7 @@ impl PlotSettings {
             PlotKind::RankAbundance => self.rank_abundance = defaults.rank_abundance,
             PlotKind::Ancom => self.ancom = defaults.ancom,
             PlotKind::Dendrogram => self.dendrogram = defaults.dendrogram,
-            PlotKind::DistanceHeatmap => {
-                self.distance_heatmap = defaults.distance_heatmap;
-                self.distance_heatmap_column_field = defaults.distance_heatmap_column_field;
-            }
+            PlotKind::DistanceHeatmap => self.distance_heatmap = defaults.distance_heatmap,
             PlotKind::AlphaDiversity
             | PlotKind::Ordination
             | PlotKind::DistanceBox
@@ -2168,26 +2161,10 @@ fn community_plot(
             },
             (PlotKind::DistanceHeatmap, Cached::Distances(matrix, depth)) => {
                 community.table.depth = depth;
-                // The columns named by a metadata field, if one is chosen
-                // and the metadata have it.
-                let column_labels = settings
-                    .distance_heatmap_column_field
-                    .as_ref()
-                    .zip(session.metadata.as_ref())
-                    .filter(|(field, metadata)| metadata.fields().iter().any(|f| f == *field))
-                    .map(|(field, metadata)| distance_heatmap::FieldLabels {
-                        field: field.clone(),
-                        values: community
-                            .samples
-                            .iter()
-                            .map(|sample| metadata.value(sample, field).unwrap_or("").to_string())
-                            .collect(),
-                    });
-                distance_heatmap::draw_distance_heatmap_labelled(
+                distance_heatmap::draw_distance_heatmap(
                     &community,
                     distance,
                     &matrix,
-                    column_labels.as_ref(),
                     &settings.distance_heatmap,
                 )
             }

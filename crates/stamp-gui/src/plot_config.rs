@@ -55,9 +55,6 @@ fn label_choices() -> Vec<(composition::Labels, &'static str)> {
 /// The choice of the co-occurrence scatter plot's second feature that
 /// leaves it to the correlations.
 const MOST_CORRELATED: &str = "Most strongly correlated";
-/// The first choice of what names the columns of the distance heatmap: the
-/// samples themselves, not a metadata field.
-pub const SAMPLE_NAMES: &str = "Sample names";
 
 /// The rows of a settings grid. Each method adds one labelled row and
 /// records whether its value changed.
@@ -3095,7 +3092,6 @@ fn show_groups(
                 Cells, ColumnLabels, Order as DistanceOrder, RowLabels, ScalePosition,
             };
             let o = &mut settings.distance_heatmap;
-            let column_field = &mut settings.distance_heatmap_column_field;
             dialog.group("Figure size", |rows| {
                 // The cells are square, so the width and the height go
                 // together.
@@ -3195,17 +3191,6 @@ fn show_groups(
                     );
                 });
                 let columns = o.show_labels && o.column_labels != ColumnLabels::None;
-                // What the columns of samples are named by: the samples,
-                // as the rows are, or their values in a metadata field.
-                // Columns of groups are named by the groups.
-                let mut fields: Vec<(Option<String>, &str)> = vec![(None, SAMPLE_NAMES)];
-                fields.extend(context.fields.iter().map(|f| (Some(f.clone()), f.as_str())));
-                rows.choice_if(
-                    columns && o.cells == Cells::Samples,
-                    "Column labels:",
-                    column_field,
-                    &fields,
-                );
                 rows.when(columns, |rows| {
                     rows.angle_of("Column label angle:", &mut o.label_angle, "upright")
                 });
