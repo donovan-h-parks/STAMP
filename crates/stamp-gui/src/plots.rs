@@ -821,8 +821,8 @@ pub struct PlotSettings {
     /// the two samples of a two-sample analysis.
     pub min_p_exponent: i32,
     pub axes_color: Color,
-    /// Draw a border, in the color of axes, along the edges of every
-    /// figure.
+    /// Show a border, in the color of axes, along the edges of every
+    /// figure: on screen only, not in the images saved of a plot.
     pub figure_border: bool,
     pub sample_colors: [Color; 2],
     /// The color of "Unclassified" in the composition bar plot.
@@ -1817,7 +1817,7 @@ pub fn build(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSetti
         figure.highlight_features(&settings.highlighted);
     }
     describe_group_legends(session, &mut figure);
-    // Last, so that nothing is drawn over it.
+    // For the screen only: it is not in the images saved of the figure.
     if settings.figure_border {
         figure.border(settings.axes_color);
     }

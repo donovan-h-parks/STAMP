@@ -583,10 +583,11 @@ Preferences
   as "< 1e-15";
 * the colors of the two samples, of "All other samples", of axes and of
   "Unclassified" in the composition bar plot;
-* **Show figure border**, unticked to begin with: draw a border one point
+* **Show figure border**, unticked to begin with: show a border one point
   wide (one pixel on screen at 100% zoom) along the edges of every figure,
-  in the color of axes, on screen and in saved plots. It shows where the
-  figure ends, which its white background otherwise hides;
+  in the color of axes. It shows where the figure ends, which its white
+  background otherwise hides, and it is shown on screen only: a plot that
+  is saved (PNG, SVG or PDF) or copied to the clipboard does not have it;
 * the **plot font** (Arial, Times New Roman, Courier New or DejaVu Sans) and
   the font sizes of axis labels, tick labels and legends. Characters the
   plot font lacks, such as Chinese, Japanese and Korean in feature or sample

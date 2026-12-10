@@ -9722,8 +9722,9 @@ impl StampApp {
                         redraw |= row(ui, "Show figure border:", |ui| {
                             ui.checkbox(&mut self.plot_settings.figure_border, "")
                                 .on_hover_text(
-                                    "Draw a border, in the color of axes, along the edges \
-                                     of every figure, on screen and in saved plots",
+                                    "Show a border, in the color of axes, along the edges \
+                                     of every figure. It is shown on screen only: saved \
+                                     and copied images of a plot do not have it",
                                 )
                                 .changed()
                         });

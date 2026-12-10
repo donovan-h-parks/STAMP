@@ -1495,9 +1495,14 @@ Add an entry here whenever a feature is added that v2 did not have.
 - **"Show figure border" in the Preferences** (asked by the user,
   2026-12-10), unticked to begin with: a border one point wide along the
   edges of every figure, in the color of axes of the Preferences, drawn
-  over the rest (`Figure::border`, added last in `plots::build`;
-  `PlotSettings::figure_border`). On screen and in saved plots; figures
-  that only hold a message have it too. Remembered between runs, kept
+  over the rest (`Figure::border`, set last in `plots::build`;
+  `PlotSettings::figure_border`). On screen only (asked by the user,
+  2026-12-11: "The border ... should NOT be saved as part of saved
+  images"): it is a field of the figure, `Figure::border`, that the
+  screen's painter draws (`Figure::border_shape`) and the SVG, PNG and
+  PDF writers leave out, so a plot saved or copied to the clipboard is
+  the same to the byte with it and without. Figures that only hold a
+  message have it too. Remembered between runs, kept
   when the plot defaults change, and cleared by the Preferences' "Restore
   defaults". Not on the command line.
 - **Every Font sizes setting is a tick box that shows or hides its text**

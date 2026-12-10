@@ -14486,15 +14486,17 @@ fn text_is_removed_from_a_plot_by_the_tick_box_of_its_font_size() {
 }
 
 /// "Show figure border" in the Preferences, unticked to begin with: ticked,
-/// every figure has a border one point wide along its edges in the color
-/// of axes, drawn over the rest; it is remembered, and "Restore defaults"
-/// clears it.
+/// every figure is shown with a border one point wide along its edges in
+/// the color of axes, over the rest. The border is for the screen: the
+/// images saved of a plot do not have it. It is remembered, and "Restore
+/// defaults" clears it.
 #[test]
-fn a_border_is_drawn_around_figures_when_the_preference_is_set() {
+fn a_border_is_shown_around_figures_when_the_preference_is_set() {
     use stamp_plot::{Color, Shape, Stroke};
-    // The border of a figure, if its last shape is one.
+    // The border a figure is shown with, if any: along its edges, one
+    // point wide.
     let border = |figure: &stamp_plot::Figure| -> Option<Color> {
-        match figure.shapes.last() {
+        match figure.border_shape() {
             Some(Shape::Rect {
                 x,
                 y,
@@ -14504,15 +14506,20 @@ fn a_border_is_drawn_around_figures_when_the_preference_is_set() {
                 stroke: Some(Stroke {
                     color, width: line, ..
                 }),
-            }) if (*x, *y) == (0.5, 0.5)
-                && (*width - (figure.width - 1.0)).abs() < 1e-9
-                && (*height - (figure.height - 1.0)).abs() < 1e-9
-                && *line == 1.0 =>
+            }) if (x, y) == (0.5, 0.5)
+                && (width - (figure.width - 1.0)).abs() < 1e-9
+                && (height - (figure.height - 1.0)).abs() < 1e-9
+                && line == 1.0 =>
             {
-                Some(*color)
+                Some(color)
             }
             _ => None,
         }
+    };
+    // The window as it is drawn.
+    let window = |harness: &mut Harness| {
+        let app = &mut harness.app;
+        harness.renderer.render(|ui| app.draw(ui))
     };
     let mut harness = Harness::enterotypes();
     harness.settle();
@@ -14540,17 +14547,41 @@ fn a_border_is_drawn_around_figures_when_the_preference_is_set() {
     assert!(harness.app.plot_settings().figure_border);
     let grey = stamp_plot::axes::AXES_COLOR;
     assert_eq!(border(harness.app.figure()), Some(grey));
-    // Nothing else of the figure changes.
+    // Nothing else of the figure changes: the border is not one of its
+    // shapes.
     let figure = harness.app.figure().clone();
-    assert_eq!(figure.shapes.len(), plain.shapes.len() + 1);
-    assert_eq!(figure.shapes[..plain.shapes.len()], plain.shapes[..]);
+    assert_eq!(figure.shapes, plain.shapes);
     assert_eq!((figure.width, figure.height), (plain.width, plain.height));
     assert_eq!(figure.regions, plain.regions);
     harness.screenshot("figure_border_preference");
     harness.app.show_preferences(false);
     harness.settle();
     let image = harness.screenshot("figure_border");
-    assert!(ink(&image, 0, 0, 1280, 800) > 0.0);
+    // On screen the window differs by the border alone: a thin frame of
+    // pixels, at the edges of the box they lie in.
+    let mut settings = harness.app.plot_settings().clone();
+    settings.figure_border = false;
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    let unbordered = window(&mut harness);
+    settings.figure_border = true;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    let changed: Vec<(usize, usize)> = (0..image.height)
+        .flat_map(|y| (0..image.width).map(move |x| (x, y)))
+        .filter(|&(x, y)| image.pixel(x, y) != unbordered.pixel(x, y))
+        .collect();
+    assert!(changed.len() > 500, "{} pixels changed", changed.len());
+    let (left, right) = changed.iter().fold((usize::MAX, 0), |(low, high), p| {
+        (low.min(p.0), high.max(p.0))
+    });
+    let (top, bottom) = changed.iter().fold((usize::MAX, 0), |(low, high), p| {
+        (low.min(p.1), high.max(p.1))
+    });
+    for &(x, y) in &changed {
+        let at_edge = x <= left + 2 || x + 2 >= right || y <= top + 2 || y + 2 >= bottom;
+        assert!(at_edge, "({x}, {y}) in {left}..{right} by {top}..{bottom}");
+    }
 
     // In the color of axes of the Preferences, for every plot of every
     // analysis, and around a figure that only holds a message.
@@ -14575,12 +14606,26 @@ fn a_border_is_drawn_around_figures_when_the_preference_is_set() {
         }
     }
 
-    // In a saved plot.
+    // Not in a saved plot: the SVG, PNG and PDF of the figure are those
+    // of the figure without the border, to the byte.
     harness.app.set_mode(Mode::MultipleGroups);
     harness.app.set_plot_kind(PlotKind::Box);
     harness.settle();
-    let svg = stamp_plot::svg::to_svg(harness.app.figure());
-    assert!(svg.contains("#c80000"), "the border is in the SVG");
+    let shown = harness.app.figure().clone();
+    assert_eq!(border(&shown), Some(red));
+    let mut settings = harness.app.plot_settings().clone();
+    settings.figure_border = false;
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    let plain = harness.app.figure().clone();
+    assert_eq!(border(&plain), None);
+    for name in ["plot.svg", "plot.png", "plot.pdf"] {
+        let saved = |figure| stamp_gui::platform::encode_plot(figure, name, 100.0).unwrap();
+        assert_eq!(saved(&shown), saved(&plain), "{name}");
+    }
+    settings.figure_border = true;
+    harness.app.set_plot_settings(settings);
+    harness.settle();
 
     // Remembered between runs.
     let saved = harness.app.saved();

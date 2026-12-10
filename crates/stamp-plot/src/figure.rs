@@ -344,6 +344,11 @@ pub struct Figure {
     /// `None` for a width or height that follows what is drawn, and for a
     /// figure that was not fitted.
     pub set_size: (Option<f64>, Option<f64>),
+    /// The color of a border along the edges of the figure, shown on
+    /// screen to mark where the figure ends ([`Figure::border`]). It is
+    /// not one of `shapes`, and the SVG, PNG and PDF written of a figure
+    /// leave it out.
+    pub border: Option<Color>,
 }
 
 impl Figure {
@@ -439,6 +444,7 @@ impl Figure {
             legend: Vec::new(),
             font: crate::axes::fonts().family,
             set_size: (None, None),
+            border: None,
         }
     }
 
@@ -737,18 +743,25 @@ impl Figure {
 
     /// A small figure carrying only a message, for when there is nothing to
     /// plot.
-    /// Draw a border one point wide along the edges of the figure, inside
-    /// them and over everything drawn so far.
+    /// Give the figure a border one point wide along its edges, for the
+    /// screen only: it shows where the figure ends, and is no part of the
+    /// images saved of the figure.
     pub fn border(&mut self, color: Color) {
+        self.border = Some(color);
+    }
+
+    /// The border as a shape, for a painter that shows it: a rectangle
+    /// just inside the edges, to be drawn over everything else.
+    pub fn border_shape(&self) -> Option<Shape> {
         const WIDTH: f64 = 1.0;
-        self.rect(
-            WIDTH / 2.0,
-            WIDTH / 2.0,
-            self.width - WIDTH,
-            self.height - WIDTH,
-            None,
-            Some(Stroke::solid(color, WIDTH)),
-        );
+        self.border.map(|color| Shape::Rect {
+            x: WIDTH / 2.0,
+            y: WIDTH / 2.0,
+            width: self.width - WIDTH,
+            height: self.height - WIDTH,
+            fill: None,
+            stroke: Some(Stroke::solid(color, WIDTH)),
+        })
     }
 
     pub fn message(text: &str) -> Figure {
@@ -772,30 +785,41 @@ impl Figure {
 mod tests {
     use super::*;
 
-    /// The border lies just inside the edges, one point wide, over what
-    /// was drawn before it, and leaves the size of the figure as it was.
+    /// The border lies just inside the edges, one point wide, and leaves
+    /// the figure as it was: it is for the screen, not one of the shapes,
+    /// and the SVG, PNG and PDF written of the figure are the same with
+    /// it and without.
     #[test]
-    fn a_border_runs_along_the_edges_of_a_figure() {
-        let mut figure = Figure::new(200.0, 100.0);
-        figure.rect(10.0, 10.0, 50.0, 50.0, Some(Color::BLACK), None);
+    fn a_border_is_shown_on_screen_and_left_out_of_saved_images() {
+        let mut plain = Figure::new(200.0, 100.0);
+        plain.rect(10.0, 10.0, 50.0, 50.0, Some(Color::BLACK), None);
+        assert_eq!(plain.border_shape(), None);
+        let mut figure = plain.clone();
         let color = Color::rgb(10, 20, 30);
         figure.border(color);
         assert_eq!((figure.width, figure.height), (200.0, 100.0));
-        assert_eq!(figure.shapes.len(), 2);
+        assert_eq!(figure.shapes, plain.shapes);
         assert_eq!(
-            figure.shapes[1],
-            Shape::Rect {
+            figure.border_shape(),
+            Some(Shape::Rect {
                 x: 0.5,
                 y: 0.5,
                 width: 199.0,
                 height: 99.0,
                 fill: None,
                 stroke: Some(Stroke::solid(color, 1.0)),
-            }
+            })
         );
-        // In the SVG that is written, too.
         let svg = crate::svg::to_svg(&figure);
-        assert!(svg.contains("#0a141e"), "{svg}");
+        assert!(!svg.contains("#0a141e"), "{svg}");
+        use crate::export::{export, Format};
+        for format in [Format::Svg, Format::Png, Format::Pdf] {
+            assert_eq!(
+                export(&figure, format, 100.0).unwrap(),
+                export(&plain, format, 100.0).unwrap(),
+                "{format:?}"
+            );
+        }
     }
 
     #[test]

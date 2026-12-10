@@ -148,6 +148,10 @@ pub fn paint(painter: &egui::Painter, origin: Pos2, scale: f32, figure: &Figure)
             next += run.max(1);
         }
     }
+    // The border of the figure, which only the screen shows, over the rest.
+    if let Some(border) = figure.border_shape() {
+        paint_shape(painter, origin, scale, figure, &border);
+    }
 }
 
 /// Filled rectangles in a row at least this long are painted as one mesh

@@ -8,6 +8,20 @@ meaningful step, and when it finishes.
 
 **Idle. Last finished (2026-12-11, main checkout, rust-port), committed
 and pushed, Windows zip rebuilt from it; fmt, clippy for Linux and
+Windows, 1315 tests and Sphinx pass: the figure border is for the screen
+only.** Asked: "The border drawn with the
+'Show figure border' setting should NOT be saved as part of saved images
+(e.g. PNG or SVG)". Done: the border is a field of `Figure` (`border`,
+set by `Figure::border`, drawn by `figure_painter::paint` from
+`Figure::border_shape`), no longer one of its shapes, so svg.rs, pdf.rs
+and the PNG made from the SVG leave it out (saving and copying a plot
+both go through `platform::encode_plot`); tests
+`a_border_is_shown_on_screen_and_left_out_of_saved_images` (figure.rs)
+and `a_border_is_shown_around_figures_when_the_preference_is_set` (ui);
+hover text, main_window.rst, NEW_FEATURES.
+
+Before that: **Finished 2026-12-11 (main checkout, rust-port), committed as 6dfad5a
+and pushed, Windows zip rebuilt from it; fmt, clippy for Linux and
 Windows, 1315 tests and Sphinx pass: the distance heatmap's labels.** Asked: in the Styling group, "Row label
 position" (tick box; left, right, None), "Column label position" (tick
 box; top, bottom, None), "Column labels" (a searchable list of the
