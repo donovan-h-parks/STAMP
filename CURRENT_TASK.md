@@ -6,8 +6,23 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished (2026-12-10, main checkout, rust-port), committed
+**Idle. Last finished (2026-12-11, main checkout, rust-port), committed
 and pushed, Windows zip rebuilt from it; fmt, clippy for Linux and
+Windows, 1315 tests and Sphinx pass: the distance heatmap's labels.** Asked: in the Styling group, "Row label
+position" (tick box; left, right, None), "Column label position" (tick
+box; top, bottom, None), "Column labels" (a searchable list of the
+metadata columns), and "Label angle" renamed "Column label angle". Done:
+`RowLabels`, `ColumnLabels`, `FieldLabels` and
+`draw_distance_heatmap_labelled` in distance_heatmap.rs (layout, names,
+hover areas, trees, legend corner); `distance_heatmap_column_field` in
+PlotSettings (plots.rs, describe.rs); `Rows::label_position` and
+`angle_of` in plot_config.rs; two unit tests and the GUI test
+`the_distance_heatmap_names_its_rows_and_columns_where_asked`; plots.rst
+and NEW_FEATURES. No default changed (no DEFAULTS_VERSION bump). Not on
+the command line.
+
+Before that: **Finished 2026-12-10 (main checkout, rust-port), committed
+as 2c6132b and pushed, Windows zip rebuilt from it; fmt, clippy for Linux and
 Windows, 1312 tests and Sphinx pass: two requests, one change set of 33
 files. (2, the later) "Fixed-shape plots should update
 the dimension (Width or Height) that is being dynamically updated so it

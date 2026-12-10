@@ -1412,6 +1412,29 @@ the names are written beside the rows and beneath the columns when there is
 room for them (at least 3 points). Pointing at a cell shows its two samples
 and their distance.
 
+Where the names go, and what they are, is set under *Styling*:
+
+* **Row label position**: tick it to name the rows, **Right** of the cells
+  (the default) or **Left** of them, where the names are between the tree
+  and the cells. Unticking it, or choosing **None** from the list, leaves
+  the rows unnamed, and the cells take the room.
+* **Column label position**: the same for the columns, **Bottom** (the
+  default), **Top** (between the tree and the cells) or **None**.
+* **Column labels**: what the columns of samples are named by. *Sample
+  names* (the default) writes the samples' names, as beside the rows; any
+  field of the metadata writes each sample's value in that field instead,
+  so that the rows can carry the sample names and the columns, say, the
+  site or the date of each sample. The list can be searched when there are
+  more than ten fields. Pointing at a column's name shows the sample, its
+  group and its value in the field. Columns of groups are always named by
+  the groups.
+* **Column label angle**: tick it to write the columns' names at an angle
+  (unticked, they are upright). Names beneath the columns end at their
+  column; names above them start there.
+
+*Names*, under *Font sizes*, sets the size of the names and switches those
+of the rows and the columns off together.
+
 The cells are square, so the figure's width and height go together: under
 *Figure size*, set either and the other is updated to the size the figure
 then has (see *Figure size* under :ref:`plot-common-settings`).
@@ -1450,8 +1473,7 @@ darker than the rest of its row is a coherent community.
 linkages of the `Sample dendrogram`_ (``--dendrogram-linkage``), or puts
 them **by group, as in the Groups list** (``--distance-heatmap-by-group``),
 which leaves out the trees. *Show dendrograms* and their size can be set
-when clustered. *Label angle*, under *Styling*, writes the names
-beneath the columns at an angle (unticked, they are upright). The values
+when clustered. The values
 are written in the cells when they fit (*Values in the cells* under *Font
 sizes*, with the number of *Digits*), and the color map can be chosen and
 reversed.

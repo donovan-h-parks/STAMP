@@ -75,6 +75,63 @@ pub enum Order {
     Groups,
 }
 
+/// The side of the cells the names of the rows are written on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum RowLabels {
+    /// Between the tree (if there is one) and the cells.
+    Left,
+    #[default]
+    Right,
+    /// The rows are not named.
+    None,
+}
+
+impl RowLabels {
+    pub const ALL: [RowLabels; 3] = [RowLabels::Left, RowLabels::Right, RowLabels::None];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            RowLabels::Left => "Left",
+            RowLabels::Right => "Right",
+            RowLabels::None => "None",
+        }
+    }
+}
+
+/// The side of the cells the names of the columns are written on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum ColumnLabels {
+    /// Between the tree (if there is one) and the cells.
+    Top,
+    #[default]
+    Bottom,
+    /// The columns are not named.
+    None,
+}
+
+impl ColumnLabels {
+    pub const ALL: [ColumnLabels; 3] =
+        [ColumnLabels::Top, ColumnLabels::Bottom, ColumnLabels::None];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ColumnLabels::Top => "Top",
+            ColumnLabels::Bottom => "Bottom",
+            ColumnLabels::None => "None",
+        }
+    }
+}
+
+/// What is written at the columns of samples in place of their names:
+/// the value each sample has in a metadata field.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldLabels {
+    pub field: String,
+    /// The value of each sample, in the order of the community's samples;
+    /// empty where a sample has none.
+    pub values: Vec<String>,
+}
+
 /// Appearance of the plot. Lengths are in inches.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -106,13 +163,17 @@ pub struct Options {
     /// The note above the plot naming the distance and the order.
     pub show_notes: bool,
     pub note_font_size: f64,
-    /// The names of the samples or groups beside the rows and beneath the
-    /// columns; left out when the cells are too small for them.
+    /// The names of the samples or groups at the rows and the columns;
+    /// left out when the cells are too small for them.
     pub show_labels: bool,
     /// Largest size of the names, in points; smaller for small cells.
     pub label_size: f64,
-    /// Angle of the names beneath the columns, in degrees from level (0)
-    /// to upright (90); `None` writes them upright.
+    /// The side of the cells the rows are named on, if any.
+    pub row_labels: RowLabels,
+    /// The side of the cells the columns are named on, if any.
+    pub column_labels: ColumnLabels,
+    /// Angle of the names of the columns, in degrees from level (0) to
+    /// upright (90); `None` writes them upright.
     pub label_angle: Option<f64>,
     /// Write each cell's distance in it, where it fits.
     pub show_values: bool,
@@ -154,6 +215,8 @@ impl Default for Options {
             note_font_size: NOTE_SIZE,
             show_labels: true,
             label_size: NOTE_SIZE,
+            row_labels: RowLabels::Right,
+            column_labels: ColumnLabels::Bottom,
             label_angle: None,
             show_values: true,
             digits: 2,
@@ -186,6 +249,11 @@ struct Square {
     /// columns: those of groups with their numbers of samples after them,
     /// if asked for.
     labels: Vec<String>,
+    /// What is written at the columns: `labels`, or the samples' values
+    /// in a metadata field.
+    column_labels: Vec<String>,
+    /// The metadata field of `column_labels`, for the tooltips.
+    column_field: Option<String>,
     colors: Vec<Color>,
     /// For the tooltips: the group of each row (samples), if any.
     groups: Vec<Option<String>>,
@@ -205,7 +273,22 @@ pub fn draw_distance_heatmap(
     matrix: &DistanceMatrix,
     options: &Options,
 ) -> Figure {
+    draw_distance_heatmap_labelled(community, distance, matrix, None, options)
+}
+
+/// [`draw_distance_heatmap`] with the columns of samples named by their
+/// values in a metadata field (`column_labels`) instead of by the samples'
+/// names; the rows keep the names. Columns of groups are named by the
+/// groups either way.
+pub fn draw_distance_heatmap_labelled(
+    community: &Community,
+    distance: Distance,
+    matrix: &DistanceMatrix,
+    column_labels: Option<&FieldLabels>,
+    options: &Options,
+) -> Figure {
     let n = community.samples.len();
+    let column_labels = column_labels.filter(|labels| labels.values.len() == n);
     if matrix.size() != n || n < 2 {
         return Figure::message("A distance heatmap needs at least two samples");
     }
@@ -233,6 +316,11 @@ pub fn draw_distance_heatmap(
             Square {
                 names: community.samples.clone(),
                 labels: community.samples.clone(),
+                column_labels: match column_labels {
+                    Some(labels) => labels.values.clone(),
+                    None => community.samples.clone(),
+                },
+                column_field: column_labels.map(|labels| labels.field.clone()),
                 colors: (0..n)
                     .map(|s| match group_of(s) {
                         Some(g) if colored => community.group_color(g),
@@ -257,12 +345,15 @@ pub fn draw_distance_heatmap(
                 .map(|&g| (0..n).filter(|&s| group_of(s) == Some(g)).collect())
                 .collect();
             let values = group_means(matrix, &members);
+            let labels: Vec<String> = used
+                .iter()
+                .map(|&g| community.group_name(g, options.show_group_sizes))
+                .collect();
             Square {
                 names: used.iter().map(|&g| community.groups[g].clone()).collect(),
-                labels: used
-                    .iter()
-                    .map(|&g| community.group_name(g, options.show_group_sizes))
-                    .collect(),
+                column_labels: labels.clone(),
+                column_field: None,
+                labels,
                 colors: used.iter().map(|&g| community.group_color(g)).collect(),
                 groups: vec![None; used.len()],
                 values,
@@ -469,70 +560,112 @@ fn plot_square_unfitted(
             .map(|s| text::width(s, size))
             .fold(0.0, f64::max)
     };
-    // The names beneath the columns: the room they take below the cells,
-    // and how far each reaches left of the middle of its column.
+    // The names of the columns: the room they take above or below the
+    // cells, and how far each reaches left and right of the middle of its
+    // column.
+    let above = options.column_labels == ColumnLabels::Top;
+    let column_name =
+        |name: &str, size: f64| column_name_reach(name, size, options.label_angle, above);
     let column_names_at = |size: f64| {
         square
-            .labels
+            .column_labels
             .iter()
-            .map(|s| column_name_extent(s, size, options.label_angle))
-            .fold((0.0, 0.0), |a: (f64, f64), b| (a.0.max(b.0), a.1.max(b.1)))
+            .map(|s| column_name(s, size).0)
+            .fold(0.0, f64::max)
     };
-    // `names` beside the rows, `beneath` below the columns and `before`
-    // further room left of the cells.
-    let side_for = |names: f64, beneath: f64, before: f64| {
+    let named_rows = options.show_labels && options.row_labels != RowLabels::None;
+    let named_columns = options.show_labels && options.column_labels != ColumnLabels::None;
+    // `names` beside the rows, `beyond` above or below the columns and
+    // `spare` further room left and right of the cells.
+    let side_for = |names: f64, beyond: f64, spare: f64| {
         let across = figure.width
             - 2.0 * padding
             - scale_left
             - dendro
             - strip
             - names
-            - before
+            - spare
             - scale_right;
-        let down = figure.height - top - padding - dendro - strip - beneath - scale_room;
+        let down = figure.height - top - padding - dendro - strip - beyond - scale_room;
         (across, down)
     };
-    let largest = if options.show_labels {
+    let largest = if named_rows || named_columns {
         options.label_size
     } else {
         0.0
     };
+    let rooms_at = |size: f64| {
+        (
+            if named_rows {
+                widest_at(size) + GAP
+            } else {
+                0.0
+            },
+            if named_columns {
+                column_names_at(size) + GAP
+            } else {
+                0.0
+            },
+        )
+    };
     let first = {
-        let (across, down) = side_for(
-            widest_at(largest) + GAP,
-            column_names_at(largest).0 + GAP,
-            0.0,
-        );
+        let (names, beyond) = rooms_at(largest);
+        let (across, down) = side_for(names, beyond, 0.0);
         options.sized_by.side(across, down)
     };
     let size = largest.min(first / n as f64 * 0.9);
-    let labels = options.show_labels && size >= SMALLEST_LABEL;
-    let (names_room, beneath_room) = if labels {
-        (widest_at(size) + GAP, column_names_at(size).0 + GAP)
+    let fits = size >= SMALLEST_LABEL;
+    let (row_names, column_names) = (named_rows && fits, named_columns && fits);
+    let (names_room, beyond_room) = match fits {
+        true => rooms_at(size),
+        false => (0.0, 0.0),
+    };
+    let (names_left, names_right) = match options.row_labels {
+        RowLabels::Left => (names_room, 0.0),
+        _ => (0.0, names_room),
+    };
+    let (names_above, beneath_room) = match options.column_labels {
+        ColumnLabels::Top => (beyond_room, 0.0),
+        _ => (0.0, beyond_room),
+    };
+    // Names slanted at the first or the last columns can reach past the
+    // edges of the figure: the cells move over, or narrow.
+    let (before, after) = if column_names {
+        let start = padding + scale_left + dendro + names_left + strip;
+        let (across, down) = side_for(names_room, beyond_room, 0.0);
+        let side = options.sized_by.side(across, down);
+        let reaches: Vec<(f64, f64, f64)> = order
+            .iter()
+            .enumerate()
+            .map(|(p, &i)| {
+                let (_, left, right) = column_name(&square.column_labels[i], size);
+                ((p as f64 + 0.5) / n as f64, left, right)
+            })
+            .collect();
+        (
+            crate::axes::room_for_names(
+                padding,
+                reaches
+                    .iter()
+                    .map(|&(at, left, _)| (start + side * at, left, 1.0 - at)),
+            ),
+            // The same from the right edge, where the room narrows the
+            // cells: beside the rows' names and the color bar there.
+            crate::axes::room_for_names(
+                padding,
+                reaches.iter().map(|&(at, _, right)| {
+                    (
+                        padding + scale_right + names_right + side * (1.0 - at),
+                        right,
+                        at,
+                    )
+                }),
+            ),
+        )
     } else {
         (0.0, 0.0)
     };
-    // Names slanted beneath the first columns can reach past the left
-    // edge: the cells move over.
-    let before = if labels {
-        let start = padding + scale_left + dendro + strip;
-        let (across, down) = side_for(names_room, beneath_room, 0.0);
-        let side = options.sized_by.side(across, down);
-        crate::axes::room_for_names(
-            padding,
-            order.iter().enumerate().map(|(p, &i)| {
-                let at = (p as f64 + 0.5) / n as f64;
-                (
-                    start + side * at,
-                    column_name_extent(&square.labels[i], size, options.label_angle).1,
-                    1.0 - at,
-                )
-            }),
-        )
-    } else {
-        0.0
-    };
-    let (across, down) = side_for(names_room, beneath_room, before);
+    let (across, down) = side_for(names_room, beyond_room, before + after);
     let side = options.sized_by.side(across, down);
     let spare = options.sized_by.spare(across, down, INCH);
     if !crate::axes::room(spare.0, spare.1) {
@@ -542,8 +675,10 @@ fn plot_square_unfitted(
     // other way as the square makes it.
     options.sized_by.close(&mut figure, across, down, side);
     let cell = side / n as f64;
-    let left = padding + scale_left + dendro + strip + before;
-    let cells_top = top + dendro + strip;
+    // From the left: the tree, the rows' names (if on this side), the
+    // strip of group colors, the cells. From the top, the same.
+    let left = padding + scale_left + before + dendro + names_left + strip;
+    let cells_top = top + dendro + names_above + strip;
 
     // In a hundred steps, which the eye cannot tell apart, so that more
     // neighbouring cells share a color and are drawn as one.
@@ -673,55 +808,67 @@ fn plot_square_unfitted(
                 None,
             );
         }
-        if labels {
+        // The row's name, and the area that stands for it.
+        let (name_x, name_align) = match options.row_labels {
+            RowLabels::Left => (left - strip - GAP, HAlign::Right),
+            _ => (left + side + GAP, HAlign::Left),
+        };
+        if row_names {
             figure.text(
-                left + side + GAP,
+                name_x,
                 cells_top + along + cell / 2.0,
                 square.labels[i].clone(),
-                name_style.align(HAlign::Left, VAlign::Middle),
-            );
-            figure.text(
-                left + along + cell / 2.0,
-                cells_top + side + GAP,
-                square.labels[i].clone(),
-                column_name_style(size, options.label_angle).color(POINT_LABEL_COLOR),
+                name_style.align(name_align, VAlign::Middle),
             );
         }
-        // The row's name, and the column's.
-        if square.samples {
-            figure.sample_region(
-                left + side,
-                cells_top + along,
-                names_room,
-                cell,
-                name,
-                tip.clone(),
+        let row_area = (
+            match options.row_labels {
+                RowLabels::Left => left - strip - names_left,
+                _ => left + side,
+            },
+            cells_top + along,
+            names_room,
+            cell,
+        );
+        // The column's.
+        let column_label = &square.column_labels[i];
+        if column_names {
+            let (y, style) = match options.column_labels {
+                ColumnLabels::Top => (
+                    cells_top - strip - GAP,
+                    column_name_style_above(size, options.label_angle),
+                ),
+                _ => (
+                    cells_top + side + GAP,
+                    column_name_style(size, options.label_angle),
+                ),
+            };
+            figure.text(
+                left + along + cell / 2.0,
+                y,
+                column_label.clone(),
+                style.color(POINT_LABEL_COLOR),
             );
-            figure.sample_region(
-                left + along,
-                cells_top + side,
-                cell,
-                beneath_room,
-                name,
-                tip,
-            );
-        } else {
-            figure.region(
-                left + side,
-                cells_top + along,
-                names_room,
-                cell,
-                name,
-                tip.clone(),
-            );
-            figure.region(
-                left + along,
-                cells_top + side,
-                cell,
-                beneath_room,
-                name,
-                tip,
-            );
+        }
+        let column_area = (
+            left + along,
+            match options.column_labels {
+                ColumnLabels::Top => cells_top - strip - names_above,
+                _ => cells_top + side,
+            },
+            cell,
+            beyond_room,
+        );
+        let column_tip = match &square.column_field {
+            Some(field) if !column_label.is_empty() => format!("{tip}\n{field}: {column_label}"),
+            _ => tip.clone(),
+        };
+        for ((x, y, width, height), tip) in [(row_area, tip), (column_area, column_tip)] {
+            if square.samples {
+                figure.sample_region(x, y, width, height, name, tip);
+            } else {
+                figure.region(x, y, width, height, name, tip);
+            }
         }
     }
 
@@ -732,10 +879,10 @@ fn plot_square_unfitted(
         let leaf = |p: usize| (p as f64 + 0.5) * cell;
         let columns = |p: usize| left + leaf(p);
         let rows = |p: usize| cells_top + leaf(p);
-        let base_top = cells_top - strip - 2.0;
+        let base_top = cells_top - strip - names_above - 2.0;
         let above = |h: f64| base_top - (h / tallest) * (dendro - 4.0);
         dendrogram(&mut figure, tree, &columns, &above, true);
-        let base_left = left - strip - 2.0;
+        let base_left = left - strip - names_left - 2.0;
         let beside = |h: f64| base_left - (h / tallest) * (dendro - 4.0);
         dendrogram(&mut figure, tree, &rows, &beside, false);
     }
@@ -782,7 +929,7 @@ fn plot_square_unfitted(
                 let x = if position == ScalePosition::Left {
                     padding
                 } else {
-                    left + side + names_room + 10.0
+                    left + side + names_right + 10.0
                 };
                 upright_bar(
                     &mut figure,
@@ -811,13 +958,15 @@ fn plot_square_unfitted(
         // The plot: the trees, the strips and the cells. The corner left
         // of the top tree and above the side one is empty.
         let plot = Frame {
-            left: left - strip - dendro,
-            top: cells_top - strip - dendro,
+            left: left - strip - names_left - dendro,
+            top: cells_top - strip - names_above - dendro,
             right: left + side,
             bottom: cells_top + side,
         };
-        let corner = dendro + strip - 6.0;
-        let fits_corner = w <= corner && h <= corner;
+        // The corner is as wide as the tree, the rows' names on this side
+        // and the strip, and as high as the tree and the strip: names
+        // above the columns are level with what is beneath those.
+        let fits_corner = w <= dendro + names_left + strip - 6.0 && h <= dendro + strip - 6.0;
         let place = match options.legend {
             LegendPosition::Best if fits_corner => LegendPosition::UpperLeft,
             LegendPosition::Best => LegendPosition::Below,
@@ -837,6 +986,44 @@ fn plot_square_unfitted(
         }
     }
     figure
+}
+
+/// The style of a name above a column, the mirror of
+/// [`column_name_style`]: written at `angle` degrees from level and
+/// starting above the column, or upright if there is no angle.
+fn column_name_style_above(size: f64, angle: Option<f64>) -> TextStyle {
+    let style = TextStyle::new(size);
+    match slant(angle) {
+        None => style.align(HAlign::Left, VAlign::Middle).rotated(90.0),
+        Some(angle) if angle <= 0.0 => style.align(HAlign::Center, VAlign::Bottom),
+        Some(angle) => style.align(HAlign::Left, VAlign::Bottom).rotated(angle),
+    }
+}
+
+/// The angle of the names of the columns, if they are not upright.
+fn slant(angle: Option<f64>) -> Option<f64> {
+    angle
+        .filter(|a| a.is_finite())
+        .map(|a| a.clamp(0.0, 90.0))
+        .filter(|&a| a < 90.0)
+}
+
+/// The height the name of a column takes, and how far it reaches left and
+/// right of the middle of its column. Beneath the cells a slanted name
+/// ends at its column and reaches left; above them (`above`) it starts
+/// there and reaches right.
+fn column_name_reach(name: &str, size: f64, angle: Option<f64>, above: bool) -> (f64, f64, f64) {
+    let (height, far) = column_name_extent(name, size, angle);
+    // The other way, a slanted name reaches by the slant of its height.
+    let near = match slant(angle) {
+        Some(angle) if angle > 0.0 => size * 1.2 * angle.to_radians().sin(),
+        _ => far,
+    };
+    if above {
+        (height, near, far)
+    } else {
+        (height, far, near)
+    }
 }
 
 /// Width of the bar of [`upright_bar`], its ticks and their labels.
@@ -1628,5 +1815,220 @@ mod tests {
                 assert!(*y >= 0.0 && *y <= with_sizes.height);
             }
         }
+    }
+
+    /// The box of each piece of text reading `name`.
+    fn boxes(figure: &Figure, name: &str) -> Vec<(f64, f64, f64, f64)> {
+        figure
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Text { x, y, text, style } if text == name => {
+                    Some(crate::axes::text_box(*x, *y, text, style))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The cells: their left, top, right and bottom.
+    fn cells(figure: &Figure) -> (f64, f64, f64, f64) {
+        let cells = figure.regions.iter().filter(|r| r.item.contains(" : "));
+        cells.fold(
+            (f64::INFINITY, f64::INFINITY, 0.0, 0.0),
+            |(left, top, right, bottom): (f64, f64, f64, f64), r| {
+                (
+                    left.min(r.x),
+                    top.min(r.y),
+                    right.max(r.x + r.width),
+                    bottom.max(r.y + r.height),
+                )
+            },
+        )
+    }
+
+    /// The names of the rows go left or right of the cells and those of
+    /// the columns above or below them, each on its own, or are left out.
+    /// On the tree's side they are between the tree and the cells.
+    #[test]
+    fn the_names_of_rows_and_columns_go_on_the_side_chosen() {
+        let (community, matrix) = community();
+        let drawn = |row_labels: RowLabels, column_labels: ColumnLabels, angle: Option<f64>| {
+            crate::axes::fitting(|| {
+                draw_distance_heatmap(
+                    &community,
+                    Distance::BrayCurtis,
+                    &matrix,
+                    &Options {
+                        row_labels,
+                        column_labels,
+                        label_angle: angle,
+                        ..Options::default()
+                    },
+                )
+            })
+        };
+        // The tree beside the rows ends this far left of the cells, and
+        // the one above the columns this far above them.
+        let trees = |figure: &Figure| {
+            let (left, top, ..) = cells(figure);
+            let lines = figure.shapes.iter().filter_map(|s| match s {
+                Shape::Line { points, .. } => Some((
+                    points.iter().map(|p| p.0).fold(0.0, f64::max),
+                    points.iter().map(|p| p.1).fold(0.0, f64::max),
+                )),
+                _ => None,
+            });
+            lines.fold((0.0, 0.0), |(beside, above): (f64, f64), (x, y)| {
+                (
+                    if x < left { beside.max(x) } else { beside },
+                    if y < top { above.max(y) } else { above },
+                )
+            })
+        };
+        for angle in [None, Some(0.0), Some(45.0)] {
+            for rows in RowLabels::ALL {
+                for columns in ColumnLabels::ALL {
+                    let figure = drawn(rows, columns, angle);
+                    let what = format!("{rows:?} {columns:?} {angle:?}");
+                    let (left, top, right, bottom) = cells(&figure);
+                    // Each sample is named once for its row and once for
+                    // its column, where those are named.
+                    let named = boxes(&figure, "S4");
+                    let beside: Vec<_> =
+                        named.iter().filter(|b| b.1 > top && b.3 < bottom).collect();
+                    let beyond: Vec<_> = named
+                        .iter()
+                        .filter(|b| b.3 <= top + 0.5 || b.1 >= bottom - 0.5)
+                        .collect();
+                    assert_eq!(
+                        (beside.len(), beyond.len()),
+                        (
+                            usize::from(rows != RowLabels::None),
+                            usize::from(columns != ColumnLabels::None)
+                        ),
+                        "{what}: {named:?}"
+                    );
+                    let (tree_beside, tree_above) = trees(&figure);
+                    match rows {
+                        RowLabels::Left => {
+                            let name = beside[0];
+                            assert!(name.2 < left, "{what}: {name:?} {left}");
+                            // Right of the tree.
+                            assert!(name.0 > tree_beside - 0.5, "{what}: {name:?} {tree_beside}");
+                        }
+                        RowLabels::Right => assert!(beside[0].0 > right, "{what}"),
+                        RowLabels::None => {}
+                    }
+                    match columns {
+                        ColumnLabels::Top => {
+                            let name = beyond[0];
+                            assert!(name.3 < top + 0.5, "{what}: {name:?} {top}");
+                            // Beneath the tree.
+                            assert!(name.1 > tree_above - 0.5, "{what}: {name:?} {tree_above}");
+                        }
+                        ColumnLabels::Bottom => assert!(beyond[0].1 > bottom - 0.5, "{what}"),
+                        ColumnLabels::None => {}
+                    }
+                    // Everything inside the figure, which keeps its size
+                    // one way at least.
+                    let (l, t, r, b) = crate::axes::content_bounds(&figure).unwrap();
+                    assert!(
+                        l >= 7.0 && t >= 7.0 && r <= figure.width - 7.0 && b <= figure.height - 7.0,
+                        "{what}: {l} {t} {r} {b} in {} by {}",
+                        figure.width,
+                        figure.height
+                    );
+                    // The areas that stand for the samples are where the
+                    // names are.
+                    for area in figure.regions.iter().filter(|r| r.item == "S4") {
+                        let inside = area.x >= left - 0.5
+                            && area.x + area.width <= right + 0.5
+                            && area.y >= top - 0.5
+                            && area.y + area.height <= bottom + 0.5;
+                        assert!(!inside || area.width == 0.0 || area.height == 0.0, "{what}");
+                    }
+                }
+            }
+        }
+        // Names that are left out give their room to the cells.
+        let side = |figure: &Figure| cells(figure).2 - cells(figure).0;
+        let both = drawn(RowLabels::Right, ColumnLabels::Bottom, None);
+        let neither = drawn(RowLabels::None, ColumnLabels::None, None);
+        assert!(side(&neither) > side(&both) + 5.0);
+        // On the left the names take the same room as on the right.
+        let left = drawn(RowLabels::Left, ColumnLabels::Bottom, None);
+        assert!((side(&left) - side(&both)).abs() < 1.0);
+    }
+
+    /// The columns of samples can be named by a metadata field; the rows
+    /// keep the samples' names, and pointing at a column's name gives both.
+    #[test]
+    fn the_columns_can_be_named_by_a_metadata_field() {
+        let (community, matrix) = community();
+        let sites = FieldLabels {
+            field: "Site".to_string(),
+            values: [
+                "North",
+                "North",
+                "East",
+                "East",
+                "",
+                "A far longer site name",
+            ]
+            .map(String::from)
+            .to_vec(),
+        };
+        let drawn = |cells: Cells, labels: Option<&FieldLabels>| {
+            draw_distance_heatmap_labelled(
+                &community,
+                Distance::BrayCurtis,
+                &matrix,
+                labels,
+                &Options {
+                    cells,
+                    ..Options::default()
+                },
+            )
+        };
+        let figure = drawn(Cells::Samples, Some(&sites));
+        let (_, top, _, bottom) = cells(&figure);
+        // Each sample's name once, beside its row; each site beneath the
+        // columns of its samples.
+        for sample in &community.samples {
+            let named = boxes(&figure, sample);
+            assert_eq!(named.len(), 1, "{sample}");
+            assert!(named[0].1 > top && named[0].3 < bottom, "{sample}");
+        }
+        for (site, count) in [("North", 2), ("East", 2), ("A far longer site name", 1)] {
+            let named = boxes(&figure, site);
+            assert_eq!(named.len(), count, "{site}");
+            assert!(named.iter().all(|b| b.1 > bottom - 0.5), "{site}");
+        }
+        // The room beneath the columns is that of the longest site.
+        let plain = drawn(Cells::Samples, None);
+        assert!(cells(&figure).3 - top < cells(&plain).3 - cells(&plain).1 - 20.0);
+        // The areas of a sample: its row's says the sample and its group,
+        // its column's the site as well; a sample with no value has none.
+        let tips = |figure: &Figure, sample: &str| -> Vec<String> {
+            let areas = figure.regions.iter().filter(|r| r.item == sample);
+            areas.map(|r| r.tooltip.clone()).collect()
+        };
+        assert_eq!(
+            tips(&figure, "S1"),
+            ["S1\nGroup: A", "S1\nGroup: A\nSite: North"]
+        );
+        assert_eq!(tips(&figure, "S5"), ["S5\nGroup: B", "S5\nGroup: B"]);
+        // Columns of groups are named by the groups, and labels that are
+        // not one for each sample are not used.
+        let groups = drawn(Cells::Groups, Some(&sites));
+        assert!(!texts(&groups).iter().any(|t| t == "North"));
+        // (Its row, its column and the legend.)
+        assert_eq!(boxes(&groups, "A").len(), 3);
+        let short = FieldLabels {
+            field: "Site".to_string(),
+            values: vec!["North".to_string()],
+        };
+        assert_eq!(drawn(Cells::Samples, Some(&short)), plain);
     }
 }

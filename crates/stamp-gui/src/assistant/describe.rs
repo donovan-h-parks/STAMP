@@ -567,7 +567,7 @@ pub fn option_fields(mode: Mode, kind: PlotKind) -> &'static [&'static str] {
         ],
         PlotKind::DistanceBox => &["distance_box", "distance_box_show"],
         PlotKind::Dendrogram => &["dendrogram"],
-        PlotKind::DistanceHeatmap => &["distance_heatmap"],
+        PlotKind::DistanceHeatmap => &["distance_heatmap", "distance_heatmap_column_field"],
         PlotKind::Heatmap => &[
             "heatmap",
             "heatmap_only_active",

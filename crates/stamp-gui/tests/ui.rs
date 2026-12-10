@@ -15270,3 +15270,178 @@ fn the_size_boxes_of_a_square_plot_show_the_size_of_its_figure() {
     // The boxes then show what is set.
     assert_eq!(lengths_shown(&harness)[0], 2.0);
 }
+
+/// The distance heatmap names its rows and its columns each on a side of
+/// its own, or not at all, under Styling: a tick box and a list for the
+/// rows (left, right), the same for the columns (top, bottom), a metadata
+/// field to name the columns by, and the angle of the columns' names.
+#[test]
+fn the_distance_heatmap_names_its_rows_and_columns_where_asked() {
+    use stamp_gui::plot_config::{show, Context, SAMPLE_NAMES};
+    use stamp_gui::plots::PlotSettings;
+    use stamp_plot::distance_heatmap::{Cells, ColumnLabels, RowLabels};
+    const ROWS: &str = "Row label position:";
+    const COLUMNS: &str = "Column label position:";
+    const FIELD: &str = "Column labels:";
+    const ANGLE: &str = "Column label angle:";
+    let context = Context {
+        fields: vec!["Site".into(), "Depth".into()],
+        ..Context::default()
+    };
+    fn draw<'a>(
+        settings: &'a mut PlotSettings,
+        context: &'a Context,
+    ) -> impl FnMut(&mut egui::Ui) + 'a {
+        move |ui: &mut egui::Ui| {
+            show(
+                ui,
+                Mode::MultipleGroups,
+                PlotKind::DistanceHeatmap,
+                settings,
+                context,
+            );
+        }
+    }
+    let mut renderer = Renderer::new(420.0, 4000.0, 1.0);
+    let mut settings = PlotSettings::default();
+    renderer.run(2, draw(&mut settings, &context));
+    // The four settings, once each, under Styling; the angle says whose.
+    let styling = renderer.text_rects("Styling")[0];
+    for label in [ROWS, COLUMNS, FIELD, ANGLE] {
+        let rects = renderer.text_rects(label);
+        assert_eq!(rects.len(), 1, "{label}");
+        assert!(rects[0].top() > styling.bottom(), "{label}");
+    }
+    assert!(renderer.text_rects("Label angle:").is_empty());
+    // The tick box writes the names or leaves them out.
+    let click = |renderer: &mut Renderer, settings: &mut PlotSettings, text: &str| {
+        let at = renderer.text_rects(text)[0].center();
+        renderer.click(at, draw(settings, &context));
+        renderer.run(2, draw(settings, &context));
+    };
+    // The list beside a label: open it and take a choice.
+    let pick = |renderer: &mut Renderer, settings: &mut PlotSettings, label: &str, choice: &str| {
+        let label = renderer.text_rects(label)[0];
+        let combo = renderer
+            .texts()
+            .iter()
+            .map(|(_, rect)| *rect)
+            .filter(|rect| {
+                (rect.center().y - label.center().y).abs() < 6.0 && rect.left() > label.right()
+            })
+            .min_by(|a, b| a.left().total_cmp(&b.left()))
+            .expect("a list beside the label");
+        renderer.click(combo.center(), draw(settings, &context));
+        let Some(item) = renderer
+            .text_rects(choice)
+            .into_iter()
+            .find(|rect| rect.top() > combo.bottom() - 2.0)
+        else {
+            return false;
+        };
+        renderer.click(item.center(), draw(settings, &context));
+        renderer.run(2, draw(settings, &context));
+        true
+    };
+    assert_eq!(settings.distance_heatmap.row_labels, RowLabels::Right);
+    click(&mut renderer, &mut settings, ROWS);
+    assert_eq!(settings.distance_heatmap.row_labels, RowLabels::None);
+    click(&mut renderer, &mut settings, ROWS);
+    assert_eq!(settings.distance_heatmap.row_labels, RowLabels::Right);
+    assert!(pick(&mut renderer, &mut settings, ROWS, "Left"));
+    assert_eq!(settings.distance_heatmap.row_labels, RowLabels::Left);
+    // "None" in the list leaves them out, as unticking the box does; the
+    // list is then greyed, and ticking the box brings the names back.
+    assert!(pick(&mut renderer, &mut settings, ROWS, "None"));
+    assert_eq!(settings.distance_heatmap.row_labels, RowLabels::None);
+    assert!(!pick(&mut renderer, &mut settings, ROWS, "Left"));
+    assert_eq!(settings.distance_heatmap.row_labels, RowLabels::None);
+    click(&mut renderer, &mut settings, ROWS);
+    assert_eq!(settings.distance_heatmap.row_labels, RowLabels::Right);
+
+    assert_eq!(
+        settings.distance_heatmap.column_labels,
+        ColumnLabels::Bottom
+    );
+    assert!(pick(&mut renderer, &mut settings, COLUMNS, "Top"));
+    assert_eq!(settings.distance_heatmap.column_labels, ColumnLabels::Top);
+    // The columns named by a metadata field, or by the samples again.
+    assert_eq!(settings.distance_heatmap_column_field, None);
+    assert!(pick(&mut renderer, &mut settings, FIELD, "Depth"));
+    assert_eq!(
+        settings.distance_heatmap_column_field.as_deref(),
+        Some("Depth")
+    );
+    assert!(pick(&mut renderer, &mut settings, FIELD, SAMPLE_NAMES));
+    assert_eq!(settings.distance_heatmap_column_field, None);
+    // The angle is theirs.
+    click(&mut renderer, &mut settings, ANGLE);
+    assert_eq!(settings.distance_heatmap.label_angle, Some(45.0));
+    if let Ok(directory) = std::env::var("STAMP_SCREENSHOTS") {
+        let mut small = Renderer::new(420.0, 900.0, 1.0);
+        small.run(2, draw(&mut settings, &context));
+        let image = small.render(draw(&mut settings, &context));
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = std::path::PathBuf::from(directory).join("distance_heatmap_styling.png");
+        std::fs::write(file, image.to_png()).unwrap();
+    }
+    // Columns that are not named have no field and no angle to set, and
+    // columns of groups no field.
+    click(&mut renderer, &mut settings, COLUMNS);
+    assert_eq!(settings.distance_heatmap.column_labels, ColumnLabels::None);
+    assert!(!pick(&mut renderer, &mut settings, FIELD, "Depth"));
+    click(&mut renderer, &mut settings, ANGLE);
+    assert_eq!(settings.distance_heatmap.label_angle, Some(45.0));
+    click(&mut renderer, &mut settings, COLUMNS);
+    assert_eq!(
+        settings.distance_heatmap.column_labels,
+        ColumnLabels::Bottom
+    );
+    settings.distance_heatmap.cells = Cells::Groups;
+    renderer.run(2, draw(&mut settings, &context));
+    assert!(!pick(&mut renderer, &mut settings, FIELD, "Depth"));
+    // With the names switched off (Font sizes) neither side can be set.
+    settings.distance_heatmap.show_labels = false;
+    renderer.run(2, draw(&mut settings, &context));
+    click(&mut renderer, &mut settings, ROWS);
+    click(&mut renderer, &mut settings, COLUMNS);
+    assert_eq!(settings.distance_heatmap.row_labels, RowLabels::Right);
+    assert_eq!(
+        settings.distance_heatmap.column_labels,
+        ColumnLabels::Bottom
+    );
+
+    // In the plot: the columns take the values of the field, the rows
+    // keep the samples' names.
+    let mut harness = coal_with_pairs_and_depths();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::DistanceHeatmap);
+    harness.settle();
+    let count = |harness: &Harness, wanted: &str| {
+        figure_texts(&harness.app)
+            .iter()
+            .filter(|t| *t == wanted)
+            .count()
+    };
+    assert_eq!(count(&harness, "573857"), 2);
+    let mut settings = harness.app.plot_settings().clone();
+    settings.distance_heatmap_column_field = Some("Depth".to_string());
+    settings.distance_heatmap.row_labels = RowLabels::Left;
+    settings.distance_heatmap.column_labels = ColumnLabels::Top;
+    settings.distance_heatmap.label_angle = Some(45.0);
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    assert_eq!(count(&harness, "573857"), 1);
+    // The first sample's depth, and the last's, which has none it can
+    // be read as.
+    assert_eq!(count(&harness, "10.0"), 1);
+    assert_eq!(count(&harness, "unknown"), 1);
+    harness.app.show_plot_config(true);
+    harness.settle();
+    harness.screenshot("distance_heatmap_labels");
+    // A field the metadata no longer have: the samples' names again.
+    settings.distance_heatmap_column_field = Some("Gone".to_string());
+    harness.app.set_plot_settings(settings);
+    harness.settle();
+    assert_eq!(count(&harness, "573857"), 2);
+}

@@ -55,6 +55,9 @@ fn label_choices() -> Vec<(composition::Labels, &'static str)> {
 /// The choice of the co-occurrence scatter plot's second feature that
 /// leaves it to the correlations.
 const MOST_CORRELATED: &str = "Most strongly correlated";
+/// The first choice of what names the columns of the distance heatmap: the
+/// samples themselves, not a metadata field.
+pub const SAMPLE_NAMES: &str = "Sample names";
 
 /// The rows of a settings grid. Each method adds one labelled row and
 /// records whether its value changed.
@@ -602,9 +605,47 @@ impl Rows<'_> {
     /// group in every plot, which the tests that draw every plot's
     /// settings hold to.
     fn angle(&mut self, value: &mut Option<f64>, off: &str) {
+        self.angle_of("Label angle:", value, off);
+    }
+
+    /// [`Rows::angle`] under a label that says which names are turned,
+    /// where a plot has names of more than one kind.
+    fn angle_of(&mut self, label: &str, value: &mut Option<f64>, off: &str) {
         #[cfg(test)]
         assert_eq!(self.salt, STYLING, "Label angle belongs in Styling");
-        self.optional_unit("Label angle:", value, 45.0, 1.0, 0.0..=90.0, off, "\u{b0}");
+        self.optional_unit(label, value, 45.0, 1.0, 0.0..=90.0, off, "\u{b0}");
+    }
+
+    /// Where names are written, or that they are left out: a tick box
+    /// that writes them or not and, beside it, the side they are on.
+    /// `none` is the choice that leaves them out: choosing it unticks the
+    /// box, which then greys the list; ticking the box writes the names at
+    /// `default`.
+    fn label_position<T: PartialEq + Copy>(
+        &mut self,
+        label: &str,
+        value: &mut T,
+        options: &[(T, &str)],
+        none: T,
+        default: T,
+    ) {
+        let mut written = *value != none;
+        if self.label_check(&mut written, label) {
+            *value = if written { default } else { none };
+            self.changed = true;
+        }
+        let options: Vec<(T, String)> = options
+            .iter()
+            .map(|(option, name)| (*option, name.to_string()))
+            .collect();
+        let id = format!("config-{}-{label}", self.salt);
+        let enabled = !self.disabled && *value != none;
+        let mut changed = false;
+        self.ui.add_enabled_ui(enabled, |ui| {
+            changed = choose(ui, &id, value, &options);
+        });
+        self.changed |= changed;
+        self.ui.end_row();
     }
 
     /// The opacity of markers, from nearly clear to solid.
@@ -3050,8 +3091,11 @@ fn show_groups(
             });
         }
         PlotKind::DistanceHeatmap => {
-            use stamp_plot::distance_heatmap::{Cells, Order as DistanceOrder, ScalePosition};
+            use stamp_plot::distance_heatmap::{
+                Cells, ColumnLabels, Order as DistanceOrder, RowLabels, ScalePosition,
+            };
             let o = &mut settings.distance_heatmap;
+            let column_field = &mut settings.distance_heatmap_column_field;
             dialog.group("Figure size", |rows| {
                 // The cells are square, so the width and the height go
                 // together.
@@ -3129,8 +3173,41 @@ fn show_groups(
                 );
             });
             dialog.group(STYLING, |rows| {
+                // Which side the names are on, each of the two on its own.
                 rows.when(o.show_labels, |rows| {
-                    rows.angle(&mut o.label_angle, "upright")
+                    let sides: Vec<(RowLabels, &str)> =
+                        RowLabels::ALL.iter().map(|&p| (p, p.name())).collect();
+                    rows.label_position(
+                        "Row label position:",
+                        &mut o.row_labels,
+                        &sides,
+                        RowLabels::None,
+                        RowLabels::Right,
+                    );
+                    let sides: Vec<(ColumnLabels, &str)> =
+                        ColumnLabels::ALL.iter().map(|&p| (p, p.name())).collect();
+                    rows.label_position(
+                        "Column label position:",
+                        &mut o.column_labels,
+                        &sides,
+                        ColumnLabels::None,
+                        ColumnLabels::Bottom,
+                    );
+                });
+                let columns = o.show_labels && o.column_labels != ColumnLabels::None;
+                // What the columns of samples are named by: the samples,
+                // as the rows are, or their values in a metadata field.
+                // Columns of groups are named by the groups.
+                let mut fields: Vec<(Option<String>, &str)> = vec![(None, SAMPLE_NAMES)];
+                fields.extend(context.fields.iter().map(|f| (Some(f.clone()), f.as_str())));
+                rows.choice_if(
+                    columns && o.cells == Cells::Samples,
+                    "Column labels:",
+                    column_field,
+                    &fields,
+                );
+                rows.when(columns, |rows| {
+                    rows.angle_of("Column label angle:", &mut o.label_angle, "upright")
                 });
                 // In the legend of the groups' colors, and beside the
                 // rows and columns that are groups.
