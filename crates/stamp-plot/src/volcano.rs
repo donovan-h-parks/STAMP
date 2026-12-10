@@ -52,7 +52,7 @@ pub struct Data {
 pub const ODDS_RATIO: &str = "Odds ratio";
 
 /// Name of the effect size of an adjusted multiple-group test.
-pub const PARTIAL_ETA_SQUARED: &str = "Partial eta-squared";
+pub use stamp_core::stats::results::PARTIAL_ETA_SQUARED;
 
 impl Data {
     pub fn from_sample_results(profile: &SampleProfile, results: &SampleResults) -> Data {
@@ -185,11 +185,8 @@ impl Data {
                     p_value_corrected: r.p_value_corrected,
                 })
                 .collect(),
-            effect_label: if results.adjustment.is_some() {
-                PARTIAL_ETA_SQUARED.to_string()
-            } else {
-                results.analysis.effect_size.name().to_string()
-            },
+            // Named for the measure, which goes with the test.
+            effect_label: results.effect_size_name().to_string(),
             no_effect: 0.0,
             sides: None,
             side_sizes: None,

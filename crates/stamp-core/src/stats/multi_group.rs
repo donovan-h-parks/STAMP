@@ -18,21 +18,112 @@ pub enum MultiGroupTest {
     ChiSquarePresence,
 }
 
-/// Effect-size measures for multiple groups.
+/// Effect-size measures for multiple groups. Each goes with the tests it
+/// is the usual companion of ([`MultiGroupTest::effect_size`]), and lies
+/// between 0 (no difference between the groups) and 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum MultiGroupEffectSize {
+    /// The share of the variation in the values that lies between the
+    /// groups ([`eta_squared`](super::effect_size::eta_squared)): the
+    /// effect size of ANOVA and of Welch's ANOVA.
     EtaSquared,
+    /// Eta-squared from the H of the Kruskal-Wallis H test, the share of
+    /// the variation in the ranks that the groups account for:
+    /// `(H - k + 1) / (n - k)` for `k` groups of `n` samples in all
+    /// (Tomczak and Tomczak 2014; `kruskal_effsize` of R's rstatix). Below
+    /// `k - 1`, what H is expected to be with no difference between the
+    /// groups, the formula is negative, and the effect size is zero (as
+    /// rstatix gives).
+    EtaSquaredH,
+    /// Kendall's coefficient of concordance, from the statistic of the
+    /// Friedman test: `chi-square / (n (k - 1))` for `n` subjects in `k`
+    /// groups (`friedman_effsize` of R's rstatix). 1 where every subject
+    /// ranks the groups the same way.
+    KendallW,
+    /// Cramer's V of the table of present and absent against the groups,
+    /// from the chi-square of the test of presence: `sqrt(chi-square / n)`
+    /// for `n` samples (the table has two columns).
+    CramerV,
 }
 
 impl MultiGroupEffectSize {
-    pub const ALL: [MultiGroupEffectSize; 1] = [MultiGroupEffectSize::EtaSquared];
+    pub const ALL: [MultiGroupEffectSize; 4] = [
+        MultiGroupEffectSize::EtaSquared,
+        MultiGroupEffectSize::EtaSquaredH,
+        MultiGroupEffectSize::KendallW,
+        MultiGroupEffectSize::CramerV,
+    ];
 
+    /// As it is named in the window and in the headings of tables.
     pub fn name(self) -> &'static str {
-        "Eta-squared"
+        match self {
+            MultiGroupEffectSize::EtaSquared => "Eta-squared",
+            MultiGroupEffectSize::EtaSquaredH => "Eta-squared (H)",
+            MultiGroupEffectSize::KendallW => "Kendall's W",
+            MultiGroupEffectSize::CramerV => "Cram\u{e9}r's V",
+        }
     }
 
+    /// As it is written before a value, where there is little room: on a
+    /// plot, or in a line of results.
+    pub fn symbol(self) -> &'static str {
+        match self {
+            MultiGroupEffectSize::EtaSquared => "\u{3b7}\u{b2}",
+            MultiGroupEffectSize::EtaSquaredH => "\u{3b7}\u{b2}(H)",
+            MultiGroupEffectSize::KendallW => "W",
+            MultiGroupEffectSize::CramerV => "V",
+        }
+    }
+
+    /// The test whose statistic the effect size is computed from; `None`
+    /// for eta-squared, which is computed from the values.
+    fn test(self) -> Option<MultiGroupTest> {
+        match self {
+            MultiGroupEffectSize::EtaSquared => None,
+            MultiGroupEffectSize::EtaSquaredH => Some(MultiGroupTest::KruskalWallis),
+            MultiGroupEffectSize::KendallW => Some(MultiGroupTest::Friedman),
+            MultiGroupEffectSize::CramerV => Some(MultiGroupTest::ChiSquarePresence),
+        }
+    }
+
+    /// The effect size of the groups; NaN where it is undefined (the test
+    /// it comes from cannot be run, or the values do not vary).
     pub fn run(self, groups: &[&[f64]]) -> f64 {
-        super::effect_size::eta_squared(groups)
+        let statistic = self
+            .test()
+            .and_then(|test| test.run_with_statistic(groups).1);
+        self.from_statistic(groups, statistic)
+    }
+
+    /// The effect size of the groups, given the statistic of its test on
+    /// them ([`MultiGroupTest::run_with_statistic`]), so that the test is
+    /// not run twice. NaN where it is undefined.
+    pub fn from_statistic(self, groups: &[&[f64]], statistic: Option<f64>) -> f64 {
+        if self == MultiGroupEffectSize::EtaSquared {
+            return super::effect_size::eta_squared(groups);
+        }
+        let Some(statistic) = statistic else {
+            return f64::NAN;
+        };
+        // The tests leave out groups without samples.
+        let k = groups.iter().filter(|g| !g.is_empty()).count() as f64;
+        let n: f64 = groups.iter().map(|g| g.len() as f64).sum();
+        match self {
+            MultiGroupEffectSize::EtaSquared => unreachable!(),
+            MultiGroupEffectSize::EtaSquaredH => {
+                if n > k {
+                    ((statistic - k + 1.0) / (n - k)).clamp(0.0, 1.0)
+                } else {
+                    // A sample in each group: nothing varies within them.
+                    f64::NAN
+                }
+            }
+            MultiGroupEffectSize::KendallW => {
+                let subjects = groups.first().map_or(0.0, |g| g.len() as f64);
+                (statistic / (subjects * (k - 1.0))).clamp(0.0, 1.0)
+            }
+            MultiGroupEffectSize::CramerV => (statistic / n).sqrt().clamp(0.0, 1.0),
+        }
     }
 }
 
@@ -76,20 +167,44 @@ impl MultiGroupTest {
         self == MultiGroupTest::ChiSquarePresence
     }
 
+    /// The effect size that goes with the test: eta-squared with the
+    /// tests of means, and with each of the others the measure computed
+    /// from its statistic.
+    pub fn effect_size(self) -> MultiGroupEffectSize {
+        match self {
+            MultiGroupTest::Anova | MultiGroupTest::WelchAnova => MultiGroupEffectSize::EtaSquared,
+            MultiGroupTest::KruskalWallis => MultiGroupEffectSize::EtaSquaredH,
+            MultiGroupTest::Friedman => MultiGroupEffectSize::KendallW,
+            MultiGroupTest::ChiSquarePresence => MultiGroupEffectSize::CramerV,
+        }
+    }
+
     /// p-value for the null hypothesis that all groups have the same
     /// distribution of the feature, with a note for degenerate cases.
     pub fn run(self, groups: &[&[f64]]) -> (f64, &'static str) {
+        self.run_with_statistic(groups).0
+    }
+
+    /// As [`run`](Self::run), with the statistic that the effect size of
+    /// the test is computed from, where the test could be run: the H of the
+    /// Kruskal-Wallis H test, and the chi-square of the Friedman test and
+    /// of the test of presence. `None` for the tests of means, whose effect
+    /// size is computed from the values.
+    pub fn run_with_statistic(self, groups: &[&[f64]]) -> ((f64, &'static str), Option<f64>) {
         match self {
-            MultiGroupTest::Anova => anova(groups),
-            MultiGroupTest::WelchAnova => welch_anova(groups),
-            MultiGroupTest::KruskalWallis => kruskal_wallis(groups),
+            MultiGroupTest::Anova => (anova(groups), None),
+            MultiGroupTest::WelchAnova => (welch_anova(groups), None),
+            MultiGroupTest::KruskalWallis => match kruskal_wallis(groups) {
+                Ok((p_value, h)) => ((p_value, ""), Some(h)),
+                Err(note) => ((1.0, note), None),
+            },
             MultiGroupTest::Friedman => friedman(groups),
             MultiGroupTest::ChiSquarePresence => {
                 let counts: Vec<(usize, usize)> = groups
                     .iter()
                     .map(|g| (g.iter().filter(|&&v| v > 0.0).count(), g.len()))
                     .collect();
-                super::presence::chi_square_presence(&counts)
+                super::presence::chi_square_presence_with_statistic(&counts)
             }
         }
     }
@@ -276,17 +391,40 @@ const SPREAD_CONSTANT_WITHIN: &str = "degenerate case: in each group every value
     from the median, so any difference in spread between the groups is taken as real";
 const NO_SPREAD: &str = "degenerate case: every group has the same spread (none or equal)";
 
+/// The H statistic of the Kruskal-Wallis H test of the groups; `None`
+/// where the test cannot be run (fewer than two groups with samples, or
+/// values that are all the same).
+pub fn kruskal_wallis_h(groups: &[&[f64]]) -> Option<f64> {
+    kruskal_wallis(groups).ok().map(|(_, h)| h)
+}
+
+/// The H statistic of the Kruskal-Wallis H test and the effect size that
+/// goes with it ([`MultiGroupEffectSize::EtaSquaredH`]), each as it is
+/// written before the p-value of the test: "H = 5.213" and "eta-squared(H)
+/// = 0.268", the latter with the Greek letter and a superscript two. An
+/// undefined effect size is left out.
+pub fn h_and_effect_size(h: f64, effect_size: f64) -> Vec<String> {
+    use super::results::format_fixed;
+    let mut parts = vec![format!("H = {}", format_fixed(h, 3))];
+    if !effect_size.is_nan() {
+        parts.push(format!(
+            "{} = {}",
+            MultiGroupEffectSize::EtaSquaredH.symbol(),
+            format_fixed(effect_size, 3)
+        ));
+    }
+    parts
+}
+
 /// Kruskal-Wallis H test, with correction for ties, as R's `kruskal.test`
 /// computes it: for groups of any size, the p-value from the chi-square
-/// approximation. Groups without samples are left out. (STAMP v2 refused
-/// groups of fewer than five samples and reported p = 1.)
-fn kruskal_wallis(groups: &[&[f64]]) -> (f64, &'static str) {
+/// approximation, with H. Groups without samples are left out.
+/// `Err` is the note of a degenerate case, whose p-value is 1. (STAMP v2
+/// refused groups of fewer than five samples and reported p = 1.)
+fn kruskal_wallis(groups: &[&[f64]]) -> Result<(f64, f64), &'static str> {
     let groups: Vec<&[f64]> = groups.iter().copied().filter(|g| !g.is_empty()).collect();
     if groups.len() < 2 {
-        return (
-            1.0,
-            "degenerate case: fewer than two groups contain samples",
-        );
+        return Err("degenerate case: fewer than two groups contain samples");
     }
     let all: Vec<f64> = groups.iter().flat_map(|g| g.iter().copied()).collect();
     let n = all.len() as f64;
@@ -313,7 +451,7 @@ fn kruskal_wallis(groups: &[&[f64]]) -> (f64, &'static str) {
     let ties = 1.0 - tie_sum / (n * n * n - n);
     if ties == 0.0 {
         // Every value is identical.
-        return (1.0, "Invalid input data for Kruskal-Wallis H test.");
+        return Err("Invalid input data for Kruskal-Wallis H test.");
     }
 
     let mut rank_term = 0.0;
@@ -324,27 +462,34 @@ fn kruskal_wallis(groups: &[&[f64]]) -> (f64, &'static str) {
         offset += group.len();
     }
     let h = (12.0 / (n * (n + 1.0)) * rank_term - 3.0 * (n + 1.0)) / ties;
-    (chi2_sf(h, groups.len() as f64 - 1.0), "")
+    Ok((chi2_sf(h, groups.len() as f64 - 1.0), h))
 }
 
 /// Friedman test, with correction for ties, as R's `friedman.test` and
 /// SciPy's `friedmanchisquare` compute it: the values of each subject are
 /// ranked across the groups, and the rank sums of the groups compared; the
 /// p-value comes from the chi-square approximation. The groups must hold
-/// the subjects in the same order.
-fn friedman(groups: &[&[f64]]) -> (f64, &'static str) {
+/// the subjects in the same order. With the p-value and its note, the
+/// statistic, where the test could be run.
+fn friedman(groups: &[&[f64]]) -> ((f64, &'static str), Option<f64>) {
     let k = groups.len();
     let n = groups.first().map_or(0, |g| g.len());
     if groups.iter().any(|g| g.len() != n) {
         return (
-            1.0,
-            "degenerate case: the Friedman test needs every subject sampled once in each group",
+            (
+                1.0,
+                "degenerate case: the Friedman test needs every subject sampled once in each group",
+            ),
+            None,
         );
     }
     if k < 2 || n < 2 {
         return (
-            1.0,
-            "degenerate case: the Friedman test needs at least 2 groups and 2 subjects",
+            (
+                1.0,
+                "degenerate case: the Friedman test needs at least 2 groups and 2 subjects",
+            ),
+            None,
         );
     }
     let mut rank_sums = vec![0.0; k];
@@ -374,13 +519,16 @@ fn friedman(groups: &[&[f64]]) -> (f64, &'static str) {
     if ties <= 0.0 {
         // Every subject has the same value in every group.
         return (
-            1.0,
-            "degenerate case: no subject differs between the groups",
+            (
+                1.0,
+                "degenerate case: no subject differs between the groups",
+            ),
+            None,
         );
     }
     let squares: f64 = rank_sums.iter().map(|r| r * r).sum();
     let statistic = (12.0 / (kf * nf * (kf + 1.0)) * squares - 3.0 * nf * (kf + 1.0)) / ties;
-    (chi2_sf(statistic, kf - 1.0), "")
+    ((chi2_sf(statistic, kf - 1.0), ""), Some(statistic))
 }
 
 #[cfg(test)]
@@ -487,6 +635,124 @@ mod tests {
         close(p(KruskalWallis, &[&a, &b, &c]), 8.8020161301173387e-05);
         let same: &[f64] = &[1.0, 2.0, 3.0, 4.0, 5.0];
         close(p(KruskalWallis, &[same, same, same]), 1.0);
+    }
+
+    /// The H statistic comes with the p-value of the Kruskal-Wallis H test,
+    /// and not where the test cannot be run. Reference values from R 4.5.3:
+    /// `kruskal.test(y, g)$statistic`.
+    #[test]
+    fn the_kruskal_wallis_test_gives_its_h() {
+        use MultiGroupTest::KruskalWallis;
+        let groups: [&[f64]; 3] = [
+            &[5.0, 4.0, 6.0, 4.0, 3.0],
+            &[5.0, 2.0, 2.0, 5.0, 6.0, 7.0],
+            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
+        ];
+        let ((p_value, note), h) = KruskalWallis.run_with_statistic(&groups);
+        close(h.unwrap(), 0.25172335600907203);
+        assert_eq!((p_value, note), KruskalWallis.run(&groups));
+        assert_eq!(kruskal_wallis_h(&groups), h);
+        let a: Vec<f64> = (1..=7).map(f64::from).collect();
+        let b: Vec<f64> = (8..=15).map(f64::from).collect();
+        let c: Vec<f64> = (16..=22).map(f64::from).collect();
+        close(kruskal_wallis_h(&[&a, &b, &c]).unwrap(), 18.675889328063235);
+
+        // Values that are all the same, and a single group with samples.
+        let same: &[f64] = &[2.0, 2.0, 2.0];
+        assert_eq!(KruskalWallis.run_with_statistic(&[same, same]).1, None);
+        assert_eq!(kruskal_wallis_h(&[&a, &[]]), None);
+        // The tests of means have no statistic that an effect size is
+        // computed from.
+        for test in [MultiGroupTest::Anova, MultiGroupTest::WelchAnova] {
+            assert_eq!(test.run_with_statistic(&[&a, &b, &c]).1, None, "{test:?}");
+        }
+
+        // As written before the p-value; an undefined effect size is left
+        // out.
+        assert_eq!(
+            h_and_effect_size(18.675889328063235, 0.87654321),
+            ["H = 18.676", "\u{3b7}\u{b2}(H) = 0.877"]
+        );
+        assert_eq!(h_and_effect_size(0.25, f64::NAN), ["H = 0.250"]);
+    }
+
+    /// Each test has the effect size that is its usual companion, between
+    /// 0 and 1, computed from the statistic of the test. Reference values
+    /// from R 4.5.3: `rstatix::kruskal_effsize`, `rstatix::friedman_effsize`
+    /// and `DescTools::CramerV`.
+    #[test]
+    fn the_effect_size_goes_with_the_test() {
+        use MultiGroupEffectSize::{CramerV, EtaSquared, EtaSquaredH, KendallW};
+        use MultiGroupTest::{Anova, ChiSquarePresence, Friedman, KruskalWallis, WelchAnova};
+        for (test, effect, name, symbol) in [
+            (Anova, EtaSquared, "Eta-squared", "\u{3b7}\u{b2}"),
+            (WelchAnova, EtaSquared, "Eta-squared", "\u{3b7}\u{b2}"),
+            (
+                KruskalWallis,
+                EtaSquaredH,
+                "Eta-squared (H)",
+                "\u{3b7}\u{b2}(H)",
+            ),
+            (Friedman, KendallW, "Kendall's W", "W"),
+            (ChiSquarePresence, CramerV, "Cram\u{e9}r's V", "V"),
+        ] {
+            assert_eq!(test.effect_size(), effect, "{test:?}");
+            assert_eq!((effect.name(), effect.symbol()), (name, symbol));
+        }
+
+        // Eta-squared from H: (H - k + 1) / (n - k).
+        let a: Vec<f64> = (1..=7).map(f64::from).collect();
+        let b: Vec<f64> = (8..=15).map(f64::from).collect();
+        let c: Vec<f64> = (16..=22).map(f64::from).collect();
+        close(EtaSquaredH.run(&[&a, &b, &c]), 0.87767838568753864);
+        // H below what chance gives (k - 1): zero, as rstatix gives, where
+        // the formula is negative (-0.117 here).
+        let alike: [&[f64]; 3] = [
+            &[5.0, 4.0, 6.0, 4.0, 3.0],
+            &[5.0, 2.0, 2.0, 5.0, 6.0, 7.0],
+            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
+        ];
+        let h = kruskal_wallis_h(&alike).unwrap();
+        assert!((h - 2.0) / 15.0 < -0.1);
+        assert_eq!(EtaSquaredH.run(&alike), 0.0);
+        // A sample in each group: undefined, as for values all the same.
+        assert!(EtaSquaredH.run(&[&[1.0], &[2.0], &[3.0]]).is_nan());
+        assert!(EtaSquaredH.run(&[&[2.0, 2.0], &[2.0, 2.0]]).is_nan());
+
+        // Kendall's W of matched groups: chi-square / (n (k - 1)).
+        let first = [1.2, 3.4, 2.2, 5.1, 0.8, 2.9, 4.4];
+        let second = [2.3, 3.9, 2.2, 6.0, 1.9, 3.3, 4.1];
+        let third = [0.9, 2.8, 3.1, 4.0, 0.2, 2.9, 3.0];
+        close(
+            KendallW.run(&[&first, &second, &third]),
+            0.44505494505494508,
+        );
+        // Every subject ranks the groups the same way: 1.
+        let up: Vec<f64> = first.iter().map(|v| v + 10.0).collect();
+        let higher: Vec<f64> = first.iter().map(|v| v + 20.0).collect();
+        close(KendallW.run(&[&first, &up, &higher]), 1.0);
+        assert!(KendallW.run(&[&first, &first, &first]).is_nan());
+
+        // Cramer's V of presence: sqrt(chi-square / n). Present in 5 of 6,
+        // 1 of 6 and 3 of 8 samples.
+        let presence: [&[f64]; 3] = [
+            &[1.0, 2.0, 0.5, 3.0, 1.0, 0.0],
+            &[0.0, 0.0, 0.0, 0.0, 0.0, 4.0],
+            &[0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 3.0, 0.0],
+        ];
+        close(CramerV.run(&presence), 0.53339646091044179);
+        // Present in every sample of one group and none of the other: 1.
+        close(CramerV.run(&[&[1.0, 2.0], &[0.0, 0.0]]), 1.0);
+        // Present everywhere: no table to speak of.
+        assert!(CramerV.run(&[&[1.0, 2.0], &[3.0, 4.0]]).is_nan());
+
+        // Given the statistic of the test, the test is not run again.
+        let (_, statistic) = Friedman.run_with_statistic(&[&first, &second, &third]);
+        assert_eq!(
+            KendallW.from_statistic(&[&first, &second, &third], statistic),
+            KendallW.run(&[&first, &second, &third])
+        );
+        assert!(KendallW.from_statistic(&[&first, &second], None).is_nan());
     }
 
     /// Small groups, which STAMP v2 refused (reporting p = 1). Reference

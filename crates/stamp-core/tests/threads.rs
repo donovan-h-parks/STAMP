@@ -16,7 +16,7 @@ use stamp_core::stats::constrained::{cca, db_rda, Values, Variable};
 use stamp_core::stats::correction::Correction;
 use stamp_core::stats::correlation::CorrelationMethod;
 use stamp_core::stats::diversity::{distances, CommunityTable, Distance, Normalisation};
-use stamp_core::stats::multi_group::{MultiGroupEffectSize, MultiGroupTest};
+use stamp_core::stats::multi_group::MultiGroupTest;
 use stamp_core::stats::parallel::{thread_pool, with_pool};
 use stamp_core::stats::permanova::{permanova_model, Term};
 use stamp_core::stats::results::{
@@ -187,7 +187,6 @@ fn feature_tests_are_the_same_on_any_number_of_threads() {
     for test in [MultiGroupTest::Anova, MultiGroupTest::KruskalWallis] {
         let analysis = MultiGroupAnalysis {
             test,
-            effect_size: MultiGroupEffectSize::EtaSquared,
             correction: Correction::Storey,
             transform: Transform::None,
         };

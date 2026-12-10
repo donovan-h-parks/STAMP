@@ -12,7 +12,6 @@ use stamp_core::stats::community_analysis::{
     CommunityAnalysisRun, CommunityDesign, CommunityResults, CommunitySettings,
 };
 use stamp_core::stats::correction::Correction;
-use stamp_core::stats::multi_group::MultiGroupEffectSize;
 use stamp_core::stats::results::{
     run_correlation_analysis, run_group_analysis, run_multi_group_analysis, run_post_hoc,
     run_sample_analysis, CorrectionSummary, CorrelationAnalysis, CorrelationFilter, GroupAnalysis,
@@ -1505,7 +1504,6 @@ fn multi_groups(args: MultiGroupsArgs) -> CliResult {
 
     let analysis = MultiGroupAnalysis {
         test: args.test.into(),
-        effect_size: MultiGroupEffectSize::EtaSquared,
         correction: args.correction.into(),
         transform: args.transform.into(),
     };

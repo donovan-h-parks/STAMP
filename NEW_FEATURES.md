@@ -306,6 +306,46 @@ Add an entry here whenever a feature is added that v2 did not have.
 
 ## Statistics
 
+- **The effect size of a multiple-group analysis goes with its test, and
+  is named wherever it is shown** (asked by the user, 2026-12-11). STAMP v2
+  reported eta-squared, computed from the proportions, whatever the test.
+  Now each test has the measure usually reported with it: **eta-squared**
+  (η²) for ANOVA and Welch's ANOVA, as before; **eta-squared (H)**, η²(H) =
+  (H − k + 1)/(n − k), for the Kruskal-Wallis H test; **Kendall's W** for
+  the Friedman test; **Cramér's V** for the chi-square test of presence;
+  partial eta-squared when adjusting for covariates, as before. All lie
+  between 0 and 1, so the effect size filter and the volcano plot work the
+  same way for each. The measure is named on the *Effect size* line of the
+  Statistics panel (hover for what each one is), in the heading of the
+  feature table, on the effect size filter, along the volcano plot, and in
+  the heading of the results table and of `stamp-cli multi-groups`, where
+  v2's *Effect size* column is now *Eta-squared*, *Eta-squared (H)*,
+  *Kendall's W* or *Cramér's V*. The values agree with R's
+  `rstatix::kruskal_effsize`, `rstatix::friedman_effsize` and
+  `DescTools::CramerV` on the reference cases and the glacier data. See
+  `docs/CHANGES_FROM_PYTHON.md` (149).
+- **The Kruskal-Wallis H test is reported with its H statistic and its
+  effect size; the Community statistics section names the post-hoc test**
+  (asked by the user, 2026-12-11). Wherever the p-value of the
+  Kruskal-Wallis H test is written, H and eta-squared (H) are written
+  before it: above the alpha diversity plot ("H = 10.633, η²(H) = 0.201, p
+  = 0.031 (Kruskal-Wallis H test)"), on each measure's line of the
+  Community statistics section (the same numbers, so the plot and the
+  section can be matched), and on the box and bar plots of a feature in a
+  multiple-group analysis ("H = 26.050, η²(H) = 0.668, Uncorrected p-value
+  = 3.09e-5"; with several features, above each feature's p-value), where
+  it is the number in the feature table. Where a plot is too narrow for
+  the line, the statistics go on a line of their own above the p-value.
+  With more than two groups the Community statistics section ends with
+  "Post-hoc test: Dunn's test (Bonferroni)" (or Tukey-Kramer,
+  Games-Howell, Wilcoxon signed-rank (Holm)): the test behind the brackets
+  of the alpha diversity plot, which nothing in the window named before.
+  The Community table (and `stamp-cli community`) has the H under
+  *Statistic* and *Value* and a new **Eta-squared (H)** column. H agrees
+  with R's `kruskal.test` on the reference cases. A stratified (adjusted)
+  Kruskal-Wallis test is another test and shows neither. See
+  `docs/CHANGES_FROM_PYTHON.md` (148).
+
 - **Welch's ANOVA** (`MultiGroupTest::WelchAnova`, "Welch's ANOVA",
   `stats/multi_group.rs`): the multiple-group test of means that does not
   assume equal spread, each group weighted by its size over its variance

@@ -6,7 +6,58 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished (2026-12-11, main checkout, rust-port), committed
+**Idle. Last finished 2026-12-11 (main checkout, rust-port), committed and
+pushed, Windows zip rebuilt from it; fmt, clippy for Linux and Windows,
+1321 tests and Sphinx pass: (1)
+the Kruskal-Wallis H test is shown with its H statistic and effect size,
+and the Community statistics section names the post-hoc test; (2) the
+effect size of a multiple-group analysis goes with its test and is named
+wherever it is shown.** Asked first: "the Community statistics panel needs
+to name the post-hoc test that is being applied ... the Kruskal-Wallis H
+test should report the H test statistic and the eta-squared effect size
+... in both the Community statistics panel and in the Alpha diversity
+label. Any other plot reporting the Kruskal-Wallis H test p-value should
+also report the H value and eta-squared value." Then, after discussion,
+the user agreed to make the effect size follow the selected test (feature
+tables, filter, volcano plot, plot labels; eta-squared (H) for the
+diversity test) and added: "also change the header in tables and labels to
+reflect common naming, e.g. Cramér's V for Chi-square or just V for short
+when this makes more sense."
+
+Done on disk: `MultiGroupEffectSize::{EtaSquared, EtaSquaredH, KendallW,
+CramerV}` with `name`, `symbol`, `run`, `from_statistic`;
+`MultiGroupTest::{effect_size, run_with_statistic}`; `kruskal_wallis_h`,
+`h_and_effect_size` (multi_group.rs); `chi_square_presence_with_statistic`
+(presence.rs); `MultiGroupAnalysis::effect_size()` (a method now, the field
+is gone), `MultiGroupRow::h`, `MultiGroupResults::effect_size_name`,
+`PARTIAL_ETA_SQUARED` (results.rs); `DiversityResult::{statistic ("H"),
+eta_squared_h, statistics()}` and `CommunityResults::post_hoc`
+(community_analysis.rs); the Community table's *Eta-squared (H)* column
+and `multi_group_effect_heading` = the measure's name (table.rs; v2's
+*Effect size* heading is gone for multiple groups);
+`FeatureData::{statistics, p_lines}` drawn by the bar plot and the box
+plot's layouts (feature_plots.rs, multi_box.rs); the volcano plot's axis
+(volcano.rs); the window: *Effect size* line with hover text, Features
+list heading, filter label, `Session::multi_effect_size_name`, the
+panel's diversity lines and "Post-hoc test: ..." line (app.rs,
+session.rs, plots.rs, assistant/describe.rs); `--min-effect-size` help
+(args.rs). Tests: unit tests in multi_group.rs and community_analysis.rs,
+GUI tests `the_kruskal_wallis_test_is_shown_with_its_h_and_eta_squared`
+and `the_effect_size_of_multiple_groups_goes_with_the_test`, command-line
+test `the_effect_size_of_multiple_groups_is_named_for_its_test`; R
+reference values (rstatix `kruskal_effsize`, `friedman_effsize`, DescTools
+`CramerV`) added to cases_features.R and cases_glacier.R, values
+regenerated (only the new fields changed) and checked in
+reference_features.rs and reference_glacier.rs; golden_stats.rs and the
+command-line comparison with v2 assert the intended relationship.
+Documents: statistics.rst, plots.rst, analyses.rst, command_line.rst,
+NEW_FEATURES, CHANGES_FROM_PYTHON 148 and 149, tests/reference/README.md,
+CLAUDE.md (the sentence on the command line's headings). Open point told
+to the user: eta-squared (ANOVA, Welch's ANOVA) is of the proportions even
+with the CLR transform, while eta-squared (H) and Kendall's W follow the
+values the test ran on.
+
+Before that: **Finished 2026-12-11 (main checkout, rust-port), committed as 8bb8734
 and pushed, Windows zip rebuilt from it; fmt, clippy for Linux and
 Windows, 1314 tests and Sphinx pass: the distance heatmap's "Column
 labels" setting is removed.** Asked: "Remove

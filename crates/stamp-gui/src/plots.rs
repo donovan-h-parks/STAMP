@@ -3375,12 +3375,18 @@ fn build_plain(session: &Session, mode: Mode, kind: PlotKind, settings: &PlotSet
                 for (group, color) in data.groups.iter_mut().zip(&colors) {
                     group.color = *color;
                 }
-                data.p_value = results
-                    .rows
-                    .iter()
-                    .find(|r| r.feature == name)
-                    .map(|r| format_p_value(r.p_value_corrected, settings.min_p_exponent));
+                let row = results.rows.iter().find(|r| r.feature == name);
+                data.p_value =
+                    row.map(|r| format_p_value(r.p_value_corrected, settings.min_p_exponent));
                 data.p_value_kind = Some(PValueKind::of(results.correction.method));
+                // The Kruskal-Wallis H test is shown with its H and the
+                // eta-squared from it, the effect size of the table.
+                data.statistics = row.and_then(|r| Some((r.h?, r.effect_size))).map_or(
+                    Vec::new(),
+                    |(h, effect_size)| {
+                        stamp_core::stats::multi_group::h_and_effect_size(h, effect_size)
+                    },
+                );
                 // Every pair of groups, for brackets above their boxes.
                 if kind == PlotKind::Box && settings.box_plot.show_brackets {
                     data.comparisons =

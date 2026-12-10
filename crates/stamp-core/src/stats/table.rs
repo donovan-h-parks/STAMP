@@ -452,15 +452,26 @@ pub fn write_multi_group_table(
     )
 }
 
+/// Heading of the effect sizes of a multiple-group table: the name of the
+/// measure, which goes with the test ("Eta-squared", "Eta-squared (H)",
+/// "Kendall's W", "Cramer's V" with its accent), or "Partial eta-squared"
+/// where the test was adjusted for covariates. (STAMP v2 headed its
+/// eta-squared "Effect size".)
+pub fn multi_group_effect_heading(results: &MultiGroupResults) -> &'static str {
+    results.effect_size_name()
+}
+
 fn multi_group_headings(profile: &MultiGroupProfile, results: &MultiGroupResults) -> Vec<String> {
     let mut headings = profile.profile.hierarchy_headings.clone();
-    // Adjusted for covariates, the effect size is partial eta-squared.
-    let effect = if results.adjustment.is_some() {
-        "Effect size (partial eta-squared)"
-    } else {
-        "Effect size"
-    };
-    headings.extend(["p-values", "p-values (corrected)", effect, "Note"].map(String::from));
+    headings.extend(
+        [
+            "p-values",
+            "p-values (corrected)",
+            multi_group_effect_heading(results),
+            "Note",
+        ]
+        .map(String::from),
+    );
     for group in &profile.group_names {
         headings.push(format!("{group}: mean proportion (%)"));
         headings.push(format!("{group}: std. dev. (%)"));
@@ -770,13 +781,14 @@ pub fn post_hoc_table(feature: &str, result: &PostHocResult, coverage: f64) -> T
 }
 
 /// Headings of the community results table ([`community_table`]).
-pub const COMMUNITY_HEADINGS: [&str; 10] = [
+pub const COMMUNITY_HEADINGS: [&str; 11] = [
     "Measure",
     "Test",
     "Comparison",
     "Statistic",
     "Value",
     "R-squared",
+    "Eta-squared (H)",
     "p-value",
     "p-value (Holm)",
     "Permutations",
@@ -788,8 +800,9 @@ const MODEL_UNDEFINED: &str = "Adds nothing to the other variables";
 
 /// Table of the community analysis: the tests of composition (of all the
 /// groups, of each pair of groups, the Mantel test and the multi-factor
-/// PERMANOVA), then the test of each diversity measure. Cells that do not
-/// apply are empty.
+/// PERMANOVA), then the test of each diversity measure (the Kruskal-Wallis
+/// H test with its H and the eta-squared from it). Cells that do not apply
+/// are empty.
 pub fn community_table(results: &CommunityResults) -> Table {
     let number = |value: f64| {
         if value.is_nan() {
@@ -827,6 +840,7 @@ pub fn community_table(results: &CommunityResults) -> Table {
             test.test.statistic_name().to_string(),
             number(test.result.statistic),
             optional(test.r2),
+            String::new(),
             number(test.result.p_value),
             String::new(),
             if test.result.refused.is_some() {
@@ -851,6 +865,7 @@ pub fn community_table(results: &CommunityResults) -> Table {
             pair.test.statistic_name().to_string(),
             number(pair.result.statistic),
             optional(pair.r2),
+            String::new(),
             number(pair.result.p_value),
             number(pair.p_value_corrected),
             if pair.result.refused.is_some() {
@@ -871,6 +886,7 @@ pub fn community_table(results: &CommunityResults) -> Table {
             format!("Difference in {}", results.field),
             results.settings.correlation.coefficient_name().to_string(),
             number(mantel.statistic),
+            String::new(),
             String::new(),
             number(mantel.p_value),
             String::new(),
@@ -899,6 +915,7 @@ pub fn community_table(results: &CommunityResults) -> Table {
             String::new(),
             String::new(),
             String::new(),
+            String::new(),
             refusal.clone(),
         ]),
         Some(Ok(model)) => {
@@ -910,6 +927,7 @@ pub fn community_table(results: &CommunityResults) -> Table {
                     "pseudo-F".to_string(),
                     number(term.statistic),
                     number(term.r2),
+                    String::new(),
                     number(term.p_value),
                     String::new(),
                     permutations.clone(),
@@ -934,6 +952,7 @@ pub fn community_table(results: &CommunityResults) -> Table {
             test.statistic
                 .map_or(String::new(), |(_, value)| number(value)),
             String::new(),
+            optional(test.eta_squared_h),
             number(test.p_value),
             String::new(),
             String::new(),
@@ -985,7 +1004,7 @@ mod tests {
     fn tables_written_row_by_row_are_the_same_text() {
         use crate::stats::correction::Correction;
         use crate::stats::correlation::CorrelationMethod;
-        use crate::stats::multi_group::{MultiGroupEffectSize, MultiGroupTest};
+        use crate::stats::multi_group::MultiGroupTest;
         use crate::stats::results::*;
         use crate::stats::two_group::GroupTest;
         use crate::stats::{rng_from_seed, StatsSettings, TestType};
@@ -1063,7 +1082,6 @@ mod tests {
             .unwrap();
         let analysis = MultiGroupAnalysis {
             test: MultiGroupTest::Anova,
-            effect_size: MultiGroupEffectSize::EtaSquared,
             correction: Correction::BenjaminiHochberg,
             transform: Transform::None,
         };

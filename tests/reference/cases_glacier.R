@@ -74,16 +74,21 @@ case("glacier_paired", "dataset", "reach_by_glacier", "per family: t.test(paired
 # --------------------------------------- multiple groups: the mountain ranges
 ranges <- sort(unique(meta$Mountain_range)); members <- lapply(ranges, function(r) samples[meta$Mountain_range == r])
 g <- factor(meta$Mountain_range, levels = ranges)
-case("glacier_multiple_groups", "dataset", "mountain_range", "per family: oneway.test(var.equal = TRUE), DescTools::EtaSq, oneway.test, kruskal.test, DescTools::LeveneTest(center = median), chisq.test of presence",
+case("glacier_multiple_groups", "dataset", "mountain_range", "per family: oneway.test(var.equal = TRUE), DescTools::EtaSq, oneway.test, kruskal.test, rstatix::kruskal_effsize, DescTools::LeveneTest(center = median), chisq.test and DescTools::CramerV of presence",
      c(table_input, list(groups = lapply(members, I), group_names = I(ranges))),
      { rs <- by_feature(function(i) { y <- percent[i, ]
          pres <- sapply(members, function(m) sum(y[m] > 0)); tot <- lengths(members)
-         chi <- if (all(pres == 0) || all(pres == tot)) NA else suppressWarnings(chisq.test(cbind(pres, tot - pres), correct = FALSE)$p.value)
+         undefined <- all(pres == 0) || all(pres == tot)
+         chi <- if (undefined) NA else suppressWarnings(chisq.test(cbind(pres, tot - pres), correct = FALSE)$p.value)
+         cramer <- if (undefined) NA else suppressWarnings(num(CramerV(cbind(pres, tot - pres))))
+         kw_eta <- tryCatch(num(kruskal_effsize(data.frame(y = y, g = g), y ~ g)$effsize), error = function(e) NA)
          list(anova = oneway.test(y ~ g, var.equal = TRUE)$p.value, eta = num(EtaSq(aov(y ~ g))[1]),
-              welch = tryCatch(oneway.test(y ~ g)$p.value, error = function(e) NA), kw = kruskal.test(y, g)$p.value,
-              bf = LeveneTest(y, g, center = median)[1, 3], chi = chi, constant_group = any(tapply(y, g, var) == 0)) })
+              welch = tryCatch(oneway.test(y ~ g)$p.value, error = function(e) NA), kw = kruskal.test(y, g)$p.value, kw_eta = kw_eta,
+              bf = LeveneTest(y, g, center = median)[1, 3], chi = chi, cramer = cramer, constant_group = any(tapply(y, g, var) == 0)) })
        list(anova_p = vec(rs, "anova"), eta_squared = vec(rs, "eta"), welch_anova_p = vec(rs, "welch"), kruskal_wallis_p = vec(rs, "kw"),
-            brown_forsythe_p = vec(rs, "bf"), chi_square_presence_p = vec(rs, "chi"), has_constant_group = I(sapply(rs, function(r) r$constant_group))) })
+            kruskal_wallis_eta_squared_h = vec(rs, "kw_eta"),
+            brown_forsythe_p = vec(rs, "bf"), chi_square_presence_p = vec(rs, "chi"), cramer_v = vec(rs, "cramer"),
+            has_constant_group = I(sapply(rs, function(r) r$constant_group))) })
 # Post-hoc tests of the three families with the smallest ANOVA p-values that are found in every range.
 anova_p <- sapply(seq_len(nrow(percent)), function(i) oneway.test(percent[i, ] ~ g, var.equal = TRUE)$p.value)
 everywhere <- sapply(seq_len(nrow(percent)), function(i) all(tapply(percent[i, ], g, var) > 0))

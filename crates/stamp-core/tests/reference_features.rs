@@ -23,7 +23,7 @@ use stamp_core::stats::correction::Correction;
 use stamp_core::stats::correlation::{self, CorrelationMethod};
 use stamp_core::stats::dist;
 use stamp_core::stats::effect_size::{eta_squared, GroupEffectSize};
-use stamp_core::stats::multi_group::{brown_forsythe, MultiGroupTest};
+use stamp_core::stats::multi_group::{brown_forsythe, MultiGroupEffectSize, MultiGroupTest};
 use stamp_core::stats::post_hoc::{PostHocP, PostHocTest};
 use stamp_core::stats::presence;
 use stamp_core::stats::two_group::{self, GroupOutcome};
@@ -297,8 +297,35 @@ fn presence_tests() {
         if case.expected("smallest_expected") < 5.0 {
             suite.holds(case, "a note about small expected counts", !note.is_empty());
         }
+        // Cramer's V (DescTools::CramerV), from samples that hold the
+        // feature or do not.
+        let samples: Vec<Vec<f64>> = groups
+            .iter()
+            .map(|&(present, total)| (0..total).map(|i| f64::from(i < present)).collect())
+            .collect();
+        check_effect_size(
+            suite,
+            case,
+            "Cramer's V",
+            MultiGroupEffectSize::CramerV.run(&slices(&samples)),
+            case.expected("cramer_v"),
+        );
     });
     suite.finish();
+}
+
+/// An effect size against its reference. Where R gives no number (a sample
+/// in each group, so nothing varies within them), STAMP gives none either.
+fn check_effect_size(suite: &mut Suite, case: &Case, what: &str, actual: f64, expected: f64) {
+    if expected.is_finite() {
+        suite.close(case, what, actual, expected, EXACT);
+    } else {
+        suite.holds(
+            case,
+            &format!("{what}: undefined (STAMP gives {actual})"),
+            actual.is_nan(),
+        );
+    }
 }
 
 fn check_multi_group(suite: &mut Suite, method: &str, test: MultiGroupTest) {
@@ -361,6 +388,34 @@ fn check_multi_group(suite: &mut Suite, method: &str, test: MultiGroupTest) {
             return;
         }
         suite.close(case, "p", p, case.expected("p"), EXACT);
+        if test == MultiGroupTest::KruskalWallis {
+            // The H statistic that is shown with the p-value, and the
+            // effect size computed from it (rstatix::kruskal_effsize).
+            let (_, h) = test.run_with_statistic(&slices(&groups));
+            match h {
+                Some(h) => suite.close(case, "H", h, case.expected("statistic"), EXACT),
+                None => suite.holds(case, "the H statistic of a test that ran", false),
+            }
+            assert_eq!(test.effect_size(), MultiGroupEffectSize::EtaSquaredH);
+            check_effect_size(
+                suite,
+                case,
+                "eta-squared from H",
+                MultiGroupEffectSize::EtaSquaredH.run(&slices(&groups)),
+                case.expected("eta_squared_h"),
+            );
+        }
+        if test == MultiGroupTest::Friedman {
+            // Kendall's W (rstatix::friedman_effsize).
+            assert_eq!(test.effect_size(), MultiGroupEffectSize::KendallW);
+            check_effect_size(
+                suite,
+                case,
+                "Kendall's W",
+                MultiGroupEffectSize::KendallW.run(&slices(&groups)),
+                case.expected("kendall_w"),
+            );
+        }
         if case.has("eta_squared") {
             let eta = eta_squared(&slices(&groups));
             suite.close(

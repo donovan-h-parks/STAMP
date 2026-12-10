@@ -271,19 +271,35 @@ fn analyses_reproduce_the_python_reference_tables() {
         // The command line writes STAMP's own columns; the reference tables
         // have extra correction and effect-size columns after them.
         let own_columns = actual.headings.len();
+        // The effect size of several groups goes with the test, and its
+        // column is named for the measure. v2 gave eta-squared whatever
+        // the test, headed "Effect size"; ANOVA and Welch's ANOVA still
+        // give it, and the other tests their own measure (see
+        // docs/CHANGES_FROM_PYTHON.md). The core's golden_stats.rs checks
+        // how those values relate to v2's.
+        let measure =
+            (case.mode == "multiple_groups").then(|| match case.test.as_deref().unwrap() {
+                "Kruskal-Wallis H-test" => "Eta-squared (H)",
+                "ANOVA" | "Welch's ANOVA" => "Eta-squared",
+                other => panic!("{}: no effect size is known for {other}", case.id),
+            });
+        let own_measure = measure.filter(|m| *m != "Eta-squared");
+        let effect_size = if case.mode == "two_groups" {
+            "Difference between means"
+        } else {
+            measure.unwrap_or("Effect size")
+        };
         // STAMP v2's "rel. freq. (%)" is "proportion (%)".
         let v2_headings: Vec<String> = expected.headings[..own_columns]
             .iter()
-            .map(|h| h.replace("rel. freq. (%)", "proportion (%)"))
+            .map(|h| match h.as_str() {
+                "Effect size" if measure.is_some() => effect_size.to_string(),
+                h => h.replace("rel. freq. (%)", "proportion (%)"),
+            })
             .collect();
         assert_eq!(actual.headings[..], v2_headings[..], "{}", case.id);
         assert_eq!(actual.rows.len(), expected.rows.len(), "{}", case.id);
 
-        let effect_size = if case.mode == "two_groups" {
-            "Difference between means"
-        } else {
-            "Effect size"
-        };
         let mut columns = vec![actual.column("p-values"), actual.column(effect_size)];
         // v2's "DP: Asymptotic-CC" limits had a bug, fixed here; the core's
         // golden_stats.rs checks the corrected limits against v2's. White's
@@ -352,6 +368,12 @@ fn analyses_reproduce_the_python_reference_tables() {
                 if (small_kruskal || fixed_chi_square) && column == columns[0] {
                     continue;
                 }
+                if own_measure.is_some() && column == columns[1] {
+                    // Not v2's eta-squared: between 0 and 1, or undefined.
+                    let value: f64 = row[column].parse().unwrap();
+                    assert!(value.is_nan() || (0.0..=1.0).contains(&value), "{context}");
+                    continue;
+                }
                 if white_fisher && actual.headings[column].contains("% ") {
                     continue; // the fixed "DP: Asymptotic-CC" interval, as above
                 }
@@ -374,10 +396,7 @@ fn analyses_reproduce_the_python_reference_tables() {
                         reference = limit.clamp(-100.0, 100.0).to_string();
                     }
                 }
-                if case.mode == "multiple_groups"
-                    && actual.headings[column] == "Effect size"
-                    && reference == "-1.0"
-                {
+                if case.mode == "multiple_groups" && column == columns[1] && reference == "-1.0" {
                     // v2 wrote -1 for an undefined eta-squared; the port
                     // writes nan (see docs/CHANGES_FROM_PYTHON.md).
                     reference = "nan".to_string();
@@ -1835,6 +1854,12 @@ fn the_friedman_test_matches_subjects_across_groups() {
     let table = Table::parse(&String::from_utf8_lossy(&output.stdout));
     // The unmatched sample takes no part.
     assert!(!table.headings.iter().any(|h| h == "C5"));
+    // The effect size of the Friedman test is Kendall's W, and is named.
+    let w = table.column("Kendall's W");
+    assert!(!table.headings.iter().any(|h| h == "Effect size"));
+    let values: Vec<f64> = table.rows.iter().map(|r| r[w].parse().unwrap()).collect();
+    assert!(values.iter().any(|v| *v > 0.0));
+    assert!(values.iter().all(|v| v.is_nan() || (0.0..=1.0).contains(v)));
     let (genus, p) = (table.column("Genus"), table.column("p-values"));
     let value = |feature: &str| -> f64 {
         table.rows.iter().find(|r| r[genus] == feature).unwrap()[p]
@@ -4047,7 +4072,7 @@ fn tests_can_be_adjusted_for_other_fields() {
         "{err}"
     );
     let table = Table::parse(&String::from_utf8(output.stdout).unwrap());
-    table.column("Effect size (partial eta-squared)");
+    table.column("Partial eta-squared");
 
     // Correlation: Pearson's r becomes the partial correlation.
     let correlate = |method: &'static str| {
@@ -4893,7 +4918,7 @@ fn an_undefined_eta_squared_is_nan_and_not_plotted() {
         "Site",
     ];
     let table = Table::parse(&stdout(&with("multi-groups", &base, &[])));
-    let (feature, effect) = (table.column("Feature"), table.column("Effect size"));
+    let (feature, effect) = (table.column("Feature"), table.column("Eta-squared"));
     let effect_of = |table: &Table, name: &str| {
         table
             .rows
@@ -5046,4 +5071,48 @@ fn plots_give_the_sizes_of_their_groups_when_asked() {
     both.extend_from_slice(&["--plot", path.to_str().unwrap()]);
     assert!(failure(&both).contains("--no-group-sizes"));
     let _ = fs::remove_dir_all(&directory);
+}
+
+/// The effect size of several groups goes with the test, and the table
+/// names it (STAMP v2 headed its eta-squared "Effect size").
+#[test]
+fn the_effect_size_of_multiple_groups_is_named_for_its_test() {
+    for (test, heading) in [
+        ("anova", "Eta-squared"),
+        ("welch-anova", "Eta-squared"),
+        ("kruskal-wallis", "Eta-squared (H)"),
+        ("chi-square-presence", "Cram\u{e9}r's V"),
+    ] {
+        let table = Table::parse(&stdout(&with(
+            "multi-groups",
+            &ENTEROTYPES,
+            &["--test", test],
+        )));
+        let column = table.column(heading);
+        assert!(!table.headings.iter().any(|h| h == "Effect size"), "{test}");
+        // One effect size column, after the corrected p-values.
+        assert_eq!(table.headings[column - 1], "p-values (corrected)", "{test}");
+        assert_eq!(table.headings[column + 1], "Note", "{test}");
+        let values: Vec<f64> = table
+            .rows
+            .iter()
+            .map(|r| r[column].parse().unwrap())
+            .collect();
+        assert!(values.iter().any(|v| *v > 0.0), "{test}");
+        assert!(
+            values.iter().all(|v| v.is_nan() || (0.0..=1.0).contains(v)),
+            "{test}"
+        );
+    }
+    // The least effect size kept is of the measure of the test.
+    let kept = |test: &str| -> usize {
+        Table::parse(&stdout(&with(
+            "multi-groups",
+            &ENTEROTYPES,
+            &["--test", test, "--min-effect-size", "0.5"],
+        )))
+        .rows
+        .len()
+    };
+    assert!(kept("kruskal-wallis") < kept("anova"));
 }

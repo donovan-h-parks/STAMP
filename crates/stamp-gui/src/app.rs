@@ -1016,13 +1016,25 @@ impl CountFilterUi {
 }
 
 /// The filters each analysis starts with, in the order of `Mode::ALL`. They
-/// are those of STAMP v2: the multiple-group effect size, eta-squared, lies
-/// between zero and one, so its filter starts at 0.8.
+/// are those of STAMP v2: the multiple-group effect size (eta-squared, or
+/// the measure that goes with another test) lies between zero and one, so
+/// its filter starts at 0.8.
 /// What the transform does, for the hover text of its control.
 const TRANSFORM_HELP: &str = "Centred log-ratio: p-values are computed from the logarithm of \
     each feature relative to the geometric mean of its sample, which removes the constraint \
     that proportions sum to one. Effect sizes, confidence intervals and plots stay in \
-    proportions.";
+    proportions, except the effect sizes computed from the statistic of the test \
+    (eta-squared (H) and Kendall's W).";
+
+/// What the effect size of the multiple-group analysis is, for the hover
+/// text of its name.
+const MULTI_EFFECT_SIZE_HELP: &str = "The effect size goes with the statistical test. ANOVA and \
+    Welch's ANOVA: eta-squared, the share of the variation in a feature that lies between the \
+    groups. Kruskal-Wallis H test: eta-squared (H), computed from the H statistic, the share \
+    of the variation in the ranks. Friedman test: Kendall's W, how consistently the subjects \
+    rank the groups. Chi-square test (presence/absence): Cram\u{e9}r's V, the strength of the \
+    association between group and presence. Adjusted for covariates: partial eta-squared. \
+    Each lies between 0 (no difference) and 1.";
 
 fn starting_filters() -> [FilterUi; 4] {
     let mut filters = [
@@ -5781,13 +5793,12 @@ impl StampApp {
                     "Diff. in means"
                 }
             }),
-            Mode::MultipleGroups => s.multi.output.as_ref().map(|(_, results)| {
-                if results.adjustment.is_some() {
-                    "Partial eta-squared"
-                } else {
-                    "Eta-squared"
-                }
-            }),
+            // Named for its measure, which goes with the test.
+            Mode::MultipleGroups => s
+                .multi
+                .output
+                .as_ref()
+                .map(|(_, results)| results.effect_size_name()),
             Mode::Correlation => s.correlation.output.as_ref().map(|(_, results)| {
                 if results.adjustment.is_some() {
                     "Partial correlation"
@@ -7966,13 +7977,15 @@ impl StampApp {
                             )
                         });
                         row(ui, "Effect size:", |ui| {
-                            // Adjusted for covariates, it is the share of
-                            // what they leave that the groups explain.
+                            // The measure that goes with the test. Adjusted
+                            // for covariates, it is the share of what they
+                            // leave that the groups explain.
                             ui.label(if state.adjust_for.is_empty() {
-                                state.analysis.effect_size.name()
+                                state.analysis.effect_size().name()
                             } else {
-                                "Partial eta-squared"
-                            });
+                                stamp_core::stats::results::PARTIAL_ETA_SQUARED
+                            })
+                            .on_hover_text(MULTI_EFFECT_SIZE_HELP);
                             false
                         });
                         let mut chosen = state.analysis.correction;
@@ -8099,6 +8112,7 @@ impl StampApp {
         if open_dialog {
             self.open_select_features();
         }
+        let multi_effect = self.session.multi_effect_size_name();
         let filter = &mut self.filters[mode_slot(mode)];
         let changed = selection_changed
             | match mode {
@@ -8129,7 +8143,7 @@ impl StampApp {
                     )
                 }
                 Mode::MultipleGroups => {
-                    filter.show(ui, "multi", &["Eta-squared"], &[], "", counts, q_values)
+                    filter.show(ui, "multi", &[multi_effect], &[], "", counts, q_values)
                 }
                 Mode::Correlation => filter.show(
                     ui,
@@ -10097,12 +10111,33 @@ pub(crate) fn community_summary_lines(results: &CommunityResults) -> Vec<String>
                 heading = Some(test.test.as_str());
                 lines.push(format!("{}:", test.test));
             }
+            // The Kruskal-Wallis H test with its H and the eta-squared of
+            // the groups, as above the alpha diversity plot.
+            let statistics: String = test
+                .statistics()
+                .iter()
+                .map(|part| format!("{part}, "))
+                .collect();
             lines.push(format!(
-                "\u{2022} {}: {}",
+                "\u{2022} {}: {statistics}{}",
                 test.metric.name(),
                 stamp_plot::p_values::p_value_text(&format_p_value(test.p_value, -15), None)
             ));
         }
+    }
+    // The test between each pair of more than two groups, which the alpha
+    // diversity plot draws as brackets (and which is not adjusted for the
+    // covariates).
+    if let Some(post_hoc) = results.post_hoc().filter(|_| heading.is_some()) {
+        lines.push(format!(
+            "Post-hoc test: {}{}",
+            post_hoc.name(),
+            if results.adjusted_for.is_empty() {
+                ""
+            } else {
+                " (not adjusted for the covariates)"
+            }
+        ));
     }
     lines
 }

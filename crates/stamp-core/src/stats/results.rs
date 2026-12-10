@@ -927,11 +927,21 @@ const MULTI_GROUP_ALPHA: f64 = 0.05;
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MultiGroupAnalysis {
     pub test: MultiGroupTest,
-    pub effect_size: MultiGroupEffectSize,
     pub correction: Correction,
-    /// Applied to the values the p-value is computed from. The effect
-    /// size and the group means stay in proportions.
+    /// Applied to the values the p-value is computed from, and with it
+    /// the effect sizes that come from the statistic of the test (all but
+    /// eta-squared). Eta-squared and the group means stay in proportions.
     pub transform: Transform,
+}
+
+impl MultiGroupAnalysis {
+    /// The effect size of the analysis, which is the one that goes with
+    /// its test ([`MultiGroupTest::effect_size`]). Adjusted for covariates
+    /// it is partial eta-squared instead (see
+    /// [`MultiGroupResults::effect_size_name`]).
+    pub fn effect_size(&self) -> MultiGroupEffectSize {
+        self.test.effect_size()
+    }
 }
 
 /// Statistics of one feature in a multiple-group analysis.
@@ -941,6 +951,10 @@ pub struct MultiGroupRow {
     pub p_value: f64,
     pub p_value_corrected: f64,
     pub effect_size: f64,
+    /// The H statistic of the Kruskal-Wallis H test, where that is the test
+    /// and it was run as it is (not in its stratified form, adjusted for
+    /// covariates). The effect size is then computed from it.
+    pub h: Option<f64>,
     pub note: String,
     /// p-value of the Brown-Forsythe test that the groups are equally
     /// spread out, on the values the test is computed from (transformed,
@@ -964,7 +978,20 @@ pub struct MultiGroupResults {
     pub adjustment: Option<Adjustment>,
 }
 
+/// The name of the effect size of an analysis adjusted for covariates.
+pub const PARTIAL_ETA_SQUARED: &str = "Partial eta-squared";
+
 impl MultiGroupResults {
+    /// The name of the effect size of the rows: that of the test, or
+    /// partial eta-squared where the test was adjusted for covariates.
+    pub fn effect_size_name(&self) -> &'static str {
+        if self.adjustment.is_some() {
+            PARTIAL_ETA_SQUARED
+        } else {
+            self.analysis.effect_size().name()
+        }
+    }
+
     /// The results with their groups in another order, as
     /// [`MultiGroupProfile::with_groups_in_order`] puts them: group `i` of
     /// the result is group `from[i]` of these. Only the means and standard
@@ -1046,19 +1073,34 @@ impl MultiGroupRun {
                 }))
             };
         let transformed = self.transformed.as_deref();
+        let effect = analysis.effect_size();
         let row = |index: usize| {
             let feature = &features[index];
             let percentages = profile.percentages(feature);
             let groups: Vec<&[f64]> = percentages.iter().map(Vec::as_slice).collect();
-            let ((p_value, note), spread_p_value) = match transformed {
-                Some(transformed) => {
-                    let values = profile.split(&transformed[index]);
-                    (analysis.test.run(&values), brown_forsythe(&values).0)
-                }
-                None => (analysis.test.run(&groups), brown_forsythe(&groups).0),
+            // The test, with the effect size that comes from its statistic
+            // (of the values the test took) and the test of spread.
+            let run = |values: &[&[f64]]| {
+                let (outcome, statistic) = analysis.test.run_with_statistic(values);
+                let from_statistic = (effect != MultiGroupEffectSize::EtaSquared)
+                    .then(|| effect.from_statistic(values, statistic));
+                (outcome, statistic, from_statistic, brown_forsythe(values).0)
             };
+            let ((p_value, note), statistic, from_statistic, spread_p_value) = match transformed {
+                Some(transformed) => run(&profile.split(&transformed[index])),
+                None => run(&groups),
+            };
+            // The statistic of the test as run above: an adjusted test is
+            // another test.
+            let h = statistic
+                .filter(|_| design.is_none() && analysis.test == MultiGroupTest::KruskalWallis);
             let (p_value, note, effect_size) = match design {
-                None => (p_value, note, analysis.effect_size.run(&groups)),
+                // Eta-squared is of the proportions, whatever the transform.
+                None => (
+                    p_value,
+                    note,
+                    from_statistic.unwrap_or_else(|| effect.run(&groups)),
+                ),
                 Some(design) => adjusted_multi_group(
                     method,
                     design,
@@ -1072,6 +1114,7 @@ impl MultiGroupRun {
                 p_value,
                 p_value_corrected: p_value,
                 effect_size,
+                h,
                 note: note.to_string(),
                 spread_p_value,
                 group_means: groups.iter().map(|g| mean(g)).collect(),
@@ -1779,7 +1822,6 @@ mod tests {
             .unwrap();
         let analysis = MultiGroupAnalysis {
             test: MultiGroupTest::Anova,
-            effect_size: MultiGroupEffectSize::EtaSquared,
             correction: Correction::BenjaminiHochberg,
             transform: Transform::None,
         };
@@ -2006,7 +2048,6 @@ mod tests {
             .unwrap();
         let analysis = MultiGroupAnalysis {
             test: crate::stats::multi_group::MultiGroupTest::Anova,
-            effect_size: crate::stats::multi_group::MultiGroupEffectSize::EtaSquared,
             correction: Correction::None,
             transform: Transform::None,
         };
@@ -2197,7 +2238,6 @@ mod tests {
                 &multi,
                 MultiGroupAnalysis {
                     test: MultiGroupTest::Anova,
-                    effect_size: MultiGroupEffectSize::EtaSquared,
                     correction: Correction::None,
                     transform,
                 },
@@ -2511,7 +2551,6 @@ mod tests {
             ] {
                 let analysis = MultiGroupAnalysis {
                     test,
-                    effect_size: MultiGroupEffectSize::EtaSquared,
                     correction: Correction::BenjaminiHochberg,
                     transform,
                 };
@@ -2584,7 +2623,6 @@ mod tests {
                 &profile,
                 MultiGroupAnalysis {
                     test,
-                    effect_size: MultiGroupEffectSize::EtaSquared,
                     correction: Correction::None,
                     transform: Transform::None,
                 },
@@ -2721,7 +2759,6 @@ mod tests {
                 &profile,
                 MultiGroupAnalysis {
                     test,
-                    effect_size: MultiGroupEffectSize::EtaSquared,
                     correction: Correction::None,
                     transform,
                 },

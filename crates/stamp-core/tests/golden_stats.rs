@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use stamp_core::stats::ci::SampleCi;
 use stamp_core::stats::correction::Correction;
-use stamp_core::stats::effect_size::{GroupEffectSize, SampleEffectSize};
+use stamp_core::stats::effect_size::{eta_squared, GroupEffectSize, SampleEffectSize};
 use stamp_core::stats::multi_group::{MultiGroupEffectSize, MultiGroupTest};
 use stamp_core::stats::post_hoc::{PostHocP, PostHocTest};
 use stamp_core::stats::results::{
@@ -814,12 +814,12 @@ fn two_group_statistics_match_python() {
 fn multi_group_statistics_match_python() {
     let mut checked = 0;
     let mut undefined_eta = 0;
+    let mut other_measures = 0;
     for case in cases("multiple_groups") {
         let profile = multi_group_profile(&case);
         let table = Table::load(&case);
         let analysis = MultiGroupAnalysis {
             test: MultiGroupTest::from_name(case.test.as_deref().unwrap()).unwrap(),
-            effect_size: MultiGroupEffectSize::EtaSquared,
             correction: Correction::None,
             transform: stamp_core::stats::results::Transform::None,
         };
@@ -866,23 +866,45 @@ fn multi_group_statistics_match_python() {
                 let v2_note = expected[c_note].replace("H-test", "H test");
                 assert_eq!(row.note, v2_note, "{context}");
             }
+            // v2 gave eta-squared whatever the test. The port gives it for
+            // ANOVA and Welch's ANOVA, and for the other tests the effect
+            // size that goes with them (see docs/CHANGES_FROM_PYTHON.md);
+            // the eta-squared of the same groups is still v2's.
             let v2_eta = number(&expected[c_es]);
+            let percentages = profile.percentages(feature);
+            let groups: Vec<&[f64]> = percentages.iter().map(Vec::as_slice).collect();
+            let eta = eta_squared(&groups);
+            let measure = analysis.effect_size();
+            if measure == MultiGroupEffectSize::EtaSquared {
+                assert!(
+                    row.effect_size == eta || (row.effect_size.is_nan() && eta.is_nan()),
+                    "{context}: {} is not the eta-squared {eta}",
+                    row.effect_size
+                );
+            } else {
+                let own = measure.run(&groups);
+                assert!(
+                    row.effect_size == own || (row.effect_size.is_nan() && own.is_nan()),
+                    "{context}: {} is not {} ({own})",
+                    row.effect_size,
+                    measure.name()
+                );
+                assert!(
+                    own.is_nan() || (0.0..=1.0).contains(&own),
+                    "{context}: {own}"
+                );
+                other_measures += 1;
+            }
             if v2_eta == -1.0 {
                 // v2 wrote -1 for an undefined eta-squared (a feature that
                 // does not vary), which tables showed and plots drew as a
                 // value; the port gives NaN (see
                 // docs/CHANGES_FROM_PYTHON.md).
-                assert!(row.effect_size.is_nan(), "{context}: eta-squared");
+                assert!(eta.is_nan(), "{context}: eta-squared");
+                assert!(row.effect_size.is_nan(), "{context}: effect size");
                 undefined_eta += 1;
             } else {
-                check(
-                    &context,
-                    "eta-squared",
-                    v2_eta,
-                    row.effect_size,
-                    1e-8,
-                    1e-11,
-                );
+                check(&context, "eta-squared", v2_eta, eta, 1e-8, 1e-11);
             }
             for g in 0..profile.group_names.len() {
                 let (mean, sd) = (
@@ -909,6 +931,10 @@ fn multi_group_statistics_match_python() {
     }
     assert!(checked >= 18, "only {checked} multiple-group cases checked");
     assert!(undefined_eta > 0, "no undefined eta-squared was exercised");
+    assert!(
+        other_measures > 0,
+        "no effect size other than eta-squared was exercised"
+    );
 }
 
 #[test]

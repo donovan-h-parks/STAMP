@@ -14,7 +14,7 @@ use stamp_core::stats::community_analysis::{
 use stamp_core::stats::correction::Correction;
 use stamp_core::stats::correlation::CorrelationMethod;
 use stamp_core::stats::diversity::CommunityTable;
-use stamp_core::stats::multi_group::{MultiGroupEffectSize, MultiGroupTest};
+use stamp_core::stats::multi_group::MultiGroupTest;
 use stamp_core::stats::post_hoc::{PostHocResult, PostHocTest};
 use stamp_core::stats::results::{
     run_post_hoc, Control, CorrelationAnalysis, CorrelationFilter, CorrelationResults,
@@ -566,7 +566,6 @@ impl Default for Session {
                 too_small: Vec::new(),
                 analysis: MultiGroupAnalysis {
                     test: MultiGroupTest::Anova,
-                    effect_size: MultiGroupEffectSize::EtaSquared,
                     correction: Correction::None,
                     transform: stamp_core::stats::results::Transform::None,
                 },
@@ -1412,6 +1411,18 @@ impl Session {
                 fitted != test
             }
             Mode::TwoSamples | Mode::Correlation => false,
+        }
+    }
+
+    /// The name of the effect size the multiple-group analysis gives with
+    /// its settings as they are: the measure that goes with the test
+    /// (eta-squared, eta-squared (H), Kendall's W or Cramer's V), or partial
+    /// eta-squared when it is adjusted for covariates.
+    pub fn multi_effect_size_name(&self) -> &'static str {
+        if self.multi.adjust_for.is_empty() {
+            self.multi.analysis.effect_size().name()
+        } else {
+            stamp_core::stats::results::PARTIAL_ETA_SQUARED
         }
     }
 

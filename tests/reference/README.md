@@ -257,6 +257,16 @@ Marked `DELIBERATE` in the tests.
 
 ## Notes on particular values
 
+* **Effect sizes of several groups** go with the test: eta-squared
+  (`DescTools::EtaSq(aov(y ~ g))`) for ANOVA; eta-squared from H
+  (`rstatix::kruskal_effsize`) with every Kruskal-Wallis case; Kendall's W
+  (`rstatix::friedman_effsize`) with every Friedman case; Cramér's V
+  (`DescTools::CramerV` of the groups × present/absent table) with every
+  case of the chi-square test of presence, and the last two per family of
+  the glacier data. `rstatix` 1.1.0 gives 0 where H is below k − 1 (the
+  formula is negative), as STAMP does; where R gives no number (a sample
+  in each group, no difference at all, present in every sample or in
+  none) STAMP gives none either.
 * **Standard error of the rarefied richness.** Where a subsample is the
   whole sample the standard error is exactly zero, but both vegan and STAMP
   compute it as the square root of a difference that rounding leaves a

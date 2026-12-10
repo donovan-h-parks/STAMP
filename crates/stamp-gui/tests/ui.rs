@@ -5920,10 +5920,12 @@ fn alpha_diversity_notes_have_one_setting() {
     harness.app.set_mode(Mode::MultipleGroups);
     harness.app.set_plot_kind(PlotKind::AlphaDiversity);
     harness.settle();
+    // The p-value of the Kruskal-Wallis H test, after its H and
+    // eta-squared.
     let noted = |harness: &Harness| {
         figure_texts(&harness.app)
             .iter()
-            .any(|t| t.starts_with("p = ") || t.starts_with("p < "))
+            .any(|t| t.contains("p = ") || t.contains("p < ") || t.contains("H = "))
     };
     assert!(noted(&harness), "{:?}", figure_texts(&harness.app));
     harness.screenshot("alpha_with_notes");
@@ -15474,4 +15476,316 @@ fn the_distance_heatmap_names_its_rows_and_columns_where_asked() {
     assert_eq!(count(&harness, "573857"), 1);
     set(&mut harness, RowLabels::None, ColumnLabels::None);
     assert_eq!(count(&harness, "573857"), 0);
+}
+
+/// The Kruskal-Wallis H test is shown with its H statistic and the
+/// eta-squared computed from it before its p-value: above the alpha
+/// diversity plot and in the Community statistics panel alike, and on the
+/// plots of a feature, where it is the effect size of the table. The panel
+/// names the post-hoc test that the alpha diversity plot's brackets come
+/// from.
+#[test]
+fn the_kruskal_wallis_test_is_shown_with_its_h_and_eta_squared() {
+    use stamp_core::stats::community_analysis::DiversityTest;
+    use stamp_core::stats::multi_group::MultiGroupTest;
+    use stamp_core::stats::results::{format_fixed, format_p_value};
+    use stamp_gui::plots::BoxFeatures;
+    use stamp_plot::feature_plots::BoxLayout;
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::AlphaDiversity);
+    harness.app.open_frame(stamp_gui::layout::Frame::Statistics);
+    // Tall enough for the Community statistics section, below the
+    // feature statistics and their filters, to be in view.
+    harness.renderer.resize(1280.0, 1500.0);
+    harness.settle();
+    let window = |harness: &Harness| -> Vec<String> {
+        harness
+            .renderer
+            .texts()
+            .iter()
+            .map(|(text, _)| text.trim().to_string())
+            .collect()
+    };
+    // The plot's measure (the Shannon index) as the community analysis
+    // tested it.
+    let line = |harness: &Harness| {
+        let results = harness
+            .app
+            .session
+            .community_results(Mode::MultipleGroups)
+            .expect("community tests");
+        let test = results
+            .diversity
+            .iter()
+            .find(|t| t.metric == harness.app.plot_settings().alpha_metric)
+            .unwrap()
+            .clone();
+        let (name, h) = test.statistic.expect("the H statistic");
+        assert_eq!(name, "H");
+        let eta = test.eta_squared_h.expect("eta-squared from H");
+        assert!(h > 0.0 && (0.0..=1.0).contains(&eta), "{h} {eta}");
+        format!(
+            "H = {}, \u{3b7}\u{b2}(H) = {}, p = {}",
+            format_fixed(h, 3),
+            format_fixed(eta, 3),
+            format_p_value(test.p_value, -15)
+        )
+    };
+    let expected = line(&harness);
+    let shown = figure_texts(&harness.app);
+    assert!(
+        shown.contains(&format!("{expected} (Kruskal-Wallis H test)")),
+        "{expected}: {shown:?}"
+    );
+    // The panel: the same numbers under the name of the test, a line for
+    // each measure, and the post-hoc test of the pairs of groups.
+    let shown = window(&harness);
+    assert!(shown.contains(&"Kruskal-Wallis H test:".to_string()));
+    assert!(
+        shown.contains(&format!("\u{2022} Shannon index: {expected}")),
+        "{expected}: {shown:?}"
+    );
+    for measure in ["Observed features", "Simpson index"] {
+        assert!(
+            shown
+                .iter()
+                .any(|t| t.starts_with(&format!("\u{2022} {measure}: H = "))
+                    && t.contains(", \u{3b7}\u{b2}(H) = ")),
+            "{measure}: {shown:?}"
+        );
+    }
+    assert!(
+        shown.contains(&"Post-hoc test: Dunn's test (Bonferroni)".to_string()),
+        "{shown:?}"
+    );
+    harness.screenshot("kruskal_wallis_alpha");
+
+    // A figure too narrow for the line has the statistics above the
+    // p-value.
+    let mut settings = harness.app.plot_settings().clone();
+    let width = settings.alpha_box.width;
+    settings.alpha_box.width = 2.5;
+    harness.app.set_plot_settings(settings.clone());
+    harness.settle();
+    let shown = figure_texts(&harness.app);
+    let (statistics, p) = expected.rsplit_once(", ").unwrap();
+    assert!(shown.contains(&statistics.to_string()), "{shown:?}");
+    assert!(
+        shown.contains(&format!("{p} (Kruskal-Wallis H test)")),
+        "{shown:?}"
+    );
+    harness.screenshot("kruskal_wallis_alpha_narrow");
+    settings.alpha_box.width = width;
+    harness.app.set_plot_settings(settings);
+
+    // Another test has neither, and its own post-hoc test.
+    for (test, post_hoc) in [
+        (DiversityTest::Means, "Tukey-Kramer"),
+        (DiversityTest::Welch, "Games-Howell"),
+    ] {
+        harness.app.session.community.diversity_test = test;
+        harness.settle();
+        let shown = figure_texts(&harness.app);
+        assert!(!shown.iter().any(|t| t.contains("H = ")), "{shown:?}");
+        let shown = window(&harness);
+        assert!(
+            shown.contains(&format!("Post-hoc test: {post_hoc}")),
+            "{shown:?}"
+        );
+        assert!(!shown.iter().any(|t| t.contains("\u{3b7}\u{b2}(H) = ")));
+    }
+    harness.app.session.community.diversity_test = DiversityTest::Rank;
+
+    // The box plot of a feature: H and the effect size of the Features
+    // list, the eta-squared from H, before the p-value, for the
+    // Kruskal-Wallis H test only.
+    harness.app.set_plot_kind(PlotKind::Box);
+    harness.app.select_feature("Bacteroidetes");
+    harness.settle();
+    let shown = figure_texts(&harness.app);
+    assert!(!shown.iter().any(|t| t.contains("H = ")), "{shown:?}");
+    harness.app.session.multi.analysis.test = MultiGroupTest::KruskalWallis;
+    harness.app.session.invalidate(Mode::MultipleGroups);
+    harness.settle();
+    let statistics = |harness: &Harness, feature: &str| {
+        let (_, results) = harness.app.session.multi.output.clone().unwrap();
+        let row = results.rows.iter().find(|r| r.feature == feature).unwrap();
+        let h = row.h.expect("the H statistic");
+        (
+            format!("H = {}", format_fixed(h, 3)),
+            format!("\u{3b7}\u{b2}(H) = {}", format_fixed(row.effect_size, 3)),
+        )
+    };
+    let (h, eta) = statistics(&harness, "Bacteroidetes");
+    let shown = figure_texts(&harness.app);
+    assert!(
+        shown
+            .iter()
+            .any(|t| t.starts_with(&format!("{h}, {eta}, ")) && t.contains("p-value")),
+        "{h} {eta}: {shown:?}"
+    );
+    harness.screenshot("kruskal_wallis_box");
+    harness.app.set_plot_kind(PlotKind::Bar);
+    harness.settle();
+    let shown = figure_texts(&harness.app);
+    assert!(
+        shown
+            .iter()
+            .any(|t| t.starts_with(&format!("{h}, {eta}, "))),
+        "{shown:?}"
+    );
+    harness.screenshot("kruskal_wallis_bar");
+
+    // Several features, in panels and side by side: a line each above the
+    // p-value of every feature.
+    harness.app.set_plot_kind(PlotKind::Box);
+    let mut settings = harness.app.plot_settings().clone();
+    settings.box_features = BoxFeatures::Listed;
+    settings.box_feature_list = "Bacteroidetes\nFirmicutes".to_string();
+    for (layout, horizontal, name) in [
+        (BoxLayout::Panels, false, "kruskal_wallis_panels"),
+        (BoxLayout::Grouped, false, "kruskal_wallis_grouped"),
+        (BoxLayout::Grouped, true, "kruskal_wallis_grouped_lying"),
+    ] {
+        settings.box_plot.layout = layout;
+        settings.box_plot.horizontal = horizontal;
+        harness.app.set_plot_settings(settings.clone());
+        harness.settle();
+        let shown = figure_texts(&harness.app);
+        for feature in ["Bacteroidetes", "Firmicutes"] {
+            let (h, eta) = statistics(&harness, feature);
+            // On one line in a panel, and a line each side by side.
+            let together = format!("{h}, {eta}");
+            assert!(
+                if layout == BoxLayout::Panels {
+                    shown.contains(&together)
+                } else {
+                    shown.contains(&h) && shown.contains(&eta)
+                },
+                "{layout:?} {feature} {h} {eta}: {shown:?}"
+            );
+        }
+        harness.screenshot(name);
+    }
+
+    // Two groups have no post-hoc test: the test itself compares them.
+    harness.app.set_mode(Mode::TwoGroups);
+    harness.app.set_plot_kind(PlotKind::AlphaDiversity);
+    harness.settle();
+    let shown = window(&harness);
+    assert!(
+        shown
+            .iter()
+            .any(|t| t.starts_with("\u{2022} Shannon index: p ")),
+        "{shown:?}"
+    );
+    assert!(!shown.iter().any(|t| t.starts_with("Post-hoc test")));
+}
+
+/// The effect size of the multiple-group analysis is the one that goes
+/// with its test, and is named wherever it is shown: in the Statistics
+/// panel, the heading of the Features list, the Results table, the effect
+/// size filter and the axis of the volcano plot.
+#[test]
+fn the_effect_size_of_multiple_groups_goes_with_the_test() {
+    use stamp_core::stats::multi_group::{MultiGroupEffectSize, MultiGroupTest};
+    use stamp_core::stats::table::multi_group_effect_heading;
+    let mut harness = Harness::enterotypes();
+    harness.app.set_mode(Mode::MultipleGroups);
+    harness.app.set_plot_kind(PlotKind::Volcano);
+    harness.app.open_frame(stamp_gui::layout::Frame::Statistics);
+    let window = |harness: &Harness| -> Vec<String> {
+        harness
+            .renderer
+            .texts()
+            .iter()
+            .map(|(text, _)| text.trim().to_string())
+            .collect()
+    };
+    for (test, effect, name, heading) in [
+        (
+            MultiGroupTest::Anova,
+            MultiGroupEffectSize::EtaSquared,
+            "Eta-squared",
+            "Eta-squared",
+        ),
+        (
+            MultiGroupTest::WelchAnova,
+            MultiGroupEffectSize::EtaSquared,
+            "Eta-squared",
+            "Eta-squared",
+        ),
+        (
+            MultiGroupTest::KruskalWallis,
+            MultiGroupEffectSize::EtaSquaredH,
+            "Eta-squared (H)",
+            "Eta-squared (H)",
+        ),
+        (
+            MultiGroupTest::ChiSquarePresence,
+            MultiGroupEffectSize::CramerV,
+            "Cram\u{e9}r's V",
+            "Cram\u{e9}r's V",
+        ),
+    ] {
+        harness.app.session.multi.analysis.test = test;
+        harness.app.session.invalidate(Mode::MultipleGroups);
+        harness.settle();
+        assert_eq!(harness.app.session.multi_effect_size_name(), name);
+        let (profile, results) = harness.app.session.multi.output.clone().unwrap();
+        assert_eq!(results.effect_size_name(), name);
+        assert_eq!(multi_group_effect_heading(&results), heading);
+        // The values are those of the measure, between 0 and 1.
+        let mut defined = 0;
+        for row in &results.rows {
+            let feature = profile.profile.feature(&row.feature).unwrap();
+            let percentages = profile.percentages(feature);
+            let groups: Vec<&[f64]> = percentages.iter().map(Vec::as_slice).collect();
+            let expected = effect.run(&groups);
+            if expected.is_nan() {
+                assert!(row.effect_size.is_nan(), "{test:?} {}", row.feature);
+            } else {
+                assert_eq!(row.effect_size, expected, "{test:?} {}", row.feature);
+                assert!((0.0..=1.0).contains(&expected));
+                defined += 1;
+            }
+        }
+        assert!(
+            defined > 5,
+            "{test:?}: {defined} features with an effect size"
+        );
+        // Named in the Statistics panel (and its filter), over the
+        // Features list and along the volcano plot.
+        let shown = window(&harness);
+        assert!(
+            shown.iter().filter(|t| *t == name).count() >= 2,
+            "{name}: {shown:?}"
+        );
+        let shown = figure_texts(&harness.app);
+        assert!(shown.contains(&name.to_string()), "{name}: {shown:?}");
+        if test == MultiGroupTest::ChiSquarePresence {
+            harness.screenshot("effect_size_cramers_v");
+        }
+    }
+    // The effect size from H is not the eta-squared of the proportions.
+    harness.app.session.multi.analysis.test = MultiGroupTest::KruskalWallis;
+    harness.app.session.invalidate(Mode::MultipleGroups);
+    harness.settle();
+    let (profile, results) = harness.app.session.multi.output.clone().unwrap();
+    let row = results
+        .rows
+        .iter()
+        .find(|r| r.feature == "Bacteroidetes")
+        .unwrap();
+    let percentages = profile.percentages(profile.profile.feature("Bacteroidetes").unwrap());
+    let groups: Vec<&[f64]> = percentages.iter().map(Vec::as_slice).collect();
+    let of_proportions = MultiGroupEffectSize::EtaSquared.run(&groups);
+    assert!((row.effect_size - of_proportions).abs() > 0.01);
+    let (n, k) = (
+        groups.iter().map(|g| g.len()).sum::<usize>() as f64,
+        groups.len() as f64,
+    );
+    let h = row.h.unwrap();
+    assert!((row.effect_size - (h - k + 1.0) / (n - k)).abs() < 1e-12);
 }

@@ -373,7 +373,12 @@ Box plot
 proportion in each group. The p-value of the test is written at the top
 right, beside the feature's name, or under the name when the figure is too
 narrow for both on one line (as is the PERMDISP p-value of the distance box
-plot).
+plot). The Kruskal-Wallis H test is written with its H statistic and
+eta-squared (H), the effect size of the feature table for that test, before
+the p-value (*H = 26.050, η²(H) = 0.668, Uncorrected p-value = 3.09e-5*),
+here and on the bar plot; where the plot is too narrow for the line, they go on a line of their
+own above the p-value. With several features they are above each feature's
+p-value.
 
 .. figure:: images/tg_box.png
    :width: 70%
@@ -682,7 +687,9 @@ named too.
 Volcano plot
 ^^^^^^^^^^^^
 
-*All analyses.* Every feature as a point: the effect size along the bottom,
+*All analyses.* Every feature as a point: the effect size along the bottom
+(for multiple groups, the measure that goes with the test, which the axis
+names: eta-squared, eta-squared (H), Kendall's W or Cramér's V),
 and the significance (−log\ :sub:`10` of the p-value) up the side, so that
 the more significant a feature, the higher it sits. The y axis reaches only
 as high as the most significant feature. The horizontal dashed line marks
@@ -856,6 +863,8 @@ together. *Ordination* is the general name for this: a map of many
 dimensions (one per feature) squeezed into two that keep as much of the
 picture as possible.
 
+.. _plot-alpha-diversity:
+
 Alpha diversity plot
 ^^^^^^^^^^^^^^^^^^^^
 
@@ -873,7 +882,12 @@ plot names it so. When the samples are paired (*Samples paired by*, in the
 Design section; ``--pair-field``), diversity is compared within the
 subjects: the Wilcoxon signed-rank test or the paired t-test for two
 groups, the Friedman test for more (see :ref:`paired-community-tests`).
-The Community table lists the test of every measure. The
+The Kruskal-Wallis H test is written with its H statistic and its effect
+size, eta-squared (H), before the p-value: *H = 10.633, η²(H) = 0.201, p =
+0.031 (Kruskal-Wallis H test)* (see :doc:`statistics`). The same numbers are in the Community statistics section of the
+Statistics panel, on the line of the measure the plot draws (the Shannon
+index until another is chosen), and
+the Community table lists the test of every measure. The
 measure (observed features, Shannon, Simpson, Chao1) is chosen in
 the *Plot* panel; see :doc:`statistics` for what each means. Whether the
 samples are rarefied is chosen in the Community statistics section (``--rarefy``). The
@@ -948,7 +962,9 @@ test that goes with the diversity test: Dunn's test (Bonferroni) after the
 Kruskal-Wallis test, Tukey-Kramer after ANOVA, Games-Howell after Welch's
 ANOVA, and for matched groups (tested by the Friedman test) the Wilcoxon
 signed-rank test of each pair, corrected by Holm's method (see
-:ref:`post-hoc-tests`). As on the box plot of features, these post-hoc
+:ref:`post-hoc-tests`). The Community statistics section names the one in
+use, on the line *Post-hoc test:* beneath the diversity tests. As on the
+box plot of features, these post-hoc
 tests are not adjusted for the fields in *Adjust for*. *Significance level*
 says which pairs get a bracket (0.05 by default; 1 gives every pair one).
 

@@ -260,7 +260,11 @@ Effect size filters
      ratio of proportions, odds ratio;
    * two groups: difference in proportions (of the group means), ratio
      of proportions;
-   * multiple groups: eta-squared (starts at 0.8);
+   * multiple groups: the effect size that goes with the test, each from 0
+     to 1: eta-squared (ANOVA, Welch's ANOVA), eta-squared (H) (the
+     Kruskal-Wallis H test), Kendall's W (the Friedman test) or Cramér's V
+     (the test of presence); see :doc:`statistics`. The filter is labelled
+     with the measure, and starts at 0.8;
    * correlation: the size of the correlation, whatever its sign (starts at
      0.5).
 
@@ -336,7 +340,13 @@ results, a line each: for groups,
 PERMANOVA (with R²), ANOSIM and PERMDISP of all the groups, how many pairs
 of groups differ by pairwise PERMANOVA, and the test of each diversity
 measure; for a numeric field, the Mantel test and the correlation of each
-diversity measure. With fields chosen in *Adjust for*, the diversity tests
+diversity measure. The diversity measures are listed under the name of
+their test, each with its p-value; the Kruskal-Wallis H test is shown with
+its H statistic and its effect size, eta-squared (H), as well (*H = 10.633,
+η²(H) = 0.201, p = 0.031*), the numbers written above the alpha diversity
+plot of that measure. With more than two groups, the last line names the **post-hoc
+test** that compares each pair of groups: the test behind the brackets of
+the alpha diversity plot (see :ref:`plots <plot-alpha-diversity>`). With fields chosen in *Adjust for*, the diversity tests
 are adjusted for them and a multi-factor PERMANOVA tests the group field (or
 the numeric field) and each of them given the others; the PERMANOVA, ANOSIM
 and PERMDISP of the groups alone are not adjusted, nor is the Mantel test.
@@ -363,8 +373,9 @@ tests take in that order whatever order they are listed in), the Mantel test, th
 diversity measure. Its columns are *Measure* (the distance or the diversity
 measure), *Test*, *Comparison* (*All groups*, a pair such as *Core vs Deep
 cutting*, a field given others, or the numeric field), *Statistic* and its
-*Value*, *R-squared* (PERMANOVA), *p-value*, *p-value (Holm)* (pairs),
-*Permutations* and a *Note* where a test could not be run. With two groups
+*Value*, *R-squared* (PERMANOVA), *Eta-squared (H)* (the Kruskal-Wallis H
+test of a diversity measure, whose statistic is *H*), *p-value*, *p-value
+(Holm)* (pairs), *Permutations* and a *Note* where a test could not be run. With two groups
 the comparison is named after them (*Before vs After*). **Download**
 saves it as tab-separated text. On the command line, ``stamp-cli community``
 writes the same table (see :ref:`cli-community`).

@@ -179,7 +179,7 @@ pub fn session(app: &StampApp) -> String {
                 out,
                 "- Test: {}\n- Effect size: {}\n- Transform for the test: {}",
                 s.test_label(Mode::MultipleGroups),
-                a.effect_size.name(),
+                s.multi_effect_size_name(),
                 a.transform.name()
             );
             adjusted_for(&mut out, &st.adjust_for);

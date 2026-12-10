@@ -21,7 +21,7 @@ use stamp_core::stats::ci::SampleCi;
 use stamp_core::stats::correction::Correction;
 use stamp_core::stats::correlation::{self, CorrelationMethod};
 use stamp_core::stats::effect_size::eta_squared;
-use stamp_core::stats::multi_group::{brown_forsythe, MultiGroupTest};
+use stamp_core::stats::multi_group::{brown_forsythe, MultiGroupEffectSize, MultiGroupTest};
 use stamp_core::stats::post_hoc::{PostHocP, PostHocTest};
 use stamp_core::stats::presence;
 use stamp_core::stats::two_group;
@@ -386,6 +386,12 @@ fn multiple_groups() {
             expected("brown_forsythe_p"),
             expected("chi_square_presence_p"),
         );
+        // The effect sizes that go with the rank test and the test of
+        // presence (rstatix::kruskal_effsize, DescTools::CramerV).
+        let (kw_eta, cramer) = (
+            expected("kruskal_wallis_eta_squared_h"),
+            expected("cramer_v"),
+        );
         for (i, feature) in case.input_texts("features").iter().enumerate() {
             let groups: Vec<Vec<f64>> = members.iter().map(|m| data.of(feature, m)).collect();
             let slices: Vec<&[f64]> = groups.iter().map(Vec::as_slice).collect();
@@ -430,6 +436,22 @@ fn multiple_groups() {
             } else {
                 suite.close(case, &format!("{feature}: Kruskal-Wallis p"), p, kw[i], P);
             }
+            let effect = MultiGroupEffectSize::EtaSquaredH.run(&slices);
+            if kw_eta[i].is_finite() {
+                suite.close(
+                    case,
+                    &format!("{feature}: eta-squared from H"),
+                    effect,
+                    kw_eta[i],
+                    Tol::new(1e-9, 1e-13),
+                );
+            } else {
+                suite.holds(
+                    case,
+                    &format!("{feature}: no variation, no eta-squared from H"),
+                    effect.is_nan(),
+                );
+            }
             let (p, _) = brown_forsythe(&slices);
             if bf[i].is_nan() || all_zero {
                 suite.holds(
@@ -454,6 +476,22 @@ fn multiple_groups() {
                     p,
                     chi[i],
                     P,
+                );
+            }
+            let effect = MultiGroupEffectSize::CramerV.run(&slices);
+            if cramer[i].is_finite() {
+                suite.close(
+                    case,
+                    &format!("{feature}: Cramer's V"),
+                    effect,
+                    cramer[i],
+                    Tol::new(1e-9, 1e-13),
+                );
+            } else {
+                suite.holds(
+                    case,
+                    &format!("{feature}: present everywhere or nowhere, no Cramer's V"),
+                    effect.is_nan(),
                 );
             }
         }

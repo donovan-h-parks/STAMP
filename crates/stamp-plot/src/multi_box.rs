@@ -568,12 +568,22 @@ fn panels_unfitted(
     let tick_width = axes.iter().map(ValueAxis::label_width).fold(0.0, f64::max);
     let group_width = widest(labels, sizes.tick);
     let has_p = options.show_p_value && features.iter().any(|f| f.p_value.is_some());
+    // In panels the statistics of a test have a line of their own above
+    // its p-value: a panel is too narrow for both on one.
+    let has_statistics = options.show_p_value
+        && features
+            .iter()
+            .any(|f| f.p_value.is_some() && !f.statistics.is_empty());
     let title_room = if multi {
         (if options.show_title {
             options.title_font_size * 1.3
         } else {
             0.0
         }) + if has_p {
+            options.p_value_font_size * 1.25
+        } else {
+            0.0
+        } + if has_statistics {
             options.p_value_font_size * 1.25
         } else {
             0.0
@@ -680,25 +690,40 @@ fn panels_unfitted(
             String::new()
         }
     };
+    // The p-value of a feature as it is written, after the statistics of
+    // its test: on one line where a single plot is wide enough, and
+    // otherwise (and in panels) with the statistics on the line above.
+    let lines_of = |feature: &FeatureData, frame: &Frame| {
+        if options.show_p_value {
+            let width = if multi { 0.0 } else { frame.width() };
+            feature.p_lines(options.p_value_font_size, width)
+        } else {
+            Vec::new()
+        }
+    };
     let stacked = multi || {
         let feature = &features[0];
         let title = title_of(feature);
-        let p_value = feature
-            .p_value
-            .as_ref()
-            .filter(|_| options.show_p_value)
-            .map(|p| p_text(p, feature.p_value_kind));
-        match (&p_value, &frames[0]) {
-            (Some(p), frame) if !title.is_empty() => {
+        let frame = &frames[0];
+        match lines_of(feature, frame).as_slice() {
+            [p] if !title.is_empty() => {
                 let centre = (frame.left + frame.right) / 2.0;
                 centre + text::width(&title, options.title_font_size) / 2.0 + TITLE_GAP
                     > frame.right - text::width(p, options.p_value_font_size)
             }
-            _ => false,
+            [] | [_] => false,
+            // Two lines, which cannot go in the corner.
+            _ => true,
         }
     };
     if stacked && !multi {
-        let needed = options.title_font_size * 1.3 + options.p_value_font_size * 1.25 + 6.0;
+        let lines = lines_of(&features[0], &frames[0]).len();
+        let title = if title_of(&features[0]).is_empty() {
+            0.0
+        } else {
+            options.title_font_size * 1.3
+        };
+        let needed = title + options.p_value_font_size * 1.25 * lines as f64 + 6.0;
         if needed > title_room {
             frames[0].top += needed - title_room;
             if !crate::axes::room(f64::INFINITY, frames[0].height() - 0.6 * INCH) {
@@ -820,11 +845,7 @@ fn panels_unfitted(
         axis.draw_break(&mut figure, frame, &values, options.horizontal);
 
         let title = title_of(feature);
-        let p_value = feature
-            .p_value
-            .as_ref()
-            .filter(|_| options.show_p_value)
-            .map(|p| p_text(p, feature.p_value_kind));
+        let lines = lines_of(feature, frame);
         let (size, p_size) = (options.title_font_size, options.p_value_font_size);
         let centre = (frame.left + frame.right) / 2.0;
         let style = TextStyle::new(size).align(HAlign::Center, VAlign::Baseline);
@@ -833,22 +854,30 @@ fn panels_unfitted(
         // samples, named on the value axis) has no title, and nor has a
         // plot whose titles are left out.
         if stacked {
-            match &p_value {
-                Some(p) => {
-                    if !title.is_empty() {
-                        figure.text(centre, frame.top - 6.0 - p_size * 1.25, title, style);
-                    }
-                    figure.text(centre, frame.top - 6.0, p.clone(), p_style);
-                }
-                None if title.is_empty() => {}
-                None => figure.text(centre, frame.top - 6.0, title, style),
+            // The title, then the lines of the p-value down to the frame.
+            let step = p_size * 1.25;
+            if !title.is_empty() {
+                figure.text(
+                    centre,
+                    frame.top - 6.0 - step * lines.len() as f64,
+                    title,
+                    style,
+                );
+            }
+            for (i, line) in lines.iter().rev().enumerate() {
+                figure.text(
+                    centre,
+                    frame.top - 6.0 - step * i as f64,
+                    line.clone(),
+                    p_style,
+                );
             }
         } else {
             if !title.is_empty() {
                 crate::axes::title(&mut figure, frame, &title, size);
             }
-            if let Some(p) = p_value {
-                crate::axes::corner_note(&mut figure, frame, &p, p_size);
+            if let [p] = lines.as_slice() {
+                crate::axes::corner_note(&mut figure, frame, p, p_size);
             }
         }
     }
@@ -919,9 +948,23 @@ fn grouped_unfitted(
     let has_p = p_values.iter().any(Option::is_some);
     let p_heading = shared_kind.filter(|_| has_p).map(|kind| kind.plural());
     let p_size = options.p_value_font_size;
+    // The statistics of each feature's test, a line each, with its
+    // p-value: above it over an upright plot, and with it beside a lying
+    // one.
+    let statistics: Vec<&[String]> = features
+        .iter()
+        .zip(&p_values)
+        .map(|(f, p)| match p {
+            Some(_) => f.statistics.as_slice(),
+            None => &[],
+        })
+        .collect();
+    let statistic_rows = statistics.iter().map(|s| s.len()).max().unwrap_or(0);
+    let p_step = p_size * 1.25;
     let p_width = p_values
         .iter()
         .flatten()
+        .chain(statistics.iter().copied().flatten())
         .map(|p| text::width(p, p_size))
         .fold(0.0, f64::max);
     // The legend of the groups, right of the frame.
@@ -967,7 +1010,8 @@ fn grouped_unfitted(
                 p_size * 1.3
             } else {
                 0.0
-            };
+            }
+            + p_step * statistic_rows as f64;
         Frame {
             left,
             top,
@@ -1042,13 +1086,20 @@ fn grouped_unfitted(
         }
         if let Some(p) = &p_values[f] {
             let style = TextStyle::new(p_size);
+            let statistics = statistics[f];
             if options.horizontal {
-                figure.text(
-                    frame.right + 6.0,
-                    centre,
-                    p.clone(),
-                    style.align(HAlign::Left, VAlign::Middle),
-                );
+                // The statistics and the p-value, a line each, about the
+                // middle of the feature.
+                let lines = statistics.iter().chain(std::iter::once(p));
+                let first = centre - p_step * statistics.len() as f64 / 2.0;
+                for (i, line) in lines.enumerate() {
+                    figure.text(
+                        frame.right + 6.0,
+                        first + p_step * i as f64,
+                        line.clone(),
+                        style.align(HAlign::Left, VAlign::Middle),
+                    );
+                }
             } else {
                 figure.text(
                     centre,
@@ -1056,6 +1107,22 @@ fn grouped_unfitted(
                     p.clone(),
                     style.align(HAlign::Center, VAlign::Baseline),
                 );
+                // The statistics above the heading of the p-values.
+                let above = frame.top
+                    - 5.0
+                    - if p_heading.is_some() {
+                        p_size * 1.3
+                    } else {
+                        0.0
+                    };
+                for (i, line) in statistics.iter().rev().enumerate() {
+                    figure.text(
+                        centre,
+                        above - p_step * (i + 1) as f64,
+                        line.clone(),
+                        style.align(HAlign::Center, VAlign::Baseline),
+                    );
+                }
             }
         }
     }
@@ -1854,6 +1921,7 @@ mod tests {
             ],
             p_value: Some("0.01".to_string()),
             p_value_kind: None,
+            statistics: Vec::new(),
             value_label: None,
             paired: false,
             comparisons: Vec::new(),
@@ -1879,6 +1947,7 @@ mod tests {
             ],
             p_value: None,
             p_value_kind: None,
+            statistics: Vec::new(),
             value_label: None,
             paired: false,
             comparisons: vec![
@@ -2264,6 +2333,131 @@ mod tests {
         assert!(title.1 - BoxOptions::default().title_font_size > 0.0);
     }
 
+    /// The statistics of a test are written before its p-value: on its
+    /// line above a single plot wide enough for both and on the line above
+    /// it otherwise, as in panels, and a line each above the p-values of
+    /// features side by side.
+    #[test]
+    fn the_statistics_of_a_test_go_before_its_p_value() {
+        let (h, eta) = ("H = 5.213", "\u{3b7}\u{b2} = 0.268");
+        let with = |name: &str| FeatureData {
+            p_value: Some("0.012".to_string()),
+            p_value_kind: Some(PValueKind::Corrected),
+            statistics: vec![h.to_string(), eta.to_string()],
+            ..feature(name, 1.0)
+        };
+        let at = |figure: &Figure, wanted: &str| -> Vec<(f64, f64)> {
+            figure
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Text { text, x, y, .. } if text == wanted => Some((*x, *y)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let sized = |width: f64, height: f64| BoxOptions {
+            width,
+            height,
+            ..BoxOptions::default()
+        };
+        let p = "Corrected p-value = 0.012";
+
+        // One plot, wide: a single line.
+        let figure = plot(&[with("")], None, &sized(7.0, 5.0));
+        assert_eq!(
+            at(&figure, &format!("{h}, {eta}, {p}")).len(),
+            1,
+            "{:?}",
+            texts(&figure)
+        );
+        // Narrow: the statistics on the line above the p-value.
+        let figure = plot(&[with("")], None, &sized(2.5, 4.0));
+        let (statistics, p_at) = (at(&figure, &format!("{h}, {eta}")), at(&figure, p));
+        assert_eq!(
+            (statistics.len(), p_at.len()),
+            (1, 1),
+            "{:?}",
+            texts(&figure)
+        );
+        assert_eq!(statistics[0].0, p_at[0].0);
+        assert!(statistics[0].1 < p_at[0].1);
+        // They are shown and hidden with the p-value.
+        let hidden = BoxOptions {
+            show_p_value: false,
+            ..sized(7.0, 5.0)
+        };
+        let figure = plot(&[with("")], None, &hidden);
+        assert!(!texts(&figure).iter().any(|t| t.contains("H = ")));
+
+        // Panels: the title, the statistics and the p-value, a line each.
+        let two = [with("Equivita"), with("Tapirivita")];
+        let panels = BoxOptions {
+            layout: BoxLayout::Panels,
+            ..sized(7.0, 5.0)
+        };
+        let figure = plot(&two, None, &panels);
+        let (title, statistics, p_at) = (
+            at(&figure, "Equivita"),
+            at(&figure, &format!("{h}, {eta}")),
+            at(&figure, p),
+        );
+        assert_eq!(
+            (statistics.len(), p_at.len()),
+            (2, 2),
+            "{:?}",
+            texts(&figure)
+        );
+        assert!(title[0].1 < statistics[0].1 && statistics[0].1 < p_at[0].1);
+        let size = BoxOptions::default().p_value_font_size;
+        assert!(statistics[0].1 - title[0].1 >= size && p_at[0].1 - statistics[0].1 >= size);
+
+        // Side by side: the statistics a line each above the p-values,
+        // which are named once.
+        let figure = plot(&two, None, &sized(7.0, 5.0));
+        let (hs, etas, ps, heading) = (
+            at(&figure, h),
+            at(&figure, eta),
+            at(&figure, "0.012"),
+            at(&figure, "Corrected p-values"),
+        );
+        assert_eq!(
+            (hs.len(), etas.len(), ps.len()),
+            (2, 2, 2),
+            "{:?}",
+            texts(&figure)
+        );
+        for i in 0..2 {
+            assert_eq!((hs[i].0, etas[i].0), (ps[i].0, ps[i].0));
+            assert!(hs[i].1 + size <= etas[i].1 && etas[i].1 + size <= heading[0].1);
+            assert!(heading[0].1 + size <= ps[i].1);
+            assert!(hs[i].1 - size > 0.0);
+        }
+        // A feature without them leaves its lines empty.
+        let mixed = [with("Equivita"), feature("Tapirivita", 1.0)];
+        let figure = plot(&mixed, None, &sized(7.0, 5.0));
+        assert_eq!(at(&figure, h).len(), 1);
+
+        // Lying down: beside each feature, the p-value last.
+        let lying = BoxOptions {
+            horizontal: true,
+            ..sized(7.0, 5.0)
+        };
+        let figure = plot(&two, None, &lying);
+        let (hs, etas, ps) = (at(&figure, h), at(&figure, eta), at(&figure, p));
+        assert_eq!(
+            (hs.len(), etas.len(), ps.len()),
+            (2, 2, 2),
+            "{:?}",
+            texts(&figure)
+        );
+        for i in 0..2 {
+            assert_eq!((hs[i].0, etas[i].0), (ps[i].0, ps[i].0));
+            assert!(hs[i].1 < etas[i].1 && etas[i].1 < ps[i].1);
+        }
+        assert!(ps[0].1 < hs[1].1, "the lines of two features overlap");
+    }
+
     fn texts(figure: &Figure) -> Vec<String> {
         figure
             .shapes
@@ -2449,6 +2643,7 @@ mod tests {
             .iter()
             .map(|f| FeatureData {
                 p_value_kind: Some(PValueKind::Corrected),
+                statistics: Vec::new(),
                 ..f.clone()
             })
             .collect();
@@ -2731,6 +2926,7 @@ mod tests {
             ],
             p_value: None,
             p_value_kind: None,
+            statistics: Vec::new(),
             value_label: None,
             paired: true,
             comparisons: Vec::new(),

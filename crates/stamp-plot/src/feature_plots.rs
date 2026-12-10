@@ -50,6 +50,10 @@ pub struct FeatureData {
     /// What the p-value is, which names it; `None` for the p-value of a
     /// single test, written as "p".
     pub p_value_kind: Option<PValueKind>,
+    /// The statistic of the test and the effect size that goes with it,
+    /// each as it is written ("H = 5.213"): they go before the p-value.
+    /// Empty for a test that reports none. Set by the caller.
+    pub statistics: Vec<String>,
     /// Label of the value axis, where it is not one of the fields of a
     /// profile.
     pub value_label: Option<String>,
@@ -76,6 +80,27 @@ pub struct PairComparison {
 impl FeatureData {
     pub(crate) fn axis_label(&self) -> &str {
         self.value_label.as_deref().unwrap_or(self.field.label())
+    }
+
+    /// The p-value as it is written above a plot, after the statistics of
+    /// its test: on one line where that is no wider than `width` at `size`
+    /// points, and otherwise with the statistics on a line of their own
+    /// above it. Empty without a p-value.
+    pub(crate) fn p_lines(&self, size: f64, width: f64) -> Vec<String> {
+        let Some(p) = &self.p_value else {
+            return Vec::new();
+        };
+        let p = crate::p_values::p_value_text(p, self.p_value_kind);
+        if self.statistics.is_empty() {
+            return vec![p];
+        }
+        let statistics = self.statistics.join(", ");
+        let line = format!("{statistics}, {p}");
+        if crate::text::width(&line, size) <= width {
+            vec![line]
+        } else {
+            vec![statistics, p]
+        }
     }
 }
 
@@ -119,6 +144,7 @@ impl FeatureData {
             ],
             p_value: None,
             p_value_kind: None,
+            statistics: Vec::new(),
             value_label: None,
             paired: false,
             comparisons: Vec::new(),
@@ -155,6 +181,7 @@ impl FeatureData {
             groups,
             p_value: None,
             p_value_kind: None,
+            statistics: Vec::new(),
             value_label: None,
             paired: false,
             comparisons: Vec::new(),
@@ -457,21 +484,20 @@ fn bar_plot_unfitted(data: &FeatureData, options: &BarOptions) -> Figure {
     };
     left += axes::room_for_names(padding, names);
     // The p-value goes on a line of its own under the title: the plot is
-    // often too narrow for both side by side.
-    let p_value = match (options.show_p_value, &data.p_value) {
-        (true, Some(p)) => Some(crate::multi_box::p_text(p, data.p_value_kind)),
-        _ => None,
-    };
-    let p_line = if p_value.is_some() {
-        1.2 * options.p_value_font_size
+    // often too narrow for both side by side. The statistics of its test
+    // go before it, or on a line above where the bars are too narrow.
+    let p_value = if options.show_p_value {
+        data.p_lines(options.p_value_font_size, column * num_samples)
     } else {
-        0.0
+        Vec::new()
     };
+    let p_step = 1.2 * options.p_value_font_size;
+    let p_line = p_step * p_value.len() as f64;
     // The title's line, unless it is left out; with neither the plot
     // starts at the padding.
     let title_line = if options.show_title {
         options.title_font_size
-    } else if p_value.is_some() {
+    } else if !p_value.is_empty() {
         0.0
     } else {
         5.0
@@ -617,8 +643,12 @@ fn bar_plot_unfitted(data: &FeatureData, options: &BarOptions) -> Figure {
             options.title_font_size,
         );
     }
-    if let Some(p) = &p_value {
-        axes::title(&mut figure, &frame, p, options.p_value_font_size);
+    for (i, line) in p_value.iter().rev().enumerate() {
+        let line_frame = Frame {
+            top: frame.top - p_step * i as f64,
+            ..frame
+        };
+        axes::title(&mut figure, &line_frame, line, options.p_value_font_size);
     }
     let entries: Vec<(String, Color)> = data
         .groups
@@ -910,6 +940,7 @@ mod tests {
             ],
             p_value: Some("0.012".to_string()),
             p_value_kind: None,
+            statistics: Vec::new(),
             value_label: None,
             paired: false,
             comparisons: Vec::new(),

@@ -368,6 +368,11 @@ pub fn alpha_plot(
             format!("{} ({})", format_p_value(test.p_value, -15), test.test)
         }
     });
+    // The statistic of the test and its effect size, before its p-value.
+    let statistics = test
+        .as_ref()
+        .filter(|test| !test.p_value.is_nan())
+        .map_or(Vec::new(), DiversityResult::statistics);
     let comparisons = match &test {
         Some(test) if options.show_brackets => {
             alpha_comparisons(test, &kept, &values, settings, subjects)
@@ -392,6 +397,7 @@ pub fn alpha_plot(
         p_value,
         // One test, of the groups' diversity: no correction applies.
         p_value_kind: None,
+        statistics,
         value_label: Some(label),
         paired: subjects.is_some() && pairable,
         comparisons,
@@ -1438,6 +1444,7 @@ pub fn draw_distance_box(
         groups,
         p_value: permdisp,
         p_value_kind: None,
+        statistics: Vec::new(),
         value_label: Some(label),
         paired: false,
         comparisons: Vec::new(),

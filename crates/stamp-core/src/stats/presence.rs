@@ -82,6 +82,14 @@ pub const SMALL_EXPECTED: &str =
 /// compute it. Each group is `(samples with the feature, samples)`; groups
 /// without samples are left out. Returns the p-value and a note.
 pub fn chi_square_presence(groups: &[(usize, usize)]) -> (f64, &'static str) {
+    chi_square_presence_with_statistic(groups).0
+}
+
+/// [`chi_square_presence`] with the chi-square statistic, where the test
+/// could be run.
+pub fn chi_square_presence_with_statistic(
+    groups: &[(usize, usize)],
+) -> ((f64, &'static str), Option<f64>) {
     let groups: Vec<(f64, f64)> = groups
         .iter()
         .filter(|(_, total)| *total > 0)
@@ -89,15 +97,18 @@ pub fn chi_square_presence(groups: &[(usize, usize)]) -> (f64, &'static str) {
         .collect();
     if groups.len() < 2 {
         return (
-            1.0,
-            "degenerate case: fewer than two groups contain samples",
+            (
+                1.0,
+                "degenerate case: fewer than two groups contain samples",
+            ),
+            None,
         );
     }
     let samples: f64 = groups.iter().map(|g| g.1).sum();
     let present: f64 = groups.iter().map(|g| g.0).sum();
     let absent = samples - present;
     if present == 0.0 || absent == 0.0 {
-        return (1.0, PRESENT_EVERYWHERE);
+        return ((1.0, PRESENT_EVERYWHERE), None);
     }
     let mut statistic = 0.0;
     let mut smallest = f64::INFINITY;
@@ -109,7 +120,10 @@ pub fn chi_square_presence(groups: &[(usize, usize)]) -> (f64, &'static str) {
         }
     }
     let note = if smallest < 5.0 { SMALL_EXPECTED } else { "" };
-    (chi2_sf(statistic, groups.len() as f64 - 1.0), note)
+    (
+        (chi2_sf(statistic, groups.len() as f64 - 1.0), note),
+        Some(statistic),
+    )
 }
 
 #[cfg(test)]

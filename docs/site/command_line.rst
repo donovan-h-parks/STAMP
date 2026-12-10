@@ -4,7 +4,9 @@ Command line
 ``stamp-cli`` runs STAMP's analyses without a window: for scripts, servers
 and pipelines. Each command reads a profile (and metadata), writes a
 tab-separated results table with STAMP 2's column headings (except that
-STAMP 2's *rel. freq. (%)* is *proportion (%)*), and can also draw a plot.
+STAMP 2's *rel. freq. (%)* is *proportion (%)*, and that the effect size of
+several groups is headed with the name of its measure), and can also draw a
+plot.
 
 .. code-block:: text
 
@@ -291,6 +293,14 @@ takes ``--test anova`` (default), ``welch-anova``, ``kruskal-wallis``,
 (default), ``games-howell``, ``scheffe``, ``welch``, ``dunn`` or
 ``wilcoxon``, and ``--feature`` (repeat for several features).
 
+The effect size of ``multi-groups`` is the one that goes with the test, and
+its column is headed with the name of the measure (STAMP 2 gave eta-squared
+for every test, under *Effect size*): *Eta-squared* (``anova``,
+``welch-anova``), *Eta-squared (H)* (``kruskal-wallis``), *Kendall's W*
+(``friedman``) or *Cramér's V* (``chi-square-presence``); see
+:doc:`statistics`. ``--min-effect-size`` keeps the features whose effect
+size is at least the value given; every measure lies between 0 and 1.
+
 ``multi-groups`` ends its table with the column *Equal spread p-value
 (Brown-Forsythe)*, after STAMP 2's columns, and reports on standard error
 how many features differ in spread between the groups (see
@@ -308,8 +318,8 @@ test:
 ``--adjust-for FIELD,FIELD`` adjusts ``anova`` (a linear model),
 ``chi-square-presence`` (logistic regression) or ``kruskal-wallis`` (a
 stratified Kruskal-Wallis test or ordinal regression) for other fields, as
-for two groups; the effect-size column is then *Effect size (partial
-eta-squared)*. The post-hoc tests are not adjusted.
+for two groups; the effect-size column is then *Partial eta-squared*. The
+post-hoc tests are not adjusted.
 
 ``friedman`` (and the ``wilcoxon`` post-hoc test) are for matched groups
 and need ``--pair-field FIELD``, the metadata field that names the subject
@@ -412,9 +422,11 @@ The columns are ``Measure`` (the distance, or the diversity measure),
 ``Test``, ``Comparison`` (``All groups``, a pair such as ``Caucasus vs
 Greenland``, which is also how the comparison of just two groups is named, a
 field given others, or the numeric field), ``Statistic``,
-``Value``, ``R-squared`` (PERMANOVA), ``p-value``, ``p-value (Holm)``
-(pairs), ``Permutations`` and ``Note``, which says why a test could not be
-run. A test that the data do not suit is refused rather than run (a
+``Value``, ``R-squared`` (PERMANOVA), ``Eta-squared (H)`` (the effect size
+of the Kruskal-Wallis H test of a diversity measure, whose ``Statistic`` is
+``H``), ``p-value``,
+``p-value (Holm)`` (pairs), ``Permutations`` and ``Note``, which says why a
+test could not be run. A test that the data do not suit is refused rather than run (a
 PERMANOVA of groups whose samples do not vary within them, or PERMDISP when
 every sample is as far from its group's centre as the others; see
 :ref:`community-analysis`): its row has no value, its ``Note`` gives the
@@ -424,13 +436,13 @@ the command then ends with a non-zero exit status, so that a script can
 tell that not every test was run. For the
 glacier-fed streams::
 
-   Measure               Test       Comparison                    Statistic  Value   R-squared  p-value  p-value (Holm)
-   Bray-Curtis distance  PERMANOVA  All groups                    pseudo-F   6.6244  0.2624     0.001
-   Bray-Curtis distance  ANOSIM     All groups                    R          0.3378             0.001
-   Bray-Curtis distance  PERMDISP   All groups                    F          1.2012             0.623
-   Bray-Curtis distance  PERMANOVA  Caucasus vs Ecuadorian Andes  pseudo-F   7.8997  0.1759     0.001    0.036
+   Measure               Test       Comparison                    Statistic  Value   R-squared  Eta-squared (H)  p-value  p-value (Holm)
+   Bray-Curtis distance  PERMANOVA  All groups                    pseudo-F   6.6244  0.2624                      0.001
+   Bray-Curtis distance  ANOSIM     All groups                    R          0.3378                              0.001
+   Bray-Curtis distance  PERMDISP   All groups                    F          1.2012                              0.623
+   Bray-Curtis distance  PERMANOVA  Caucasus vs Ecuadorian Andes  pseudo-F   7.8997  0.1759                      0.001    0.036
    ...
-   Shannon index         Kruskal-Wallis H test  All groups                                      0.00095
+   Shannon index         Kruskal-Wallis H test  All groups        H          26.267             0.1226           0.00095
 
 (numbers shortened here; the file holds them in full). The mountain ranges
 differ in composition (PERMANOVA R² = 0.26) without differing in spread

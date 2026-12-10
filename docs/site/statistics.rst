@@ -69,15 +69,59 @@ Odds ratio (OR, two samples)
    divided by the same odds in the second. For rare features it is nearly
    the same as the ratio of proportions.
 
-Eta-squared (multiple groups)
-   The share of the variation in the feature's proportion that is explained
-   by which group a sample belongs to, from 0 (the groups have the same
-   mean) to 1 (all variation is between groups, none within them). Values
-   above about 0.14 are often called large. It is undefined when the
-   feature has the same proportion in every sample (there is no variation
-   to explain) or a group has no samples: tables then show *nan*, an
+Multiple groups: the measure that goes with the test
+   Each multiple-group test has the effect size that is usually reported
+   with it. All four lie between 0 (no difference between the groups) and
+   1, so the effect size filter and the volcano plot work alike for each.
+   The *Effect size* line of the Statistics panel, the heading of the
+   feature table, the results table and the axis of the volcano plot name
+   the measure in use.
+
+   .. list-table::
+      :header-rows: 1
+      :widths: 26 22 52
+
+      * - Test
+        - Effect size
+        - What it is
+      * - ANOVA, Welch's ANOVA
+        - Eta-squared (η²)
+        - The share of the variation in the feature's proportion that is
+          explained by which group a sample belongs to: 1 when all
+          variation is between groups, none within them. Values above
+          about 0.14 are often called large.
+      * - Kruskal-Wallis H test
+        - Eta-squared (H), η²(H)
+        - Eta-squared based on the H statistic, (H − k + 1) / (n − k) for
+          n samples in k groups: the share of the variation in the *ranks*
+          that the groups explain. Read as eta-squared (0.06 moderate,
+          0.14 large). It is 0 when H is below the value expected by
+          chance. As ``rstatix::kruskal_effsize`` in R.
+      * - Friedman test
+        - Kendall's W
+        - Kendall's coefficient of concordance, χ² / (n (k − 1)) for n
+          subjects in k groups: how consistently the subjects rank the
+          groups, 1 when every subject ranks them in the same order.
+          About 0.3 is called moderate and 0.5 large. As
+          ``rstatix::friedman_effsize``.
+      * - Chi-square test (presence/absence)
+        - Cramér's V
+        - The strength of the association between group and presence,
+          √(χ² / n) for n samples: 1 when the feature is found in every
+          sample of some groups and in none of the others. About 0.3 is
+          called moderate and 0.5 large. As ``DescTools::CramerV``.
+
+   Eta-squared describes the proportions themselves; the other three come
+   from the statistic of the test, so they describe what the test
+   compared (ranks, or presence) and are computed from the values it ran
+   on. An effect size is undefined when there is nothing to compare: the
+   feature has the same proportion in every sample, a group has no
+   samples, or the test could not be run. Tables then show *nan*, an
    effect-size filter removes the feature, and plots leave it out. (STAMP
-   v2 wrote −1, which looked like a value.)
+   v2 reported eta-squared whatever the test, and wrote −1 where it was
+   undefined, which looked like a value.) A test adjusted for covariates
+   reports **partial eta-squared** instead (see `Adjusting for other
+   variables`_).
 
 Correlation coefficient (correlation)
    *r* or *rho*, from −1 to 1; see `Correlation`_.
@@ -442,7 +486,9 @@ of the sample, so a bloom of one feature no longer drags the others down.
 With *Transform* set to *Centred log-ratio*, the p-values of the two-group
 and multiple-group tests are computed on CLR values; effect sizes,
 confidence intervals and plots stay in proportions, which are easier to
-read. Zeros are replaced by a small value before the logarithm is taken.
+read. (The effect sizes that are computed from the statistic of the test,
+eta-squared (H) and Kendall's W, follow the test.) Zeros are replaced by a
+small value before the logarithm is taken.
 
 .. tip::
 
@@ -480,6 +526,14 @@ Welch's ANOVA
 Kruskal-Wallis H test
    The rank-based equivalent of ANOVA, and the multiple-group equivalent of
    the Mann-Whitney U test. Robust to skewed data and extreme samples.
+   Wherever a plot writes the p-value of this test (the box and bar plots
+   of a feature, the alpha diversity plot), it writes the **H** statistic
+   of the test and its effect size, **eta-squared (H)**, before it (*H =
+   26.050, η²(H) = 0.668*); so does the Community statistics section for
+   each diversity measure. H is the statistic the p-value comes from, and
+   grows with the difference between the groups' ranks. Eta-squared (H)
+   is computed from it (see `Effect sizes`_), and is the number in the
+   feature table.
 
 Friedman test
    For **matched groups**: the same subjects (patients, sites) sampled once
@@ -503,7 +557,10 @@ Chi-square test (presence/absence)
 All of them answer only whether *some* groups differ. To find which, use a
 post-hoc test.
 
-The effect size is **eta-squared** (see `Effect sizes`_).
+The effect size is the one that goes with the test: **eta-squared** for
+ANOVA and Welch's ANOVA, **eta-squared (H)** for the Kruskal-Wallis H test,
+**Kendall's W** for the Friedman test and **Cramér's V** for the test of
+presence (see `Effect sizes`_).
 
 .. _equal-spread:
 
@@ -884,8 +941,18 @@ Mann-Whitney U test (two groups) or the Kruskal-Wallis H test by default, or
 the t-test, ANOVA or Welch's tests; within subjects when the samples are
 paired (see :ref:`paired-community-tests`); against a numeric field with
 the correlation chosen for the analysis, Spearman's or Pearson's. The
+Kruskal-Wallis H test of a measure is reported with its H statistic and
+with eta-squared (H), the effect size computed from H (as for a feature:
+see `Effect sizes`_). With more than
+two groups, the Community statistics section also names the post-hoc test
+that compares each pair of groups, the one that goes with the diversity
+test: Dunn's test (Bonferroni) after the Kruskal-Wallis H test,
+Tukey-Kramer after ANOVA, Games-Howell after Welch's ANOVA, and the
+Wilcoxon signed-rank test with Holm's correction for matched groups (see
+:ref:`post-hoc-tests`). The
 **alpha diversity plot** shows the test of the
-measure it draws (see :doc:`plots`). The test of the features chosen above
+measure it draws, and its brackets come from that post-hoc test (see
+:doc:`plots`). The test of the features chosen above
 plays no part: diversity is one number for each sample, often skewed, and
 needs a test of its own.
 

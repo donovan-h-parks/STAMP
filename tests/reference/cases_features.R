@@ -144,8 +144,10 @@ for (name in names(M)) { g <- M[[name]]; gs <- g[[2]]; d <- flat(gs); y <- d$y; 
        { r <- oneway.test(y ~ f, var.equal = TRUE); list(statistic = num(r$statistic), p = r$p.value, eta_squared = num(EtaSq(aov(y ~ f))[1])) })
   case("welch_anova", g[[1]], name, "oneway.test(y ~ g, var.equal = FALSE)", input,
        { r <- oneway.test(y ~ f, var.equal = FALSE); list(statistic = num(r$statistic), p = r$p.value) })
-  case("kruskal_wallis", g[[1]], name, "kruskal.test(y, g)", input,
-       { r <- kruskal.test(y, droplevels(f)); list(statistic = num(r$statistic), p = r$p.value) })
+  case("kruskal_wallis", g[[1]], name, "kruskal.test(y, g); rstatix::kruskal_effsize(data, y ~ g) for eta-squared from H", input,
+       { r <- kruskal.test(y, droplevels(f))
+         list(statistic = num(r$statistic), p = r$p.value,
+              eta_squared_h = tryCatch(num(kruskal_effsize(data.frame(y = y, g = droplevels(f)), y ~ g)$effsize), error = function(e) NA_real_)) })
   case("brown_forsythe", g[[1]], name, "DescTools::LeveneTest(y, g, center = median)", input,
        { r <- LeveneTest(y, f, center = median); list(statistic = r[1, 2], p = r[1, 3]) })
   # Post-hoc tests: one row per pair of groups, pairs in the order 1-2, 1-3, 2-3, ...
@@ -193,8 +195,11 @@ of <- F$ordinary[[2]]
 F$outlier_one_value <- list("outlier", list(of[[1]], c(of[[2]][-1], 880), of[[3]]))
 F$outlier_one_subject <- list("outlier", list(c(of[[1]][-1], 900), c(of[[2]][-1], 915), c(of[[3]][-1], 870)))
 for (name in names(F)) { g <- F[[name]]; gs <- g[[2]]; m <- do.call(cbind, gs); input <- list(groups = lapply(gs, v))
-  case("friedman", g[[1]], name, "friedman.test(cbind(group1, group2, ...))", input,
-       { r <- friedman.test(m); list(statistic = num(r$statistic), p = r$p.value) })
+  case("friedman", g[[1]], name, "friedman.test(cbind(group1, group2, ...)); rstatix::friedman_effsize(data, y ~ g | subject) for Kendall's W", input,
+       { r <- friedman.test(m)
+         long <- data.frame(y = c(m), g = factor(c(col(m))), id = factor(c(row(m))))
+         list(statistic = num(r$statistic), p = r$p.value,
+              kendall_w = tryCatch(num(friedman_effsize(long, y ~ g | id)$effsize), error = function(e) NA_real_)) })
   pairs <- t(combn(length(gs), 2))
   case("wilcoxon_holm", g[[1]], name, "p.adjust(exactRankTests::wilcox.exact(group i, group j, paired = TRUE, exact = TRUE)$p.value for each pair, 'holm'); wilcox.test(..., exact = FALSE, correct = TRUE) for the normal approximation",
        c(input, list(pairs = lapply(seq_len(nrow(pairs)), function(k) v(pairs[k, ])))),
@@ -208,9 +213,10 @@ CP <- list(ordinary = list("ordinary", rbind(c(8, 10), c(3, 12), c(5, 10))), ord
   violated_small_expected = list("violated", rbind(c(1, 6), c(0, 5), c(2, 7))), violated_present_everywhere = list("violated", rbind(c(6, 6), c(5, 5), c(7, 7))), violated_present_nowhere = list("violated", rbind(c(0, 6), c(0, 5), c(0, 7))),
   outlier_lopsided = list("outlier", rbind(c(3, 4), c(2, 4000), c(5, 9))), outlier_large = list("outlier", rbind(c(900, 1000), c(100, 1200), c(650, 1100))))
 for (name in names(CP)) { g <- CP[[name]]; x <- g[[2]]
-  case("chi_square_presence", g[[1]], name, "chisq.test(cbind(present, total - present), correct = FALSE)", list(present = v(x[, 1]), total = v(x[, 2])),
-       { keep <- x[, 2] > 0; r <- chisq.test(cbind(x[keep, 1], x[keep, 2] - x[keep, 1]), correct = FALSE)
-         list(statistic = num(r$statistic), p = r$p.value, smallest_expected = min(r$expected)) })
+  case("chi_square_presence", g[[1]], name, "chisq.test(cbind(present, total - present), correct = FALSE); DescTools::CramerV of the same table", list(present = v(x[, 1]), total = v(x[, 2])),
+       { keep <- x[, 2] > 0; tab <- cbind(x[keep, 1], x[keep, 2] - x[keep, 1]); r <- chisq.test(tab, correct = FALSE)
+         list(statistic = num(r$statistic), p = r$p.value, smallest_expected = min(r$expected),
+              cramer_v = tryCatch(num(CramerV(tab)), error = function(e) NA_real_)) })
 }
 
 # ---------------------------------------------------------------- correlation

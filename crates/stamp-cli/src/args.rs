@@ -997,7 +997,11 @@ pub struct MultiGroupsArgs {
     /// Keep only features with a corrected p-value at or below this level
     #[arg(long, value_name = "P", value_parser = parse_level)]
     pub significance: Option<f64>,
-    /// Keep only features with an eta-squared effect size of at least this value
+    /// Keep only features with an effect size of at least this value. The
+    /// effect size goes with the test: eta-squared (anova, welch-anova),
+    /// eta-squared from H (kruskal-wallis), Kendall's W (friedman),
+    /// Cramer's V (chi-square-presence); partial eta-squared with
+    /// --adjust-for. Each lies between 0 and 1
     #[arg(long, value_name = "MINIMUM", value_parser = parse_finite)]
     pub min_effect_size: Option<f64>,
     /// Seed of the random number generator (used by the community tests

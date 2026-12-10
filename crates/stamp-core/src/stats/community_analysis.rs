@@ -20,7 +20,7 @@ use super::community::{
 use super::correlation::{correlation_p_value, CorrelationMethod};
 use super::diversity::Normalisation;
 use super::diversity::{AlphaMetric, CommunityTable, Distance, DistanceMatrix, DistanceRun};
-use super::multi_group::MultiGroupTest;
+use super::multi_group::{h_and_effect_size, MultiGroupEffectSize, MultiGroupTest};
 use super::permanova::{MarginalTest, ModelRun, ModelTests, Term};
 use super::post_hoc::PostHocTest;
 use super::results::{Control, Step};
@@ -264,8 +264,13 @@ pub struct DiversityResult {
     /// The test that was run, as named in results ("Kruskal-Wallis H test",
     /// "Linear model, adjusted for Age").
     pub test: String,
-    /// The coefficient of a correlation, with its name.
+    /// The statistic the test reports, with its name: the coefficient of
+    /// a correlation, or the H of the Kruskal-Wallis H test.
     pub statistic: Option<(&'static str, f64)>,
+    /// Beside the H of the Kruskal-Wallis H test, the eta-squared computed
+    /// from it ([`MultiGroupEffectSize::EtaSquaredH`], the effect size of
+    /// that test of a feature too), where it is defined.
+    pub eta_squared_h: Option<f64>,
     /// `NaN` if the test could not be run (see `note`).
     pub p_value: f64,
     /// Why the test could not be run or is unreliable, if it is.
@@ -327,7 +332,31 @@ impl CommunitySettings {
     }
 }
 
+impl DiversityResult {
+    /// The H statistic of the Kruskal-Wallis H test and the eta-squared
+    /// from it, each as it is written before the p-value of the test (see
+    /// [`h_and_effect_size`]); empty for any other test.
+    pub fn statistics(&self) -> Vec<String> {
+        match self.statistic {
+            Some(("H", h)) => h_and_effect_size(h, self.eta_squared_h.unwrap_or(f64::NAN)),
+            _ => Vec::new(),
+        }
+    }
+}
+
 impl CommunityResults {
+    /// The post-hoc test that compares the pairs of groups after the tests
+    /// of diversity, as the alpha diversity plot draws them between its
+    /// groups ([`DiversityTest::post_hoc`]); `None` for fewer than three
+    /// groups, which have no pairs beyond the test itself.
+    pub fn post_hoc(&self) -> Option<PostHocTest> {
+        (self.groups.len() > 2).then(|| {
+            self.settings
+                .diversity_test
+                .post_hoc(self.subjects.is_some())
+        })
+    }
+
     /// The same results with the tests of diversity run by other settings
     /// (which must ask for the same permutation tests: see
     /// [`CommunitySettings::same_permutation_tests`]), so that choosing
@@ -408,6 +437,7 @@ pub fn diversity_test(
         metric,
         test: String::new(),
         statistic: None,
+        eta_squared_h: None,
         p_value: f64::NAN,
         note: String::new(),
     };
@@ -542,9 +572,21 @@ pub fn diversity_test(
                     result.note = note.to_string();
                 } else {
                     let slices: Vec<&[f64]> = members.iter().map(Vec::as_slice).collect();
-                    let (p, note) = settings.diversity_test.multiple_groups().run(&slices);
+                    let ((p, note), h) = settings
+                        .diversity_test
+                        .multiple_groups()
+                        .run_with_statistic(&slices);
                     result.p_value = p;
                     result.note = note.to_string();
+                    // The Kruskal-Wallis H test alone is shown with its
+                    // statistic and effect size.
+                    if let (DiversityTest::Rank, Some(h)) = (settings.diversity_test, h) {
+                        result.statistic = Some(("H", h));
+                        result.eta_squared_h = Some(
+                            MultiGroupEffectSize::EtaSquaredH.from_statistic(&slices, Some(h)),
+                        )
+                        .filter(|eta| !eta.is_nan());
+                    }
                 }
                 return result;
             }
@@ -1338,6 +1380,104 @@ mod tests {
             assert_eq!(result.test, name);
             assert_eq!(result.p_value, expected);
         }
+    }
+
+    /// The Kruskal-Wallis H test of diversity comes with its H and the
+    /// eta-squared from it, in the results and in their table, and
+    /// the results name the post-hoc test of the pairs of groups.
+    #[test]
+    fn the_kruskal_wallis_test_of_diversity_gives_h_and_its_eta_squared() {
+        use crate::stats::multi_group::kruskal_wallis_h;
+        use crate::stats::table::community_table;
+        let results = community_analysis(
+            &table(),
+            groups(),
+            Covariates::none(),
+            settings(29),
+            rng_from_seed(3),
+        );
+        assert_eq!(results.settings.diversity_test, DiversityTest::Rank);
+        assert_eq!(results.post_hoc(), Some(PostHocTest::Dunn));
+        let table_of = community_table(&results);
+        let column = |name: &str| table_of.headings.iter().position(|h| h == name).unwrap();
+        for metric in [
+            AlphaMetric::Observed,
+            AlphaMetric::Shannon,
+            AlphaMetric::Simpson,
+        ] {
+            let test = results.diversity_of(metric).unwrap();
+            assert_eq!(test.test, "Kruskal-Wallis H test");
+            let values = alpha_values(&table(), metric);
+            let slices: Vec<&[f64]> = values.chunks(4).collect();
+            match kruskal_wallis_h(&slices) {
+                Some(h) => {
+                    // Three groups of four samples.
+                    let eta = ((h - 2.0) / 9.0).max(0.0);
+                    assert_eq!(test.statistic, Some(("H", h)), "{metric:?}");
+                    assert_eq!(test.eta_squared_h, Some(eta), "{metric:?}");
+                    assert_eq!(eta, MultiGroupEffectSize::EtaSquaredH.run(&slices));
+                    assert_eq!(test.statistics().len(), 2);
+                    let row = table_of
+                        .rows
+                        .iter()
+                        .find(|r| r[column("Measure")] == metric.name())
+                        .unwrap();
+                    assert_eq!(row[column("Statistic")], "H");
+                    assert_eq!(row[column("Value")].parse::<f64>().unwrap(), h);
+                    assert_eq!(row[column("Eta-squared (H)")].parse::<f64>().unwrap(), eta);
+                    assert_eq!(row[column("R-squared")], "");
+                }
+                // Every sample holds as many features: nothing to rank.
+                None => {
+                    assert_eq!((test.statistic, test.eta_squared_h), (None, None));
+                    assert!(test.statistics().is_empty());
+                }
+            }
+        }
+        // The diversity varies in the Shannon index at least.
+        let shannon = results.diversity_of(AlphaMetric::Shannon).unwrap();
+        assert!(shannon.statistic.is_some());
+        // Every row has a cell for every heading, the composition tests
+        // with none for eta-squared.
+        for row in &table_of.rows {
+            assert_eq!(row.len(), table_of.headings.len());
+            if row[column("Test")] == "PERMANOVA" {
+                assert_eq!(row[column("Eta-squared (H)")], "");
+            }
+        }
+
+        // No other test has them, and each has its own post-hoc test.
+        for (test, post_hoc) in [
+            (DiversityTest::Means, PostHocTest::TukeyKramer),
+            (DiversityTest::Welch, PostHocTest::GamesHowell),
+        ] {
+            let other = results.with_diversity_tests(
+                &groups(),
+                &Covariates::none(),
+                CommunitySettings {
+                    diversity_test: test,
+                    ..results.settings
+                },
+            );
+            assert_eq!(other.post_hoc(), Some(post_hoc));
+            for result in &other.diversity {
+                assert_eq!((result.statistic, result.eta_squared_h), (None, None));
+            }
+        }
+        // Two groups are compared by the test itself.
+        let two = community_analysis(
+            &table(),
+            CommunityDesign::groups(
+                "Site",
+                vec!["A".into(), "B".into()],
+                (0..12).map(|i| i % 2).collect(),
+            ),
+            Covariates::none(),
+            settings(29),
+            rng_from_seed(3),
+        );
+        assert_eq!(two.post_hoc(), None);
+        assert!(two.diversity.iter().all(|d| d.statistic.is_none()));
     }
 
     #[test]
