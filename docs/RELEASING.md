@@ -59,10 +59,8 @@ STAMP_EXAMPLES=all scripts/package.sh windows target/x86_64-pc-windows-msvc/rele
 
 Such a package leaves out the example files STAMP cannot open: the profiles
 that are not a strict hierarchy (`EBPR/MartinEBPR.spf`,
-`EBPR/MartinEBPR_A_phosphatis.spf` and the `FinegoldAutism` folder), the BIOM
-test tables whose KEGG hierarchy
-is rejected, and the inputs of v2's CoMet and MG-RAST converters, which
-v3 does not have. The list is in `scripts/package.sh`; the script stops if a
+`EBPR/MartinEBPR_A_phosphatis.spf` and the `FinegoldAutism` folder) and the
+BIOM test tables whose KEGG hierarchy is rejected. The list is in `scripts/package.sh`; the script stops if a
 listed file no longer exists. The files stay in the repository, where the
 tests check that they are rejected.
 

@@ -67,10 +67,6 @@ if [ "${STAMP_EXAMPLES:-}" = all ]; then
     BIOM-test/kegg_predictions_L3.biom
     BIOM-test/predicted_metagenomes.L3.biom
     BIOM-test/predicted_metagenomes.biom
-    # Inputs to v2's CoMet and MG-RAST converters, which STAMP v3 does not
-    # have (docs/CHANGES_FROM_PYTHON.md); the profiles made from them stay.
-    NineBiomes-Pfam-Profiles-CoMet/profilePfam_*.fa.txt
-    CowRumen-MG-RAST/CowRumen-MG-RAST.tsv
   )
   for path in "${rejected[@]}"; do
     # A listed file that has moved is an error, not something to skip.

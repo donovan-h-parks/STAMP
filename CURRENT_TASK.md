@@ -7,7 +7,19 @@ meaningful step, and when it finishes.
 ## Status
 
 **Idle. Last finished 2026-12-13 (main checkout, `main`), committed and pushed:
-examples/ trimmed from 43 to 29 MB.** Asked: "Remove any subdirectories
+examples/ is now only example datasets (24 MB).** Asked: "Remove
+coal.metadata.single_column_test.tsv and createLargeDataset.py. Remove
+CoMet and MG-RAST converter inputs. Shouldn't the six top-level files by
+moved to the 'test' directory." Done: those files removed (the converter
+inputs stay on v2-final, as the CowRumen and NineBiomes-Pfam readmes now
+say); package.sh's list and RELEASING.md no longer name them; the six
+top-level files moved to `tests/data/` (with a README), paths changed in
+tests/golden/manifest.json, cli.rs, golden_profiles.rs,
+import_examples.rs; golden README and CLAUDE.md say so. Full and default
+Linux packages build; fmt, clippy and 1321 tests pass.
+
+Before that: **Finished 2026-12-13 (main checkout, `main`), committed and
+pushed: examples/ trimmed from 43 to 29 MB.** Asked: "Remove any subdirectories
 where no files are used in a test. Remove any image (*.png) files. Remove
 any top file files that aren't used in any tests. Rename
 Austism.metadata.tsv to Autism.metadata.tsv." Done: CostelloBodyHabitats,

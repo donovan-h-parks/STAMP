@@ -5,5 +5,7 @@ profiling of metagenomes. Nucleic Acides Research, 39 (suppl 2), W518-W523.
 
 http://comet.gobics.de/
 
-These profiles can be converted to a STAMP profile using:
-File->Create STAMP profile from...->CoMet profiles
+NineBiomes-Pfam.spf was made from the CoMet Pfam profiles of eight biomes
+with STAMP v2 (File->Create STAMP profile from...->CoMet profiles). STAMP v3
+has no CoMet converter; the CoMet files, profilePfam_*.fa.txt, are kept on
+the branch v2-final.

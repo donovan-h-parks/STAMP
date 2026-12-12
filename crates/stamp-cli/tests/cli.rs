@@ -923,7 +923,7 @@ fn convert_and_output_file() {
     let cog = stdout(&[
         "convert",
         "cog",
-        "examples/Assign_COGs_Example.tsv",
+        "tests/data/Assign_COGs_Example.tsv",
         "--assign-to-each-code",
     ]);
     assert_eq!(cog.lines().count(), 5);
@@ -976,9 +976,9 @@ fn convert_singlem_and_sandpiper_profiles() {
     assert!(table.rows.len() > 5);
     fs::remove_dir_all(&directory).unwrap();
 
-    assert!(failure(&["convert", "singlem", "examples/heatmap.spf"])
+    assert!(failure(&["convert", "singlem", "tests/data/heatmap.spf"])
         .contains("does not appear to be a SingleM condensed profile"));
-    assert!(failure(&["convert", "sandpiper", "examples/heatmap.spf"])
+    assert!(failure(&["convert", "sandpiper", "tests/data/heatmap.spf"])
         .contains("does not appear to be a Sandpiper condensed profile"));
 }
 

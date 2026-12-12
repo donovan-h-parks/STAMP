@@ -355,9 +355,9 @@ fn every_other_example_profile_loads() {
             1,
             8,
         ),
-        ("examples/table_stamp.txt", 7, 62),
-        ("examples/heatmap.spf", 1, 4),
-        ("examples/CI_example.spf", 2, 2),
+        ("tests/data/table_stamp.txt", 7, 62),
+        ("tests/data/heatmap.spf", 1, 4),
+        ("tests/data/CI_example.spf", 2, 2),
         (
             "examples/EBPR/MartinEBPR_A_phosphatis_Phosphate_Metabolism.spf",
             1,

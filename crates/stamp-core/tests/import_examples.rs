@@ -99,7 +99,7 @@ fn biom_with_kegg_pathway_hierarchy() {
 
 #[test]
 fn cog_categories_example() {
-    let source = read("examples/Assign_COGs_Example.tsv");
+    let source = read("tests/data/Assign_COGs_Example.tsv");
     let header = "COG classes\tCOG category names\tCOG category codes\tCOGs\tSample 1\tSample 2\n";
     let eh = "Amino acid transport and metabolism; Coenzyme transport and metabolism";
 
