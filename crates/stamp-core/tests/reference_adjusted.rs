@@ -765,7 +765,7 @@ fn storey_q_values_match_qvalue() {
             }
         } else {
             // DELIBERATE: an estimate that cannot be trusted is not used
-            // (`storey` in correction.rs; docs/CHANGES_FROM_PYTHON.md, bug
+            // (`storey` in correction.rs; docs/design/CHANGES_FROM_PYTHON.md, bug
             // 28): no p-value at or above lambda, none that reaches 0.95,
             // or a standard error above a quarter of the estimate. pi_0 =
             // 1 then, which gives the Benjamini-Hochberg q-values
@@ -860,7 +860,7 @@ fn whites_test_matches_metastats_enumerated() {
         if !case.ran() {
             // A group of one sample: R's t.test has "not enough
             // observations" and Metastats gives NA
-            // (docs/CHANGES_FROM_PYTHON.md, bug 31).
+            // (docs/design/CHANGES_FROM_PYTHON.md, bug 31).
             for (r, out) in outcomes.iter().enumerate() {
                 suite.holds(
                     case,
@@ -940,7 +940,7 @@ fn whites_test_matches_metastats_enumerated() {
                 // above 0 (0 when all are constant); STAMP gives two-sided
                 // 1 and one-sided 0.5 either way, keeping its statistics in
                 // the pool, so the other features' p-values are still
-                // compared with Metastats (docs/CHANGES_FROM_PYTHON.md).
+                // compared with Metastats (docs/design/CHANGES_FROM_PYTHON.md).
                 suite.holds(
                     case,
                     &what("no difference: two-sided p 1, one-sided 0.5"),

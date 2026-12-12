@@ -1,7 +1,7 @@
 //! Statistics computed by the Rust port must reproduce the reference tables
 //! produced by the Python implementation.
 //!
-//! Deliberate differences (see docs/CHANGES_FROM_PYTHON.md) are checked
+//! Deliberate differences (see docs/design/CHANGES_FROM_PYTHON.md) are checked
 //! explicitly rather than skipped:
 //!   * Benjamini-Hochberg values are the running minimum of Python's values;
 //!   * Bonferroni values are capped at one;
@@ -194,7 +194,7 @@ const CI_ABS: f64 = 1e-9;
 const V2_SMALL_KRUSKAL: &str = "degenerate case: at least one group contains less than 5 samples";
 
 /// STAMP v2's "DP: Asymptotic-CC" interval with its bug fixed (see
-/// docs/CHANGES_FROM_PYTHON.md): v2 multiplied the continuity correction
+/// docs/design/CHANGES_FROM_PYTHON.md): v2 multiplied the continuity correction
 /// (1/n1 + 1/n2) / 2 by z along with the standard error, so each limit moves
 /// inwards by (z - 1) times the correction. `totals` are the sequence counts
 /// the interval was computed from, a total of zero having been replaced by
@@ -251,7 +251,7 @@ fn test_type(case: &Case) -> TestType {
 }
 
 /// The case whose reference table has features STAMP v2 counted twice (bug
-/// 38 in docs/CHANGES_FROM_PYTHON.md; `golden_profiles.rs` checks how its
+/// 38 in docs/design/CHANGES_FROM_PYTHON.md; `golden_profiles.rs` checks how its
 /// counts relate to STAMP's). Its statistics are checked on v2's own counts,
 /// read from the reference table: each feature with v2's counts, which add up
 /// to v2's sample totals.
@@ -382,7 +382,7 @@ fn check_corrections(
             // v2 turned the infinite one-sided "p-value" of a test that
             // has none into 1 - (1 - inf)^n, -inf for an even n, which
             // counted as significant; it now stays infinite (see
-            // docs/CHANGES_FROM_PYTHON.md).
+            // docs/design/CHANGES_FROM_PYTHON.md).
             expected_sidak = f64::INFINITY;
         }
         check(
@@ -490,11 +490,11 @@ fn two_sample_statistics_match_python() {
                 let mut python_p = number(&expected[c_p]);
                 if test == SampleTest::Hypergeometric {
                     // v2 doubled the one-sided p-value without capping it
-                    // at one (see docs/CHANGES_FROM_PYTHON.md).
+                    // at one (see docs/design/CHANGES_FROM_PYTHON.md).
                     python_p = python_p.min(1.0);
                 }
                 // Two v2 bugs in the chi-square tests, fixed (see
-                // docs/CHANGES_FROM_PYTHON.md): Yates' correction moved a
+                // docs/design/CHANGES_FROM_PYTHON.md): Yates' correction moved a
                 // count past its expected value when they were less than
                 // half a sequence apart, where R's chisq.test gives p = 1;
                 // and a feature that was the whole of one sample only got
@@ -846,7 +846,7 @@ fn multi_group_statistics_match_python() {
             if expected[c_note] == V2_SMALL_KRUSKAL {
                 // v2 refused groups of fewer than five samples and reported
                 // p = 1; the port computes the test as R does (see
-                // docs/CHANGES_FROM_PYTHON.md, and the unit tests against
+                // docs/design/CHANGES_FROM_PYTHON.md, and the unit tests against
                 // R in stats/multi_group.rs).
                 let percentages = profile.percentages(feature);
                 let groups: Vec<&[f64]> = percentages.iter().map(Vec::as_slice).collect();
@@ -869,7 +869,7 @@ fn multi_group_statistics_match_python() {
             }
             // v2 gave eta-squared whatever the test. The port gives it for
             // ANOVA and Welch's ANOVA, and for the other tests the effect
-            // size that goes with them (see docs/CHANGES_FROM_PYTHON.md);
+            // size that goes with them (see docs/design/CHANGES_FROM_PYTHON.md);
             // the eta-squared of the same groups is still v2's.
             let v2_eta = number(&expected[c_es]);
             let percentages = profile.percentages(feature);
@@ -900,7 +900,7 @@ fn multi_group_statistics_match_python() {
                 // v2 wrote -1 for an undefined eta-squared (a feature that
                 // does not vary), which tables showed and plots drew as a
                 // value; the port gives NaN (see
-                // docs/CHANGES_FROM_PYTHON.md).
+                // docs/design/CHANGES_FROM_PYTHON.md).
                 assert!(eta.is_nan(), "{context}: eta-squared");
                 assert!(row.effect_size.is_nan(), "{context}: effect size");
                 undefined_eta += 1;

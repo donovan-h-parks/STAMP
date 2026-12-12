@@ -1,5 +1,5 @@
 //! mOTUs profiles: `motus profile` and `motus merge` output of mOTUs 2 and
-//! 3, and the different files of mOTUs 4. See `docs/PROFILER_FORMATS.md`.
+//! 3, and the different files of mOTUs 4. See `docs/design/PROFILER_FORMATS.md`.
 //!
 //! mOTUs 2 and 3 write three `#` lines, the last naming the columns
 //! (`#consensus_taxonomy\t<sample>...`, with `mOTU` and `NCBI_tax_id`

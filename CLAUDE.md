@@ -6,13 +6,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 STAMP (statistical analysis of taxonomic and functional profiles) being ported from Python 2 / PyQt4 to Rust. The Rust port lives in `crates/` on the `main` branch (merged from `rust-port`, December 2026). The original application, the reference for behaviour, is on the branch `v2-final` (read it with `git show origin/v2-final:<path>`); its copy in `legacy/` was removed from `main` in December 2026. The port runs as a desktop application on Linux, Windows and macOS and as a command-line program. (A browser/WebAssembly build existed earlier and was removed in November 2026; there is no web target.)
 
-`docs/CHANGES_FROM_PYTHON.md` is the record of every deliberate difference from the Python version: bugs fixed, behaviour changes, what is not yet ported, and open questions. **Any change that makes the port behave differently from STAMP v2, or that fixes a v2 bug, gets an entry there.** Read it before concluding that a difference from the Python code is a mistake.
+`docs/design/CHANGES_FROM_PYTHON.md` is the record of every deliberate difference from the Python version: bugs fixed, behaviour changes, what is not yet ported, and open questions. **Any change that makes the port behave differently from STAMP v2, or that fixes a v2 bug, gets an entry there.** Read it before concluding that a difference from the Python code is a mistake.
 
 ## Files to keep up to date
 
-- **`CURRENT_TASK.md`** always says what is being worked on, so that a session that ends unexpectedly (a lost connection, a server crash) can be picked up by the next one. Read it at the start of a session. Update it when a task starts (what was asked, the plan), at each meaningful step (what is done, what is left, anything half-finished on disk), and when the task finishes (set the status to idle and note what was completed and whether it was committed).
-- **`NEW_FEATURES.md`** lists the features of the Rust port that STAMP v2 did not have. Add an entry whenever such a feature is added.
-- **`docs/CHANGES_FROM_PYTHON.md`**, as described above, for differences from v2 and fixed v2 bugs.
+- **`.claude/CURRENT_TASK.md`** always says what is being worked on, so that a session that ends unexpectedly (a lost connection, a server crash) can be picked up by the next one. Read it at the start of a session. Update it when a task starts (what was asked, the plan), at each meaningful step (what is done, what is left, anything half-finished on disk), and when the task finishes (set the status to idle and note what was completed and whether it was committed).
+- **`docs/design/NEW_FEATURES.md`** lists the features of the Rust port that STAMP v2 did not have. Add an entry whenever such a feature is added.
+- **`docs/design/CHANGES_FROM_PYTHON.md`**, as described above, for differences from v2 and fixed v2 bugs.
+
+## Where documents are
+
+Documents are kept by who reads them:
+
+- **Users:** `docs/site/` (the Sphinx user guide, published to GitHub Pages), `README.md`, and the `README.md` of each dataset in `examples/`.
+- **Maintainers:** `docs/RELEASING.md` (packaging and releases) and the READMEs of `tests/data/`, `tests/golden/` and `tests/reference/`.
+- **Records, design notes and plans:** `docs/design/`. `CHANGES_FROM_PYTHON.md` is the record of differences from v2 described above; it is also read by users (`scripts/package.sh` puts it in every package and the user guide's `changes.rst` links to it), so a move of it needs both updated. `NEW_FEATURES.md` lists what v3 has that v2 did not (`changes.rst` links to it too). `PROFILER_FORMATS.md` records what each profiler writes and how the readers in `crates/stamp-core/src/import/` treat it; `ROADMAP.md` lists the planned additions; `ASSISTANT_PLAN.md`, `LAYOUT_PLAN.md` and `WIZARD_PLAN.md` are the plans the assistant, the movable frames and the test selection wizard were built from (all built; kept as their design history, and referred to from the code). A new plan for a large feature goes here too.
+- **Claude sessions only:** `.claude/`. `CURRENT_TASK.md` (above) and `skills/`, which Claude Code loads when a task matches a skill's description; `skills/windows-gui-testing/SKILL.md` is the checklist for testing the desktop application by hand on Windows with computer use. `.claude/notes/` holds the owner's private working notes (assessments, reviews, release to-dos) and, like local settings and worktrees, is not tracked (`.gitignore`).
 
 ## Version
 
@@ -80,7 +89,7 @@ Inside `stamp-gui`:
 
 ## Testing against the Python version
 
-`tests/golden/` holds 108 reference cases produced by the Python code (`manifest.json.gz` describes them; every file there is gzip-compressed, so read them with `zcat`). `crates/stamp-core/tests/golden_*.rs` compare the Rust results with them, with tolerances explained beside each constant. Where the port deliberately differs (a fixed bug, the standard Benjamini-Hochberg method, computed post-hoc p-values), the test asserts the intended relationship to the Python value rather than equality, and the difference is documented in `docs/CHANGES_FROM_PYTHON.md`.
+`tests/golden/` holds 108 reference cases produced by the Python code (`manifest.json.gz` describes them; every file there is gzip-compressed, so read them with `zcat`). `crates/stamp-core/tests/golden_*.rs` compare the Rust results with them, with tolerances explained beside each constant. Where the port deliberately differs (a fixed bug, the standard Benjamini-Hochberg method, computed post-hoc p-values), the test asserts the intended relationship to the Python value rather than equality, and the difference is documented in `docs/design/CHANGES_FROM_PYTHON.md`.
 
 `examples/` holds the example datasets, each with a `README.md` (and `examples/README.md` an overview); they are used by tests and three are built into the application. `tests/data/` holds data that are only for tests (v2's test tables, profiles made by v2's converters, the profiler outputs of `input_file_formats`, and profiles the loader intentionally rejects, listed under `load_errors` in the manifest), described in its README. Data files over about 100 kB, in both places, are kept gzip-compressed (`.gz`, `gzip -n -9`), which STAMP and the tests read directly; `.gitattributes` marks `*.gz` binary.
 

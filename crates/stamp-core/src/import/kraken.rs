@@ -1,5 +1,5 @@
 //! Kraken 2 (and Kraken 1) reports, Kraken's MPA-style reports, and
-//! Bracken's reports and abundance tables. See `docs/PROFILER_FORMATS.md`.
+//! Bracken's reports and abundance tables. See `docs/design/PROFILER_FORMATS.md`.
 //!
 //! A report (`kraken2 --report`) has no header and one line per taxon:
 //! percentage, clade reads, direct reads, (with `--report-minimizer-data`

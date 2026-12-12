@@ -10,7 +10,7 @@
 //! Feature table, Metadata table and so on, as older notes still call
 //! them. Which frames are shown is decided by
 //! the window's own flags (the View menu); the layout only follows them.
-//! See `docs/LAYOUT_PLAN.md`.
+//! See `docs/design/LAYOUT_PLAN.md`.
 
 use eframe::egui;
 use egui_tiles::{Container, Tile, TileId, Tiles, Tree};

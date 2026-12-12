@@ -71,3 +71,14 @@ dist/
 #############
 
 docs/site/_build/
+
+#############
+## Claude Code
+#############
+
+# Only .claude/CURRENT_TASK.md and .claude/skills/ are shared. The rest is
+# per machine: private notes, local settings, worktrees.
+.claude/notes/
+.claude/settings.local.json
+.claude/worktrees/
+.claude/scheduled_tasks.lock

@@ -14676,16 +14676,12 @@ fn color_is_spelt_the_american_way_everywhere() {
     let kept = format!("C{}BlindSafe", &british[1..]);
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut found = Vec::new();
-    let mut pending: Vec<std::path::PathBuf> = ["crates", "docs", "scripts", "tests"]
-        .iter()
-        .map(|folder| root.join(folder))
-        .collect();
-    for file in [
-        "CLAUDE.md",
-        "README.md",
-        "NEW_FEATURES.md",
-        "CURRENT_TASK.md",
-    ] {
+    let mut pending: Vec<std::path::PathBuf> =
+        ["crates", "docs", "scripts", "tests", ".claude/skills"]
+            .iter()
+            .map(|folder| root.join(folder))
+            .collect();
+    for file in ["CLAUDE.md", "README.md", ".claude/CURRENT_TASK.md"] {
         pending.push(root.join(file));
     }
     let text_file = |path: &std::path::Path| {

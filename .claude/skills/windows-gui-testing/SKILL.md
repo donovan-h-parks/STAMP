@@ -1,3 +1,8 @@
+---
+name: windows-gui-testing
+description: Checklist for testing the STAMP desktop application (stamp.exe) by hand on Windows with computer use, the way a user would, and reporting what the automated Linux GUI tests cannot see (display scaling, file dialogs, clipboard, fonts, window management). Use when asked to test STAMP's GUI on Windows or to run the Windows GUI checklist.
+---
+
 # Windows GUI testing checklist
 
 A checklist for a Claude session with computer use on a Windows machine,

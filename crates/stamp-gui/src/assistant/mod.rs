@@ -8,7 +8,7 @@
 //!   OpenCode or Google's Antigravity CLI connected to it, each in a panel
 //!   of its own that `terminal` draws.
 //!
-//! See `docs/ASSISTANT_PLAN.md`.
+//! See `docs/design/ASSISTANT_PLAN.md`.
 
 pub mod catalogue;
 pub mod describe;

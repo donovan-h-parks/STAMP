@@ -38,7 +38,7 @@ mkdir -p "$stage"
 
 # Documentation and a small set of example data go in every package.
 cp "$root/README.md" "$root/LICENSE.txt" "$stage/"
-cp "$root/docs/CHANGES_FROM_PYTHON.md" "$stage/"
+cp "$root/docs/design/CHANGES_FROM_PYTHON.md" "$stage/"
 # The licences of the libraries compiled into the programs, and of egui's
 # fonts (scripts/third_party_licenses.sh writes it).
 cp "$root/THIRD-PARTY-LICENSES.txt" "$stage/"

@@ -6,7 +6,21 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-13 (main checkout, `main`), committed and
+**Idle. Last finished 2026-12-13 (main checkout, `main`): documents sorted
+by reader.** Asked: move the Claude-specific Markdown files out of docs/
+and say in CLAUDE.md what and where they are. Done: the plans
+(ASSISTANT, LAYOUT, WIZARD), PROFILER_FORMATS.md and ROADMAP.md to
+docs/design/ (references in code, docs and tests updated); the Windows GUI
+checklist to .claude/skills/windows-gui-testing/SKILL.md (with skill
+frontmatter); this file to .claude/CURRENT_TASK.md; the owner's untracked
+notes (assessments, benchmark, RELEASE_PENDING.md) to .claude/notes/,
+ignored with local settings and worktrees in .gitignore; then, as asked,
+CHANGES_FROM_PYTHON.md and NEW_FEATURES.md to docs/design/ too (package.sh,
+changes.rst's GitHub links, comments and docs updated); a "Where documents
+are" section in CLAUDE.md; the color spelling test now walks
+.claude/skills and reads .claude/CURRENT_TASK.md.
+
+Before that: **Finished 2026-12-13 (main checkout, `main`), committed and
 pushed: test data out of examples/, large files gzipped, READMEs.** Asked:
 move BIOM-test, LargeDataset, Melainabacteria, EBPR, FinegoldAutism,
 CowRumen.spf, NineBiomes-Pfam.spf and input_file_formats to tests/data;

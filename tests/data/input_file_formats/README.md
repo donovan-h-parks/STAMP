@@ -137,7 +137,7 @@ Before Python 3.12, sums of floating-point numbers were computed slightly
 differently, which changes the last digit of a few HUMAnN values.
 
 The formats follow each tool's own writer, as described in
-`docs/PROFILER_FORMATS.md`. The made-up parts are:
+`docs/design/PROFILER_FORMATS.md`. The made-up parts are:
 
 - the abundances;
 - some identifiers: mOTU ids, SGB numbers, UniRef90 accessions, OTU and read

@@ -3,7 +3,7 @@
 //! Pfam and TIGRFAM equivalents), MetaCyc pathway abundance and coverage
 //! (`pathways_out/path_abun_unstrat.tsv.gz`, `path_cov_unstrat.tsv.gz`), and
 //! the contributions of each sequence (ASV) to them (`--stratified`). See
-//! `docs/PROFILER_FORMATS.md`.
+//! `docs/design/PROFILER_FORMATS.md`.
 //!
 //! * Unstratified tables: `function` or `pathway`, optionally `description`
 //!   (added by `add_descriptions.py`), then one column per sample; a row per

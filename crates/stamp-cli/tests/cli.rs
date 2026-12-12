@@ -210,7 +210,7 @@ fn analyses_reproduce_the_python_reference_tables() {
             args.push(value.to_string());
         };
         // The case whose reference table has features STAMP v2 counted twice
-        // (bug 38 in docs/CHANGES_FROM_PYTHON.md) is run on v2's own counts,
+        // (bug 38 in docs/design/CHANGES_FROM_PYTHON.md) is run on v2's own counts,
         // taken from the reference table (see `golden_stats.rs`).
         let reference_counts;
         let profile = if case.id == "s_cowrumen_function_chi2" {
@@ -278,7 +278,7 @@ fn analyses_reproduce_the_python_reference_tables() {
         // column is named for the measure. v2 gave eta-squared whatever
         // the test, headed "Effect size"; ANOVA and Welch's ANOVA still
         // give it, and the other tests their own measure (see
-        // docs/CHANGES_FROM_PYTHON.md). The core's golden_stats.rs checks
+        // docs/design/CHANGES_FROM_PYTHON.md). The core's golden_stats.rs checks
         // how those values relate to v2's.
         let measure =
             (case.mode == "multiple_groups").then(|| match case.test.as_deref().unwrap() {
@@ -337,7 +337,7 @@ fn analyses_reproduce_the_python_reference_tables() {
         for row in &actual.rows {
             let reference = expected_rows[&row[..case.key_columns]];
             if reference[note] == "float division by zero" {
-                continue; // a documented fix; see docs/CHANGES_FROM_PYTHON.md
+                continue; // a documented fix; see docs/design/CHANGES_FROM_PYTHON.md
             }
             // v2 refused Kruskal-Wallis H tests with groups of fewer than
             // five samples (p = 1); the port computes them as R does. The
@@ -383,7 +383,7 @@ fn analyses_reproduce_the_python_reference_tables() {
                 let mut reference = reference[column].clone();
                 if case.test.as_deref() == Some("Hypergeometric") && column == columns[0] {
                     // v2 doubled the one-sided p-value without capping it at
-                    // one; the port caps it (see docs/CHANGES_FROM_PYTHON.md).
+                    // one; the port caps it (see docs/design/CHANGES_FROM_PYTHON.md).
                     let p: f64 = reference.parse().unwrap();
                     reference = p.min(1.0).to_string();
                 }
@@ -401,7 +401,7 @@ fn analyses_reproduce_the_python_reference_tables() {
                 }
                 if case.mode == "multiple_groups" && column == columns[1] && reference == "-1.0" {
                     // v2 wrote -1 for an undefined eta-squared; the port
-                    // writes nan (see docs/CHANGES_FROM_PYTHON.md).
+                    // writes nan (see docs/design/CHANGES_FROM_PYTHON.md).
                     reference = "nan".to_string();
                 }
                 close(&context, &reference, &row[column]);

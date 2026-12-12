@@ -245,7 +245,7 @@ measured variable leads to the Alpha diversity scatter plot.
 | --- | --- | --- |
 | **Linear model of a feature on several metadata fields** (multiple regression, ANCOVA, two-way ANOVA) | "Do the groups differ once age or batch is accounted for?": the third research question of every guide, and STAMP's largest gap against them | large |
 | **PERMANOVA with a second factor or within blocks (strata)** | The same adjustment at the level of the community | medium |
-| **Constrained ordination (db-RDA) or fitted variables on a PCoA** | "Which measured variables explain the communities?"; already noted in `docs/ROADMAP.md` as worthwhile later | large |
+| **Constrained ordination (db-RDA) or fitted variables on a PCoA** | "Which measured variables explain the communities?"; already noted in `docs/design/ROADMAP.md` as worthwhile later | large |
 | **Classifier (random forest or logistic regression) with cross-validation** | "Can the profile predict the group?" | large; arguably outside STAMP |
 
 ### Smaller additions

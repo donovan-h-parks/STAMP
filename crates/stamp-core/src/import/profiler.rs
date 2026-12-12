@@ -3,7 +3,7 @@
 //! function tables exported from IMG/M, recognised by
 //! their contents and loaded without first being converted: one file,
 //! several files chosen together, or the files of a directory. See
-//! `docs/PROFILER_FORMATS.md`.
+//! `docs/design/PROFILER_FORMATS.md`.
 
 use super::{cog, humann, kraken, metaphlan, motus, picrust2, sandpiper, singlem, NamedText};
 use crate::error::{Result, StampError};

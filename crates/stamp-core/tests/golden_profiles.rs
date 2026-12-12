@@ -134,7 +134,7 @@ fn check_sample_triples(case: &Case, profile: &Profile, table: &Table, first_col
 }
 
 /// The case whose reference table has features STAMP v2 counted twice (bug
-/// 38 in docs/CHANGES_FROM_PYTHON.md). The CowRumen profile, made by v2's
+/// 38 in docs/design/CHANGES_FROM_PYTHON.md). The CowRumen profile, made by v2's
 /// MG-RAST importer, has a function under several subsystems, its second and
 /// later copies named ` - #n`; against the entire sample only one copy is
 /// meant to count. Where a suffixed copy came first in the hierarchy, v2

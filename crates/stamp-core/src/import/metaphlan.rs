@@ -1,7 +1,7 @@
 //! MetaPhlAn profiles (3.x and 4.x): `-t rel_ab` and `-t
 //! rel_ab_w_read_stats` profiles, tables merged by
 //! `merge_metaphlan_tables.py`, and GTDB profiles from
-//! `sgb_to_gtdb_profile.py`. See `docs/PROFILER_FORMATS.md`.
+//! `sgb_to_gtdb_profile.py`. See `docs/design/PROFILER_FORMATS.md`.
 //!
 //! Every clade is listed with its clade (cumulative) value, from `k__` down
 //! to `s__` and, in MetaPhlAn 4, the species-level genome bin `t__SGB...`;

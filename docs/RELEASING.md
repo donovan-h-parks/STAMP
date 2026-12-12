@@ -103,7 +103,7 @@ commits.
 
 Before a release, check that CI passed on the commit, that
 `THIRD-PARTY-LICENSES.txt` is up to date (above; the workflow fails if it is
-not) and that `docs/CHANGES_FROM_PYTHON.md` and `NEW_FEATURES.md` are
+not) and that `docs/design/CHANGES_FROM_PYTHON.md` and `docs/design/NEW_FEATURES.md` are
 current.
 
 ### From the Actions tab (usual)

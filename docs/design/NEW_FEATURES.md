@@ -2,7 +2,7 @@
 
 Features of the Rust port (STAMP v3) that STAMP v2, the Python version, did
 not have. Changes to how an existing v2 feature behaves, and v2 bugs that
-were fixed, are recorded in `docs/CHANGES_FROM_PYTHON.md` instead; the
+were fixed, are recorded in `docs/design/CHANGES_FROM_PYTHON.md` instead; the
 numbers in brackets refer to its "Behaviour changes" table.
 
 Add an entry here whenever a feature is added that v2 did not have.
@@ -15,14 +15,14 @@ Add an entry here whenever a feature is added that v2 did not have.
   by number of samples share their work among the processor's cores; the results are the same with any number of threads (each feature
   or permutation draws its own stream of random numbers from the seed).
   `--threads N` on the command line, *Threads* in Settings > Preferences;
-  one per core by default. See `docs/CHANGES_FROM_PYTHON.md` (131).
+  one per core by default. See `docs/design/CHANGES_FROM_PYTHON.md` (131).
 - **Bootstrap intervals drawn from the values that are not zero**
   (`crates/stamp-core/src/stats/two_group.rs`, `Resample`). The bootstrap
   interval of the Mann-Whitney, Wilcoxon, presence and White's tests draws
   how many of each bootstrap sample's draws land on a value that is not zero,
   then which, which gives exactly the same distribution with far fewer random
   numbers: 46,529 OTUs in 260 samples, Mann-Whitney 65 s to 4 s on one core.
-  See `docs/CHANGES_FROM_PYTHON.md` (132).
+  See `docs/design/CHANGES_FROM_PYTHON.md` (132).
 - **Movable frames** (`crates/stamp-gui/src/layout.rs`, `egui_tiles`).
   Profile and groups, Statistics (v2's Properties), the Feature table, the
   Metadata table, the Results table, Configure plot and the Assistant are
@@ -90,7 +90,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   terminal) and **Restart**; closing a panel's tab hides it and leaves
   the assistant running, and opening one that is running brings its panel
   to the front. All are connected to the same session. Plan:
-  `docs/ASSISTANT_PLAN.md`.
+  `docs/design/ASSISTANT_PLAN.md`.
 - **The assistant can open data** (tool `load_data`,
   `crates/stamp-gui/src/assistant/tools.rs`): asked for other data, it
   opens a profile, a metadata file or both by their paths, in any format
@@ -266,7 +266,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   kind to load when a directory holds several, such as HUMAnN's three
   tables; `--profile-format` on the command line), and
   `stamp-cli convert profiles`. Design notes and supported versions:
-  `docs/PROFILER_FORMATS.md`.
+  `docs/design/PROFILER_FORMATS.md`.
 - **Example inputs in every format read**, in
   `tests/data/input_file_formats`: one made-up community of ten gut
   metagenomes (healthy and IBD) written as SingleM, Sandpiper, mOTUs,
@@ -323,7 +323,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   *Kendall's W* or *Cramér's V*. The values agree with R's
   `rstatix::kruskal_effsize`, `rstatix::friedman_effsize` and
   `DescTools::CramerV` on the reference cases and the glacier data. See
-  `docs/CHANGES_FROM_PYTHON.md` (149).
+  `docs/design/CHANGES_FROM_PYTHON.md` (149).
 - **The Kruskal-Wallis H test is reported with its H statistic and its
   effect size; the Community statistics section names the post-hoc test**
   (asked by the user, 2026-12-11). Wherever the p-value of the
@@ -344,7 +344,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   *Statistic* and *Value* and a new **Eta-squared (H)** column. H agrees
   with R's `kruskal.test` on the reference cases. A stratified (adjusted)
   Kruskal-Wallis test is another test and shows neither. See
-  `docs/CHANGES_FROM_PYTHON.md` (148).
+  `docs/design/CHANGES_FROM_PYTHON.md` (148).
 
 - **Welch's ANOVA** (`MultiGroupTest::WelchAnova`, "Welch's ANOVA",
   `stats/multi_group.rs`): the multiple-group test of means that does not
@@ -899,7 +899,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   Tukey-Kramer when the groups differ twofold in size or when the
   Brown-Forsythe test finds the spread of over 10% of the features
   different (`Facts::spread`, `Facts::spread_clr`), and says which and why.
-  The flow chart it follows is in `docs/WIZARD_PLAN.md`. "At a glance" in the same window shows the
+  The flow chart it follows is in `docs/design/WIZARD_PLAN.md`. "At a glance" in the same window shows the
   tests as one table (`wizard::GLANCE`): a row for each of 18 tests under
   what it is for, with its drawing, when to use it, what it does and what
   it assumes; rows the data cannot support are greyed with the reason, and
@@ -1040,7 +1040,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   smallest to the largest value drawn** (`--color-range data`). **Custom
   color limits** set both ends by hand on these plots and on the numeric
   colors of the ordination plot and the map (`--color-limits MIN,MAX`).
-  See `docs/CHANGES_FROM_PYTHON.md` (136).
+  See `docs/design/CHANGES_FROM_PYTHON.md` (136).
 - **Two groups are drawn as the Groups list orders them** (reported by the
   user, 2026-12-10: "The Box plot does not respect the ordering of Groups
   in the Data panel when the Order setting is set to "As in Groups
@@ -1146,7 +1146,7 @@ Add an entry here whenever a feature is added that v2 did not have.
     whether they are outside the plot or in it (*Above plot*, ..., *Upper
     right in plot*, ...); the composition bar plot and the map can put
     their legend in the plot, on a white box
-    (`docs/CHANGES_FROM_PYTHON.md` 134).
+    (`docs/design/CHANGES_FROM_PYTHON.md` 134).
   - **Truncate group/sample names to** (2026-12-03) beside *Truncate
     feature names to*, on every plot that shows both kinds of name
     (bar, box, composition, heatmaps, extended error bar, post-hoc,

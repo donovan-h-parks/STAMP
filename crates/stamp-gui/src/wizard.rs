@@ -3,7 +3,7 @@
 //! the questions, which answers the loaded data allows, and what each path
 //! ends on; it has no user interface code (that is `wizard_ui.rs`), so it
 //! is tested on its own. The flow chart it follows is in
-//! `docs/WIZARD_PLAN.md`.
+//! `docs/design/WIZARD_PLAN.md`.
 
 use stamp_core::stats::adjusted::AdjustedMethod;
 use stamp_core::stats::community_analysis::DiversityTest;

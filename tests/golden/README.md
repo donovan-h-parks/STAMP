@@ -52,7 +52,7 @@ pixi run golden      # rewrites tests/golden
   Storey FDR) use random resampling. Compare them within a statistical
   tolerance, never exactly.
 * A cell beginning with `error:` records a crash in the Python code; see
-  `docs/CHANGES_FROM_PYTHON.md`.
+  `docs/design/CHANGES_FROM_PYTHON.md`.
 
 ## Not covered here
 

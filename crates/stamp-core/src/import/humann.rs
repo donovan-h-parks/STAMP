@@ -2,7 +2,7 @@
 //! abundance (`_pathabundance.tsv`) and pathway coverage
 //! (`_pathcoverage.tsv`), one sample per file or joined by
 //! `humann_join_tables`, and the tables HUMAnN's tools derive from them
-//! (renormalised, regrouped, renamed). See `docs/PROFILER_FORMATS.md`.
+//! (renormalised, regrouped, renamed). See `docs/design/PROFILER_FORMATS.md`.
 //!
 //! The first line names the columns: `# Gene Family` or `# Pathway`, then one
 //! column per sample (`<sample>_Abundance-RPKs`, `<sample>_Abundance`,

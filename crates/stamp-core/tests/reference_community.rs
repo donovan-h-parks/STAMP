@@ -1673,7 +1673,7 @@ fn rarefaction() {
             suite.close(case, "specpool", ours, case.expected("vegan"), EXACT);
         } else {
             // DELIBERATE: STAMP uses the bias-corrected form throughout
-            // (doc comment of `rarefaction::chao2`; NEW_FEATURES.md, "both
+            // (doc comment of `rarefaction::chao2`; docs/design/NEW_FEATURES.md, "both
             // in the bias-corrected form"). vegan's specpool uses the
             // classic form S + (N - 1)/N Q1^2 / (2 Q2) when a feature is
             // found in exactly two samples, which is larger.

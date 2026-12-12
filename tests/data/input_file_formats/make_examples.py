@@ -5,7 +5,7 @@ One synthetic community of human gut metagenomes is drawn (20 species, five
 healthy and five IBD samples, with a few species more or less common in IBD),
 and written in the exact output format of each tool STAMP reads. The numbers
 are made up; the formats follow each tool's own writer (see
-docs/PROFILER_FORMATS.md). The same seed always gives the same files.
+docs/design/PROFILER_FORMATS.md). The same seed always gives the same files.
 
     python3 make_examples.py
 

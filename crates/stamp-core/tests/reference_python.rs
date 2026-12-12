@@ -769,7 +769,7 @@ fn ancom_against_scikit_bio() {
             // DELIBERATE: scikit-bio's rule can choose a cut at or below
             // zero, which calls every feature different, W = 0 included;
             // STAMP takes the smallest positive cut instead (see
-            // docs/CHANGES_FROM_PYTHON.md and the README).
+            // docs/design/CHANGES_FROM_PYTHON.md and the README).
             let cutoff = result.cutoff.unwrap_or(f64::NAN);
             suite.holds(
                 case,
