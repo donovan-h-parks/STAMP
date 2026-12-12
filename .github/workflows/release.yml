@@ -1,22 +1,110 @@
 name: Release
 
-# Builds the desktop applications and the command-line tool, and collects
-# them in a draft GitHub release for review.
+# Tests and builds the desktop applications and the command-line tool on
+# Linux, Windows and macOS, and attaches the packages to a GitHub release.
+# See docs/RELEASING.md.
 #
-# Start it by pushing a tag that matches the version in Cargo.toml, for
-# example `v3.0.0`, or run it by hand from the Actions tab to try the build
-# without creating a release.
+# Two ways to start it:
+#
+# * From the Actions tab ("Run workflow"), choosing what to release:
+#     - build only: test and build, no release; the packages are artifacts
+#       of the run;
+#     - current version: release the version in Cargo.toml as it is;
+#     - patch, minor or major: raise the version (3.0.0 -> 3.0.1, 3.1.0 or
+#       4.0.0) and release that.
+#   The packages are built with the new version. Only when every build has
+#   passed is the version committed to the branch the run was started on,
+#   tagged, pushed and released; a failed run leaves nothing behind. The
+#   push fails, and nothing is released, if the branch has moved on since
+#   the run started.
+#   (GitHub offers the button only for workflows on the default branch.)
+#
+# * By pushing a tag that matches the version in Cargo.toml, for example
+#   `v3.0.0`. Such a release is always a draft.
+#
+# Pushes made by this workflow use its own token, which by GitHub's rule
+# starts no other workflow: the version commit does not start CI (the tests
+# have just run here) and the tag does not start this workflow again.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      release:
+        description: What to release
+        type: choice
+        default: build only
+        options:
+          - build only
+          - current version
+          - patch
+          - minor
+          - major
+      draft:
+        description: Create the release as a draft, to review and publish by hand
+        type: boolean
+        default: true
+
+# One release at a time; a second waits for the first rather than racing it
+# for the version number.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      bump: ${{ steps.version.outputs.bump }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decide the version
+        id: version
+        env:
+          CHOICE: ${{ inputs.release }}
+        run: |
+          current="$(scripts/set_version.sh current)"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            if [ "v$current" != "$GITHUB_REF_NAME" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match version $current in Cargo.toml"
+              exit 1
+            fi
+            version="$current" bump=false release=true
+          else
+            case "$CHOICE" in
+              "build only")      version="$current" bump=false release=false ;;
+              "current version") version="$current" bump=false release=true ;;
+              patch | minor | major)
+                version="$(scripts/set_version.sh --dry-run "$CHOICE")" bump=true release=true ;;
+              *) echo "::error::Unknown choice: $CHOICE"; exit 1 ;;
+            esac
+            if [ "$release" = true ]; then
+              if [ "$GITHUB_REF_TYPE" != branch ]; then
+                echo "::error::Start a release from a branch, not from $GITHUB_REF_TYPE $GITHUB_REF_NAME"
+                exit 1
+              fi
+              if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+                echo "::error::Tag v$version already exists"
+                exit 1
+              fi
+            fi
+          fi
+          echo "Version $version (raised: $bump, released: $release)"
+          {
+            echo "version=$version"
+            echo "bump=$bump"
+            echo "release=$release"
+          } >> "$GITHUB_OUTPUT"
+
   desktop:
     name: ${{ matrix.label }}
+    needs: [version]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -41,7 +129,12 @@ jobs:
         shell: bash
         run: echo "MACOSX_DEPLOYMENT_TARGET=10.13" >> "$GITHUB_ENV"
       - run: rustup show
+      # Before the version changes Cargo.lock, so that the cache is found.
       - uses: Swatinem/rust-cache@v2
+      - name: Set the version to ${{ needs.version.outputs.version }}
+        if: needs.version.outputs.bump == 'true'
+        shell: bash
+        run: scripts/set_version.sh "${{ needs.version.outputs.version }}"
       # THIRD-PARTY-LICENSES.txt, which goes in every package, must match
       # Cargo.lock. The same cargo-about version as in docs/RELEASING.md.
       - name: Check that THIRD-PARTY-LICENSES.txt is up to date
@@ -63,26 +156,44 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Draft release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [desktop]
+    name: Release
+    needs: [version, desktop]
+    if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - name: Check that the tag matches the version in Cargo.toml
+      - run: rustup show
+      - name: Commit the version, tag it and push both
+        if: needs.version.outputs.bump == 'true'
         run: |
-          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml" >&2
-            exit 1
-          fi
+          scripts/set_version.sh "$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Version $VERSION" -- Cargo.toml Cargo.lock
+          git tag -a "v$VERSION" -m "STAMP v$VERSION"
+          # Both or neither; refused if the branch has moved on.
+          git push --atomic origin "HEAD:refs/heads/$GITHUB_REF_NAME" "refs/tags/v$VERSION"
+      - name: Tag the commit and push the tag
+        if: github.event_name == 'workflow_dispatch' && needs.version.outputs.bump != 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$VERSION" -m "STAMP v$VERSION"
+          git push origin "refs/tags/v$VERSION"
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
-      - name: Create a draft release with the packages attached
+      - name: Create the release with the packages attached
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" artifacts/* --draft --generate-notes --title "STAMP $GITHUB_REF_NAME"
+          DRAFT: ${{ github.event_name == 'push' || inputs.draft }}
+        run: |
+          draft=()
+          if [ "$DRAFT" = true ]; then draft=(--draft); fi
+          gh release create "v$VERSION" artifacts/* "${draft[@]}" --verify-tag \
+            --generate-notes --title "STAMP v$VERSION"

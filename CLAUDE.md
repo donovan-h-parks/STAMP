@@ -65,7 +65,7 @@ sphinx-build -b html -W docs/site docs/site/_build   # _build is untracked
 
 Its figures are in `docs/site/images`: plots made with `stamp-cli --plot ... --plot-dpi 100` from the example data, and GUI screenshots from the `STAMP_SCREENSHOTS` run above. When a control, label, default or test changes, update the page that describes it (`analyses.rst`, `statistics.rst`, `plots.rst`, `command_line.rst`).
 
-Packaging and releases are described in `docs/RELEASING.md` (`scripts/package.sh`, tag `v*` triggers the release workflow).
+Packaging and releases are described in `docs/RELEASING.md`: `scripts/package.sh` builds the packages, `scripts/set_version.sh` sets the version, and the release workflow is started from the Actions tab (choosing patch, minor or major, which it commits and tags once every platform has built) or by pushing a tag `v*`.
 
 ## Architecture
 

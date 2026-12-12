@@ -6,7 +6,26 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-11 (main checkout, rust-port), committed and
+**Idle. Last finished 2026-12-13 (main checkout, rust-port), not
+committed: a release started from the Actions tab that bumps the
+version.** Asked: "I'd like to have CI automatically bump version numbers
+using semantic versioning, run the unit tests, automatically create a new
+Release, and have this release contain a Windows, Linux, and macOS
+executable." Done: `scripts/set_version.sh` (current/patch/minor/major/
+X.Y.Z, `--dry-run`; Cargo.toml by awk, Cargo.lock by `cargo update
+--workspace`, which changes only STAMP's four crates); release.yml's
+workflow_dispatch takes *build only / current version / patch / minor /
+major* and *draft* (default true); a `version` job decides the version and
+refuses an existing tag, every build job sets it, and the `release` job
+commits *Version X.Y.Z*, tags it and pushes both atomically, then `gh
+release create --verify-tag`. Tag pushes work as before (always a draft).
+Checked: actionlint and shellcheck clean; the version and commit steps
+dry-run against a local bare origin (each choice, existing tag, wrong tag,
+branch moved on: push refused, no tag). Not checked: a real run on GitHub
+(the Run workflow button needs the file on the default branch, master,
+still v2). Documents: RELEASING.md (Making a release), CLAUDE.md.
+
+Before that: **Finished 2026-12-11 (main checkout, rust-port), committed and
 pushed, Windows zip rebuilt from it; fmt, clippy for Linux and Windows,
 1321 tests and Sphinx pass: (1)
 the Kruskal-Wallis H test is shown with its H statistic and effect size,

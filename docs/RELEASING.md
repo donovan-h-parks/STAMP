@@ -100,23 +100,75 @@ tests need no display.
 
 ## Making a release
 
-1. Set the version in the root `Cargo.toml` (`[workspace.package]`),
-   check that `THIRD-PARTY-LICENSES.txt` is up to date (above), and
-   commit.
-2. Tag that commit with the same version and push the tag:
+Versions follow [semantic versioning](https://semver.org): a **patch**
+release (3.0.0 → 3.0.1) fixes bugs, a **minor** release (→ 3.1.0) adds
+features, and a **major** release (→ 4.0.0) changes what users rely on, for
+example a file format, a command-line option or a default that changes
+results. Which kind a release is, is your choice; nothing infers it from the
+commits.
 
-   ```bash
-   git tag v3.0.0
-   git push origin v3.0.0
-   ```
+Before a release, check that CI passed on the commit, that
+`THIRD-PARTY-LICENSES.txt` is up to date (above; the workflow fails if it is
+not) and that `docs/CHANGES_FROM_PYTHON.md` and `NEW_FEATURES.md` are
+current.
 
-3. `.github/workflows/release.yml` tests and builds every package and
-   attaches them to a **draft** release. Review it on GitHub, edit the notes,
-   and publish it.
+### From the Actions tab (usual)
 
-The workflow can also be started by hand from the Actions tab to try the
-builds without creating a release; the packages are then available as
-artifacts of the run.
+Actions > Release > *Run workflow*, on the branch to release from, choosing:
+
+| Choice | What happens |
+|---|---|
+| *build only* (default) | tests and builds every package; no release. The packages are artifacts of the run. |
+| *current version* | releases the version in `Cargo.toml` as it is (for v3.0.0, the first release) |
+| *patch*, *minor*, *major* | raises the version and releases that |
+
+and whether the release is a **draft** (the default). The workflow
+(`.github/workflows/release.yml`):
+
+1. works out the version (`scripts/set_version.sh`) and stops at once if
+   its tag already exists;
+2. on Linux, Windows, Intel macOS and Apple silicon macOS, sets that
+   version, runs the tests and builds and packages STAMP, so the programs
+   and the About window carry the new version;
+3. only when all four have passed, commits the version (*Version X.Y.Z*,
+   by github-actions[bot], changing `Cargo.toml` and `Cargo.lock`) to the
+   branch, tags it `vX.Y.Z` and pushes both, then creates the release with
+   the packages attached and notes generated from the pull requests and
+   commits since the previous tag.
+
+A failed run leaves no commit, tag or release behind. If the branch has
+moved on while the run was building, the push is refused and nothing is
+released: start it again. Pushes by the workflow start no other workflow
+(GitHub's rule for its own token), so the version commit does not run CI
+again; the tests have just run on it.
+
+The same can be started from the command line with the GitHub CLI:
+
+```bash
+gh workflow run release.yml --ref rust-port -f release=minor -f draft=true
+```
+
+GitHub offers *Run workflow* only for workflows on the repository's default
+branch (still `master`, with STAMP v2), so this route works once the Rust
+port is on the default branch.
+
+Review a draft release on GitHub, edit the notes (for v3.0.0, write them by
+hand: the generated notes would run from v2.1.3) and publish it.
+
+### By pushing a tag
+
+Set the version, commit it, and push a tag of the same version:
+
+```bash
+scripts/set_version.sh minor        # or patch, major, or a version: 3.1.0-beta.1
+git commit -m "Version 3.1.0" Cargo.toml Cargo.lock
+git tag v3.1.0
+git push origin HEAD v3.1.0
+```
+
+The workflow checks that the tag matches `Cargo.toml`, tests and builds every
+package, and attaches them to a **draft** release. This route works from any
+branch.
 
 ## Publishing the documentation
 
