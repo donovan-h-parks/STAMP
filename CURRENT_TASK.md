@@ -6,7 +6,20 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-13 (main checkout, `main`), committed and
+**Idle. Last finished 2026-12-13 (main checkout, `main`), committed and pushed:
+examples/ trimmed from 43 to 29 MB.** Asked: "Remove any subdirectories
+where no files are used in a test. Remove any image (*.png) files. Remove
+any top file files that aren't used in any tests. Rename
+Austism.metadata.tsv to Autism.metadata.tsv." Done: CostelloBodyHabitats,
+EnterotypesRITA and NineBiomes-GO-Profiles-CoMet removed (no test read any
+of their files), all 23 PNGs removed, FinegoldAutism/Austism.metadata.tsv
+renamed Autism.metadata.tsv; every top-level file is read by a test
+(golden cases, cli.rs, import_examples.rs), so none removed.
+scripts/package.sh's list of files left out of full packages and
+RELEASING.md updated (a STAMP_EXAMPLES=all Linux package builds); fmt and
+all 1321 tests pass.
+
+Before that: **Finished 2026-12-13 (main checkout, `main`), committed and
 pushed to main: `manual/` (v2 user's guide, 2014) and `wiki/` (v2 images,
 2013) removed; nothing referred to them. Also 2026-12-13: branch
 `python3_migration` (13 commits by pchaumeil) deleted on GitHub, kept as

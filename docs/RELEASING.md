@@ -50,8 +50,8 @@ The executables cannot be run on Linux (without Wine); try them on Windows
 before release.
 
 Packages hold two small example datasets. For a package with every dataset
-in `examples/` (about 40 MB zipped), set `STAMP_EXAMPLES=all`, best with a
-label of its own:
+in `examples/` (about 32 MB instead of 23 MB for Linux), set
+`STAMP_EXAMPLES=all`, best with a label of its own:
 
 ```bash
 STAMP_EXAMPLES=all scripts/package.sh windows target/x86_64-pc-windows-msvc/release windows-x86_64-with-examples
@@ -61,7 +61,7 @@ Such a package leaves out the example files STAMP cannot open: the profiles
 that are not a strict hierarchy (`EBPR/MartinEBPR.spf`,
 `EBPR/MartinEBPR_A_phosphatis.spf` and the `FinegoldAutism` folder), the BIOM
 test tables whose KEGG hierarchy
-is rejected, and the inputs of v2's CoMet, RITA and MG-RAST converters, which
+is rejected, and the inputs of v2's CoMet and MG-RAST converters, which
 v3 does not have. The list is in `scripts/package.sh`; the script stops if a
 listed file no longer exists. The files stay in the repository, where the
 tests check that they are rejected.

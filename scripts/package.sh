@@ -51,7 +51,7 @@ cp "$root/crates/stamp-plot/fonts/LICENSE-Liberation.txt" \
    "$root/crates/stamp-gui/assets/Phosphor-LICENSE.txt" "$stage/fonts/"
 mkdir -p "$stage/examples"
 if [ "${STAMP_EXAMPLES:-}" = all ]; then
-  # Every example dataset (about 50 MB), for a package that shows them all,
+  # Every example dataset (about 22 MB), for a package that shows them all,
   # except the files STAMP cannot open. They stay in the repository, where
   # the tests check that they are rejected (tests/golden/manifest.json,
   # crates/stamp-core/tests/import_examples.rs), but in a package they would
@@ -67,13 +67,10 @@ if [ "${STAMP_EXAMPLES:-}" = all ]; then
     BIOM-test/kegg_predictions_L3.biom
     BIOM-test/predicted_metagenomes.L3.biom
     BIOM-test/predicted_metagenomes.biom
-    # Inputs to v2's CoMet, RITA and MG-RAST converters, which STAMP v3 does
-    # not have (docs/CHANGES_FROM_PYTHON.md); the profiles made from them stay.
-    NineBiomes-GO-Profiles-CoMet # only CoMet files
+    # Inputs to v2's CoMet and MG-RAST converters, which STAMP v3 does not
+    # have (docs/CHANGES_FROM_PYTHON.md); the profiles made from them stay.
     NineBiomes-Pfam-Profiles-CoMet/profilePfam_*.fa.txt
     CowRumen-MG-RAST/CowRumen-MG-RAST.tsv
-    EnterotypesRITA/Enterotype.Arumugam.genus.tsv
-    EnterotypesRITA/Enterotype.RITA.genus.tsv
   )
   for path in "${rejected[@]}"; do
     # A listed file that has moved is an error, not something to skip.
