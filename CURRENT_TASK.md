@@ -6,7 +6,13 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-13 (main checkout, now on `main`),
+**Idle. Last finished 2026-12-13 (main checkout, `main`), committed and
+pushed to main: `manual/` (v2 user's guide, 2014) and `wiki/` (v2 images,
+2013) removed; nothing referred to them. Also 2026-12-13: branch
+`python3_migration` (13 commits by pchaumeil) deleted on GitHub, kept as
+the tag `archive/python3_migration` (60375de).**
+
+Before that: **Finished 2026-12-13 (main checkout, now on `main`),
 committed and pushed to main: `legacy/` removed, and the `rust-port`
 branch deleted (locally and on GitHub; work now happens on `main`, and CI
 runs on pushes to main and on pull requests).** Asked: "Remove the legacy directory and the
