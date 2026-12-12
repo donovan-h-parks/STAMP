@@ -37,9 +37,11 @@ fn glacier() -> (ProfileTree, Metadata) {
             "{}/../../examples/GlacierFedStreams/{name}",
             env!("CARGO_MANIFEST_DIR")
         );
-        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        // The profile is kept gzip-compressed.
+        stamp_core::text::decode(&stamp_core::text::decompress(&bytes).unwrap()).into_owned()
     };
-    let tree = ProfileTree::read(&read("glacier_streams.spf")).unwrap();
+    let tree = ProfileTree::read(&read("glacier_streams.spf.gz")).unwrap();
     let (metadata, _) = Metadata::read(&read("glacier_streams.metadata.tsv"), &tree).unwrap();
     (tree, metadata)
 }

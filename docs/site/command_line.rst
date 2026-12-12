@@ -76,15 +76,16 @@ Describing a profile
 Start with ``info`` to see the level names and metadata fields to pass to
 the other commands::
 
-   stamp-cli info --profile coal.spf --metadata coal.metadata.tsv
+   stamp-cli info --profile coal.spf.gz --metadata coal.metadata.tsv
 
 The examples on this page use the data sets in the ``examples`` directory of
-the source repository: ``coal.spf`` (``examples/CoalSeamGas``),
+the source repository: ``coal.spf.gz`` (``examples/CoalSeamGas``),
 ``Enterotypes.profile.spf`` (``examples/EnterotypesArumugam``), and
-``glacier_streams.spf`` and ``glacier_streams.metadata.tsv``
+``glacier_streams.spf.gz`` and ``glacier_streams.metadata.tsv``
 (``examples/GlacierFedStreams``, SingleM profiles of the sediment of
 glacier-fed streams, an upstream and a downstream reach of each, with the
-measurements made at each; see :doc:`example_glacier_streams`).
+measurements made at each; see :doc:`example_glacier_streams`). The larger
+profiles are gzip-compressed (``.gz``); STAMP reads them as they are.
 
 Options common to the analyses
 ------------------------------
@@ -179,7 +180,7 @@ error that lists the fields or values, which catches misspellings.
 
 ::
 
-   stamp-cli multi-groups --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
+   stamp-cli multi-groups --profile glacier_streams.spf.gz --metadata glacier_streams.metadata.tsv \
        --field Mountain_range --profile-level Family \
        --where "Reach=Upstream" \
        --where-not "Mountain_range=Rwenzori"
@@ -192,7 +193,7 @@ Two samples
 
 ::
 
-   stamp-cli two-samples --profile EdwardsIronMine.spf \
+   stamp-cli two-samples --profile EdwardsIronMine.spf.gz \
        --sample1 Red --sample2 Black --profile-level Subsystem \
        --correction benjamini-hochberg --significance 0.05 \
        --effect-size-filter diff-between-prop=0.5 \
@@ -263,7 +264,7 @@ samples.
 
 ::
 
-   stamp-cli two-groups --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
+   stamp-cli two-groups --profile glacier_streams.spf.gz --metadata glacier_streams.metadata.tsv \
        --profile-level Family --field Reach --group1 Upstream --group2 Downstream \
        --test t-test --adjust-for Water_temp_C,Hemisphere > reach.tsv
 
@@ -310,7 +311,7 @@ test:
 
 ::
 
-   stamp-cli multi-groups --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
+   stamp-cli multi-groups --profile glacier_streams.spf.gz --metadata glacier_streams.metadata.tsv \
        --field Mountain_range --profile-level Family > ranges.tsv
    Brown-Forsythe test: the spread differs between the groups for 272 of 537 features (51%; p < 0.05, 5% expected by chance).
    note: ANOVA assumes the groups are equally spread out; consider --test welch-anova (and the games-howell post-hoc test)
@@ -389,7 +390,7 @@ A correlation also has plots of its samples:
 
 ::
 
-   stamp-cli correlation --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
+   stamp-cli correlation --profile glacier_streams.spf.gz --metadata glacier_streams.metadata.tsv \
        --profile-level Family --field Water_temp_C \
        --plot-type ordination --plot temperature_pcoa.png
 
@@ -400,7 +401,7 @@ Community tests
 
 ::
 
-   stamp-cli community --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
+   stamp-cli community --profile glacier_streams.spf.gz --metadata glacier_streams.metadata.tsv \
        --field Mountain_range --profile-level Family > ranges_community.tsv
 
 Tests whole communities rather than each feature, and writes the table of
@@ -460,7 +461,7 @@ differ in composition (PERMANOVA R² = 0.26) without differing in spread
    combined with ``--adjust-for``. For example, the two reaches of each
    glacier-fed stream::
 
-      stamp-cli community --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
+      stamp-cli community --profile glacier_streams.spf.gz --metadata glacier_streams.metadata.tsv \
           --field Reach --group1 Upstream --group2 Downstream \
           --pair-field Glacier --profile-level Family
 
@@ -491,7 +492,7 @@ Co-occurrence
 
 ::
 
-   stamp-cli co-occurrence --profile glacier_streams.spf --profile-level Family \
+   stamp-cli co-occurrence --profile glacier_streams.spf.gz --profile-level Family \
        --metadata glacier_streams.metadata.tsv --where Reach=Downstream \
        --top 40 --feature JACQAP01 --feature RBC074 --clr \
        --mark-min-coefficient 0.3 --plot families.png --output families.tsv
@@ -541,7 +542,7 @@ ANCOM
 
 ::
 
-   stamp-cli ancom --profile coal.spf --metadata coal.metadata.tsv \
+   stamp-cli ancom --profile coal.spf.gz --metadata coal.metadata.tsv \
        --field Environment --profile-level Genus --plot ancom.png
 
 ``--test`` is ``anova`` (default), ``welch-anova`` or ``kruskal-wallis``,
@@ -725,7 +726,7 @@ out, what the fields explain together and the permutation tests
 others; see :ref:`constrained-tests`. For example, the families of the
 glacier-fed streams on the water chemistry and glacier coverage::
 
-   stamp-cli multi-groups --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
+   stamp-cli multi-groups --profile glacier_streams.spf.gz --metadata glacier_streams.metadata.tsv \
        --field Mountain_range --profile-level Family \
        --plot db_rda.png --plot-type ordination --ordination db-rda \
        --constrain Water_temp_C,pH,Conductivity_uS_cm,Glacier_coverage > ranges.tsv
@@ -743,7 +744,7 @@ The samples are colored by group unless asked otherwise; see
 single stream of the Rwenzori) by Bray-Curtis distance, colored by the
 abundance of Acidobacteriaceae on a log scale and shaped by reach::
 
-   stamp-cli multi-groups --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
+   stamp-cli multi-groups --profile glacier_streams.spf.gz --metadata glacier_streams.metadata.tsv \
        --field Mountain_range --where-not Mountain_range=Rwenzori \
        --profile-level Family --unclassified remove \
        --plot pcoa.png --plot-type ordination \
@@ -786,7 +787,7 @@ The sample dendrogram
 ``--distance``; see :ref:`plot-dendrogram`. For example, the coal seam gas
 samples by sample type::
 
-   stamp-cli multi-groups --profile coal.spf --metadata coal.metadata.tsv \
+   stamp-cli multi-groups --profile coal.spf.gz --metadata coal.metadata.tsv \
        --field Environment --profile-level Genus \
        --output types.tsv --plot dendrogram.png --plot-type dendrogram
 
@@ -825,7 +826,7 @@ Box plots of several features
 three families in the upstream reaches of each mountain range on a log
 axis, with every sample as a point, the groups ordered by their median::
 
-   stamp-cli multi-groups --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
+   stamp-cli multi-groups --profile glacier_streams.spf.gz --metadata glacier_streams.metadata.tsv \
        --field Mountain_range --where Reach=Upstream \
        --profile-level Family --unclassified remove \
        --plot box.png --plot-type box --plot-feature Acidobacteriaceae \
@@ -886,7 +887,7 @@ every feature of the profile level, whatever the filters (unless
 ``--prevalence-only-filtered``). For example, the families of every
 mountain range but the Rwenzori, three of them named::
 
-   stamp-cli multi-groups --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
+   stamp-cli multi-groups --profile glacier_streams.spf.gz --metadata glacier_streams.metadata.tsv \
        --field Mountain_range --where-not Mountain_range=Rwenzori \
        --profile-level Family --unclassified remove \
        --plot prevalence.png --plot-type prevalence-abundance \
@@ -932,11 +933,11 @@ its number of samples, and the European Alps alone colored by the
 abundance of Acidobacteriaceae (the area is then found around them, at
 1:50m)::
 
-   stamp-cli multi-groups --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
+   stamp-cli multi-groups --profile glacier_streams.spf.gz --metadata glacier_streams.metadata.tsv \
        --field Mountain_range --profile-level Family \
        --plot map.png --plot-type map --map-extent world
 
-   stamp-cli multi-groups --profile glacier_streams.spf --metadata glacier_streams.metadata.tsv \
+   stamp-cli multi-groups --profile glacier_streams.spf.gz --metadata glacier_streams.metadata.tsv \
        --field Reach --where "Mountain_range=European Alps" --profile-level Family \
        --plot alps.png --plot-type map --color-by feature:Acidobacteriaceae
 
@@ -991,7 +992,7 @@ features that pass the filters, so filter with care. For example, the
 prevalence of phyla in each country, the countries ordered by their
 mountain range::
 
-   stamp-cli multi-groups --profile glacier_streams.spf \
+   stamp-cli multi-groups --profile glacier_streams.spf.gz \
        --metadata glacier_streams.metadata.tsv --profile-level Phylum \
        --field Country --plot prevalence.png \
        --plot-type heatmap --heatmap-columns groups \
@@ -1098,7 +1099,7 @@ comparison at every level of a profile:
 .. code-block:: bash
 
    for level in Phylum Class Order Family Genus; do
-       stamp-cli two-groups --profile coal.spf --metadata coal.metadata.tsv \
+       stamp-cli two-groups --profile coal.spf.gz --metadata coal.metadata.tsv \
            --field "Core vs. Water" --group1 Core --group2 "Produced water" \
            --profile-level "$level" --correction benjamini-hochberg \
            --output "core_vs_water.$level.tsv"

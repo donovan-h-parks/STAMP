@@ -268,7 +268,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   `stamp-cli convert profiles`. Design notes and supported versions:
   `docs/PROFILER_FORMATS.md`.
 - **Example inputs in every format read**, in
-  `examples/input_file_formats`: one made-up community of ten gut
+  `tests/data/input_file_formats`: one made-up community of ten gut
   metagenomes (healthy and IBD) written as SingleM, Sandpiper, mOTUs,
   MetaPhlAn, Kraken 2, Bracken, HUMAnN, BIOM (JSON and HDF5), mothur and
   IMG/M COG files, with metadata, by `make_examples.py`. Beside them, in
@@ -293,7 +293,7 @@ Add an entry here whenever a feature is added that v2 did not have.
   functions or their contributions), with
   `--profile-format picrust2-...` on the command line. Real PICRUSt2 2.6.4
   output for the tutorial's 24 mouse stool samples, with metadata, is in
-  `examples/input_file_formats/PICRUSt2`, read by
+  `tests/data/input_file_formats/PICRUSt2`, read by
   `crates/stamp-core/tests/picrust2_chemerin.rs`. (STAMP v2 read PICRUSt 1
   output only as BIOM tables.)
 - **Gzip-compressed files** (`stamp_core::text::decompress`): every file

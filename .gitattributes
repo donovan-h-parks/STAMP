@@ -27,3 +27,7 @@ tests/golden/** text eol=lf
 examples/** -text
 crates/stamp-core/data/** text eol=lf
 *.sh text eol=lf
+# Compressed data (test data, reference outputs, larger examples) is binary,
+# whatever folder it is in.
+*.gz binary
+*.biom binary

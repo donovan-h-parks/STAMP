@@ -18,7 +18,8 @@ fn example(relative: &str) -> String {
         .join("../../examples")
         .join(relative);
     let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    stamp_core::text::decode(&bytes).into_owned()
+    // The larger example profiles are kept gzip-compressed.
+    stamp_core::text::decode(&stamp_core::text::decompress(&bytes).unwrap()).into_owned()
 }
 
 /// How long `settle` waits for analyses, plots and loading to finish.
@@ -78,7 +79,7 @@ impl Harness {
     fn coal() -> Harness {
         let renderer = Renderer::new(1280.0, 800.0, 1.0);
         let mut app = StampApp::new(&renderer.ctx);
-        app.load_profile("coal.spf", &example("CoalSeamGas/coal.spf"));
+        app.load_profile("coal.spf", &example("CoalSeamGas/coal.spf.gz"));
         app.load_metadata(
             "coal.metadata.tsv",
             &example("CoalSeamGas/coal.metadata.tsv"),
@@ -2277,7 +2278,7 @@ fn load_data_opens_files_by_path() {
     let mut h = Harness::enterotypes();
     h.call("set_plot_fonts", json!({"axis_labels": 12}));
     assert!(h.app.can_undo_assistant_change());
-    let coal = example_path("CoalSeamGas/coal.spf");
+    let coal = example_path("CoalSeamGas/coal.spf.gz");
     let coal_metadata = example_path("CoalSeamGas/coal.metadata.tsv");
 
     // Mistakes change nothing.
@@ -2341,7 +2342,10 @@ fn load_data_opens_files_by_path() {
     );
     let answer = text(&outcome);
     assert!(!outcome.is_error, "{answer}");
-    assert!(answer.contains("Loaded the profile coal.spf"), "{answer}");
+    assert!(
+        answer.contains("Loaded the profile coal.spf.gz"),
+        "{answer}"
+    );
     assert!(
         answer.contains("Loaded the metadata coal.metadata.tsv"),
         "{answer}"
@@ -2351,7 +2355,7 @@ fn load_data_opens_files_by_path() {
         answer.contains("Now showing: Multiple groups analysis, Composition bar plot"),
         "{answer}"
     );
-    assert_eq!(h.app.session.profile_name, "coal.spf");
+    assert_eq!(h.app.session.profile_name, "coal.spf.gz");
     assert_eq!(h.app.session.metadata_name, "coal.metadata.tsv");
     assert!(!h.app.can_undo_assistant_change());
     assert!(h.app.is_settled());
@@ -2384,7 +2388,7 @@ fn load_data_opens_files_by_path() {
     let answer = text(&outcome);
     assert!(!outcome.is_error, "{answer}");
     assert!(answer.contains("could not be used"), "{answer}");
-    assert_eq!(h.app.session.profile_name, "coal.spf");
+    assert_eq!(h.app.session.profile_name, "coal.spf.gz");
     assert!(h.app.session.metadata.is_none());
 
     // A BIOM table, with and without the field that gives its hierarchy.
@@ -2447,10 +2451,10 @@ fn load_data_needs_a_profile_for_metadata() {
     assert!(text(&outcome).contains("No profile is loaded"));
     let outcome = h.call(
         "load_data",
-        json!({"profile": example_path("CoalSeamGas/coal.spf")}),
+        json!({"profile": example_path("CoalSeamGas/coal.spf.gz")}),
     );
     assert!(!outcome.is_error, "{}", text(&outcome));
-    assert_eq!(h.app.session.profile_name, "coal.spf");
+    assert_eq!(h.app.session.profile_name, "coal.spf.gz");
 }
 
 /// A test named with a design it does not suit is refused, as the window

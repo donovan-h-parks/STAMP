@@ -1,11 +1,12 @@
-//! Build script: compress the larger built-in example datasets and, for
+//! Build script: compress the glacier-fed streams' metadata, built into the
+//! program, and, for
 //! Windows, embed the application icon and version details in the executable
 //! so that Explorer and the taskbar show them.
 
 /// Write a gzip-compressed copy of an example file to the build directory,
-/// for the program to carry inside it. The coal-seam profile is 4 MB of
-/// text and about 80 kB compressed, the glacier-fed stream profile 2.4 MB
-/// and 250 kB.
+/// for the program to carry inside it. (The coal-seam and glacier-fed
+/// stream profiles are kept compressed in `examples/` and are built in as
+/// they are.)
 fn compress_example(source: &str, name: &str) {
     use std::io::Write;
     println!("cargo:rerun-if-changed={source}");
@@ -20,11 +21,10 @@ fn compress_example(source: &str, name: &str) {
 }
 
 fn main() {
-    compress_example("../../examples/CoalSeamGas/coal.spf", "coal.spf.gz");
-    let glacier = "../../examples/GlacierFedStreams";
-    for name in ["glacier_streams.spf", "glacier_streams.metadata.tsv"] {
-        compress_example(&format!("{glacier}/{name}"), &format!("{name}.gz"));
-    }
+    compress_example(
+        "../../examples/GlacierFedStreams/glacier_streams.metadata.tsv",
+        "glacier_streams.metadata.tsv.gz",
+    );
     println!("cargo:rerun-if-changed=assets/stamp.ico");
     // Whenever the program is built for Windows, on Windows or cross-compiled
     // (with llvm-rc, as cargo-xwin does). A missing resource compiler should

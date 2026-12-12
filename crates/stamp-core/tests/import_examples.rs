@@ -14,9 +14,15 @@ fn path(relative: &str) -> PathBuf {
         .join(relative)
 }
 
-fn read(relative: &str) -> String {
+/// A file of the repository, decompressed if it is gzip-compressed (as the
+/// test data in `tests/data` are).
+fn bytes(relative: &str) -> Vec<u8> {
     let bytes = fs::read(path(relative)).unwrap_or_else(|e| panic!("{relative}: {e}"));
-    stamp_core::text::decode(&bytes).into_owned()
+    stamp_core::text::decompress(&bytes).unwrap().into_owned()
+}
+
+fn read(relative: &str) -> String {
+    stamp_core::text::decode(&bytes(relative)).into_owned()
 }
 
 /// Rows keyed by their first `levels` columns, with counts as numbers.
@@ -59,22 +65,25 @@ fn assert_same_numbers(actual: &str, expected: &str, levels: usize) {
 fn biom_picrust_tables() {
     for (source, expected) in [
         (
-            "predicted_metagenomes.L3.biom",
-            "predicted_metagenomes.L3.ground_truth.spf",
+            "predicted_metagenomes.L3.biom.gz",
+            "predicted_metagenomes.L3.ground_truth.spf.gz",
         ),
-        ("predicted_metagenomes.biom", "predicted_metagenomes_gt.spf"),
+        (
+            "predicted_metagenomes.biom.gz",
+            "predicted_metagenomes_gt.spf.gz",
+        ),
     ] {
-        let bytes = fs::read(path(&format!("examples/BIOM-test/{source}"))).unwrap();
-        let spf = biom::to_spf(&bytes, None).unwrap();
-        assert_same_numbers(&spf, &read(&format!("examples/BIOM-test/{expected}")), 1);
+        let table = bytes(&format!("tests/data/BIOM-test/{source}"));
+        let spf = biom::to_spf(&table, None).unwrap();
+        assert_same_numbers(&spf, &read(&format!("tests/data/BIOM-test/{expected}")), 1);
         ProfileTree::read(&spf).unwrap();
     }
 }
 
 #[test]
 fn biom_with_kegg_pathway_hierarchy() {
-    let bytes = fs::read(path("examples/BIOM-test/kegg_predictions_L3.biom")).unwrap();
-    let spf = biom::to_spf(&bytes, Some("KEGG_Pathways")).unwrap();
+    let table = bytes("tests/data/BIOM-test/kegg_predictions_L3.biom.gz");
+    let spf = biom::to_spf(&table, Some("KEGG_Pathways")).unwrap();
     let mut lines = spf.lines();
     let header: Vec<&str> = lines.next().unwrap().split('\t').collect();
     assert_eq!(
@@ -93,13 +102,13 @@ fn biom_with_kegg_pathway_hierarchy() {
 
     // The un-collapsed table lists several pathways per gene, which cannot
     // form a single hierarchy.
-    let bytes = fs::read(path("examples/BIOM-test/predicted_metagenomes.biom")).unwrap();
-    assert!(biom::to_spf(&bytes, Some("KEGG_Pathways")).is_err());
+    let table = bytes("tests/data/BIOM-test/predicted_metagenomes.biom.gz");
+    assert!(biom::to_spf(&table, Some("KEGG_Pathways")).is_err());
 }
 
 #[test]
 fn cog_categories_example() {
-    let source = read("tests/data/Assign_COGs_Example.tsv");
+    let source = read("tests/data/Assign_COGs_Example.tsv.gz");
     let header = "COG classes\tCOG category names\tCOG category codes\tCOGs\tSample 1\tSample 2\n";
     let eh = "Amino acid transport and metabolism; Coenzyme transport and metabolism";
 
@@ -290,7 +299,8 @@ fn glacier_fed_streams_example() {
     use stamp_core::stats::TestType;
     use stamp_core::{Metadata, SecondGroup, Unclassified};
 
-    let tree = ProfileTree::read(&read("examples/GlacierFedStreams/glacier_streams.spf")).unwrap();
+    let tree =
+        ProfileTree::read(&read("examples/GlacierFedStreams/glacier_streams.spf.gz")).unwrap();
     assert_eq!(tree.num_samples(), 158);
     assert_eq!(
         tree.hierarchy_headings(),
@@ -383,7 +393,8 @@ fn glacier_fed_streams_example() {
 #[test]
 fn unclassified_categories_count_in_totals_but_are_not_features() {
     use stamp_core::Unclassified;
-    let tree = ProfileTree::read(&read("examples/GlacierFedStreams/glacier_streams.spf")).unwrap();
+    let tree =
+        ProfileTree::read(&read("examples/GlacierFedStreams/glacier_streams.spf.gz")).unwrap();
     let samples = ["GL5_DN", "GL5_UP"];
     // The share of GL5_DN without a name at each level (from the SingleM
     // profile of the sample), in percent.

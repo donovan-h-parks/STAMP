@@ -483,9 +483,10 @@ mod tests {
         let hdf5 = include_bytes!("../../tests/data/predicted_metagenomes.L3.v2.biom");
         let json = std::fs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../examples/BIOM-test/predicted_metagenomes.L3.biom"
+            "/../../tests/data/BIOM-test/predicted_metagenomes.L3.biom.gz"
         ))
         .unwrap();
+        let json = crate::text::decompress(&json).unwrap();
         let (from_hdf5, from_json) = (to_spf(hdf5, None).unwrap(), to_spf(&json, None).unwrap());
         assert_eq!(from_hdf5.lines().count(), 334);
         assert_eq!(from_hdf5, from_json);

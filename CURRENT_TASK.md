@@ -6,7 +6,27 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-13 (main checkout, `main`), committed and pushed:
+**Idle. Last finished 2026-12-13 (main checkout, `main`), committed and
+pushed: test data out of examples/, large files gzipped, READMEs.** Asked:
+move BIOM-test, LargeDataset, Melainabacteria, EBPR, FinegoldAutism,
+CowRumen.spf, NineBiomes-Pfam.spf and input_file_formats to tests/data;
+gzip the files in tests/ the tests can read compressed; add the Cryosphere
+example with a README citing every study and BioProject; an
+examples/README.md overview; readme.txt -> README.md as proper Markdown;
+gzip *.spf and metadata in examples/ over 100 kB. Done: the moves; 132
+files in tests/golden and tests/data and coal.spf, glacier_streams.spf and
+EdwardsIronMine.spf gzipped (`gzip -n -9`), with the tests' readers
+decompressing and the paths in tests, manifest.json.gz, docs and the R
+reference scripts changed; the GUI builds in the two compressed profiles
+directly (build.rs compresses only the glacier metadata); loading a file
+by path now names the profile e.g. coal.spf.gz (tests updated); `*.gz
+binary` in .gitattributes; package.sh's rejected list removed (everything
+in examples/ loads); every README written (citations checked in PubMed);
+RELEASING.md, CLAUDE.md, CHANGES_FROM_PYTHON.md (69), golden README
+updated. fmt, clippy, Sphinx and all 1321 tests pass; a STAMP_EXAMPLES=all
+Linux package builds (24.6 MB) and the CLI opens every compressed example.
+
+Before that: **Finished 2026-12-13 (main checkout, `main`), committed and pushed:
 examples/ is now only example datasets (24 MB).** Asked: "Remove
 coal.metadata.single_column_test.tsv and createLargeDataset.py. Remove
 CoMet and MG-RAST converter inputs. Shouldn't the six top-level files by

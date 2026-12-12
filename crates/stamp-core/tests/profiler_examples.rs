@@ -1,4 +1,4 @@
-//! The example outputs of profilers in `examples/input_file_formats` load as
+//! The example outputs of profilers in `tests/data/input_file_formats` load as
 //! directories, as File > Load profile directory and `--profile <dir>` read
 //! them, and give the profile the community they were drawn from implies.
 //! The files are gzip-compressed, and are read as STAMP reads every file:
@@ -12,7 +12,7 @@ use stamp_core::import::{biom, cog, mothur, NamedText};
 use stamp_core::ProfileTree;
 
 fn examples() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/input_file_formats")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/input_file_formats")
 }
 
 /// A file of the examples, decompressed.

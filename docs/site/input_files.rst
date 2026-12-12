@@ -556,7 +556,7 @@ Example data
   by ``Glacier``.
 
 More examples are in the ``examples`` directory of the source repository.
-``examples/input_file_formats`` holds small example inputs in every format
+``tests/data/input_file_formats`` holds small example inputs in every format
 STAMP reads (SingleM, Sandpiper, mOTUs, MetaPhlAn, Kraken 2, Bracken,
 HUMAnN, BIOM, mothur and IMG/M COG), all of one made-up community of ten
 gut metagenomes, five healthy and five with IBD, with a metadata file

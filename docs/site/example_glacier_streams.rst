@@ -20,11 +20,12 @@ Each metagenome was randomly subsampled to 10 million read pairs, so that
 sequencing depth is the same for every sample, and profiled by SingleM
 against GlobDB R232, as described in :ref:`singlem-profiles`. The files are
 in ``examples/GlacierFedStreams`` of
-the source repository, with a ``readme.txt`` that says how they were made:
+the source repository, with a ``README.md`` that says how they were made:
 
-``glacier_streams.spf``
+``glacier_streams.spf.gz``
    The whole community of each sample, Domain to Species (45 phyla, 537
-   families and 1,475 genera with a name).
+   families and 1,475 genera with a name), gzip-compressed; STAMP reads it
+   as it is.
 ``glacier_streams.metadata.tsv``
    One row per sample: ``Glacier`` (the same for the two reaches of a
    stream), ``Mountain_range`` (nine), ``Country``, ``Reach`` (Upstream or
@@ -69,7 +70,7 @@ The :ref:`map <plot-map>` places each sample by its ``Latitude`` and
 colored by the group::
 
    stamp-cli multi-groups \
-       --profile examples/GlacierFedStreams/glacier_streams.spf \
+       --profile examples/GlacierFedStreams/glacier_streams.spf.gz \
        --metadata examples/GlacierFedStreams/glacier_streams.metadata.tsv \
        --field Mountain_range --profile-level Family \
        --plot map.png --plot-type map --map-extent world
@@ -86,7 +87,7 @@ Do the mountain ranges differ?
 The :ref:`ordination plot <plot-ordination>`, a PCoA of the families, with its community tests::
 
    stamp-cli multi-groups \
-       --profile examples/GlacierFedStreams/glacier_streams.spf \
+       --profile examples/GlacierFedStreams/glacier_streams.spf.gz \
        --metadata examples/GlacierFedStreams/glacier_streams.metadata.tsv \
        --field Mountain_range --profile-level Family \
        --test kruskal-wallis --correction benjamini-hochberg \
@@ -115,7 +116,7 @@ column; here the mean percentage of the twenty most abundant phyla among
 those that differ between the ranges, on a log color scale::
 
    stamp-cli multi-groups \
-       --profile examples/GlacierFedStreams/glacier_streams.spf \
+       --profile examples/GlacierFedStreams/glacier_streams.spf.gz \
        --metadata examples/GlacierFedStreams/glacier_streams.metadata.tsv \
        --field Mountain_range --profile-level Phylum \
        --test kruskal-wallis --correction benjamini-hochberg --significance 0.05 \
@@ -144,7 +145,7 @@ own control; ``--pair-field`` names the field that says which samples
 belong together::
 
    stamp-cli two-groups \
-       --profile examples/GlacierFedStreams/glacier_streams.spf \
+       --profile examples/GlacierFedStreams/glacier_streams.spf.gz \
        --metadata examples/GlacierFedStreams/glacier_streams.metadata.tsv \
        --profile-level Family --field Reach \
        --group1 Downstream --group2 Upstream \
@@ -178,7 +179,7 @@ with a line (**Join paired samples** in the *Plot* panel,
 abundant::
 
    stamp-cli two-groups \
-       --profile examples/GlacierFedStreams/glacier_streams.spf \
+       --profile examples/GlacierFedStreams/glacier_streams.spf.gz \
        --metadata examples/GlacierFedStreams/glacier_streams.metadata.tsv \
        --profile-level Family --field Reach \
        --group1 Upstream --group2 Downstream \
@@ -212,7 +213,7 @@ The pairing matters as much for the communities as a whole. The community
 tests follow the design (see :ref:`paired-community-tests`)::
 
    stamp-cli community \
-       --profile examples/GlacierFedStreams/glacier_streams.spf \
+       --profile examples/GlacierFedStreams/glacier_streams.spf.gz \
        --metadata examples/GlacierFedStreams/glacier_streams.metadata.tsv \
        --profile-level Family --field Reach \
        --group1 Upstream --group2 Downstream --pair-field Glacier
@@ -236,7 +237,7 @@ against a numeric field of the metadata; here pH, which ranges from 4 to
 10 across these streams::
 
    stamp-cli correlation \
-       --profile examples/GlacierFedStreams/glacier_streams.spf \
+       --profile examples/GlacierFedStreams/glacier_streams.spf.gz \
        --metadata examples/GlacierFedStreams/glacier_streams.metadata.tsv \
        --profile-level Family --field pH --method spearman \
        --correction benjamini-hochberg \
@@ -281,7 +282,7 @@ variables together, and asks how much of the differences between the
 streams the water and the glacier account for, each given the others::
 
    stamp-cli multi-groups \
-       --profile examples/GlacierFedStreams/glacier_streams.spf \
+       --profile examples/GlacierFedStreams/glacier_streams.spf.gz \
        --metadata examples/GlacierFedStreams/glacier_streams.metadata.tsv \
        --field Mountain_range --profile-level Family \
        --output ranges.tsv --plot db_rda.png --plot-type ordination \
@@ -315,7 +316,7 @@ feature with every other feature of the profile and plots the strongest
 correlations::
 
    stamp-cli co-occurrence \
-       --profile examples/GlacierFedStreams/glacier_streams.spf \
+       --profile examples/GlacierFedStreams/glacier_streams.spf.gz \
        --metadata examples/GlacierFedStreams/glacier_streams.metadata.tsv \
        --profile-level Family --with JACQAP01 --partners 15 \
        --min-feature-prevalence 50 \

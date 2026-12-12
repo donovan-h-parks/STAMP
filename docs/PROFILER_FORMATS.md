@@ -356,7 +356,7 @@ pages, and HUMAnN 4 except as noted above.
 
 ## Checked against real output
 
-`examples/input_file_formats/<tool>/stool_SRR17283923/` holds real output
+`tests/data/input_file_formats/<tool>/stool_SRR17283923/` holds real output
 of every tool for one human stool metagenome (SRR17283923, from a survey
 of the Hong Kong population; NovaSeq, subsampled to 1,000,000 read pairs),
 and
@@ -373,7 +373,7 @@ values against the tool's own numbers. The versions run were:
 The Sandpiper file is the run's own profile (the whole run).
 
 PICRUSt2 2.6.4 works from 16S data, so it was run on its own tutorial's
-data instead (24 mouse stool samples): `examples/input_file_formats/PICRUSt2`,
+data instead (24 mouse stool samples): `tests/data/input_file_formats/PICRUSt2`,
 read by `crates/stamp-core/tests/picrust2_chemerin.rs`.
 
 What real output turned up (some of it first seen with a glacier-fed

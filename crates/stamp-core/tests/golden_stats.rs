@@ -71,11 +71,12 @@ fn repo_root() -> PathBuf {
 
 fn read(relative: &str) -> String {
     let bytes = fs::read(repo_root().join(relative)).unwrap_or_else(|e| panic!("{relative}: {e}"));
-    stamp_core::text::decode(&bytes).into_owned()
+    // The reference tables and test profiles are kept gzip-compressed.
+    stamp_core::text::decode(&stamp_core::text::decompress(&bytes).unwrap()).into_owned()
 }
 
 fn cases(mode: &str) -> Vec<Case> {
-    let manifest: Manifest = serde_json::from_str(&read("tests/golden/manifest.json")).unwrap();
+    let manifest: Manifest = serde_json::from_str(&read("tests/golden/manifest.json.gz")).unwrap();
     manifest
         .cases
         .into_iter()

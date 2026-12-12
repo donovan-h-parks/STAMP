@@ -15,12 +15,23 @@ use stamp_gui::theme::ColorScheme;
 use stamp_gui::StampApp;
 use stamp_plot::community_plots::OrdinationMethod;
 
+/// A file of the test data in `tests/data`, decompressed (they are kept
+/// gzip-compressed).
+fn test_data(relative: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/data")
+        .join(relative);
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    stamp_core::text::decode(&stamp_core::text::decompress(&bytes).unwrap()).into_owned()
+}
+
 fn example(relative: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples")
         .join(relative);
     let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    stamp_core::text::decode(&bytes).into_owned()
+    // The larger example profiles are kept gzip-compressed.
+    stamp_core::text::decode(&stamp_core::text::decompress(&bytes).unwrap()).into_owned()
 }
 
 /// How long `settle` waits for analyses, plots and loading to finish.
@@ -354,7 +365,7 @@ fn problems_are_shown_to_the_user() {
     let mut harness = Harness::new();
     harness
         .app
-        .load_profile("Autism.spf", &example("FinegoldAutism/Autism.spf"));
+        .load_profile("Autism.spf", &test_data("FinegoldAutism/Autism.spf.gz"));
     harness.settle();
     let image = harness.screenshot("load_error");
     assert!(harness.app.session.tree.is_none());
@@ -391,7 +402,7 @@ fn data_opened_while_a_profile_is_read_is_not_lost() {
     // Example data chosen while a profile is read wins over it.
     harness
         .app
-        .deliver(Event::Profile(vec![file("CoalSeamGas/coal.spf")]));
+        .deliver(Event::Profile(vec![file("CoalSeamGas/coal.spf.gz")]));
     let app = &mut harness.app;
     harness.renderer.run(1, |ui| app.draw(ui));
     assert!(harness.app.loading().is_some());
@@ -1793,12 +1804,14 @@ fn new_plot_options_change_the_plots() {
     assert!(significant < all, "{significant} of {all}");
 }
 
+/// A file as the window opens it (decompressed if it is gzip-compressed).
 fn opened(relative: &str) -> stamp_gui::platform::OpenedFile {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(relative);
-    stamp_gui::platform::OpenedFile {
-        name: path.file_name().unwrap().to_string_lossy().into_owned(),
-        bytes: std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())),
-    }
+    stamp_gui::platform::OpenedFile::new(
+        path.file_name().unwrap().to_string_lossy().into_owned(),
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())),
+    )
+    .unwrap()
 }
 
 fn text_file(name: &str, text: &str) -> stamp_gui::platform::OpenedFile {
@@ -1924,11 +1937,11 @@ fn mothur_files_open_from_load_profile() {
     assert_eq!(harness.app.session.tree.as_ref().unwrap().num_samples(), 39);
 }
 
-/// A file of `examples/input_file_formats` (all gzip-compressed), opened as
+/// A file of `tests/data/input_file_formats` (all gzip-compressed), opened as
 /// the file dialogs open files.
 fn compressed_example(relative: &str) -> Result<stamp_gui::platform::OpenedFile, String> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/input_file_formats")
+        .join("../../tests/data/input_file_formats")
         .join(relative);
     let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -1968,7 +1981,7 @@ fn compressed_files_open_like_plain_ones() {
     // A compressed file cut short is refused when it is opened.
     let bytes = std::fs::read(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/input_file_formats/metadata.tsv.gz"),
+            .join("../../tests/data/input_file_formats/metadata.tsv.gz"),
     )
     .unwrap();
     let cut = bytes[..bytes.len() / 2].to_vec();
@@ -2171,7 +2184,7 @@ fn a_directory_of_singlem_profiles_opens_from_load_profile_directory() {
 /// directory reads it.
 fn example_directory(name: &str) -> stamp_gui::platform::ProfileDirectory {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/input_file_formats")
+        .join("../../tests/data/input_file_formats")
         .join(name);
     stamp_gui::platform::read_directory(&path).unwrap()
 }
@@ -2668,7 +2681,7 @@ fn rarefaction_curves_for_samples_and_groups() {
     let mut harness = Harness::new();
     harness
         .app
-        .open_profile_file(opened("../../examples/CoalSeamGas/coal.spf"));
+        .open_profile_file(opened("../../examples/CoalSeamGas/coal.spf.gz"));
     harness.app.load_metadata(
         "coal.metadata.tsv",
         &example("CoalSeamGas/coal.metadata.tsv"),
@@ -2803,7 +2816,7 @@ fn both_built_in_examples_load() {
     assert_eq!(session.profile_name, "coal.spf");
     assert!(session.metadata.is_some());
     // It is the same data as the example file in the repository.
-    let from_file = stamp_core::ProfileTree::read(&example("CoalSeamGas/coal.spf")).unwrap();
+    let from_file = stamp_core::ProfileTree::read(&example("CoalSeamGas/coal.spf.gz")).unwrap();
     assert_eq!(tree.num_leaves(), from_file.num_leaves());
     assert_eq!(
         tree.sample_total("573857"),
@@ -2893,7 +2906,8 @@ fn glacier_example_loads_with_its_own_settings() {
     assert_eq!(tree.hierarchy_headings().len(), 7);
     // The same data as the file in the repository.
     let from_file =
-        stamp_core::ProfileTree::read(&example("GlacierFedStreams/glacier_streams.spf")).unwrap();
+        stamp_core::ProfileTree::read(&example("GlacierFedStreams/glacier_streams.spf.gz"))
+            .unwrap();
     assert_eq!(tree.num_leaves(), from_file.num_leaves());
     assert_eq!(
         tree.sample_total("GL100_DN"),
@@ -3123,7 +3137,7 @@ fn curves_by_number_of_samples_need_no_counts() {
     let mut harness = Harness::new();
     harness
         .app
-        .load_profile("coal.spf", &example("CoalSeamGas/coal.spf"));
+        .load_profile("coal.spf", &example("CoalSeamGas/coal.spf.gz"));
     harness.app.load_metadata(
         "coal.metadata.tsv",
         &example("CoalSeamGas/coal.metadata.tsv"),
@@ -3693,7 +3707,7 @@ fn coal_with_pairs_and_depths() -> Harness {
     let mut harness = Harness::new();
     harness
         .app
-        .load_profile("coal.spf", &example("CoalSeamGas/coal.spf"));
+        .load_profile("coal.spf", &example("CoalSeamGas/coal.spf.gz"));
     harness
         .app
         .load_metadata("coal.metadata.tsv", &coal_metadata_with_pairs_and_depths());
@@ -6366,10 +6380,10 @@ fn a_plot_part_way_through_its_calculation() {
     let mut harness = Harness::new();
     harness
         .app
-        .load_profile("profiles.tsv", &example("LargeDataset/profiles.tsv"));
+        .load_profile("profiles.tsv", &test_data("LargeDataset/profiles.tsv.gz"));
     harness
         .app
-        .load_metadata("metadata.tsv", &example("LargeDataset/metadata.tsv"));
+        .load_metadata("metadata.tsv", &test_data("LargeDataset/metadata.tsv.gz"));
     harness.app.set_p_value_filter(None);
     harness.app.set_mode(Mode::MultipleGroups);
     harness.app.set_plot_kind(PlotKind::Composition);
@@ -7042,7 +7056,7 @@ fn the_wizard_leads_to_an_analysis() {
     // A profile without metadata: two samples only.
     harness
         .app
-        .load_profile("coal.spf", &example("CoalSeamGas/coal.spf"));
+        .load_profile("coal.spf", &example("CoalSeamGas/coal.spf.gz"));
     harness.settle();
     let facts = harness.app.wizard_facts();
     assert!(facts.comparison(Comparison::TwoSamples).is_available());

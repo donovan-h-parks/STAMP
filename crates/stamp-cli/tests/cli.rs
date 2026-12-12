@@ -12,6 +12,13 @@ fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// A file as text, decompressed if it is gzip-compressed (as the reference
+/// tables and test data in `tests/` are).
+fn read_text(path: PathBuf) -> String {
+    let bytes = fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    String::from_utf8(stamp_core::text::decompress(&bytes).unwrap().into_owned()).unwrap()
+}
+
 fn stamp(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_stamp-cli"))
         .args(args)
@@ -155,10 +162,8 @@ fn close(context: &str, expected: &str, actual: &str) {
 /// Every deterministic reference case, run through the command line.
 #[test]
 fn analyses_reproduce_the_python_reference_tables() {
-    let manifest: Manifest = serde_json::from_str(
-        &fs::read_to_string(repo().join("tests/golden/manifest.json")).unwrap(),
-    )
-    .unwrap();
+    let manifest: Manifest =
+        serde_json::from_str(&read_text(repo().join("tests/golden/manifest.json.gz"))).unwrap();
     let mut checked = 0;
     for case in manifest.cases.iter().filter(|c| !c.stochastic) {
         let mut args: Vec<String> = Vec::new();
@@ -209,7 +214,7 @@ fn analyses_reproduce_the_python_reference_tables() {
         // taken from the reference table (see `golden_stats.rs`).
         let reference_counts;
         let profile = if case.id == "s_cowrumen_function_chi2" {
-            let text = fs::read_to_string(repo().join("tests/golden").join(&case.file)).unwrap();
+            let text = read_text(repo().join("tests/golden").join(&case.file));
             let mut spf = String::new();
             for line in text.lines() {
                 let cells: Vec<&str> = line.split('\t').collect();
@@ -254,9 +259,7 @@ fn analyses_reproduce_the_python_reference_tables() {
             continue;
         }
         let mut actual = Table::parse(&stdout(&args));
-        let expected = Table::parse(
-            &fs::read_to_string(repo().join("tests/golden").join(&case.file)).unwrap(),
-        );
+        let expected = Table::parse(&read_text(repo().join("tests/golden").join(&case.file)));
         // The multiple-group table ends with the Brown-Forsythe p-values,
         // which STAMP v2 did not have.
         if case.mode == "multiple_groups" {
@@ -890,7 +893,7 @@ fn convert_and_output_file() {
     let out = stdout(&[
         "convert",
         "biom",
-        "examples/BIOM-test/predicted_metagenomes.L3.biom",
+        "tests/data/BIOM-test/predicted_metagenomes.L3.biom.gz",
         "--output",
         target.to_str().unwrap(),
     ]);
@@ -900,10 +903,8 @@ fn convert_and_output_file() {
     );
 
     let converted = fs::read_to_string(&target).unwrap();
-    let expected = fs::read_to_string(
-        repo().join("examples/BIOM-test/predicted_metagenomes.L3.ground_truth.spf"),
-    )
-    .unwrap();
+    let expected =
+        read_text(repo().join("tests/data/BIOM-test/predicted_metagenomes.L3.ground_truth.spf.gz"));
     assert_eq!(converted.lines().next(), expected.lines().next());
     assert_eq!(converted.lines().count(), expected.lines().count());
 
@@ -923,7 +924,7 @@ fn convert_and_output_file() {
     let cog = stdout(&[
         "convert",
         "cog",
-        "tests/data/Assign_COGs_Example.tsv",
+        "tests/data/Assign_COGs_Example.tsv.gz",
         "--assign-to-each-code",
     ]);
     assert_eq!(cog.lines().count(), 5);
@@ -976,10 +977,14 @@ fn convert_singlem_and_sandpiper_profiles() {
     assert!(table.rows.len() > 5);
     fs::remove_dir_all(&directory).unwrap();
 
-    assert!(failure(&["convert", "singlem", "tests/data/heatmap.spf"])
-        .contains("does not appear to be a SingleM condensed profile"));
-    assert!(failure(&["convert", "sandpiper", "tests/data/heatmap.spf"])
-        .contains("does not appear to be a Sandpiper condensed profile"));
+    assert!(
+        failure(&["convert", "singlem", "tests/data/heatmap.spf.gz"])
+            .contains("does not appear to be a SingleM condensed profile")
+    );
+    assert!(
+        failure(&["convert", "sandpiper", "tests/data/heatmap.spf.gz"])
+            .contains("does not appear to be a Sandpiper condensed profile")
+    );
 }
 
 #[test]
@@ -1089,7 +1094,7 @@ fn problems_are_reported_clearly() {
     assert!(failure(&[
         "two-samples",
         "--profile",
-        "examples/FinegoldAutism/Autism.spf",
+        "tests/data/FinegoldAutism/Autism.spf.gz",
         "--sample1",
         "a",
         "--sample2",
@@ -1108,7 +1113,7 @@ fn problems_are_reported_clearly() {
     .contains("Fields in the metadata file: Enterotype, Nationality"));
     let iron = [
         "--profile",
-        "examples/IronMineEdwards/EdwardsIronMine.spf",
+        "examples/IronMineEdwards/EdwardsIronMine.spf.gz",
         "--sample1",
         "Red",
         "--sample2",
@@ -1149,7 +1154,7 @@ fn a_plot_too_large_for_its_size_says_what_it_needs() {
     fs::create_dir_all(&directory).unwrap();
     let iron = [
         "--profile",
-        "examples/IronMineEdwards/EdwardsIronMine.spf",
+        "examples/IronMineEdwards/EdwardsIronMine.spf.gz",
         "--sample1",
         "Black",
         "--sample2",
@@ -1217,7 +1222,7 @@ fn plots_are_written_in_each_format() {
     fs::create_dir_all(&directory).unwrap();
     let iron = [
         "--profile",
-        "examples/IronMineEdwards/EdwardsIronMine.spf",
+        "examples/IronMineEdwards/EdwardsIronMine.spf.gz",
         "--sample1",
         "Black",
         "--sample2",
@@ -1327,7 +1332,7 @@ fn every_plot_type_can_be_drawn() {
 
     let iron = [
         "--profile",
-        "examples/IronMineEdwards/EdwardsIronMine.spf",
+        "examples/IronMineEdwards/EdwardsIronMine.spf.gz",
         "--sample1",
         "Black",
         "--sample2",
@@ -1504,7 +1509,7 @@ fn every_plot_type_can_be_drawn() {
     // has them and the enterotype profile does not.
     let coal = [
         "--profile",
-        "examples/CoalSeamGas/coal.spf",
+        "examples/CoalSeamGas/coal.spf.gz",
         "--metadata",
         "examples/CoalSeamGas/coal.metadata.tsv",
         "--field",
@@ -1632,7 +1637,7 @@ fn every_plot_type_can_be_drawn() {
         "multi-groups",
         &[
             "--profile",
-            "examples/CoalSeamGas/coal.spf",
+            "examples/CoalSeamGas/coal.spf.gz",
             "--metadata",
             "examples/CoalSeamGas/coal.metadata.tsv",
             "--field",
@@ -1661,7 +1666,7 @@ fn every_plot_type_can_be_drawn() {
         "two-groups",
         &[
             "--profile",
-            "examples/CoalSeamGas/coal.spf",
+            "examples/CoalSeamGas/coal.spf.gz",
             "--metadata",
             "examples/CoalSeamGas/coal.metadata.tsv",
             "--field",
@@ -2618,7 +2623,7 @@ fn plot_font_sizes_can_be_chosen() {
 
 const COAL: [&str; 8] = [
     "--profile",
-    "examples/CoalSeamGas/coal.spf",
+    "examples/CoalSeamGas/coal.spf.gz",
     "--metadata",
     "examples/CoalSeamGas/coal.metadata.tsv",
     "--field",
@@ -2777,7 +2782,7 @@ fn co_occurrence_correlates_features() {
         "--unclassified",
         "retain",
         "--profile",
-        "examples/CoalSeamGas/coal.spf",
+        "examples/CoalSeamGas/coal.spf.gz",
         "--profile-level",
         "Genus",
     ];
@@ -3239,7 +3244,7 @@ fn ordinations_are_colored_and_shaped_by_other_fields() {
     fs::write(&metadata_path, metadata).unwrap();
     let coal = [
         "--profile",
-        "examples/CoalSeamGas/coal.spf",
+        "examples/CoalSeamGas/coal.spf.gz",
         "--metadata",
         metadata_path.to_str().unwrap(),
         "--field",
@@ -3296,7 +3301,7 @@ fn ordinations_are_colored_and_shaped_by_other_fields() {
         "two-groups",
         &[
             "--profile",
-            "examples/CoalSeamGas/coal.spf",
+            "examples/CoalSeamGas/coal.spf.gz",
             "--metadata",
             metadata_path.to_str().unwrap(),
             "--field",
@@ -3369,7 +3374,7 @@ fn constrained_ordinations_explain_samples_by_metadata() {
     fs::write(&metadata_path, metadata).unwrap();
     let coal = [
         "--profile",
-        "examples/CoalSeamGas/coal.spf",
+        "examples/CoalSeamGas/coal.spf.gz",
         "--metadata",
         metadata_path.to_str().unwrap(),
         "--field",
@@ -3456,7 +3461,7 @@ fn progress_is_shown_only_on_a_terminal() {
     let args = [
         "multi-groups",
         "-p",
-        "examples/CoalSeamGas/coal.spf",
+        "examples/CoalSeamGas/coal.spf.gz",
         "-m",
         "examples/CoalSeamGas/coal.metadata.tsv",
         "-f",
@@ -3495,7 +3500,7 @@ fn progress_is_shown_only_on_a_terminal() {
 
     let (forced, forced_table) = run(true, false);
     assert!(forced.contains("\r\x1b[2K"), "{forced:?}");
-    assert!(forced.contains("Reading examples/CoalSeamGas/coal.spf..."));
+    assert!(forced.contains("Reading examples/CoalSeamGas/coal.spf.gz..."));
     assert!(forced.contains("Writing the results table"));
     // The report is the same, once the progress is taken out, and so is
     // the table.
@@ -3634,7 +3639,7 @@ fn samples_are_drawn_on_a_map() {
 
 #[test]
 fn profiler_outputs_and_directories_of_them_are_read() {
-    let examples = "examples/input_file_formats";
+    let examples = "tests/data/input_file_formats";
     let samples = [
         "H01", "H02", "H03", "H04", "H05", "I01", "I02", "I03", "I04", "I05",
     ];
@@ -3870,7 +3875,7 @@ fn welch_anova_and_equal_spread() {
     let glacier = [
         "multi-groups",
         "--profile",
-        "examples/GlacierFedStreams/glacier_streams.spf",
+        "examples/GlacierFedStreams/glacier_streams.spf.gz",
         "--metadata",
         "examples/GlacierFedStreams/glacier_streams.metadata.tsv",
         "--field",
@@ -3903,7 +3908,7 @@ fn welch_anova_and_equal_spread() {
 
 #[test]
 fn picrust2_outputs_are_read() {
-    let chemerin = "examples/input_file_formats/PICRUSt2/chemerin";
+    let chemerin = "tests/data/input_file_formats/PICRUSt2/chemerin";
     // A directory as PICRUSt2 writes it holds two kinds of table.
     let ec = format!("{chemerin}/EC_metagenome_out");
     let error = failure(&["info", "--profile", &ec]);
@@ -3965,7 +3970,7 @@ fn picrust2_outputs_are_read() {
 
 const GLACIER: [&str; 6] = [
     "--profile",
-    "examples/GlacierFedStreams/glacier_streams.spf",
+    "examples/GlacierFedStreams/glacier_streams.spf.gz",
     "--metadata",
     "examples/GlacierFedStreams/glacier_streams.metadata.tsv",
     "--profile-level",
@@ -4963,7 +4968,7 @@ fn plots_give_the_sizes_of_their_groups_when_asked() {
     let has = |svg: &str, label: &str| svg.contains(&format!(">{label}</text>"));
     let coal = [
         "--profile",
-        "examples/CoalSeamGas/coal.spf",
+        "examples/CoalSeamGas/coal.spf.gz",
         "--metadata",
         "examples/CoalSeamGas/coal.metadata.tsv",
         "--field",
@@ -4995,7 +5000,7 @@ fn plots_give_the_sizes_of_their_groups_when_asked() {
     // titles of the scatter plot's axes.
     let two = [
         "--profile",
-        "examples/CoalSeamGas/coal.spf",
+        "examples/CoalSeamGas/coal.spf.gz",
         "--metadata",
         "examples/CoalSeamGas/coal.metadata.tsv",
         "--field",

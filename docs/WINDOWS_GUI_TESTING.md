@@ -71,7 +71,7 @@ anything, and anything that could not be tested and why.
       gas* and *Glacier-fed streams* in turn. Each loads without an error,
       and the groups and status bar update.
 - [ ] **File > Load profile file...** (Ctrl+O) opens the Windows file
-      dialog. Load `examples\IronMineEdwards\EdwardsIronMine.spf` from the
+      dialog. Load `examples\IronMineEdwards\EdwardsIronMine.spf.gz` from the
       folder with a space in its path.
 - [ ] **File > Load metadata...** (Ctrl+T): load
       `examples\EnterotypesArumugam\Enterotypes.profile.spf` as the profile,

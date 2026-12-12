@@ -748,7 +748,7 @@ for (name in names(SS)) { w <- SS[[name]]; x <- w[[2]]; N <- sum(x); depth <- mi
 # p-values are from random permutations on both sides ("..._n" of them).
 local({
   dir <- "../../examples/GlacierFedStreams/"
-  spf <- read.delim(paste0(dir, "glacier_streams.spf"), check.names = FALSE, quote = "", stringsAsFactors = FALSE)
+  spf <- read.delim(paste0(dir, "glacier_streams.spf.gz"), check.names = FALSE, quote = "", stringsAsFactors = FALSE)
   meta <- read.delim(paste0(dir, "glacier_streams.metadata.tsv"), check.names = FALSE, quote = "", stringsAsFactors = FALSE)
   all_counts <- as.matrix(spf[, 8:ncol(spf)]); key <- apply(spf[, c("Domain", "Phylum", "Class", "Order", "Family")], 1, paste, collapse = "|")
   fam <- rowsum(all_counts, key, reorder = FALSE); totals <- colSums(all_counts)

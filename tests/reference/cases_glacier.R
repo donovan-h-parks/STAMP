@@ -10,7 +10,7 @@ source("common.R")
 suppressMessages({library(DescTools); library(exactRankTests); library(rstatix); library(dunn.test); library(PMCMRplus)})
 num <- function(x) as.numeric(unname(x))
 dir <- "../../examples/GlacierFedStreams/"
-spf <- read.delim(paste0(dir, "glacier_streams.spf"), check.names = FALSE, quote = "", stringsAsFactors = FALSE)
+spf <- read.delim(paste0(dir, "glacier_streams.spf.gz"), check.names = FALSE, quote = "", stringsAsFactors = FALSE)
 meta <- read.delim(paste0(dir, "glacier_streams.metadata.tsv"), check.names = FALSE, quote = "", stringsAsFactors = FALSE)
 levels <- c("Domain", "Phylum", "Class", "Order", "Family")
 counts_all <- as.matrix(spf[, 8:ncol(spf)])

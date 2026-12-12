@@ -108,20 +108,21 @@ const ENTEROTYPES_PROFILE: &str =
 const ENTEROTYPES_METADATA: &str =
     include_str!("../../../examples/EnterotypesArumugam/Enterotypes.metadata.tsv");
 /// Microbial communities of coal seams, from An et al. (2013); a profile of
-/// sequence counts down to species. Compressed when the program is built.
-const COAL_PROFILE_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/coal.spf.gz"));
+/// sequence counts down to species, kept gzip-compressed.
+const COAL_PROFILE_GZ: &[u8] = include_bytes!("../../../examples/CoalSeamGas/coal.spf.gz");
 const COAL_METADATA: &str = include_str!("../../../examples/CoalSeamGas/coal.metadata.tsv");
 /// Sediment metagenomes of glacier-fed streams in nine mountain ranges
 /// (Michoud et al., 2025), an upstream and a downstream reach of each
 /// stream, each randomly subsampled to 10 million read pairs and profiled
 /// by SingleM against GlobDB R232: 158 samples, domain to species, with the
-/// measurements made at each reach. Compressed when the program is built.
+/// measurements made at each reach. The profile is kept gzip-compressed; the
+/// metadata is compressed when the program is built.
 const GLACIER_PROFILE_GZ: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/glacier_streams.spf.gz"));
+    include_bytes!("../../../examples/GlacierFedStreams/glacier_streams.spf.gz");
 const GLACIER_METADATA_GZ: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/glacier_streams.metadata.tsv.gz"));
 
-/// The text of an example compressed by the build script.
+/// The text of a gzip-compressed example.
 fn unpack(data: &[u8]) -> Result<String, String> {
     use std::io::Read;
     let mut text = String::new();

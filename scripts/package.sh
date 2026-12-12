@@ -51,29 +51,8 @@ cp "$root/crates/stamp-plot/fonts/LICENSE-Liberation.txt" \
    "$root/crates/stamp-gui/assets/Phosphor-LICENSE.txt" "$stage/fonts/"
 mkdir -p "$stage/examples"
 if [ "${STAMP_EXAMPLES:-}" = all ]; then
-  # Every example dataset (about 22 MB), for a package that shows them all,
-  # except the files STAMP cannot open. They stay in the repository, where
-  # the tests check that they are rejected (tests/golden/manifest.json,
-  # crates/stamp-core/tests/import_examples.rs), but in a package they would
-  # only give an error.
+  # Every example dataset, for a package that shows them all.
   cp -r "$root/examples/." "$stage/examples/"
-  rejected=(
-    # Not a strict hierarchy (load_errors in tests/golden/manifest.json).
-    EBPR/MartinEBPR.spf
-    EBPR/MartinEBPR_A_phosphatis.spf
-    FinegoldAutism # Autism.spf, with only its metadata left
-    # Their KEGG_Pathways hierarchy, the one STAMP offers for them, is
-    # rejected; they are test data for the BIOM reader.
-    BIOM-test/kegg_predictions_L3.biom
-    BIOM-test/predicted_metagenomes.L3.biom
-    BIOM-test/predicted_metagenomes.biom
-  )
-  for path in "${rejected[@]}"; do
-    # A listed file that has moved is an error, not something to skip.
-    matches=("$stage"/examples/$path)
-    [ -e "${matches[0]}" ] || { echo "examples/$path not found" >&2; exit 1; }
-    rm -rf "${matches[@]}"
-  done
 else
   cp -r "$root/examples/EnterotypesArumugam" "$root/examples/IronMineEdwards" "$stage/examples/"
 fi

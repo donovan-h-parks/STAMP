@@ -80,9 +80,9 @@ Inside `stamp-gui`:
 
 ## Testing against the Python version
 
-`tests/golden/` holds 108 reference cases produced by the Python code (`manifest.json` describes them). `crates/stamp-core/tests/golden_*.rs` compare the Rust results with them, with tolerances explained beside each constant. Where the port deliberately differs (a fixed bug, the standard Benjamini-Hochberg method, computed post-hoc p-values), the test asserts the intended relationship to the Python value rather than equality, and the difference is documented in `docs/CHANGES_FROM_PYTHON.md`.
+`tests/golden/` holds 108 reference cases produced by the Python code (`manifest.json.gz` describes them; every file there is gzip-compressed, so read them with `zcat`). `crates/stamp-core/tests/golden_*.rs` compare the Rust results with them, with tolerances explained beside each constant. Where the port deliberately differs (a fixed bug, the standard Benjamini-Hochberg method, computed post-hoc p-values), the test asserts the intended relationship to the Python value rather than equality, and the difference is documented in `docs/CHANGES_FROM_PYTHON.md`.
 
-`examples/` contains real datasets used by tests and as built-in example data; a few of them are intentionally rejected by the loader (listed under `load_errors` in the manifest). `tests/data/` holds small files that are only test data (toy profiles and v2's own test tables), described in its README.
+`examples/` holds the example datasets, each with a `README.md` (and `examples/README.md` an overview); they are used by tests and three are built into the application. `tests/data/` holds data that are only for tests (v2's test tables, profiles made by v2's converters, the profiler outputs of `input_file_formats`, and profiles the loader intentionally rejects, listed under `load_errors` in the manifest), described in its README. Data files over about 100 kB, in both places, are kept gzip-compressed (`.gz`, `gzip -n -9`), which STAMP and the tests read directly; `.gitattributes` marks `*.gz` binary.
 
 ## Conventions specific to this repository
 

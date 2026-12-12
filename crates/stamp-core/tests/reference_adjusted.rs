@@ -1074,10 +1074,13 @@ fn bootstrap_intervals_match_boot() {
 /// lineage ("Domain|...|Family"), and the position of each sample.
 fn glacier() -> (HashMap<String, Vec<f64>>, HashMap<String, usize>) {
     let path = format!(
-        "{}/../../examples/GlacierFedStreams/glacier_streams.spf",
+        "{}/../../examples/GlacierFedStreams/glacier_streams.spf.gz",
         env!("CARGO_MANIFEST_DIR")
     );
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    // The profile is kept gzip-compressed.
+    let text =
+        stamp_core::text::decode(&stamp_core::text::decompress(&bytes).unwrap()).into_owned();
     let tree = ProfileTree::read(&text).expect("the profile");
     let names: Vec<&str> = tree.sample_names().iter().map(String::as_str).collect();
     let profile = tree

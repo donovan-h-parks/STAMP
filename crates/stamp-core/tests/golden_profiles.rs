@@ -53,11 +53,12 @@ fn repo_root() -> PathBuf {
 
 fn read(relative: &str) -> String {
     let bytes = fs::read(repo_root().join(relative)).unwrap_or_else(|e| panic!("{relative}: {e}"));
-    stamp_core::text::decode(&bytes).into_owned()
+    // The reference tables and test profiles are kept gzip-compressed.
+    stamp_core::text::decode(&stamp_core::text::decompress(&bytes).unwrap()).into_owned()
 }
 
 fn manifest() -> Manifest {
-    serde_json::from_str(&read("tests/golden/manifest.json")).unwrap()
+    serde_json::from_str(&read("tests/golden/manifest.json.gz")).unwrap()
 }
 
 /// A reference table: rows keyed by their hierarchy columns.
@@ -339,31 +340,35 @@ fn rejected_example_profiles_give_the_same_messages() {
 #[test]
 fn every_other_example_profile_loads() {
     for (path, levels, samples) in [
-        ("examples/CoalSeamGas/coal.spf", 7, 44),
-        ("examples/GlacierFedStreams/glacier_streams.spf", 7, 158),
-        ("examples/CowRumen-MG-RAST/CowRumen.spf", 4, 4),
+        ("examples/CoalSeamGas/coal.spf.gz", 7, 44),
+        ("examples/GlacierFedStreams/glacier_streams.spf.gz", 7, 158),
+        ("tests/data/CowRumen-MG-RAST/CowRumen.spf.gz", 4, 4),
         (
             "examples/EnterotypesArumugam/Enterotypes.profile.spf",
             2,
             39,
         ),
-        ("examples/IronMineEdwards/EdwardsIronMine.spf", 3, 2),
-        ("examples/LargeDataset/profiles.tsv", 1, 600),
-        ("examples/Melainabacteria/cog_category_table.spf", 1, 97),
+        ("examples/IronMineEdwards/EdwardsIronMine.spf.gz", 3, 2),
+        ("tests/data/LargeDataset/profiles.tsv.gz", 1, 600),
         (
-            "examples/NineBiomes-Pfam-Profiles-CoMet/NineBiomes-Pfam.spf",
+            "tests/data/Melainabacteria/cog_category_table.spf.gz",
+            1,
+            97,
+        ),
+        (
+            "tests/data/NineBiomes-Pfam-Profiles-CoMet/NineBiomes-Pfam.spf.gz",
             1,
             8,
         ),
-        ("tests/data/table_stamp.txt", 7, 62),
-        ("tests/data/heatmap.spf", 1, 4),
-        ("tests/data/CI_example.spf", 2, 2),
+        ("tests/data/table_stamp.txt.gz", 7, 62),
+        ("tests/data/heatmap.spf.gz", 1, 4),
+        ("tests/data/CI_example.spf.gz", 2, 2),
         (
-            "examples/EBPR/MartinEBPR_A_phosphatis_Phosphate_Metabolism.spf",
+            "tests/data/EBPR/MartinEBPR_A_phosphatis_Phosphate_Metabolism.spf.gz",
             1,
             2,
         ),
-        ("tests/golden/test_case.spf", 3, 6),
+        ("tests/golden/test_case.spf.gz", 3, 6),
     ] {
         let tree = ProfileTree::read(&read(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
         assert_eq!(tree.hierarchy_headings().len(), levels, "{path}");

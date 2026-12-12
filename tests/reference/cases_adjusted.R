@@ -591,7 +591,7 @@ for (name in names(W)) { w <- W[[name]]; counts <- w[[3]]
 # abundant families only, to keep this script within minutes; the limits of
 # Firth's intervals are logistf's own at 95%.
 dir <- "../../examples/GlacierFedStreams/"
-spf <- read.delim(paste0(dir, "glacier_streams.spf"), check.names = FALSE, quote = "", stringsAsFactors = FALSE)
+spf <- read.delim(paste0(dir, "glacier_streams.spf.gz"), check.names = FALSE, quote = "", stringsAsFactors = FALSE)
 meta <- read.delim(paste0(dir, "glacier_streams.metadata.tsv"), check.names = FALSE, quote = "", stringsAsFactors = FALSE)
 counts_all <- as.matrix(spf[, 8:ncol(spf)])
 counts <- rowsum(counts_all, apply(spf[, c("Domain", "Phylum", "Class", "Order", "Family")], 1, paste, collapse = "|"), reorder = FALSE)

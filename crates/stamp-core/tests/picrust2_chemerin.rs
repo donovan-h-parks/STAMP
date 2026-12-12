@@ -1,6 +1,6 @@
 //! Real PICRUSt2 2.6.4 outputs for the 16S data of PICRUSt2's tutorial (24
 //! mouse stool samples, chemerin knockout and wild type, from two
-//! facilities), in `examples/input_file_formats/PICRUSt2`. Each table must be
+//! facilities), in `tests/data/input_file_formats/PICRUSt2`. Each table must be
 //! recognised, converted and loaded with the values PICRUSt2 wrote, and the
 //! stratified tables must add up to the unstratified ones. See the README
 //! there for how the files were made.
@@ -15,7 +15,7 @@ use stamp_core::ProfileTree;
 
 fn path(relative: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/input_file_formats/PICRUSt2")
+        .join("../../tests/data/input_file_formats/PICRUSt2")
         .join(relative)
 }
 

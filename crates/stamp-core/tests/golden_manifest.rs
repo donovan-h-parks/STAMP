@@ -34,9 +34,15 @@ fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// A file of the repository as text; the reference files are kept
+/// gzip-compressed.
+fn read(path: &std::path::Path) -> String {
+    let bytes = fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    String::from_utf8(stamp_core::text::decompress(&bytes).unwrap().into_owned()).unwrap()
+}
+
 fn manifest() -> Manifest {
-    let path = repo_root().join("tests/golden/manifest.json");
-    let text = fs::read_to_string(&path).expect("tests/golden/manifest.json is readable");
+    let text = read(&repo_root().join("tests/golden/manifest.json.gz"));
     serde_json::from_str(&text).expect("manifest.json parses")
 }
 
@@ -50,7 +56,7 @@ fn every_case_file_matches_its_manifest_entry() {
         assert!(ids.insert(case.id.clone()), "duplicate case id {}", case.id);
 
         let path = repo_root().join("tests/golden").join(&case.file);
-        let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", case.file));
+        let text = read(&path);
         let mut lines = text.lines();
         let columns = lines.next().expect("header row").split('\t').count();
         assert!(

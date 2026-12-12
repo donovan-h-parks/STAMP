@@ -1,6 +1,6 @@
 //! Real outputs of every profiler STAMP reads, for one human stool
 //! metagenome (SRR17283923, subsampled to 1,000,000 read pairs), in
-//! `examples/input_file_formats/<tool>/stool_SRR17283923`. Each must be
+//! `tests/data/input_file_formats/<tool>/stool_SRR17283923`. Each must be
 //! recognised as its format, converted, and give a profile STAMP can load,
 //! with the values the tool reported. The files are kept gzip-compressed.
 //! See the README there for how the files were made.
@@ -17,7 +17,7 @@ const RUN: &str = "SRR17283923";
 /// A file of the sample, which is kept gzip-compressed as `<file>.gz`.
 fn read(tool: &str, file: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/input_file_formats")
+        .join("../../tests/data/input_file_formats")
         .join(tool)
         .join("stool_SRR17283923")
         .join(format!("{file}.gz"));
