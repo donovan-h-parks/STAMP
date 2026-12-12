@@ -11,9 +11,9 @@
 //! placed in two families, say, by profiles made with different GTDB
 //! releases) is written as `name (parent)` so the hierarchy stays strict.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use super::Rows;
+use super::{qualify_reused_names, Rows};
 use crate::error::{Result, StampError};
 use crate::text;
 
@@ -269,32 +269,6 @@ impl Lineages {
 /// stored as single-precision numbers (0.18000000715255737 becomes 0.18).
 fn round_significant(value: f64) -> f64 {
     format!("{value:.5e}").parse().unwrap_or(value)
-}
-
-/// Give every name that has more than one parent at its rank the name of its
-/// parent, `name (parent)`, rank by rank from the top.
-fn qualify_reused_names(lineages: &mut [Vec<String>], ranks: usize) {
-    for rank in 1..ranks {
-        let mut parents: HashMap<&str, HashSet<&str>> = HashMap::new();
-        for lineage in lineages.iter() {
-            if let (Some(parent), Some(name)) = (lineage.get(rank - 1), lineage.get(rank)) {
-                parents.entry(name).or_default().insert(parent);
-            }
-        }
-        let reused: HashSet<String> = parents
-            .into_iter()
-            .filter(|(_, parents)| parents.len() > 1)
-            .map(|(name, _)| name.to_string())
-            .collect();
-        if reused.is_empty() {
-            continue;
-        }
-        for lineage in lineages.iter_mut() {
-            if lineage.get(rank).is_some_and(|name| reused.contains(name)) {
-                lineage[rank] = format!("{} ({})", lineage[rank], lineage[rank - 1]);
-            }
-        }
-    }
 }
 
 /// A lineage padded to every rank with `unclassified <prefix><taxon>`.

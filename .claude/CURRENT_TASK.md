@@ -6,7 +6,18 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-13 (main checkout, `main`): documents sorted
+**Idle. Last finished 2026-12-13 (main checkout, `main`), committed and
+pushed, #24 closed: GitHub issue #24 (mothur files classified against
+SILVA would not load).** Also
+done this day: all 26 open GitHub issues reviewed; 21 closed with "Issue
+expected to be resolved in STAMP v3."; #8, #14, #24, #30, #32 left open.
+Fix: `qualify_reused_names` moved from import/lineage.rs to import/mod.rs
+(skipping `unclassified`) and used by import/mothur.rs, so a name with
+several parents becomes `name (parent)`; two unit tests in mothur.rs; bug
+50 in CHANGES_FROM_PYTHON.md; input_files.rst mothur row. fmt, clippy,
+Sphinx and all 1323 tests pass.
+
+Before that: **Finished 2026-12-13 (main checkout, `main`): documents sorted
 by reader.** Asked: move the Claude-specific Markdown files out of docs/
 and say in CLAUDE.md what and where they are. Done: the plans
 (ASSISTANT, LAYOUT, WIZARD), PROFILER_FORMATS.md and ROADMAP.md to

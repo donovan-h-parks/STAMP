@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use super::Rows;
+use super::{qualify_reused_names, Rows};
 use crate::error::{Result, StampError};
 use crate::text;
 
@@ -97,6 +97,15 @@ pub fn to_spf(taxonomy: &str, groups: &str, names: Option<&str>) -> Result<Strin
         ));
     }
 
+    // SILVA, which mothur is often run with, reuses names under several
+    // parents ("uncultured" in many families); such a name takes its
+    // parent's, as `uncultured (Lachnospiraceae)`, so the profile loads.
+    let mut classifications: Vec<Vec<String>> = profile
+        .iter()
+        .map(|(_, (classification, _))| classification.clone())
+        .collect();
+    qualify_reused_names(&mut classifications, deepest_rank);
+
     let mut out = String::new();
     let headings: Vec<String> = (1..=deepest_rank).map(|r| format!("Level {r}")).collect();
     out.push_str(&headings.join("\t"));
@@ -105,7 +114,7 @@ pub fn to_spf(taxonomy: &str, groups: &str, names: Option<&str>) -> Result<Strin
         out.push_str(sample);
     }
     out.push('\n');
-    for (_, (classification, counts)) in profile.iter() {
+    for (classification, (_, (_, counts))) in classifications.iter().zip(profile.iter()) {
         let mut cells: Vec<String> = classification
             .iter()
             .map(|name| text::spf_name(name).into_owned())
@@ -147,6 +156,49 @@ mod tests {
              Bacteria\tFirmicutes\tBacilli\t2\t2\n\
              Bacteria\tFirmicutes\tunclassified\t0\t1\n"
         );
+    }
+
+    /// SILVA reuses names under several parents ("uncultured" in many
+    /// families), which a profile cannot hold (issue #24): such a name takes
+    /// its parent's. "unclassified" stays as it is, and the profile loads.
+    #[test]
+    fn names_with_several_parents_take_their_parents_name() {
+        let taxonomy = "s1\tBacteria(100);Firmicutes(100);Clostridia(100);\
+                        Lachnospiraceae(100);uncultured(99);\n\
+            s2\tBacteria(100);Bacteroidetes(100);Bacteroidia(100);\
+                Prevotellaceae(100);uncultured(97);\n\
+            s3\tBacteria(100);Firmicutes(100);Clostridia(100);\
+                Lachnospiraceae(100);Blautia(100);\n\
+            s4\tBacteria(100);Firmicutes(100);unclassified;unclassified;unclassified;\n\
+            s5\tBacteria(100);Bacteroidetes(100);unclassified;unclassified;unclassified;\n";
+        let groups = "s1\tA\ns2\tA\ns3\tB\ns4\tB\ns5\tA\n";
+        let spf = to_spf(taxonomy, groups, None).unwrap();
+        assert_eq!(
+            spf,
+            "Level 1\tLevel 2\tLevel 3\tLevel 4\tLevel 5\tA\tB\n\
+             Bacteria\tFirmicutes\tClostridia\tLachnospiraceae\tuncultured (Lachnospiraceae)\t1\t0\n\
+             Bacteria\tBacteroidetes\tBacteroidia\tPrevotellaceae\tuncultured (Prevotellaceae)\t1\t0\n\
+             Bacteria\tFirmicutes\tClostridia\tLachnospiraceae\tBlautia\t0\t1\n\
+             Bacteria\tFirmicutes\tunclassified\tunclassified\tunclassified\t0\t1\n\
+             Bacteria\tBacteroidetes\tunclassified\tunclassified\tunclassified\t1\t0\n"
+        );
+        let tree = crate::ProfileTree::read(&spf).unwrap();
+        assert_eq!(tree.sample_names(), ["A", "B"]);
+    }
+
+    /// A name reused below a renamed one is told apart by the renamed parent.
+    #[test]
+    fn renaming_carries_down_the_ranks() {
+        let taxonomy = "s1\tBacteria;Firmicutes;uncultured;uncultured;\n\
+                        s2\tBacteria;Chloroflexi;uncultured;uncultured;\n";
+        let spf = to_spf(taxonomy, "s1\tA\ns2\tB\n", None).unwrap();
+        assert_eq!(
+            spf,
+            "Level 1\tLevel 2\tLevel 3\tLevel 4\tA\tB\n\
+             Bacteria\tFirmicutes\tuncultured (Firmicutes)\tuncultured (uncultured (Firmicutes))\t1\t0\n\
+             Bacteria\tChloroflexi\tuncultured (Chloroflexi)\tuncultured (uncultured (Chloroflexi))\t0\t1\n"
+        );
+        crate::ProfileTree::read(&spf).unwrap();
     }
 
     #[test]

@@ -117,6 +117,39 @@ pub(crate) fn check_unique<'a>(files: impl Iterator<Item = &'a [String]>) -> cra
     Ok(())
 }
 
+/// Give every name that has more than one parent at its rank the name of its
+/// parent, `name (parent)`, rank by rank from the top, so that the lineages
+/// form the strict hierarchy a profile needs. Many taxonomies reuse a name
+/// under several parents (SILVA's "uncultured" genera, a GTDB genus placed
+/// in two families by different releases). `unclassified`, which a profile
+/// may have under any parent, is left as it is.
+pub(crate) fn qualify_reused_names(lineages: &mut [Vec<String>], ranks: usize) {
+    use std::collections::{HashMap, HashSet};
+    for rank in 1..ranks {
+        let mut parents: HashMap<&str, HashSet<&str>> = HashMap::new();
+        for lineage in lineages.iter() {
+            if let (Some(parent), Some(name)) = (lineage.get(rank - 1), lineage.get(rank)) {
+                if !crate::profile_tree::is_unclassified(name) {
+                    parents.entry(name).or_default().insert(parent);
+                }
+            }
+        }
+        let reused: HashSet<String> = parents
+            .into_iter()
+            .filter(|(_, parents)| parents.len() > 1)
+            .map(|(name, _)| name.to_string())
+            .collect();
+        if reused.is_empty() {
+            continue;
+        }
+        for lineage in lineages.iter_mut() {
+            if lineage.get(rank).is_some_and(|name| reused.contains(name)) {
+                lineage[rank] = format!("{} ({})", lineage[rank], lineage[rank - 1]);
+            }
+        }
+    }
+}
+
 /// Rows of an output profile, keyed and kept in order of first appearance.
 pub(crate) struct Rows<V> {
     order: Vec<String>,

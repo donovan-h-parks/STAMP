@@ -155,7 +155,10 @@ them.
        field holds the hierarchy (usually *taxonomy*).
    * - mothur
      - A taxonomy file with a groups file, and optionally a names file.
-       STAMP asks for the other files after the first.
+       STAMP asks for the other files after the first. A name found under
+       more than one parent at a rank, as SILVA's "uncultured" is, takes
+       its parent's name (``uncultured (Lachnospiraceae)``) so that the
+       hierarchy is strict.
    * - SingleM condensed profile (usually ``.tsv``)
      - The output of ``singlem pipe -p`` or ``singlem summarise``: a
        tab-separated table whose first line names the columns ``sample``,
