@@ -14651,11 +14651,10 @@ fn a_border_is_shown_around_figures_when_the_preference_is_set() {
 }
 
 /// STAMP writes "color" the American way everywhere: in labels, messages,
-/// the documentation, comments and names. `legacy/` (STAMP v2, kept as it
-/// was) is the exception, with the one name under which old settings are
-/// still read and the two lines that record what v2 wrote (they say "spelt
-/// the American way"). Data are not looked at: the words of a metadata
-/// file are its author's.
+/// the documentation, comments and names. The exceptions are the one name
+/// under which old settings are still read and the two lines that record
+/// what v2 wrote (they say "spelt the American way"). Data are not looked
+/// at: the words of a metadata file are its author's.
 #[test]
 fn color_is_spelt_the_american_way_everywhere() {
     // Put together here so that this file passes its own test.

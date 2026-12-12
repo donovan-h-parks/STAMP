@@ -1,7 +1,7 @@
 # Differences between the Rust port and STAMP v2 (Python)
 
 This file records every place where the Rust port deliberately behaves
-differently from the Python implementation in `legacy/`. Each entry is added
+differently from the Python implementation (on the branch `v2-final`). Each entry is added
 when the corresponding code is ported, together with a test that pins the new
 behaviour. Where a fix changes numbers, the affected reference case in
 `tests/golden` is marked as an expected difference rather than regenerated.

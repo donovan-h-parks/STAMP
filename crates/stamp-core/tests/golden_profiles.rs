@@ -363,7 +363,7 @@ fn every_other_example_profile_loads() {
             1,
             2,
         ),
-        ("legacy/test_case.spf", 3, 6),
+        ("tests/golden/test_case.spf", 3, 6),
     ] {
         let tree = ProfileTree::read(&read(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
         assert_eq!(tree.hierarchy_headings().len(), levels, "{path}");

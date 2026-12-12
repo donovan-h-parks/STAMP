@@ -11,7 +11,7 @@
 //! * no UI or plotting types.
 //!
 //! Results are checked against the reference outputs in `tests/golden`,
-//! generated from the original Python implementation (see `legacy/golden`).
+//! generated from the original Python implementation (see `tests/golden/README.md`).
 
 // Reference values in tests are copied verbatim from their sources.
 #![cfg_attr(test, allow(clippy::excessive_precision))]

@@ -92,7 +92,7 @@ the file is out of date. STAMP's own crates are left out
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push to `main` or `rust-port` and
+`.github/workflows/ci.yml` runs on every push to `main` and
 on pull requests. It checks formatting, runs the linter (clippy) with
 warnings as errors on Linux and on Windows, so that code for Windows only is
 linted too, and runs the tests on Linux, Windows and macOS. The interface

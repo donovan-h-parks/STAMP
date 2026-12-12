@@ -1,5 +1,5 @@
 # COG identifier -> functional category code(s).
-# Generated from legacy/stamp/data/whog.txt (lines of the form '[H] COG0001 ...').
+# Generated from STAMP v2's stamp/data/whog.txt, branch v2-final (lines of the form '[H] COG0001 ...').
 COG0001	H
 COG0002	E
 COG0003	P

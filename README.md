@@ -81,14 +81,6 @@ The commands are `info`, `two-samples`, `two-groups`, `multi-groups`,
 `convert`; `stamp-cli <command> --help` lists the options of each, and the
 user guide describes them with examples.
 
-## STAMP v2
-
-STAMP v2, the Python application, is kept unchanged in `legacy/` as the
-reference for the port. `docs/CHANGES_FROM_PYTHON.md` lists every deliberate
-difference from it, including the v2 bugs that STAMP 3 fixes.
-The repository as it was before the port, with STAMP v2's last release
-(v2.1.3), is kept on the branch `v2-final`.
-
 ## Citing STAMP
 
 If STAMP helps your research, please cite:

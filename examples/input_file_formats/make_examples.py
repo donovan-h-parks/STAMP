@@ -23,6 +23,7 @@ import json
 import math
 import os
 import random
+import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RNG = random.Random(20261126)
@@ -752,12 +753,22 @@ write("mothur/stool.names", "\n".join(name_lines) + "\n")
 
 # -------------------------------------------------------------- IMG/M COG
 
+# The COG names come from STAMP v2's whog.txt, on the branch v2-final.
+def v2_file(path):
+    for branch in ("origin/v2-final", "v2-final"):
+        shown = subprocess.run(
+            ["git", "show", f"{branch}:{path}"], cwd=HERE, capture_output=True, text=True
+        )
+        if shown.returncode == 0:
+            return shown.stdout
+    raise SystemExit(f"{path} not found on the branch v2-final: git fetch origin v2-final")
+
+
 COGS = []
-with open(os.path.join(HERE, "../../legacy/stamp/data/whog.txt")) as whog:
-    for line in whog:
-        if line.startswith("[") and " COG" in line:
-            code, cog, name = line.rstrip("\n").split(" ", 2)
-            COGS.append((cog, name))
+for line in v2_file("stamp/data/whog.txt").splitlines():
+    if line.startswith("[") and " COG" in line:
+        code, cog, name = line.split(" ", 2)
+        COGS.append((cog, name))
 RNG.shuffle(COGS)
 lines = ["Func_id\tFunc_name\t" + "\t".join(SAMPLES)]
 for cog, name in sorted(COGS[:60]):

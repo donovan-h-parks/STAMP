@@ -6,7 +6,24 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-13 (main checkout, rust-port), committed
+**Idle. Last finished 2026-12-13 (main checkout, now on `main`),
+committed and pushed to main: `legacy/` removed, and the `rust-port`
+branch deleted (locally and on GitHub; work now happens on `main`, and CI
+runs on pushes to main and on pull requests).** Asked: "Remove the legacy directory and the
+'STAMP v2' section from README.md". Done: `legacy/` deleted (311 tracked
+files, and the untracked 249 MB pixi Python 2.7 environment in
+legacy/golden/.pixi); `legacy/test_case.spf` moved to
+`tests/golden/test_case.spf` (golden_profiles.rs reads it there; same blob
+as v2-final:test_case.spf); make_examples.py reads whog.txt with `git show
+origin/v2-final:stamp/data/whog.txt` (regenerated examples are identical);
+tests/golden/README.md says the generator comes back with `git checkout
+8f89f16 -- legacy`; README's STAMP v2 section and the .gitattributes line
+gone; CLAUDE.md, CHANGES_FROM_PYTHON.md (header), lib.rs, cog_codes.tsv
+and ui.rs comments point at the branch v2-final. Left as history:
+CHANGES_FROM_PYTHON 144 ("`legacy/` is unchanged") and the manifest's
+"generator" field. fmt, clippy, 1321 tests and Sphinx -W pass.
+
+Before that: **Finished 2026-12-13 (main checkout, rust-port), committed
 and pushed to both main and rust-port: the branches.** `master` was renamed `main` on GitHub (the
 default branch); `v2-final` keeps v2 (088aacd); `rust-port` was
 fast-forwarded into `main` (a038b6f, pushed), so main and rust-port are the
@@ -16,7 +33,10 @@ runs on main and rust-port (a038b6f). Then: references to
 installing.rst, changes.rst, conf.py (Edit on GitHub), RELEASING.md,
 CLAUDE.md; Sphinx -W passes; README opens with a "STAMP v3 is in active
 development" note (remove or reword before v3.0.0, since README goes into
-every package).
+every package). Afterwards (2026-12-13): GitHub Pages enabled
+(source GitHub Actions; the github-pages environment deploys from main)
+and Publish documentation run from 8f89f16: the documentation is live at
+https://donovan-h-parks.github.io/STAMP/docs/.
 
 Before that: **Finished 2026-12-13 (main checkout, rust-port), committed as
 cbae22f and pushed: a release started from the Actions tab that bumps the
