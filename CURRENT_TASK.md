@@ -6,7 +6,19 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-13 (main checkout, rust-port), committed as
+**Idle. Last finished 2026-12-13 (main checkout, rust-port), committed
+and pushed to both main and rust-port: the branches.** `master` was renamed `main` on GitHub (the
+default branch); `v2-final` keeps v2 (088aacd); `rust-port` was
+fast-forwarded into `main` (a038b6f, pushed), so main and rust-port are the
+same commit and the Release workflow's Run workflow button is offered. CI
+runs on main and rust-port (a038b6f). Then: references to
+`rust-port` changed to `main` in README.md (and where v2 is kept),
+installing.rst, changes.rst, conf.py (Edit on GitHub), RELEASING.md,
+CLAUDE.md; Sphinx -W passes; README opens with a "STAMP v3 is in active
+development" note (remove or reword before v3.0.0, since README goes into
+every package).
+
+Before that: **Finished 2026-12-13 (main checkout, rust-port), committed as
 cbae22f and pushed: a release started from the Actions tab that bumps the
 version.** Asked: "I'd like to have CI automatically bump version numbers
 using semantic versioning, run the unit tests, automatically create a new

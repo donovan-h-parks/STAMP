@@ -1,5 +1,12 @@
 # STAMP
 
+> [!NOTE]
+> **STAMP v3 is in active development.** Features, defaults, file formats
+> and command-line options may still change before the v3.0.0 release.
+> Please report problems on the
+> [issue tracker](https://github.com/donovan-h-parks/STAMP/issues). STAMP
+> v2 is kept on the branch [`v2-final`](https://github.com/donovan-h-parks/STAMP/tree/v2-final).
+
 STAMP (statistical analysis of taxonomic and functional profiles) compares
 profiles from metagenomic and amplicon studies: how much of each taxon, gene
 family or pathway each sample contains. It tests which features differ
@@ -35,7 +42,6 @@ To build from source, install [Rust](https://rustup.rs) and run:
 ```bash
 git clone https://github.com/donovan-h-parks/STAMP.git
 cd STAMP
-git checkout rust-port
 cargo build --release -p stamp-gui -p stamp-cli
 ```
 
@@ -80,6 +86,8 @@ user guide describes them with examples.
 STAMP v2, the Python application, is kept unchanged in `legacy/` as the
 reference for the port. `docs/CHANGES_FROM_PYTHON.md` lists every deliberate
 difference from it, including the v2 bugs that STAMP 3 fixes.
+The repository as it was before the port, with STAMP v2's last release
+(v2.1.3), is kept on the branch `v2-final`.
 
 ## Citing STAMP
 

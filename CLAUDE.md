@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-STAMP (statistical analysis of taxonomic and functional profiles) being ported from Python 2 / PyQt4 to Rust. The Rust port lives in `crates/` on the `rust-port` branch; the original application is kept, unmodified, in `legacy/` as the reference for behaviour. The port runs as a desktop application on Linux, Windows and macOS and as a command-line program. (A browser/WebAssembly build existed earlier and was removed in November 2026; there is no web target.)
+STAMP (statistical analysis of taxonomic and functional profiles) being ported from Python 2 / PyQt4 to Rust. The Rust port lives in `crates/` on the `main` branch (merged from `rust-port`, December 2026; STAMP v2 alone is on `v2-final`); the original application is kept, unmodified, in `legacy/` as the reference for behaviour. The port runs as a desktop application on Linux, Windows and macOS and as a command-line program. (A browser/WebAssembly build existed earlier and was removed in November 2026; there is no web target.)
 
 `docs/CHANGES_FROM_PYTHON.md` is the record of every deliberate difference from the Python version: bugs fixed, behaviour changes, what is not yet ported, and open questions. **Any change that makes the port behave differently from STAMP v2, or that fixes a v2 bug, gets an entry there.** Read it before concluding that a difference from the Python code is a mistake.
 

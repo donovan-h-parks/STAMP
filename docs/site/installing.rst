@@ -87,7 +87,6 @@ STAMP is written in `Rust <https://www.rust-lang.org>`_. With
 
    git clone https://github.com/donovan-h-parks/STAMP.git
    cd STAMP
-   git checkout rust-port
    cargo build --release -p stamp-gui -p stamp-cli
 
 The programs are written to ``target/release/stamp`` and

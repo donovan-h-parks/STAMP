@@ -145,7 +145,7 @@ again; the tests have just run on it.
 The same can be started from the command line with the GitHub CLI:
 
 ```bash
-gh workflow run release.yml --ref rust-port -f release=minor -f draft=true
+gh workflow run release.yml --ref main -f release=minor -f draft=true
 ```
 
 GitHub offers *Run workflow* only for workflows on the repository's default

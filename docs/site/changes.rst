@@ -57,9 +57,9 @@ standard ones. The most noticeable are:
 
 Every difference is listed, with the reason for it, in
 `CHANGES_FROM_PYTHON.md
-<https://github.com/donovan-h-parks/STAMP/blob/rust-port/docs/CHANGES_FROM_PYTHON.md>`_,
+<https://github.com/donovan-h-parks/STAMP/blob/main/docs/CHANGES_FROM_PYTHON.md>`_,
 and every new feature in `NEW_FEATURES.md
-<https://github.com/donovan-h-parks/STAMP/blob/rust-port/NEW_FEATURES.md>`_.
+<https://github.com/donovan-h-parks/STAMP/blob/main/NEW_FEATURES.md>`_.
 
 Not available
 -------------

@@ -33,6 +33,6 @@ html_context = {
     "display_github": True,
     "github_user": "donovan-h-parks",
     "github_repo": "STAMP",
-    "github_version": "rust-port",
+    "github_version": "main",
     "conf_py_path": "/docs/site/",
 }
