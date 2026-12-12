@@ -6,8 +6,8 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-13 (main checkout, rust-port), not
-committed: a release started from the Actions tab that bumps the
+**Idle. Last finished 2026-12-13 (main checkout, rust-port), committed as
+cbae22f and pushed: a release started from the Actions tab that bumps the
 version.** Asked: "I'd like to have CI automatically bump version numbers
 using semantic versioning, run the unit tests, automatically create a new
 Release, and have this release contain a Windows, Linux, and macOS

@@ -92,7 +92,7 @@ the file is out of date. STAMP's own crates are left out
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push to `master` or `rust-port` and
+`.github/workflows/ci.yml` runs on every push to `main` or `rust-port` and
 on pull requests. It checks formatting, runs the linter (clippy) with
 warnings as errors on Linux and on Windows, so that code for Windows only is
 linted too, and runs the tests on Linux, Windows and macOS. The interface
@@ -149,8 +149,8 @@ gh workflow run release.yml --ref rust-port -f release=minor -f draft=true
 ```
 
 GitHub offers *Run workflow* only for workflows on the repository's default
-branch (still `master`, with STAMP v2), so this route works once the Rust
-port is on the default branch.
+branch, `main`, so this route works once the Rust port is merged into
+`main`. (STAMP v2 is kept on the branch `v2-final`.)
 
 Review a draft release on GitHub, edit the notes (for v3.0.0, write them by
 hand: the generated notes would run from v2.1.3) and publish it.

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, rust-port]
+    branches: [main, rust-port]
   pull_request:
 
 # A newer push to the same branch replaces a run that is still in progress.
