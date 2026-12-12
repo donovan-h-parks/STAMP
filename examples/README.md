@@ -19,9 +19,3 @@ with an analysis set up. *Every package*: the data set is in the
 `examples` folder of every release package. *Full packages*: in packages
 made with `STAMP_EXAMPLES=all` (see `docs/RELEASING.md`), and in the
 source repository.
-
-The Cryosphere data set holds the 158 glacier-fed stream samples, with the
-same values, among its 531.
-
-Data used only by the tests, including the profiles STAMP refuses, are in
-[`tests/data`](../tests/data/README.md).
