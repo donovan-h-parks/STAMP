@@ -4,7 +4,8 @@
 > **STAMP v3 is in active development.** Features, defaults, file formats
 > and command-line options may still change before the v3.0.0 release.
 > Please report problems on the
-> [issue tracker](https://github.com/donovan-h-parks/STAMP/issues). STAMP
+> [issue tracker](https://github.com/donovan-h-parks/STAMP/issues) and ask
+> questions on the [STAMP forum](https://groups.google.com/g/stamp_help). STAMP
 > v2 is kept on the branch [`v2-final`](https://github.com/donovan-h-parks/STAMP/tree/v2-final).
 
 STAMP (statistical analysis of taxonomic and functional profiles) compares
@@ -57,6 +58,16 @@ The user guide, with a walk-through of the example data, a guide to
 choosing a statistical test and a description of every plot and
 command-line option, is at <https://donovan-h-parks.github.io/STAMP/docs/>
 (Help > Documentation in the application).
+
+## Getting help
+
+Questions about STAMP, its statistical tests and how to report their
+results are welcome on the STAMP forum,
+<https://groups.google.com/g/stamp_help>, where earlier questions and their
+answers can be searched too. Please report bugs on the
+[issue tracker](https://github.com/donovan-h-parks/STAMP/issues). Either
+way, say which version of STAMP you are using (Help > About STAMP, or
+`stamp-cli --version`).
 
 ## Command line
 

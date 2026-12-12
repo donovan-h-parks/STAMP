@@ -1,6 +1,10 @@
 Frequently asked questions
 ==========================
 
+A question not answered here can be asked on the `STAMP forum
+<https://groups.google.com/g/stamp_help>`_; bugs go to the `issue tracker
+<https://github.com/donovan-h-parks/STAMP/issues>`_.
+
 My profile will not load. What is wrong?
    The message says which line is at fault. The usual causes are: a file
    that is not tab-separated (save it from a spreadsheet as "tab-delimited

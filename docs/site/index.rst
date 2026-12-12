@@ -37,6 +37,17 @@ The :doc:`quick_start` walks through an example. The
 with what to look for in the results, and the :doc:`plot guide <plots>` does
 the same for every plot.
 
+Getting help
+------------
+
+Questions about STAMP, its statistical tests and how to report their
+results are welcome on the `STAMP forum
+<https://groups.google.com/g/stamp_help>`_, where earlier questions and
+their answers can be searched too; the :doc:`faq` may already answer yours.
+Please report bugs on the `issue tracker
+<https://github.com/donovan-h-parks/STAMP/issues>`_. Either way, say which
+version of STAMP you are using (Help > About STAMP, or ``stamp-cli --version``).
+
 .. toctree::
    :maxdepth: 2
    :caption: Getting started
