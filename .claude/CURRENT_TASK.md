@@ -6,7 +6,16 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-13 (main checkout, `main`), committed and
+**Idle. Last finished 2026-12-14 (main checkout, `main`), committed and
+pushed: the Pages workflow also runs on pushes to `main` that change `docs/site`.**
+Asked: "I'd like future pushes to main that modify docs/site/** to publish
+automatically, add a push trigger to pages.yml." Done:
+`.github/workflows/pages.yml` has `push: branches: [main], paths:
+["docs/site/**"]` beside `workflow_dispatch`; docs/RELEASING.md says so,
+and that it should still be run by hand after a release (the version shown
+comes from Cargo.toml, which does not start it).
+
+Before that: **Idle. Last finished 2026-12-13 (main checkout, `main`), committed and
 pushed; fmt, clippy, all workspace tests and doc checks pass: full
 documentation review and six accompanying code fixes.** Reviewed all 16
 Sphinx pages (`docs/site/*.rst`) against the codebase and applied all

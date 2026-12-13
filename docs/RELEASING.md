@@ -172,9 +172,12 @@ by Sphinx) to GitHub Pages under `docs/`, at
 Documentation opens (`DOCUMENTATION_URL` in `crates/stamp-gui/src/app.rs`);
 the site's root, where the browser version used to be, sends visitors there.
 It runs
-only when started by hand, and needs Pages enabled for the repository with
-"GitHub Actions" as the source (Settings > Pages). Run it after a release so
-that the published documentation matches the released version.
+whenever a push to `main` changes a file under `docs/site`, and when started
+by hand from the Actions tab; it needs Pages enabled for the repository with
+"GitHub Actions" as the source (Settings > Pages). Run it by hand after a
+release so that the published documentation shows the released version: the
+version comes from `Cargo.toml`, and a change to that file alone does not
+start the workflow.
 
 ## Known limits
 

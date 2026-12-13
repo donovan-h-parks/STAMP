@@ -1,10 +1,17 @@
 name: Publish documentation
 
 # Publishes the documentation (docs/site, built by Sphinx) to GitHub Pages,
-# under docs/, with the site's root sending visitors there. It only runs when
-# started by hand from the Actions tab, and needs Pages to be enabled for the
-# repository with "GitHub Actions" as the source (Settings > Pages).
+# under docs/, with the site's root sending visitors there. It runs when a
+# push to main changes anything under docs/site, and when started by hand
+# from the Actions tab (after a release, say: the version the pages show
+# comes from Cargo.toml, a change to which does not start it). It needs
+# Pages to be enabled for the repository with "GitHub Actions" as the source
+# (Settings > Pages).
 on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/site/**"
   workflow_dispatch:
 
 permissions:
