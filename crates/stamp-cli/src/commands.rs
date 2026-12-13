@@ -117,10 +117,10 @@ fn core<T>(result: stamp_core::Result<T>) -> CliResult<T> {
     result.map_err(|e| e.to_string())
 }
 
-/// Read a profile: a STAMP profile, a profiler's output (SingleM,
-/// Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN, PICRUSt2), or a directory of
-/// such outputs. `format` chooses the kind read from a directory holding
-/// several, and must be the kind of a file.
+/// Read a profile: a STAMP profile, a BIOM table (JSON or HDF5), a profiler's
+/// output (SingleM, Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN,
+/// PICRUSt2, IMG/M), or a directory of such outputs. `format` chooses the kind
+/// read from a directory holding several, and must be the kind of a file.
 fn load_profile(path: &Path, format: Option<ProfilerFormat>) -> CliResult<ProfileTree> {
     let in_file = |e: String| format!("{}: {e}", path.display());
     let spf = if path.is_dir() {
@@ -149,22 +149,58 @@ fn load_profile(path: &Path, format: Option<ProfilerFormat>) -> CliResult<Profil
         .spf
     } else {
         let _task = Task::start(&format!("Reading {}", path.display()));
-        let text = read_text(path)?;
-        let detected = ProfilerFormat::detect(&text);
-        if let Some(wanted) = format {
-            if detected != Some(wanted) {
+        let bytes = read_bytes(path)?;
+        // Sandpiper profiles are JSON too, so check them before BIOM.
+        if format.is_none()
+            && !sandpiper::looks_like_sandpiper(&bytes)
+            && biom::looks_like_biom(&bytes)
+        {
+            let fields = core(biom::metadata_fields(&bytes)).map_err(in_file)?;
+            let chosen = if fields.is_empty() {
+                None
+            } else if fields.len() == 1 {
+                Some(fields[0].as_str())
+            } else if fields.iter().any(|f| f == "taxonomy") {
+                Some("taxonomy")
+            } else if let Some((field, _)) = biom::COMMON_METADATA_FIELDS
+                .iter()
+                .find(|(field, _)| fields.iter().any(|f| f == field))
+            {
+                Some(*field)
+            } else {
                 return Err(format!(
-                    "{} is not a {} profile",
+                    "{} is a BIOM table with several observation metadata fields ({}); \
+                     convert it with 'stamp-cli convert biom --metadata-field FIELD' to choose one",
                     path.display(),
-                    wanted.name()
+                    fields.join(", ")
                 ));
+            };
+            core(biom::to_spf(&bytes, chosen)).map_err(in_file)?
+        } else {
+            let text = stamp_core::text::decode(&bytes).into_owned();
+            let detected = ProfilerFormat::detect(&text);
+            if let Some(wanted) = format {
+                if detected != Some(wanted) {
+                    return Err(format!(
+                        "{} is not a {} profile",
+                        path.display(),
+                        wanted.name()
+                    ));
+                }
             }
-        }
-        match detected {
-            Some(format) => {
-                core(format.to_spf(&named(&[file_name(path)], &[text]))).map_err(in_file)?
+            match detected {
+                Some(format) => {
+                    core(format.to_spf(&named(&[file_name(path)], &[text]))).map_err(in_file)?
+                }
+                None if format.is_none() && mothur::looks_like_mothur_taxonomy(&text) => {
+                    return Err(format!(
+                        "{} is a mothur taxonomy file, which also needs a groups file (and \
+                         optionally a names file); convert it first with 'stamp-cli convert mothur'",
+                        path.display()
+                    ));
+                }
+                None => text,
             }
-            None => text,
         }
     };
     core(ProfileTree::read(&spf)).map_err(in_file)

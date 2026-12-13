@@ -4046,7 +4046,7 @@ mod tests {
         let (_, results) = session.multi.output.as_ref().unwrap();
         assert_eq!(
             results.test_name(),
-            "Stratified Kruskal-Wallis test, adjusted for Site"
+            "Stratified Kruskal-Wallis H test, adjusted for Site"
         );
         session.multi.analysis.test = MultiGroupTest::WelchAnova;
         session.set_adjust_for(Mode::MultipleGroups, vec!["Age".to_string()]);

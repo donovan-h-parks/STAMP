@@ -14,10 +14,15 @@ My profile will not load. What is wrong?
 Some samples are missing from my analysis.
    Samples are left out if they are missing from the metadata (or the
    metadata names them differently: names must match exactly, including
-   case), or if they are unticked in the metadata table (unticking a group
-   unticks all its samples there). The multiple-group tests also leave out
-   any group with a single sample. In a correlation, samples without a number in the field are
-   left out; in a paired test, samples without exactly one partner.
+   case), if they are unticked in the metadata table (unticking a group
+   unticks all its samples there), if they are excluded by the **Sample
+   filter** (or ``--where`` / ``--where-not``), or if their cell in the
+   group field is empty. The multiple-group tests also leave out any group
+   with a single sample. In a correlation, samples without a number in the
+   field are left out; in a paired two-group test or matched multiple-group
+   (Friedman) test, subjects without exactly one sample in every group;
+   with *Adjust for*, samples missing a value for any chosen covariate; and
+   in db-RDA or CCA, samples missing a value for any explanatory variable.
 
 Why are no features significant after correcting for multiple tests?
    With many features and few samples, a correction may leave nothing
@@ -39,18 +44,27 @@ A feature has a large difference but is not significant. Why?
    plot.
 
 Which test should I use?
-   See :doc:`choosing_a_test`. In short: the defaults are good choices; for
-   two groups, check important results with a rank-based test.
+   See :doc:`choosing_a_test`, or use the built-in :doc:`analysis wizard
+   <wizard>` (**Assistant > Analysis wizard**, Ctrl+G). In short: the
+   defaults are good choices; for two groups, check important results with
+   a rank-based test.
 
 Why do my results change slightly each time I change the seed?
-   Bootstrap, permutation and White's tests and the community tests use
-   random resampling. A fixed seed (Settings > Preferences) makes
-   results repeatable; differences between seeds show how much the results
-   depend on chance. Increase the number of replicates to reduce them.
+   Bootstrap, permutation and White's tests, bootstrap confidence
+   intervals, rarefying to the smallest sample and the community tests use
+   random resampling (by default 1,000 replicates for feature tests and
+   intervals, 999 permutations for community tests, and seed 1). A fixed
+   seed (Settings > Preferences) makes results repeatable; differences
+   between seeds show how much the results depend on chance. Increase
+   *Replicates* (Settings > Preferences) or *Permutations* (Community
+   statistics section) to reduce them.
 
 The rarefaction curves or diversity plots are missing or give an error.
-   They need counts of sequences. A profile of proportions or normalised
-   values cannot be rarefied.
+   Rarefaction curves against sequences, the Chao1 richness estimate and
+   rarefying to the smallest sample need whole-number counts of sequences;
+   a profile of proportions or normalised values cannot be rarefied.
+   Observed features, Shannon and Simpson diversity work on proportions,
+   and rarefaction curves by number of samples work without counts.
 
 Are the results the same as STAMP 2?
    For almost every test, yes, to many decimal places; this is checked

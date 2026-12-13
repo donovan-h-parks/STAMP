@@ -59,7 +59,7 @@ pub fn not_a_profile() -> String {
 /// NUL characters, or many bytes that are not UTF-8 (shown as U+FFFD). Only
 /// the start is looked at; a few such bytes are allowed, for text written
 /// in another encoding.
-fn is_binary(text: &str) -> bool {
+pub fn is_binary(text: &str) -> bool {
     let mut end = text.len().min(65_536);
     while !text.is_char_boundary(end) {
         end -= 1;
@@ -298,7 +298,8 @@ impl ProfileTree {
 fn check_hierarchy(lines: &[&str], num_levels: usize) -> Result<()> {
     let mut parents: Vec<HashMap<&str, &str>> = vec![HashMap::new(); num_levels];
     // The header row is included, as in the Python implementation; it is harmless.
-    for line in lines {
+    for (i, line) in lines.iter().enumerate() {
+        let line_no = i + 1;
         // Only the hierarchy, not the counts after it.
         let categories: Vec<&str> = line.split('\t').take(num_levels).map(text::strip).collect();
         for r in 1..categories.len() {
@@ -309,7 +310,7 @@ fn check_hierarchy(lines: &[&str], num_levels: usize) -> Result<()> {
             let parent = categories[r - 1];
             if is_unclassified(parent) {
                 return Err(StampError::new(format!(
-                    "Child {value} has an unclassified parent."
+                    "Line {line_no}: Child {value} has an unclassified parent."
                 )));
             }
             match parents[r].get(value) {
@@ -318,7 +319,7 @@ fn check_hierarchy(lines: &[&str], num_levels: usize) -> Result<()> {
                 }
                 Some(&known) if known != parent => {
                     return Err(StampError::new(format!(
-                        "Data does not form a strict hierarchy. Child {value} has multiple parents (e.g., {known}, {parent})."
+                        "Line {line_no}: Data does not form a strict hierarchy. Child {value} has multiple parents (e.g., {known}, {parent})."
                     )));
                 }
                 Some(_) => {}
@@ -577,11 +578,11 @@ mod tests {
     fn rejects_non_strict_hierarchies() {
         assert_eq!(
             error("A\tB\tS1\tS2\np1\tc\t1\t2\np2\tc\t1\t2\n"),
-            "Data does not form a strict hierarchy. Child c has multiple parents (e.g., p1, p2)."
+            "Line 3: Data does not form a strict hierarchy. Child c has multiple parents (e.g., p1, p2)."
         );
         assert_eq!(
             error("A\tB\tS1\tS2\nunclassified\tc\t1\t2\n"),
-            "Child c has an unclassified parent."
+            "Line 2: Child c has an unclassified parent."
         );
     }
 

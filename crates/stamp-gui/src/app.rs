@@ -1333,6 +1333,37 @@ pub mod shortcut {
     ];
 }
 
+/// A profile format chosen by the user when automatic detection could not
+/// determine the format of a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManualFormat {
+    StampProfile,
+    Biom,
+    Mothur,
+    Profiler(ProfilerFormat),
+}
+
+impl ManualFormat {
+    fn all() -> Vec<ManualFormat> {
+        let mut formats = vec![
+            ManualFormat::StampProfile,
+            ManualFormat::Biom,
+            ManualFormat::Mothur,
+        ];
+        formats.extend(ProfilerFormat::ALL.into_iter().map(ManualFormat::Profiler));
+        formats
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            ManualFormat::StampProfile => "STAMP profile (.spf)",
+            ManualFormat::Biom => "BIOM table (.biom)",
+            ManualFormat::Mothur => "mothur taxonomy file",
+            ManualFormat::Profiler(format) => format.name(),
+        }
+    }
+}
+
 /// A profile in another format that is being opened: the file, and what
 /// still has to be chosen before a STAMP profile can be made from it.
 enum PendingProfile {
@@ -1355,6 +1386,12 @@ enum PendingProfile {
         directory: ProfileDirectory,
         formats: Vec<(ProfilerFormat, usize)>,
         chosen: ProfilerFormat,
+    },
+    /// A file whose format could not be determined automatically: ask the user
+    /// which format it is.
+    UnknownFormat {
+        file: OpenedFile,
+        chosen: ManualFormat,
     },
 }
 
@@ -1404,6 +1441,10 @@ pub struct Saved {
     /// Whether the Results table is shown; shown in what was saved before
     /// it was remembered.
     pub show_results_table: bool,
+    /// Whether the Community table is shown.
+    pub show_community_table: bool,
+    /// Whether the ANCOM table is shown.
+    pub show_ancom_table: bool,
     pub show_plot_config: bool,
     /// Whether PNG images are saved on a transparent background.
     pub png_transparent: bool,
@@ -1522,6 +1563,8 @@ impl Default for Saved {
             show_metadata_table: false,
             show_profile_table: false,
             show_results_table: true,
+            show_community_table: false,
+            show_ancom_table: false,
             show_plot_config: true,
             png_transparent: false,
             zoom: DEFAULT_ZOOM,
@@ -2788,13 +2831,15 @@ impl StampApp {
     }
 
     /// Read (and convert) files that make a profile without asking
-    /// anything, in a job: large ones take a while. Files that first need choices (BIOM, mothur) are opened at once.
+    /// anything, in a job: large ones take a while. Files that first need
+    /// choices (BIOM, mothur, or an unrecognised format) are opened at once.
     fn start_loading(&mut self, files: Vec<OpenedFile>) {
         use stamp_core::import::biom;
         let needs_choices = matches!(files.as_slice(), [file]
-            if biom::looks_like_biom(&file.bytes)
-                && !stamp_core::import::sandpiper::looks_like_sandpiper(&file.bytes)
-            || file.is_mothur_taxonomy());
+            if (biom::looks_like_biom(&file.bytes)
+                    && !stamp_core::import::sandpiper::looks_like_sandpiper(&file.bytes))
+                || file.is_mothur_taxonomy()
+                || !file_format_known(file));
         if files.is_empty() || needs_choices {
             self.open_profile_files(files);
             return;
@@ -3012,10 +3057,12 @@ impl StampApp {
     }
 
     /// Open a profile in any of the formats that are read: a STAMP profile,
+    /// Open a profile in any of the formats that are read: a STAMP profile,
     /// a profiler's output (SingleM, mOTUs, MetaPhlAn, Kraken, HUMAnN, ...) is
     /// loaded at once;
     /// a BIOM table (JSON or HDF5) or a mothur taxonomy file first asks for
-    /// what it needs.
+    /// what it needs; a file whose format cannot be determined asks the user
+    /// what format it is.
     pub fn open_profile_file(&mut self, file: OpenedFile) {
         use stamp_core::import::biom;
         self.pending_profile = None;
@@ -3031,49 +3078,68 @@ impl StampApp {
                 Err(notice) => self.notice = Some(notice),
             }
         } else if biom::looks_like_biom(&file.bytes) {
-            match biom::metadata_fields(&file.bytes) {
-                // Without metadata there is nothing to choose.
-                Ok(fields) if fields.is_empty() => {
-                    self.pending_profile = Some(PendingProfile::Biom {
-                        file,
-                        fields,
-                        chosen: None,
-                    });
-                    self.accept_pending_profile();
-                }
-                Ok(fields) => {
-                    // The fields the usual pipelines write are offered first.
-                    let chosen = biom::COMMON_METADATA_FIELDS
-                        .iter()
-                        .map(|(field, _)| field.to_string())
-                        .find(|field| fields.contains(field));
-                    self.pending_profile = Some(PendingProfile::Biom {
-                        file,
-                        fields,
-                        chosen,
-                    });
-                }
-                Err(error) => {
-                    self.notice = Some(format!("Could not load {}:\n{error}", file.name));
-                }
-            }
+            self.open_biom_file(file);
         } else if file.is_mothur_taxonomy() {
             self.pending_profile = Some(PendingProfile::Mothur {
                 taxonomy: file,
                 groups: None,
                 names: None,
             });
+        } else {
+            self.pending_profile = Some(PendingProfile::UnknownFormat {
+                file,
+                chosen: ManualFormat::StampProfile,
+            });
+        }
+    }
+
+    fn open_biom_file(&mut self, file: OpenedFile) {
+        use stamp_core::import::biom;
+        match biom::metadata_fields(&file.bytes) {
+            // Without metadata there is nothing to choose.
+            Ok(fields) if fields.is_empty() => {
+                self.pending_profile = Some(PendingProfile::Biom {
+                    file,
+                    fields,
+                    chosen: None,
+                });
+                self.accept_pending_profile();
+            }
+            Ok(fields) => {
+                // The fields the usual pipelines write are offered first.
+                let chosen = biom::COMMON_METADATA_FIELDS
+                    .iter()
+                    .map(|(field, _)| field.to_string())
+                    .find(|field| fields.contains(field));
+                self.pending_profile = Some(PendingProfile::Biom {
+                    file,
+                    fields,
+                    chosen,
+                });
+            }
+            Err(error) => {
+                self.notice = Some(format!("Could not load {}:\n{error}", file.name));
+            }
         }
     }
 
     /// The kind of profile waiting for a choice before it can be loaded:
-    /// `"BIOM"` or `"mothur"`.
+    /// `"BIOM"`, `"mothur"`, `"directory"` or `"format"`.
     pub fn pending_profile(&self) -> Option<&'static str> {
         match self.pending_profile {
             Some(PendingProfile::Biom { .. }) => Some("BIOM"),
             Some(PendingProfile::Mothur { .. }) => Some("mothur"),
             Some(PendingProfile::Directory { .. }) => Some("directory"),
+            Some(PendingProfile::UnknownFormat { .. }) => Some("format"),
             None => None,
+        }
+    }
+
+    /// Choose the format of a file whose format could not be detected
+    /// automatically.
+    pub fn choose_manual_format(&mut self, format: ManualFormat) {
+        if let Some(PendingProfile::UnknownFormat { chosen, .. }) = &mut self.pending_profile {
+            *chosen = format;
         }
     }
 
@@ -3104,6 +3170,33 @@ impl StampApp {
                 self.load_profile_directory(directory, Some(chosen));
                 return;
             }
+            Some(PendingProfile::UnknownFormat { file, chosen }) => match chosen {
+                ManualFormat::StampProfile => {
+                    let spf = file.text();
+                    (file.name, Ok(spf))
+                }
+                ManualFormat::Biom => {
+                    self.open_biom_file(file);
+                    return;
+                }
+                ManualFormat::Mothur => {
+                    self.pending_profile = Some(PendingProfile::Mothur {
+                        taxonomy: file,
+                        groups: None,
+                        names: None,
+                    });
+                    return;
+                }
+                ManualFormat::Profiler(format) => {
+                    let text = file.text();
+                    let named = [stamp_core::import::NamedText {
+                        name: &file.name,
+                        text: &text,
+                    }];
+                    let spf = format.to_spf(&named);
+                    (file.name, spf)
+                }
+            },
             Some(PendingProfile::Biom { file, chosen, .. }) => {
                 let spf = biom::to_spf(&file.bytes, chosen.as_deref());
                 (file.name, spf)
@@ -3190,6 +3283,8 @@ impl StampApp {
             show_metadata_table: self.show_metadata_table,
             show_profile_table: self.show_profile_table,
             show_results_table: self.show_table,
+            show_community_table: self.show_community_table,
+            show_ancom_table: self.show_ancom_table,
             show_plot_config: self.show_plot_config,
             png_transparent: self.png_transparent,
             zoom: self.zoom,
@@ -3248,6 +3343,8 @@ impl StampApp {
         self.show_metadata_table = saved.show_metadata_table;
         self.show_profile_table = saved.show_profile_table;
         self.show_table = saved.show_results_table;
+        self.show_community_table = saved.show_community_table;
+        self.show_ancom_table = saved.show_ancom_table;
         self.show_plot_config = saved.show_plot_config;
         self.png_transparent = saved.png_transparent;
         self.set_zoom(saved.zoom);
@@ -9414,6 +9511,30 @@ impl StampApp {
                         });
                     });
             }
+            Some(PendingProfile::UnknownFormat { file, chosen }) => {
+                egui::Window::new("Unknown file format")
+                    .collapsible(false)
+                    .resizable(false)
+                    .default_pos([400.0, 180.0])
+                    .show(ctx, |ui| {
+                        ui.label(RichText::new(&file.name).strong());
+                        ui.label(
+                            "STAMP could not determine the format of this file automatically.",
+                        );
+                        ui.horizontal(|ui| {
+                            ui.label("Format:");
+                            let options: Vec<(ManualFormat, String)> = ManualFormat::all()
+                                .into_iter()
+                                .map(|format| (format, format.label().to_string()))
+                                .collect();
+                            choose(ui, "manual-format", chosen, &options);
+                        });
+                        ui.horizontal(|ui| {
+                            accept = ui.button("Open").clicked();
+                            cancel = ui.button("Cancel").clicked();
+                        });
+                    });
+            }
         }
         if let Some(which) = ask {
             self.platform.request(Request::OpenAuxiliary(which), ctx);
@@ -10423,6 +10544,12 @@ fn profile_text(files: &[OpenedFile]) -> Option<ProfileText> {
     }
     match single {
         Some(file) if biom::looks_like_biom(&file.bytes) || file.is_mothur_taxonomy() => None,
+        Some(file) if stamp_core::profile_tree::is_binary(&texts[0]) => Some(Err(format!(
+            "Could not load {}:\n{}",
+            file.name,
+            stamp_core::profile_tree::NOT_TEXT
+        ))),
+        Some(file) if !looks_like_spf(&texts[0]) && !has_spf_extension(&file.name) => None,
         Some(file) => Some(Ok((file.name.clone(), texts[0].clone(), None))),
         None => Some(Err(format!(
             "Several files can be loaded together only if they are profiles written by {}, or \
@@ -10430,6 +10557,48 @@ fn profile_text(files: &[OpenedFile]) -> Option<ProfileText> {
             stamp_core::import::PROFILERS
         ))),
     }
+}
+
+/// True if `name` ends with `.spf` (optionally followed by `.gz`).
+fn has_spf_extension(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let base = lower.strip_suffix(".gz").unwrap_or(&lower);
+    base.ends_with(".spf")
+}
+
+/// True if a text looks like a STAMP profile (`.spf`): a tab-separated header
+/// and first data row with the same number of columns (at least two) and at
+/// least one numeric sample column after the first column.
+fn looks_like_spf(text: &str) -> bool {
+    let mut lines = stamp_core::text::lines(text)
+        .into_iter()
+        .filter(|line| !stamp_core::text::strip(line).is_empty());
+    let (Some(header), Some(first)) = (lines.next(), lines.next()) else {
+        return false;
+    };
+    let h_cells = stamp_core::text::cells(header);
+    let f_cells = stamp_core::text::cells(first);
+    if h_cells.len() < 2 || f_cells.len() != h_cells.len() {
+        return false;
+    }
+    f_cells[1..]
+        .iter()
+        .any(|cell| stamp_core::text::parse_float(cell).is_some())
+}
+
+/// True if a single file's format is recognised as a profiler output or a
+/// STAMP profile (`.spf`), or is binary non-BIOM data that cannot be a text
+/// profile, without needing user input.
+fn file_format_known(file: &OpenedFile) -> bool {
+    let end = file
+        .bytes
+        .len()
+        .min(stamp_core::import::profiler::DETECTION_BYTES);
+    let start = stamp_core::text::decode(&file.bytes[..end]);
+    ProfilerFormat::detect(&start).is_some()
+        || looks_like_spf(&start)
+        || has_spf_extension(&file.name)
+        || stamp_core::profile_tree::is_binary(&start)
 }
 
 fn add_hint(notice: &mut Option<String>, hint: Option<&str>) {

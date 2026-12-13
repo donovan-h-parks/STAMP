@@ -333,7 +333,20 @@ fn rejected_example_profiles_give_the_same_messages() {
     assert_eq!(manifest.load_errors.len(), 4);
     for entry in manifest.load_errors {
         let error = ProfileTree::read(&read(&entry.profile)).unwrap_err();
-        assert_eq!(error.message(), entry.error, "{}", entry.profile);
+        let message = error.message();
+        // Hierarchy errors now include the 1-based line number before STAMP v2's message.
+        let rest = message
+            .strip_prefix("Line ")
+            .and_then(|s| s.split_once(": "))
+            .map(|(n, msg)| {
+                assert!(
+                    n.parse::<usize>().is_ok_and(|line| line >= 2),
+                    "{}: bad line number in {message}",
+                    entry.profile
+                );
+                msg
+            });
+        assert_eq!(rest, Some(entry.error.as_str()), "{}", entry.profile);
     }
 }
 

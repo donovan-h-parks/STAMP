@@ -2643,7 +2643,7 @@ mod tests {
         let kruskal = run(MultiGroupTest::KruskalWallis);
         assert_eq!(
             kruskal.test_name(),
-            "Stratified Kruskal-Wallis test, adjusted for Site"
+            "Stratified Kruskal-Wallis H test, adjusted for Site"
         );
         let chi = run(MultiGroupTest::ChiSquarePresence);
         assert!(chi

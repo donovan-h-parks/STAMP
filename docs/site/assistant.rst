@@ -75,8 +75,8 @@ Claude Code
 -----------
 
 **Assistant > Open Claude Code** connects `Claude Code
-<https://claude.com/claude-code>`_, Anthropic's assistant for the terminal, in
-the same way. It runs in the **Claude Code** panel on the right of STAMP's
+<https://claude.com/claude-code>`_, Anthropic's assistant for the terminal,
+to your STAMP session. It runs in the **Claude Code** panel on the right of STAMP's
 window (a panel you can move elsewhere; see :ref:`arranging-the-window`),
 and you type your questions there. Claude
 Code needs a Claude **Pro, Max, Team or Enterprise** plan; you sign in with
@@ -309,9 +309,10 @@ of STAMP's (OpenCode names them ``stamp_get_session`` and so on):
        plot*) and a color by name or as ``#rrggbb``; a value an option does
        not take is answered with the values it does take.
    * - ``set_analysis``
-     - Change the analysis: its type, the profile level, the samples or
-       groups compared, the design (the field that pairs the samples, or
-       the fields to adjust for), the test, confidence interval, correction
+     - Change the analysis: its type, the parent and profile levels, the group
+       or numeric field, the samples or groups compared, the design (the
+       field that pairs the samples, or the fields to adjust for), the test,
+       sidedness, transform, post-hoc test, confidence interval, correction
        and the p-value filter, and the settings of the community tests
        (distance, rarefying, permutations and the diversity test): *The
        samples are paired by Patient; do the two visits differ in
@@ -338,10 +339,11 @@ of STAMP's (OpenCode names them ``stamp_get_session`` and so on):
      - Open a profile, a metadata file or both from your computer, in place
        of the data loaded: *Load the profile in ~/data/gut.spf with the
        metadata gut_metadata.tsv beside it*. It takes the same formats as
-       **File > Load profile**: for a BIOM table it can name the observation
+       **File > Load profile file**: for a BIOM table it can name the observation
        metadata that gives the hierarchy, and for a mothur taxonomy file its
        groups and names files. If a file cannot be read, nothing changes.
-       After a new profile is loaded, earlier changes can no longer be undone.
+       After a new profile or metadata file is loaded, earlier changes can no
+       longer be undone.
    * - ``add_metadata_field``
      - Give the samples a new metadata field for this session: *Add a
        field Season: the samples whose names end in S were taken in summer,
@@ -359,8 +361,8 @@ of STAMP's (OpenCode names them ``stamp_get_session`` and so on):
    * - ``undo``
      - Undo its last change.
 
-Claude waits for an analysis to finish and the plot to be drawn before it is
-told the outcome of a change, so it describes what you see.
+The assistant waits for an analysis to finish and the plot to be drawn
+before it is told the outcome of a change, so it describes what you see.
 
 .. _custom-plots:
 
@@ -395,8 +397,8 @@ use STAMP's own data: the profile (every sample's count and proportion of
 every feature at the current profile level, with the sample's group), the
 samples with their metadata, and the Results table of the current analysis.
 Bars (side by side or stacked), points, lines, areas, heatmaps, box plots,
-error bars, reference lines and text are available, on linear or
-logarithmic axes, and they can be combined in one plot. A plot is drawn in
+error bars, reference lines and text are available, on linear, square-root
+or logarithmic axes, and they can be combined in one plot. A plot is drawn in
 one panel: STAMP does not draw pie charts or several small plots side by
 side.
 
@@ -411,21 +413,23 @@ the change brings back the plot shown before.
 Undoing a change
 ~~~~~~~~~~~~~~~~
 
-Every change Claude makes can be undone: click **Undo assistant's last change** in
-the status bar, choose **Assistant > Undo assistant's last change**, or ask
-Claude to undo it. Each click undoes one change, most recent first. Undoing
-puts back the analysis and plot settings as they were before that change,
-including anything you changed yourself since. The same command undoes an
-analysis set up by the :doc:`analysis wizard <wizard>`.
+Every change the assistant makes can be undone: click **Undo assistant's
+last change** in the status bar, choose **Assistant > Undo assistant's last
+change**, or ask the assistant to undo it. Each click undoes one change,
+most recent first. Undoing puts back the analysis and plot settings as they
+were before that change, including anything you changed yourself since. The
+same command undoes an analysis set up by the :doc:`analysis wizard
+<wizard>`.
 
 Seeing what was shared
 ~~~~~~~~~~~~~~~~~~~~~~
 
 The status bar says *Sharing with assistant* while STAMP is sharing, and
-*Assistant connected* once the assistant has connected. **Assistant >
-Chat activity** lists every request the assistant has made and the
-first line of each answer, latest first. What the assistant can read, and
-where it is sent, is described in :ref:`what-is-shared`.
+*Assistant connected* once the assistant has connected (click it to open
+Chat activity). **Assistant > Chat activity** lists every request the
+assistant has made and the first line of each answer, latest first. What
+the assistant can read, and where it is sent, is described in
+:ref:`what-is-shared`.
 
 .. _stop-sharing:
 
@@ -457,8 +461,9 @@ Copy and paste, with any assistant
 the clipboard:
 
 - the loaded profile and metadata, the samples and groups;
-- the analysis: its type, the samples or groups compared, the statistical
-  test, confidence interval, multiple test correction and filters;
+- the analysis: its type, the samples or groups compared, the design
+  (pairing and *Adjust for*), the statistical test, confidence interval,
+  multiple test correction, filters and community tests;
 - the plot on screen: its title, axis labels and legend, every item it draws
   with the values shown in its tooltip, and its options;
 - the top 50 rows of the results table, smallest corrected p-value first.

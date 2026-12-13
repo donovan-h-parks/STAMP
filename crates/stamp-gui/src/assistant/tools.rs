@@ -2012,7 +2012,7 @@ fn load_profile(
             }
             app.accept_pending_profile();
         }
-        Some(_) => match groups {
+        Some("mothur") => match groups {
             Some(groups) => {
                 app.choose_mothur_files(groups, names);
                 app.accept_pending_profile();
@@ -2024,6 +2024,12 @@ fn load_profile(
                     .to_string());
             }
         },
+        Some(_) => {
+            app.cancel_pending_profile();
+            return Err(
+                "Could not load the profile: its format could not be determined.".to_string(),
+            );
+        }
         // Loaded already, or failed.
         None => {}
     }

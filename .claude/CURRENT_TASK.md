@@ -6,7 +6,25 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-14 (main checkout, `main`), committed and
+**Idle. Last finished 2026-12-13 (main checkout, `main`), committed and
+pushed; fmt, clippy, all workspace tests and doc checks pass: full
+documentation review and six accompanying code fixes.** Reviewed all 16
+Sphinx pages (`docs/site/*.rst`) against the codebase and applied all
+accepted factual fixes, missing details, structural clarifications, copy
+edits, and six code changes: (1) content-based mothur taxonomy detection
+(`import::mothur::looks_like_mothur_taxonomy`) plus an *Unknown file
+format* dialog in the GUI when a profile format cannot be inferred; (2)
+direct BIOM 1.0/2.x loading in `stamp-cli --profile` and a helpful mothur
+conversion message; (3) 1-based `Line N: ` prefixes on hierarchy errors in
+`ProfileTree::read`; (4) persisted visibility for all five bottom tables
+(`show_community_table`, `show_ancom_table` in `Saved`); (5) `"Stratified
+Kruskal-Wallis H test"` everywhere; (6) `"Scheffé"` in `PostHocTest::name()`
+(keeping `"Scheffè"` alias in `from_name()`). Regenerated
+`docs/site/images/gui_main_window.png` from the default Enterotypes open
+state, removed unused `docs/site/images/mg_box.png`, and added behaviour
+change 150 in `docs/design/CHANGES_FROM_PYTHON.md`.
+
+Before that: **Finished 2026-12-14 (main checkout, `main`), committed and
 pushed; fmt, clippy for Linux and Windows, 1325 tests and Sphinx pass: the
 note on groups of one sample is short, and a note that goes gives its room
 back.** Asked: the "with one sample" note of the Multiple groups panel can

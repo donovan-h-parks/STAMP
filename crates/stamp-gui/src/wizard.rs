@@ -2350,7 +2350,7 @@ pub const GLANCE: [Row; 26] = {
         ),
         differ(
             Goal::MultipleGroups,
-            "Stratified Kruskal-Wallis test or ordinal regression",
+            "Stratified Kruskal-Wallis H test or ordinal regression",
             &[MultipleGroups],
             Design::Adjusted,
             Data::SmallOrExtreme,
@@ -3229,7 +3229,7 @@ mod tests {
             ),
             (
                 Goal::MultipleGroups,
-                "Stratified Kruskal-Wallis test or ordinal regression",
+                "Stratified Kruskal-Wallis H test or ordinal regression",
             ),
             (Goal::Presence, "Logistic regression (Firth)"),
         ] {

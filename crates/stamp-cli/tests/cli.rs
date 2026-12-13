@@ -4073,7 +4073,7 @@ fn tests_can_be_adjusted_for_other_fields() {
     );
     let err = String::from_utf8(output.stderr).unwrap();
     assert!(
-        err.contains("Test: Stratified Kruskal-Wallis test, adjusted for Reach"),
+        err.contains("Test: Stratified Kruskal-Wallis H test, adjusted for Reach"),
         "{err}"
     );
     let table = Table::parse(&String::from_utf8(output.stdout).unwrap());
@@ -5120,4 +5120,23 @@ fn the_effect_size_of_multiple_groups_is_named_for_its_test() {
         .len()
     };
     assert!(kept("kruskal-wallis") < kept("anova"));
+}
+
+#[test]
+fn biom_tables_open_directly_and_mothur_points_to_convert() {
+    for biom in [
+        "tests/data/input_file_formats/BIOM/otu_table.biom.gz",
+        "tests/data/input_file_formats/BIOM/otu_table_hdf5.biom.gz",
+    ] {
+        let path = repo().join(biom);
+        let info = stdout(&["info", "--profile", path.to_str().unwrap()]);
+        assert!(info.contains("Samples (10):"), "{biom}: {info}");
+    }
+    let mothur =
+        repo().join("tests/data/input_file_formats/mothur/stool.unique.rdp.wang.taxonomy.gz");
+    let err = failure(&["info", "--profile", mothur.to_str().unwrap()]);
+    assert!(
+        err.contains("mothur taxonomy file") && err.contains("stamp-cli convert mothur"),
+        "{err}"
+    );
 }

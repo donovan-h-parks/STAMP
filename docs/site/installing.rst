@@ -15,16 +15,19 @@ unpack it, and run it.
    * - ``stamp-<version>-linux-x86_64.tar.gz``
      - ``stamp`` (the application), ``stamp-cli`` (the command line
        program), a desktop entry and icon, example data
+       (``EnterotypesArumugam`` and ``IronMineEdwards``)
    * - ``stamp-<version>-windows-x86_64.zip``
      - ``stamp.exe``, ``stamp-cli.exe``, example data
+       (``EnterotypesArumugam`` and ``IronMineEdwards``)
    * - ``stamp-<version>-macos-arm64.zip`` (Apple silicon) and
        ``stamp-<version>-macos-x86_64.zip`` (Intel)
      - ``STAMP.app``, ``stamp-cli``, example data
+       (``EnterotypesArumugam`` and ``IronMineEdwards``)
 
 Each package also holds STAMP's licence (``LICENSE.txt``), the licences of
 the libraries and fonts built into the programs
 (``THIRD-PARTY-LICENSES.txt``, with those of STAMP's plot fonts in the
-``fonts`` folder), and a list of the differences from STAMP v2
+``fonts`` folder), and a list of the differences from STAMP 2
 (``CHANGES_FROM_PYTHON.md``).
 
 Desktop application
@@ -62,10 +65,11 @@ set on the download::
 
    xattr -dr com.apple.quarantine STAMP.app
 
-A profile and its metadata can also be named when starting the
-application::
+A profile and its metadata, or a saved session file (``.stm``), can also be
+named when starting the application::
 
    stamp my_profile.spf my_metadata.tsv
+   stamp my_analysis.stm
 
 The profile can be in any format that **File > Load profile file** reads
 (a BIOM table, a profiler's output and so on).
@@ -91,7 +95,10 @@ STAMP is written in `Rust <https://www.rust-lang.org>`_. With
 
 The programs are written to ``target/release/stamp`` and
 ``target/release/stamp-cli``. The compiler version is pinned by the
-repository, and rustup installs it on first use.
+repository, and rustup installs it on first use. On Linux, building the
+desktop application needs a C compiler, ``pkg-config``, and the development
+files of xkbcommon, Wayland and OpenGL (``build-essential pkg-config
+libxkbcommon-dev libwayland-dev libgl1-mesa-dev`` on Debian and Ubuntu).
 
 Testing the installation
 ------------------------

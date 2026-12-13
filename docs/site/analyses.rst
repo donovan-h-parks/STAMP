@@ -12,8 +12,9 @@ The Statistics panel follows that order, from top to bottom: **Design**
 (what is compared and how the samples belong together, see `Design`_),
 **Feature statistics** (the test of each feature and, in its **Filters**
 part, which features are kept) and **Community statistics** (the tests of
-whole samples). Design is shared by the sections beneath it; nothing in
-Feature statistics changes a community result.
+whole samples). Design is shared by the sections beneath it; for groups,
+nothing in Feature statistics changes a community result (for a correlation,
+both sections share the choice of Spearman or Pearson).
 
 .. list-table::
    :header-rows: 1
@@ -35,7 +36,7 @@ Feature statistics changes a community result.
      - Does a feature rise or fall with a number known for each sample?
      - Gut samples and the patients' age; lake samples and depth.
 
-The :doc:`statistics` explains each test, and :doc:`choosing_a_test`
+:doc:`statistics` explains each test, and :doc:`choosing_a_test`
 suggests which to use.
 
 Every analysis uses the samples kept by the **Sample filter** on the left
@@ -90,7 +91,7 @@ in more samples of one group, not whether it is more abundant (see
 Multiple groups
 ---------------
 
-Tick the groups to compare in the groups list. Each feature is tested for
+Tick the groups to compare in the group list. Each feature is tested for
 any difference between the groups (ANOVA, Welch's ANOVA or the
 Kruskal-Wallis H test). A significant result says that *some* groups differ,
 not which ones; the **post-hoc test** chosen in the statistics panel then
@@ -103,8 +104,9 @@ Under the statistics, a line from the **Brown-Forsythe test** says for how
 many features the spread differs between the groups, a check of ANOVA's
 assumption of equal spread; when clearly more differ than chance would
 give, a caution suggests Welch's ANOVA. Each feature's Brown-Forsythe
-p-value is the last column of the results table (see
-:ref:`equal-spread`).
+p-value is the last column of the results table (tick *Show sample specific
+results* to display it in the window; it is always included in the
+downloaded table; see :ref:`equal-spread`).
 
 When the same subjects were sampled in every group (several time points,
 say), choose in **Samples paired by** (the Design section) the metadata
@@ -198,7 +200,8 @@ Coverage
 Transform
    For two groups and multiple groups, *Centred log-ratio* applies the
    test to log-ratios rather than proportions; effect sizes, confidence
-   intervals and plots stay in proportions. See :ref:`clr`.
+   intervals and plots stay in proportions. It does not apply to White's
+   non-parametric t-test or to presence/absence tests. See :ref:`clr`.
 
 Adjust for
    In the `Design`_ section, for two groups, multiple groups and
@@ -278,8 +281,8 @@ Effect size filters
    those large enough to matter. With many samples, tiny differences become
    "significant"; with few, large differences can fail to.
 
-The number of active features is shown at the bottom of the filtering
-panel and in the status bar.
+The number of active features is shown at the bottom of the Filters
+section and in the status bar.
 
 .. _community-analysis:
 
@@ -296,7 +299,7 @@ the paired or matched samples, and the samples left out for want of a
 covariate's value), whatever plot is shown, and again whenever their
 settings or the analysis change. The status bar shows their progress, with a
 **Cancel** button; once cancelled, **Run again** in the section starts them
-again. There are none for two samples, which have one sample on each side.
+again.
 
 Distance
    The distance between samples of the tests of composition and of the
@@ -321,9 +324,10 @@ Diversity test (two groups, multiple groups)
    the choice is between the Wilcoxon signed-rank test and the paired
    t-test (two groups); matched groups (three or more) have one test, the
    Friedman test. With *Adjust for* set, the choice is between the rank
-   test in its adjusted form (the stratified Wilcoxon or Kruskal-Wallis
-   test for one categorical field, ordinal regression otherwise) and the
-   linear model, which both tests of means become. The list always names
+   test in its adjusted form (the stratified Wilcoxon or stratified
+   Kruskal-Wallis H test for one categorical field, ordinal regression
+   otherwise) and the linear model, which both tests of means become. The
+   list always names
    the tests that will run, as the test list of the features does: when
    only two groups of a multiple-group analysis are ticked, it offers the
    two-group tests, since with two groups ANOVA is the t-test, Welch's
@@ -360,7 +364,8 @@ With a field chosen in *Samples paired by*, the design is paired and the
 community tests respect it: the permutations of PERMANOVA, ANOSIM and
 PERMDISP (and of every pair of groups) move samples only within their
 subject, and the diversity tests compare the samples of each subject. A
-line beneath the results, and above the ordination plot, says so
+line at the top of the results says so (*Paired: permuted and compared
+within the 12 subjects*), as does a line above the ordination plot
 (*Paired: the samples were permuted within each of the 12 subjects*), and
 the Community table notes *Permuted within subjects*. See
 :ref:`paired-community-tests`.

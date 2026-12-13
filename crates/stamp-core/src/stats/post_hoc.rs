@@ -81,7 +81,7 @@ impl PostHocTest {
         match self {
             PostHocTest::Dunn => "Dunn's test (Bonferroni)",
             PostHocTest::GamesHowell => "Games-Howell",
-            PostHocTest::Scheffe => "Scheffè",
+            PostHocTest::Scheffe => "Scheffé",
             PostHocTest::TukeyKramer => "Tukey-Kramer",
             PostHocTest::WelchUncorrected => "Welch's (uncorrected)",
             PostHocTest::WilcoxonHolm => "Wilcoxon signed-rank (Holm)",
@@ -95,6 +95,9 @@ impl PostHocTest {
     }
 
     pub fn from_name(name: &str) -> Option<PostHocTest> {
+        if name == "Scheffè" {
+            return Some(PostHocTest::Scheffe);
+        }
         Self::ALL.into_iter().find(|t| t.name() == name)
     }
 
@@ -112,7 +115,7 @@ impl PostHocTest {
         if groups.len() != group_names.len() {
             return Err(StampError::new("One name is required for each group."));
         }
-        // Checked for every test: Scheffè's and Welch's gave intervals of
+        // Checked for every test: Scheffé's and Welch's gave intervals of
         // NaN for a coverage outside (0, 1).
         check_coverage(coverage)?;
         let (stats, note) = match self {
@@ -750,7 +753,7 @@ mod tests {
         }
     }
 
-    /// Without variation within the groups, Scheffè's variance is set to
+    /// Without variation within the groups, Scheffé's variance is set to
     /// 1e-6 and its intervals use that variance too, as Tukey-Kramer's do
     /// (STAMP v2 took the standard deviation before replacing the variance,
     /// so every interval had no width, and excluded zero).

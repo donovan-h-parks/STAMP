@@ -53,7 +53,7 @@ impl AdjustedMethod {
             AdjustedMethod::LinearModel => "Linear model",
             AdjustedMethod::LogisticRegression => "Logistic regression (Firth)",
             AdjustedMethod::StratifiedWilcoxon => "Stratified Wilcoxon test",
-            AdjustedMethod::StratifiedKruskalWallis => "Stratified Kruskal-Wallis test",
+            AdjustedMethod::StratifiedKruskalWallis => "Stratified Kruskal-Wallis H test",
             AdjustedMethod::OrdinalRegression => "Ordinal regression",
         }
     }

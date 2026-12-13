@@ -64,10 +64,12 @@ Ratio of proportions (RP)
    ten-fold change. A small *pseudocount* (set in the preferences) is added
    where a feature is absent, so that the ratio stays finite.
 
-Odds ratio (OR, two samples)
-   The odds of a sequence belonging to the feature in the first sample,
-   divided by the same odds in the second. For rare features it is nearly
-   the same as the ratio of proportions.
+Odds ratio (OR, two samples and adjusted two-group logistic regression)
+   For two samples, the odds of a sequence belonging to the feature in the
+   first sample, divided by the same odds in the second; for rare features
+   it is nearly the same as the ratio of proportions. For Firth's logistic
+   regression of two groups (*Adjust for*), the adjusted odds of a sample
+   having the feature in the first group divided by those in the second.
 
 Multiple groups: the measure that goes with the test
    Each multiple-group test has the effect size that is usually reported
@@ -118,7 +120,7 @@ Multiple groups: the measure that goes with the test
    feature has the same proportion in every sample, a group has no
    samples, or the test could not be run. Tables then show *nan*, an
    effect-size filter removes the feature, and plots leave it out. (STAMP
-   v2 reported eta-squared whatever the test, and wrote −1 where it was
+   2 reported eta-squared whatever the test, and wrote −1 where it was
    undefined, which looked like a value.) A test adjusted for covariates
    reports **partial eta-squared** instead (see `Adjusting for other
    variables`_).
@@ -134,10 +136,14 @@ effect size: computed the same way in many repeated studies, 95% of such
 intervals would contain the true value. Its width shows how precisely the
 data pin the effect down.
 
-* For a **difference**, an interval that does not include **zero** means
-  the difference is significant at the 5% level; one that crosses zero means
-  it is not.
-* For a **ratio**, the corresponding value is **one**.
+* As a rule of thumb for an uncorrected 95% interval, a **difference**
+  interval that does not include **zero** means the difference is
+  significant at the 5% level, and one that crosses zero means it is not;
+  for a **ratio**, the corresponding value is **one**. Interval and p-value
+  can occasionally disagree when they come from different methods (for
+  example, a rank or presence test paired with a bootstrap interval, or a
+  CLR p-value paired with a proportion interval) or after multiple-test
+  correction.
 * A narrow interval far from zero is a large, well-supported difference.
   A wide interval that only just misses zero is a difference whose size is
   very uncertain: it may be large or tiny.
@@ -147,21 +153,26 @@ data pin the effect down.
 One-sided and two-sided tests
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-A **two-sided** test asks whether the feature differs in either direction;
-a **one-sided** test asks only whether it is larger in the first sample or
-group. A one-sided test has more power in the direction it looks, but none
-in the other, and it is only valid if the direction was chosen before the
-data were seen. When in doubt, use two-sided tests.
+A **two-sided** test asks whether the feature differs in either direction.
+A **one-sided** test for two groups asks only whether the feature is larger
+(or more prevalent) in the first group, except for sparse features in
+White's test; for two samples (matching STAMP 2) and sparse features in
+White's test, it reports the smaller tail in the observed direction. A
+one-sided test has more power in the direction it looks, but none in the
+other, and it is only valid if the direction was chosen before the data
+were seen. When in doubt, use two-sided tests.
 
 Resampling and the random seed
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Several methods (bootstrap and permutation tests, White's test, the
-community tests) work by reshuffling or resampling the data
-thousands of times. Their results vary slightly with the random numbers
-drawn. STAMP uses a fixed **random seed** (Settings > Preferences), so the
-same data give the same results every time; changing the seed shows how
-much the results depend on chance.
+Several methods (bootstrap and permutation tests, White's test, bootstrap
+confidence intervals, rarefying to the smallest sample and the community
+tests) work by reshuffling or resampling the data (by default 1,000
+replicates for feature tests and bootstrap intervals, and 999 permutations
+for community tests). Their results vary slightly with the random numbers
+drawn. STAMP uses a fixed **random seed** (1 by default; Settings >
+Preferences), so the same data give the same results every time; changing
+the seed shows how much the results depend on chance.
 
 These methods share their work among the processor's cores. Each feature,
 and each permutation, draws its random numbers from a stream of its own,
@@ -220,8 +231,9 @@ p-values <p-value-labels>`).
 * **Storey FDR**: estimates the proportion of features that truly do not
   differ (*pi_0*, shown under *Correction info*) and uses it to gain power.
   When many features really differ, it finds more of them than
-  Benjamini-Hochberg. The estimate is the share of p-values above a
-  cut-off (*lambda*), so it needs many features with a flat run of high
+  Benjamini-Hochberg. The estimate is the share of p-values at or above a
+  cut-off (*lambda*), divided by 1 − *lambda* (and capped at 1), so it
+  needs many features with a flat run of high
   p-values; with a few dozen features it rests on a handful of p-values
   and can be far too low, which makes every q-value too small. STAMP uses
   the estimate only when its standard error is at most a quarter of it
@@ -267,14 +279,17 @@ The list of tests starts with the two to choose from:
 
 G-test (w/ Yates') + Fisher's
    Uses Fisher's exact test when any of the four counts is below 20, and the
-   G-test with Yates' correction otherwise. This is STAMP's default: exact
-   where it matters, fast where it does not. Two-sided only, since the
-   G-test has no one-sided p-value; for a one-sided test use Fisher's.
+   G-test with Yates' correction otherwise. This is the window's default
+   (the command line defaults to Fisher's exact test with the
+   Newcombe-Wilson interval): exact where it matters, fast where it does
+   not. Two-sided only, since the G-test has no one-sided p-value; for a
+   one-sided test use Fisher's.
 
 Fisher's exact test
    Computes the p-value exactly, from all ways the sequences could be split
    between the samples. Valid for any counts, including very small ones.
-   Slow only for very large counts.
+   Fractional counts are rounded to whole numbers. Fast even for counts in
+   the millions.
 
 Below a line come the other tests:
 
@@ -292,7 +307,7 @@ Chi-square test, Chi-square test (w/ Yates')
    the G-test, and very similar results. Two-sided only.
 
 Difference in proportions
-   (STAMP v2's "Difference between proportions".) A z-test on the difference between the two proportions, using the
+   (STAMP 2's "Difference between proportions".) A z-test on the difference between the two proportions, using the
    pooled proportion. Its two-sided p-value is that of the chi-square test
    (without Yates' correction); it also gives a one-sided p-value.
 
@@ -313,7 +328,7 @@ Bootstrap, Permutation
 
 .. note::
 
-   The tests below the line are kept for compatibility with STAMP v2, so
+   The tests below the line are kept for compatibility with STAMP 2, so
    that analyses made with it can be repeated, and scripts that use them
    keep working. None gives anything the first two do not:
 
@@ -321,7 +336,7 @@ Bootstrap, Permutation
      computes exactly; they agree with it for abundant features and are
      less reliable for rare ones, which is where the default switches to
      Fisher's test.
-   - The **difference between proportions** gives the chi-square test's
+   - The **difference in proportions** gives the chi-square test's
      p-value.
    - The **permutation** test keeps the totals of both samples and of the
      feature fixed, as Fisher's test does, so it estimates Fisher's p-value
@@ -346,8 +361,9 @@ calculated. The name says which effect size: **DP** (difference between
 proportions), **RP** (ratio of proportions) or **OR** (odds ratio).
 
 DP: Asymptotic
-   The textbook interval (difference ± 1.96 standard errors). Too narrow
-   when counts are small.
+   The textbook interval (difference ± 1.96 standard errors at 95%
+   coverage; DP intervals are clamped to [−100%, 100%]). Too narrow when
+   counts are small.
 
 DP: Asymptotic-CC
    The same with a continuity correction, which widens it slightly for
@@ -355,10 +371,12 @@ DP: Asymptotic-CC
 
 DP: Newcombe-Wilson
    Built from the Wilson interval of each proportion. Reliable even for
-   small counts and proportions near zero; the best general choice.
+   small counts and proportions near zero; the best general choice (and the
+   command line's default).
 
 RP: Asymptotic
-   Interval for the ratio of proportions, computed on the log scale.
+   Interval for the ratio of proportions, computed on the log scale (with a
+   0.5 pseudocount added where a count is zero).
 
 OR: Haldane adjustment
    Interval for the odds ratio, computed on the log scale. When any count
@@ -377,7 +395,8 @@ what most studies need: the replicates show how much a feature varies
 naturally, and a difference between groups must stand out from that.
 
 The effect size is the **difference between the mean proportions** of the
-two groups (or their ratio).
+two groups (or the adjusted odds ratio for Firth's logistic regression);
+the ratio of proportions is also available for effect-size filtering.
 
 Statistical tests
 ^^^^^^^^^^^^^^^^^
@@ -398,9 +417,10 @@ White's non-parametric t-test
    Biol* 5:e1000352): the samples are shuffled between the groups many times
    to see how often a t statistic as large as the observed one arises. It
    makes no assumption about the shape of the data and suits small groups.
-   For sparse features (fewer sequences in a group than samples), it pools
-   the counts of each group and uses Fisher's exact test. Its interval comes
-   from the bootstrap.
+   For sparse features (fewer total sequences than samples in both groups),
+   it pools the counts of each group, uses Fisher's exact test, and reports
+   the difference of pooled proportions with the asymptotic-CC interval;
+   all other features use the bootstrap interval.
 
    The method is that of the authors' R code (Metastats). The t statistic
    is Welch's; when either group has fewer than 8 samples, the shuffled
@@ -416,7 +436,7 @@ White's non-parametric t-test
    small); a feature with the same proportion in every sample (such as a
    class that is all of its phylum) shows no difference and gets a
    two-sided p-value of 1 and a one-sided one of 0.5 (Metastats and STAMP
-   v2 gave it p = 0, or 1/(permutations + 1), with groups of 8 or more, and
+   2 gave it p = 0, or 1/(permutations + 1), with groups of 8 or more, and
    with smaller groups the share of the other features' shuffled statistics
    above zero, 0 if every feature is constant); and STAMP also gives a
    one-sided p-value.
@@ -425,8 +445,10 @@ Mann-Whitney U test
    Also called the Wilcoxon rank-sum test. Ranks all the samples together
    and asks whether one group's samples tend to rank higher. It uses ranks
    rather than values, so a few extreme samples cannot drive the result,
-   and it makes no assumption about the shape of the data. The interval for
-   the difference in means comes from the bootstrap.
+   and it makes no assumption about the shape of the data. The p-value is
+   exact when either group has at most 8 samples and there are no ties, and
+   from the normal approximation otherwise. The interval for the difference
+   in means comes from the bootstrap.
 
 Paired t-test
    For paired samples (see :ref:`paired-tests`): tests whether the mean of
@@ -435,7 +457,9 @@ Paired t-test
 Wilcoxon signed-rank test
    The rank-based version of the paired t-test: tests whether the
    differences within pairs tend to be positive or negative. Robust to
-   extreme pairs. Its interval comes from the bootstrap.
+   extreme pairs. The p-value is exact for up to 50 non-zero pairs and from
+   the normal approximation otherwise. Its interval comes from the
+   bootstrap.
 
 Fisher's exact test (presence/absence)
    Asks a different question from the tests above: not whether a feature
@@ -487,8 +511,10 @@ With *Transform* set to *Centred log-ratio*, the p-values of the two-group
 and multiple-group tests are computed on CLR values; effect sizes,
 confidence intervals and plots stay in proportions, which are easier to
 read. (The effect sizes that are computed from the statistic of the test,
-eta-squared (H) and Kendall's W, follow the test.) Zeros are replaced by a
-small value before the logarithm is taken.
+eta-squared (H) and Kendall's W, follow the test.) It does not apply to
+White's non-parametric t-test or to presence/absence tests. Zeros are
+replaced multiplicatively by 1/*n*\ :sup:`2` (where *n* is the number of
+features) before the logarithm is taken.
 
 .. tip::
 
@@ -624,7 +650,7 @@ Games-Howell
    Tukey-Kramer to Games-Howell). A good choice when groups differ in size
    or spread.
 
-Scheffè
+Scheffé
    Very conservative: valid for any comparison of groups, not only pairs,
    so it is less likely than the others to call a pair different.
 
@@ -644,7 +670,7 @@ Wilcoxon signed-rank (Holm)
    (and is the only one offered with it): a Wilcoxon signed-rank test for
    each pair of groups, with p-values corrected for the number of pairs by
    Holm's method. Its interval is that of the paired t-test at the
-   correspondingly stricter confidence level.
+   Bonferroni-adjusted confidence level.
 
 .. figure:: images/mg_post_hoc.png
    :width: 100%
@@ -663,9 +689,10 @@ real, but its size is uncertain with this few samples.
 .. tip::
 
    Use the post-hoc test that matches the main test: Tukey-Kramer or
-   Games-Howell after ANOVA, Dunn's test after Kruskal-Wallis, the Wilcoxon
-   signed-rank test after Friedman. Look at the
-   post-hoc plot only for features the main test found significant.
+   Games-Howell after ANOVA, Games-Howell after Welch's ANOVA, Dunn's test
+   after the Kruskal-Wallis H test, the Wilcoxon signed-rank test after
+   Friedman. Look at the post-hoc plot only for features the main test
+   found significant.
 
 Correlation
 -----------
@@ -696,7 +723,43 @@ whether the coefficient differs from zero.
    * A correlation does not show that the number *causes* the change.
      Samples with a high pH may also differ in temperature, depth or site.
    * Because proportions add up to 100%, a feature that rises strongly with
-     a variable makes the others appear to fall; see :ref:`clr`.
+     a variable makes the others appear to fall (see :ref:`clr` for the
+     compositional issue; STAMP offers the CLR *Transform* for group and
+     co-occurrence analyses, not for correlation with a metadata field).
+
+.. _co-occurrence:
+
+Correlations between features (co-occurrence)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The :ref:`co-occurrence heatmap <plot-co-occurrence>` and ``stamp-cli
+co-occurrence`` correlate features with each other across samples, with the
+same Pearson and Spearman coefficients and p-values as above (computed as in
+SciPy's ``pearsonr`` and ``spearmanr``, against which they are tested). The
+q-values are Benjamini-Hochberg over the n(n − 1)/2 pairs of the n features
+shown (or over the correlations of one feature with all others).
+
+.. warning::
+
+   Correlations between **proportions** are compositionally biased. Since
+   the proportions of a sample add up to 100%, a rise in one feature forces
+   the others down, so that unrelated features appear negatively correlated
+   and the correlations of a dominant feature say little about it. The bias
+   is worst with few features or a few dominant ones. Correlating **centred
+   log-ratios** (see :ref:`clr`) removes the constraint; the CLR is taken
+   over all the features of the profile level in each sample, zeros
+   replaced by a small value as described there, before the chosen features
+   are correlated (a parent level does not change it). Even so:
+
+   * many zeros make correlations unreliable: a feature absent from most
+     samples correlates with others mostly through being absent together
+     (leave out rare features with a minimum prevalence);
+   * samples from different environments create correlations between the
+     features typical of each environment; correlate within one group to
+     look for associations within an environment;
+   * with many samples, even very weak correlations are significant: judge
+     the coefficient, not only the q-value;
+   * a correlation is not an interaction between the features.
 
 .. _adjusting:
 
@@ -756,7 +819,7 @@ ran, for example *Ordinal regression, adjusted for Age, Sex*.
      - Logistic regression (Firth)
      - Adjusted odds ratio (two groups); partial eta-squared
    * - Mann-Whitney U test, Kruskal-Wallis H test
-     - Stratified Wilcoxon test or Stratified Kruskal-Wallis test (one
+     - Stratified Wilcoxon test or Stratified Kruskal-Wallis H test (one
        categorical field); Ordinal regression (a numeric field, or several)
      - Adjusted difference in mean proportions (from the linear model);
        partial eta-squared
@@ -817,8 +880,9 @@ Ordinal regression
    differences are not lost.
 
 Both rank-based forms report, as their effect size, the adjusted
-difference in mean proportions from the linear model with the same
-covariates.
+difference in mean proportions (two groups) or partial eta-squared
+(multiple groups) from the linear model with the same covariates; the
+centred log-ratio transform applies to them too.
 
 Wirbel et al. (2024, *Genome Biology* 25:247) found that linear models and
 the stratified Wilcoxon test, adjusted for a confounder, kept the false
@@ -846,46 +910,13 @@ most replicable results of the methods they compared.
      correlation the partial correlation), and a multi-factor PERMANOVA tests
      the groups given the covariates (see :ref:`multi-factor PERMANOVA <multi-factor-permanova>`).
 
-.. _co-occurrence:
-
-Correlations between features (co-occurrence)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-The :ref:`co-occurrence heatmap <plot-co-occurrence>` and ``stamp-cli
-co-occurrence`` correlate features with each other across samples, with the
-same Pearson and Spearman coefficients and p-values as above (computed as in
-SciPy's ``pearsonr`` and ``spearmanr``, against which they are tested). The
-q-values are Benjamini-Hochberg over the n(n − 1)/2 pairs of the n features
-shown (or over the correlations of one feature with all others).
-
-.. warning::
-
-   Correlations between **proportions** are compositionally biased. Since
-   the proportions of a sample add up to 100%, a rise in one feature forces
-   the others down, so that unrelated features appear negatively correlated
-   and the correlations of a dominant feature say little about it. The bias
-   is worst with few features or a few dominant ones. Correlating **centred
-   log-ratios** (see :ref:`clr`) removes the constraint; the CLR is taken
-   over all the features of the profile level in each sample, zeros
-   replaced by a small value as described there, before the chosen features
-   are correlated (a parent level does not change it). Even so:
-
-   * many zeros make correlations unreliable: a feature absent from most
-     samples correlates with others mostly through being absent together
-     (leave out rare features with a minimum prevalence);
-   * samples from different environments create correlations between the
-     features typical of each environment; correlate within one group to
-     look for associations within an environment;
-   * with many samples, even very weak correlations are significant: judge
-     the coefficient, not only the q-value;
-   * a correlation is not an interaction between the features.
-
 Whole communities
 -----------------
 
 The tests above look at one feature at a time. The following describe or
 compare whole communities. Their results are shown in the plots listed
-under *Community tests* in the plot selector (see :doc:`plots`).
+under *Community tests* in the plot selector (see :doc:`plots`, and
+:ref:`plot-rarefaction` for rarefaction curves).
 They are given the same profiles as the tests of features, so the
 *Unclassified* choice applies to them too (see :doc:`input_files`, which
 also says how distances and alpha diversity treat unclassified sequences
@@ -894,8 +925,9 @@ that are used only for calculating proportions).
 Making samples comparable
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Samples sequenced more deeply reveal more features. The community plots
-offer two ways of dealing with this (in the *Plot* panel):
+Samples sequenced more deeply reveal more features. The community analyses
+offer two ways of dealing with this (*Samples* in the *Community
+statistics* section of the Statistics panel):
 
 * **Proportions**: use each feature's share of its sample. Suits distances
   between samples.
@@ -1058,7 +1090,7 @@ PERMDISP
    every group are all equally far from its centroid (groups of two
    samples, or of identical samples) the distances do not vary within the
    groups and there is nothing to compare: STAMP does not run the test and
-   says why. It needs a group of at least three samples.
+   says why. It needs at least one group of three or more samples.
 
 Pairwise tests
    With three or more groups, the tests above say only that *some* groups
@@ -1079,8 +1111,8 @@ Multi-factor PERMANOVA
    :ref:`adjusting`), the community analysis adds a PERMANOVA of the group
    field and each of those fields together (McArdle and Anderson 2001),
    testing each **given the others**: whether the groups differ in
-   composition beyond what age and sex, say, account for, and how much of the
-   variation (R²) each field accounts for on its own share. It is the test
+   composition beyond what age and sex, say, account for, and what share of
+   the variation (R²) each field accounts for on its own. It is the test
    of vegan's ``adonis2(..., by = "margin")``: a field's statistic is what
    the model loses without it, per column, over what the whole model leaves
    per residual degree of freedom; the samples are shuffled against the
@@ -1239,7 +1271,8 @@ Tests
    vegan 2.7, and the tests use the same seed as the other permutation
    tests. A variable partly nested in another is tested on the columns it
    still adds; one that adds nothing to the others (a combination of them)
-   is said to. A model that accounts for all the variation leaves nothing
+   is noted as such. A model that accounts for all the variation leaves
+   nothing
    to test it against: the ordination is drawn (its variables explain
    100%), but in place of the tests the plot says why they cannot be run
    (vegan's ``anova`` declines too: "No residual component"). Ties between
@@ -1271,8 +1304,9 @@ whether samples that differ more in a number (pH, say) also differ more in
 composition. It correlates the distance between every pair of samples with
 the difference in the number for that pair, using the correlation chosen
 for the analysis, Spearman's or Pearson's (the one that tests the
-features; on the command line, ``--method``), and gets its p-value by
-shuffling the samples. A positive correlation means that samples with similar values have
+features; on the command line, ``--method``), and gets its two-sided p-value
+by shuffling the samples. A positive correlation means that samples with
+similar values have
 similar communities. It is not adjusted for the fields of *Adjust for*; the
 multi-factor PERMANOVA is (see above).
 
@@ -1289,8 +1323,10 @@ ANCOM (analysis of composition of microbiomes; Mandal et al. 2015, *Microb
 Ecol Health Dis* 26:27663) finds features that differ between groups while
 avoiding the compositional problem described under :ref:`clr`. For every
 pair of features, it tests whether the logarithm of their **ratio** differs
-between the groups (with ANOVA or the Kruskal-Wallis H test, at the chosen
-significance level). A feature that truly changes differs from most other
+between the groups (with ANOVA, Welch's ANOVA or the Kruskal-Wallis H test,
+correcting each feature's log-ratio p-values by Holm-Bonferroni at the
+chosen significance level, 0.05 by default). A feature that truly changes
+differs from most other
 features, so it is counted in many significant ratios. That count is the
 feature's **W**, which is at most the number of other features. Features
 whose W is above a cut-off are called **different**.
@@ -1319,7 +1355,7 @@ checked against scikit-bio and against the rule of ANCOM 2.1 and ANCOMBC
 so it takes effect at once, without testing the log-ratios again.
 
 **Features in few samples.** A feature found in only a few samples has
-mostly replaced zeros, and its log ratios say little. As in ANCOMBC (its
+mostly replaced zeros, and its log-ratios say little. As in ANCOMBC (its
 ``prv_cut``), ANCOM tests only the features present (with a count above
 zero) in at least a share of the samples compared, 10% by default; *n*
 above is the number of features tested. The others are left out of the
@@ -1327,16 +1363,16 @@ table and the plot, and the summary says how many. The share can be set
 from 0% (every feature is tested) to 100%. The same rule, with the same
 share, is checked against ANCOMBC's definition (see ``tests/reference``).
 
-**Large profiles.** ANCOM tests the log ratio of every pair of features, so
+**Large profiles.** ANCOM tests the log-ratio of every pair of features, so
 its work grows with the square of the number of features, times the number
 of samples. With ANOVA, STAMP tests a feature against all the others
 at once from sums kept for each feature, which makes it fast; Welch's ANOVA
-and the Kruskal-Wallis test work through every pair. ANCOM runs on all the
+and the Kruskal-Wallis H test work through every pair. ANCOM runs on all the
 processor's cores (see :ref:`cli-threads`), with the same result on any
 number of them. A profile too large to finish in about a minute is refused
 with a message saying how many features the chosen test allows (at 540
 samples, about 43,000 with ANOVA, 15,000 with Welch's ANOVA and 6,800 with
-the Kruskal-Wallis test); a higher share of samples, or a higher level of
+the Kruskal-Wallis H test); a higher share of samples, or a higher level of
 the hierarchy, brings it within reach.
 
 ANCOM gives no p-value for a feature, only "different" or "not different".
@@ -1403,5 +1439,5 @@ so the same data always give the same plot; the axes are turned to the
 principal axes of the layout, the first spreading the samples most. On the
 command line, ``--nmds-starts N`` sets the number of random starts (``0``
 for the PCoA start alone, which is much faster for hundreds of samples); in
-the window it is *Number of starts* in the *Method* group of the ordination
-the *Plot* panel.
+the window it is *Number of starts* in the *Method* group of the *Plot*
+panel.

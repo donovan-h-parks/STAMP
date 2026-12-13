@@ -32,12 +32,15 @@ level to the most specific; the remaining columns hold one sample each.
   family, a pathway. Analysing the profile above at the *Phylum* level adds
   up the rows of each phylum.
 * The values are usually **counts of sequences** (reads, or genes). STAMP
-  turns them into proportions itself. Some analyses need counts:
-  :ref:`rarefaction <plot-rarefaction>` and rarefying for the diversity
-  plots. Profiles of proportions or normalised values can be analysed with
-  every test, but not with those. A value must be a number of zero or
-  more: a negative number, ``nan`` or ``inf`` is reported as an error with
-  its line.
+  turns them into proportions itself. Some analyses need whole-number
+  counts: :ref:`rarefaction curves against sequences <plot-rarefaction>`,
+  the Chao1 richness estimate, and rarefying to the smallest sample.
+  Profiles of proportions or normalised values can be analysed with every
+  other test and diversity measure (Observed, Shannon and Simpson work on
+  proportions, and the count-based tests of two samples round fractional
+  values to whole numbers), but not with those. A value must be a number of
+  zero or more: a negative number, ``nan`` or ``inf`` is reported as an
+  error with its line.
 * The hierarchy must be strict: each name must have one parent. A genus
   listed under two different families is reported as an error.
 * Each level is chosen by its heading, so two levels cannot share one, and
@@ -68,7 +71,7 @@ feature with *unclassified* in its name, in any case: a category named
   proportions: a genus that is 2% of a sample is 2% whether a tenth or a
   half of the sample could be named.
 * **Retain unclassified features** (``retain``): unclassified features are
-  features like any other and are tested. (This is what STAMP v2 started
+  features like any other and are tested. (This is what STAMP 2 started
   with.)
 * **Remove unclassified features** (``remove``): they are dropped
   altogether, and proportions are taken among the classified sequences
@@ -136,12 +139,13 @@ Other formats
 -------------
 
 **File > Load profile file** also opens these formats directly, converting
-them as they are read. STAMP tells the formats apart by their contents, not
-by the file extension. The dialog starts by showing the files of every
-format (*All profile files*); its list of file types narrows what is shown
-to one format, such as *STAMP profile (\*.spf, \*.spf.gz)* or *BIOM table
-(\*.biom, \*.biom.gz)*, or widens it to *All files*. The choice only
-changes which files are listed: a file opens the same way under any of
+them as they are read. STAMP tells every format apart by its contents, not
+by the file extension; if a file's format cannot be determined from its
+contents, STAMP asks which format it is. The dialog starts by showing the
+files of every format (*All profile files*); its list of file types narrows
+what is shown to one format, such as *STAMP profile (\*.spf, \*.spf.gz)* or
+*BIOM table (\*.biom, \*.biom.gz)*, or widens it to *All files*. The choice
+only changes which files are listed: a file opens the same way under any of
 them.
 
 .. list-table::
@@ -245,7 +249,7 @@ given in the example files' README (below).
      - ``--report`` (6 columns, or 8 with ``--report-minimizer-data``);
        ``--use-mpa-style``; KrakenTools ``kreport2mpa.py``, ``combine_mpa.py``
    * - Bracken
-     - 2.x
+     - 2.x, 3.x
      - ``.bracken`` tables; ``combine_bracken_outputs.py``; ``-w`` reports
    * - HUMAnN
      - 3.x (and 2.x, whose tables are the same)
@@ -291,9 +295,13 @@ and PICRUSt2 writes the functions and their contributions side by side. STAMP th
 most files first; the files of the other kinds are skipped. Files of two
 kinds are never combined.
 
-On the command line, ``--profile`` takes any of these files, or a directory
-of them, in the same way; ``--profile-format`` chooses the kind to read from
-a directory that holds several (see :ref:`cli-convert` for the names).
+On the command line, ``--profile`` reads STAMP profiles, BIOM tables (JSON
+or HDF5), profiler outputs and IMG/M tables—or a directory of profiler
+outputs or IMG/M tables—directly in the same way; ``--profile-format``
+chooses the kind to read from a directory that holds several (see
+:ref:`cli-convert` for the names). mothur profiles need a separate groups
+file alongside the taxonomy file, so on the command line convert them first
+with ``stamp-cli convert mothur``.
 
 The command line also converts files to STAMP profiles (see
 :ref:`cli-convert`): the outputs of the profilers above, BIOM tables,
@@ -530,7 +538,7 @@ and loads it as it is, like a profiler's output: one file, several together
   is an error naming the file and line, rather than a count put under
   another file's sample.
 
-STAMP v2 could not load these tables, nor the profiles its *Append COG
+STAMP 2 could not load these tables, nor the profiles its *Append COG
 categories* wrote from them, because COGs that share an annotation broke
 the hierarchy.
 
@@ -540,7 +548,7 @@ Example data
 **File > Open example data** loads one of these data sets:
 
 * **Enterotypes**: genus-level profiles of 39 human faecal metagenomes and
-  their enterotypes (proportions). Good for comparing groups.
+  their enterotypes (fractional estimated counts). Good for comparing groups.
 * **Coal seam gas**: taxonomic profiles of 44 samples of coal cores, drill
   cuttings and produced water (An et al. 2013, *Environ. Sci. Technol.*
   47:10708), as counts of sequences with a full taxonomy. Good for the
@@ -554,9 +562,11 @@ Example data
   counts. Good for the paired tests of two groups, comparing many groups
   of unequal size, correlations with measurements, the sample filter, the
   heatmap of groups, the map and co-occurrence; see
-  :doc:`example_glacier_streams`. It opens in the *Two groups* analysis
-  with the downstream reaches compared with the upstream reaches, paired
-  by ``Glacier``.
+  :doc:`example_glacier_streams`. Whereas ordinary data open at the top
+  level of the hierarchy grouped by the first metadata field, this example
+  is pre-set to open in *Multiple groups* at the *Family* level grouped by
+  ``Reach`` (with *Two groups* pre-configured for Downstream against
+  Upstream, unpaired until ``Glacier`` is chosen in *Samples paired by*).
 
 More examples are in the ``examples`` directory of the source repository.
 ``tests/data/input_file_formats`` holds small example inputs in every format

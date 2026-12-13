@@ -40,7 +40,8 @@ Which analysis?
      - Spearman rank correlation
    * - Groups (or a number) that also differ in another variable: age,
        sex, site, medication
-     - Any of the above with *Adjust for*
+     - Two groups, Multiple groups or Correlation (unpaired) with *Adjust
+       for*
      - The test's adjusted form (see `Adjusting for another variable`_)
 
 Two samples
@@ -71,7 +72,8 @@ Two groups
        alongside Welch's test
    * - Many features that are absent from most samples
      - **White's non-parametric t-test**, which handles sparse features
-       with Fisher's exact test
+       (fewer total sequences than samples in both groups) with Fisher's
+       exact test
    * - Paired samples (before and after, two seasons at the same sites)
      - Choose the field that pairs them in *Samples paired by* (the Design
        section), then the **paired t-test**, or the **Wilcoxon signed-rank
@@ -94,8 +96,9 @@ Multiple groups
   **Games-Howell** if the groups differ in size or in spread. The
   Brown-Forsythe line under the statistics says how many features differ
   in spread (see :ref:`equal-spread`).
-* **Kruskal-Wallis** with **Dunn's test** for small groups or skewed data.
-* **Scheffè** if you want to be especially cautious about calling pairs
+* **Kruskal-Wallis H test** with **Dunn's test** for small groups or skewed
+  data.
+* **Scheffé** if you want to be especially cautious about calling pairs
   different; **Welch's (uncorrected)** only for exploration.
 * The **Friedman test** when the same subjects were sampled in every group
   (time points, treatments in turn); its post-hoc test is the Wilcoxon
@@ -134,23 +137,27 @@ another method, which the test list names in its place:
      - Suggested test, with *Adjust for*
    * - Most data sets
      - **t-test (equal variance)** or **ANOVA**: listed as *Linear model*,
-       which reports the adjusted difference between the groups
+       which reports the adjusted difference between the groups (two
+       groups) or partial eta-squared (multiple groups)
    * - Small groups or extreme samples
      - **Mann-Whitney U test** or **Kruskal-Wallis H test**: listed as
-       *Stratified Wilcoxon test* or *Stratified Kruskal-Wallis test* for
+       *Stratified Wilcoxon test* or *Stratified Kruskal-Wallis H test* for
        one categorical field, and as *Ordinal regression* for a numeric
        field or several
    * - Whether a feature is *found* in more samples of one group, or
        features absent from most samples
      - **Fisher's exact test** or the **Chi-square test
        (presence/absence)**: listed as *Logistic regression (Firth)*, which
-       reports the adjusted odds ratio
+       reports the adjusted odds ratio (two groups) or partial eta-squared
+       (multiple groups)
    * - A measured number
      - **Pearson correlation**: listed as *Partial correlation (Pearson)*
 
-Welch's t-test and Welch's ANOVA have no adjusted form, and choosing a
-field switches them to the linear model, which assumes the groups vary equally once the covariates are taken into
-account. With few samples, adjust for one or two variables, not many.
+Welch's t-test, White's test, Welch's ANOVA and Spearman's correlation have
+no adjusted form: choosing a field switches the first three to the linear
+model (which assumes the groups vary equally once the covariates are taken
+into account) and Spearman's correlation to the partial correlation. With
+few samples, adjust for one or two variables, not many.
 
 Multiple test correction
 ------------------------
@@ -164,7 +171,8 @@ Multiple test correction
    * - Exploratory study of many features (the usual case)
      - **Benjamini-Hochberg FDR**
    * - Many features expected to differ
-     - **Storey FDR**
+     - **Storey FDR** (falls back to Benjamini-Hochberg when too few high
+       p-values exist to estimate *pi_0* reliably)
    * - A few features tested, or any false positive is costly
      - **Holm-Bonferroni**
    * - A first look, generating hypotheses

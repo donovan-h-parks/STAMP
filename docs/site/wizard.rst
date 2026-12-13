@@ -105,10 +105,11 @@ The questions
    multi-factor PERMANOVA, and for diversity to the adjusted rank test.
 
    For samples along a measured variable there are no groups to pair, so
-   the question is only whether another variable should be allowed for:
-   *No* leads to Spearman's rank correlation, *another variable* to the
-   partial correlation (Pearson), adjusted for the fields chosen in
-   **Adjust for**, which offers every metadata field but the numeric one.
+   the middle (same-subjects) card is greyed out and the question is only
+   whether another variable should be allowed for: *No* leads to Spearman's
+   rank correlation, *another variable* to the partial correlation (Pearson),
+   adjusted for the fields chosen in **Adjust for** on the last page, which
+   offers every metadata field but the numeric one.
 
 4. **What kind of difference, in what kind of data?**
 
@@ -127,7 +128,7 @@ The questions
    With an adjusted design, the answers lead to adjusted methods, named as
    the test list names them: a **linear model** for most data and for a
    few dominant features; for small groups or extreme samples, the
-   **stratified Wilcoxon** or **stratified Kruskal-Wallis test** when the
+   **stratified Wilcoxon** or **stratified Kruskal-Wallis H test** when the
    field chosen is a single categorical one and **ordinal regression**
    otherwise (both are named until a field is chosen); and **logistic
    regression (Firth)** both for features found in more samples and for
@@ -167,8 +168,8 @@ test, the plot), and gives:
   choose the first. The feature is selected in the Feature table too. Changing
   one changes the Statistics panel (or the selected feature) at once, and
   the recommendation follows it.
-* **What will be set**: the test, the post-hoc test, any transform, the
-  fields the test is adjusted for, and the multiple test correction.
+* **What will be set**: the test, the post-hoc test or diversity test, any
+  transform, and the multiple test correction.
 * **Why** this test suits the answers given, in a paragraph, and anything
   the analysis cannot show.
 * **Plots to look at**, each with what it is for.
@@ -193,11 +194,12 @@ features the wizard always chooses the Benjamini-Hochberg FDR correction;
 everything it sets can be changed afterwards in the Statistics panel. The
 two samples, or the two groups, compared are those chosen there.
 
-For multiple groups with "most data", the wizard chooses between ANOVA
-with Tukey-Kramer and Welch's ANOVA with Games-Howell from the data. Before
-recommending, it runs the Brown-Forsythe test of equal spread on every
-feature of the ticked groups (on the centred log-ratios when it will apply
-that transform). It recommends Welch's ANOVA if the groups differ twofold
+For independent multiple groups with "most data" or "a few features
+dominate", the wizard chooses between ANOVA with Tukey-Kramer and Welch's
+ANOVA with Games-Howell from the data. Before recommending, it runs the
+Brown-Forsythe test of equal spread on every feature of the ticked groups
+(on the centred log-ratios when it will apply that transform). It recommends
+Welch's ANOVA if the groups differ twofold
 or more in size, or if the spread of more than 10% of the features differs
 (p < 0.05; about 5% would by chance), and the *Why* paragraph gives the
 count and the reason either way, for example "Brown-Forsythe test: the
@@ -256,6 +258,13 @@ Where each path leads
    * - Two samples
      - Which features differ?
      - G-test (w/ Yates') + Fisher's
+   * -
+     - What are the samples made of?
+     - Composition bar plot, profile bar plot, rank-abundance, shared
+       features, sequence histogram
+   * -
+     - Sequenced deeply enough?
+     - Rarefaction curves
    * - Two groups
      - Different subjects; most data
      - Welch's t-test
@@ -303,12 +312,13 @@ Where each path leads
      - Friedman test with Wilcoxon signed-rank (Holm)
    * -
      - Another variable differs
-     - Linear model, stratified Kruskal-Wallis test or ordinal regression,
+     - Linear model, stratified Kruskal-Wallis H test or ordinal regression,
        or logistic regression (Firth), as for two groups
    * - Two or multiple groups
      - A few features dominate
      - The test for "most data" (or the matched test), with the centred
-       log-ratio transform; the ANCOM plot as confirmation
+       log-ratio transform; the ANCOM plot as confirmation (for independent
+       groups)
    * -
      - Which features occur together?
      - Co-occurrence heatmap
@@ -329,7 +339,7 @@ Where each path leads
    * -
      - Does diversity differ? Different subjects
      - Alpha diversity plot with a Mann-Whitney (two groups) or Kruskal-Wallis
-       H-test (more), the diversity test of the community tests, which it
+       H test (more), the diversity test of the community tests, which it
        sets
    * -
      - Does diversity differ? The same subjects

@@ -13,8 +13,8 @@ show:
 * `Feature tests: other methods`_: tests of features by methods of their
   own, ANCOM and the correlations between features.
 * `Community tests`_: the results of the community tests (the Community
-  section). Do the groups differ in diversity or composition, or do these
-  follow the numeric field?
+  statistics section). Do the groups differ in diversity or composition, or
+  do these follow the numeric field?
 * `Exploratory plots`_: the samples as they are, with no test. What
   are they made of, how deeply were they sequenced, where are they from?
 
@@ -56,8 +56,8 @@ their own.
    *p*.
 
 Groups are colored in order from a palette of twenty colors: the ten of
-STAMP v2 and then ten stronger ones, so that up to twenty groups can be told
-apart (STAMP v2 drew every group after the tenth black). Beyond twenty the
+STAMP 2 and then ten stronger ones, so that up to twenty groups can be told
+apart (STAMP 2 drew every group after the tenth black). Beyond twenty the
 colors repeat; plots with markers then also tell groups apart by shape, and
 the command line warns. Any group's color can be changed by clicking its
 swatch in the groups section of the window.
@@ -66,7 +66,7 @@ Plots that draw a marker for each sample (the ordination plots and the
 scatter plots of a correlation, of alpha diversity and of two features) also
 give each group a shape when *Assign unique shapes* is ticked. Eleven shapes
 are used in turn: circle, square, triangle, diamond, hexagon, inverted
-triangle, star, cross, plus, and triangles pointing left and right (STAMP v2
+triangle, star, cross, plus, and triangles pointing left and right (STAMP 2
 had the first six, then a plus and a star). All are filled, so the group's
 color shows in every one. Like its color, a group's shape goes by its
 place in the Groups list among all the groups of the group field, ticked or
@@ -323,7 +323,7 @@ group or carried by a few. Here the mean of Enterotype 3 is pulled up by two
 samples with 7 to 8% *Prevotella*; in the others it is as rare as in
 Enterotype 1. This is why the difference is not significant (p = 0.17).
 
-*Logarithmic axis* in the *Plot* panel (``--bar-log``) draws the bars on a
+*Log10 axis* in the *Plot* panel (``--bar-log``) draws the bars on a
 log10 axis, as for the box plot below: zeros are drawn on a line labelled 0
 below a break in the axis, a sample without the feature as a short bar up to
 that line, and the other bars rise from the break.
@@ -412,9 +412,10 @@ feature to the list or removes it, and switches the plot to the list. Several fe
 * **one panel per feature** (small multiples), the groups along the axis of
   each, with the same value axis in every panel or each its own.
 
-Styling: horizontal boxes; the *Label angle* of the names beneath the boxes
-(under *Styling*; unticked, they are level where they fit and at 45 degrees
-where they do not); every sample drawn as a small,
+Styling: **Plot style** (*Box*, *Violin* or *Swarm*, as described under
+`Alpha diversity plot`_); horizontal boxes; the *Label angle* of the names
+beneath the boxes (under *Styling*; unticked, they are level where they fit
+and at 45 degrees where they do not); every sample drawn as a small,
 semi-transparent point spread across its box (very useful when a group of
 two samples stands beside one of a thousand; the points replace the crosses
 for samples beyond the whiskers); the number of samples after each group's
@@ -423,10 +424,10 @@ highest median (of the first feature) first, or by a coarser metadata field
 (each group taking the value most common among its samples, host order for
 host groups, say), with dashed lines between its categories.
 
-After a **paired test** (the paired t-test or the Wilcoxon signed-rank test
-of two groups), *Join paired samples* draws a line between the
-two boxes for every pair, from the pair's sample in the first group to its
-sample in the second, with a point at each end. A line has the color of
+After a **paired test** (the paired t-test, the Wilcoxon signed-rank test or
+McNemar's test of two groups), *Join paired samples* draws a line between
+the two boxes for every pair, from the pair's sample in the first group to
+its sample in the second, with a point at each end. A line has the color of
 the group in which the value is higher (grey if the two are equal), so the
 plot shows how many pairs go each way and by how much, which the two boxes
 alone cannot: they show the two distributions, not which sample belongs
@@ -474,7 +475,7 @@ for the analysis. *Significance level* says which pairs get one
 (0.05 by default; 1 gives every pair a bracket). Brackets are drawn where
 the groups lie side by side along the axis: for one feature, or with one
 panel per feature. Brackets take at most about half the height of the plot;
-those that do not fit are left out, and a note under the plot says how
+those that do not fit are left out, and a note above the brackets says how
 many. Make the figure taller to show them.
 
 *Notched boxes* narrows each box about its median, from the median less
@@ -523,7 +524,7 @@ with its confidence interval in the middle, the p-value on the right. See
 :ref:`post-hoc-tests` for an example.
 
 As in STAMP 2, the plot starts by showing only the pairs of groups that
-differ: *Show only pairs of groups that differ (p ≤ 0.05)* in the *Plot*
+differ: *Only pairs that differ (p ≤ 0.05)* in the *Plot*
 panel. The level is one minus the *Post-hoc coverage* of the Statistics
 panel (0.05 for the default 95% intervals), and the p-values are those of
 the post-hoc test, which allow for the number of pairs (except Welch's).
@@ -550,7 +551,7 @@ Extended error bar plot
 ^^^^^^^^^^^^^^^^^^^^^^^
 
 *Two samples, two groups.* The main result plot of STAMP, and the first
-shown for these analyses.
+shown for two samples.
 
 .. figure:: images/tg_extended_error_bar.png
    :width: 100%
@@ -676,9 +677,10 @@ alike.
    Genera of Enterotypes 1 and 3, with the standard deviation of each
    group.
 
-*Logarithmic axes* spreads out the rare features that crowd the corner of
-the plot (features absent from a sample or group are left out), and *Custom
-axis limits* sets the ends of both axes. *Fold-change lines at* draws
+*Log10 axes* spreads out the rare features that crowd the corner of the
+plot (zeros are drawn on a line labelled 0 below a break in each axis,
+unless excluded by custom limits), and *Custom axis limits* sets the ends of
+both axes. *Fold-change lines at* draws
 dashed lines where one side is that many times the other (twice, unless
 changed). *Most different features to name* writes beside their points the
 names of the features furthest from the diagonal; highlighted features are
@@ -959,7 +961,7 @@ its p-value, above each pair of groups that differ, as on the `Box plot`_.
 For two groups the bracket carries the p-value of the diversity test (paired
 or adjusted as it was run). For more, the pairs are compared by the post-hoc
 test that goes with the diversity test: Dunn's test (Bonferroni) after the
-Kruskal-Wallis test, Tukey-Kramer after ANOVA, Games-Howell after Welch's
+Kruskal-Wallis H test, Tukey-Kramer after ANOVA, Games-Howell after Welch's
 ANOVA, and for matched groups (tested by the Friedman test) the Wilcoxon
 signed-rank test of each pair, corrected by Holm's method (see
 :ref:`post-hoc-tests`). The Community statistics section names the one in
@@ -1041,9 +1043,8 @@ pattern even when the correlation is weak; trust the test, not the eye.
 Ordination plot
 ^^^^^^^^^^^^^^^
 
-*Two groups, multiple groups, correlation; the first plot shown for
-multiple groups.* **Method**, in the Plot panel (``--ordination`` on the command
-line), chooses how the samples are placed:
+*Two groups, multiple groups, correlation.* **Method**, in the Plot panel
+(``--ordination`` on the command line), chooses how the samples are placed:
 
 * **PCoA** (the default): principal coordinates of a distance;
 * **NMDS**: non-metric multidimensional scaling of a distance;
@@ -1204,9 +1205,9 @@ strongly it is correlated with that axis (the arrows are stretched together
 to fit each panel, so only their lengths relative to each other count).
 Pointing at an arrow shows its correlation with each constrained axis. Any
 other field is drawn as a cross, labelled, at the **centroid** of the
-samples of each of its values. *Explanatory variables* under Plots to show
-switches them off. Samples without a value for every chosen field are left
-out, and the plot says how many.
+samples of each of its values. *Explanatory variables (arrows and
+centroids)* under Plots to show switches them off. Samples without a value
+for every chosen field are left out, and the plot says how many.
 
 Above the plot are what the variables explain together (R², with the
 adjusted R² for db-RDA, which allows for the number of variables) and,
@@ -1228,10 +1229,10 @@ community tests; they use the community tests' number of permutations.
    Water_temp_C,pH,Conductivity_uS_cm,Glacier_coverage``.
 
 **What to look for.** First how much the variables explain: in the figure,
-the four together account for 13.9% of the variation (adjusted R² 0.12),
+the four together account for 13.4% of the variation (adjusted R² 0.11),
 which is typical of field data, where much of the variation is unexplained.
 Then which variables matter given the others (here pH explains most on its
-own, 4.7%), and which way their arrows point: samples lying in the
+own, 4.5%), and which way their arrows point: samples lying in the
 direction of an arrow have high values of that variable. Variables whose
 arrows point the same way are correlated, and their effects cannot be told
 apart.
@@ -1268,7 +1269,7 @@ box for its note above the plot.
 .. _ordination-colors:
 
 Coloring and shaping the samples
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+""""""""""""""""""""""""""""""""
 
 The ordination plot colors samples by group unless asked
 otherwise. **Colors and shapes** in the Plot panel (``--color-by`` and
@@ -1317,7 +1318,7 @@ a sample shows its name, its group and its values of both fields.
 **Drawing order** decides which samples lie on top when they overlap: by
 default the highest values are drawn last, so that a few samples with a high
 value are not hidden under hundreds with a low one. *Marker size* and
-*Opacity* (from 0.05 to 1) under Figure elements also help with many samples.
+*Opacity* (from 0.02 to 1) under Markers also help with many samples.
 
 .. figure:: images/mg_pcoa_colored.png
    :width: 90%
@@ -1519,7 +1520,8 @@ them (some can be limited to the features that pass the filters).
 Composition bar plot
 ^^^^^^^^^^^^^^^^^^^^
 
-*All analyses.* Each sample (or each group's mean) as a stacked
+*All analyses; the first plot shown for two groups and multiple groups.*
+Each sample (or each group's mean) as a stacked
 bar of its most abundant features; the rest are added up as *Other*, and
 the sequences that are unclassified at the profile level are drawn as
 *Unclassified* at the top of the bar. The bars are percentages of the whole
@@ -1586,7 +1588,6 @@ The *Plot* panel sets:
   not; **None**.
 * **Label angle**: tick it to write the names at an angle of your choosing,
   from 0 (across) to 90 degrees (upright).
-
 * **Field to plot**: proportions (%), or **Raw values**, the counts
   themselves, so that the height of a bar is the number of sequences of the
   sample (for groups, the mean count).
@@ -1646,12 +1647,12 @@ edges, ladderized (see :ref:`ladderized trees <ladderized-trees>`). The colored 
 
    Genera of the enterotype samples, clustered by average linkage.
 
-**What to look for.** Whether samples of a group cluster together (here the
+**What to look for.** Whether samples of a group cluster together (here
 most of the Enterotype 2 samples, rich in *Prevotella*, form one
 branch), and blocks of
-color marking features typical of a group. By default all features are
-shown; the *Plot* panel can limit it to the active features, change the
-clustering method and the colors.
+color marking features typical of a group. By default the 25 most abundant
+features are shown; the *Plot* panel can show all features or limit it to
+the active features, change the clustering method and the colors.
 *Labels for* (``--heatmap-labels``) names each sample beneath its column
 (the default), each group, or nothing. Group names are written once beneath
 each run of neighbouring samples of the group, so with clustered samples a
@@ -1942,7 +1943,8 @@ Rank-abundance curves
 
 *All analyses.* Each sample's (or group's) features ordered from
 the most abundant to the least, against their proportion on a logarithmic
-scale. A correlation has no groups, so it draws a curve for each sample.
+scale. A correlation has no groups, so by default it draws a curve for each
+sample.
 
 *Curves for* chooses what a curve stands for (``--rank-curves`` on the
 command line; two samples have no groups, so no choice):
@@ -2054,7 +2056,7 @@ from the samples as they are.
 
 For curves against the number of sequences, the *Plot* panel also offers:
 
-* **Logarithmic x-axis**, which spreads out the steep start of the curves;
+* **Log10 x-axis**, which spreads out the steep start of the curves;
 * **Show standard error band**: a band of one standard error either side
   of each curve. The standard error is that of the number of features in a
   random subsample of the sequences (Heck, van Belle and Simberloff 1975),

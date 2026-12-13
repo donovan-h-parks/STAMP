@@ -13,6 +13,14 @@ Please also cite the methods you report. The main ones are:
 * **White's non-parametric t-test**: White JR, Nagarajan N, Pop M. 2009.
   Statistical methods for detecting differentially abundant features in
   clinical metagenomic samples. *PLoS Comput Biol* 5:e1000352.
+* **Welch's ANOVA**: Welch BL. 1951. On the comparison of several mean
+  values: an alternative approach. *Biometrika* 38:330–336.
+* **Brown-Forsythe test**: Brown MB, Forsythe AB. 1974. Robust tests for
+  the equality of variances. *J Am Stat Assoc* 69:364–367.
+* **Dunn's test**: Dunn OJ. 1964. Multiple comparisons using rank sums.
+  *Technometrics* 6:241–252.
+* **Firth's penalised logistic regression**: Firth D. 1993. Bias reduction
+  of maximum likelihood estimates. *Biometrika* 80:27–38.
 * **Benjamini-Hochberg FDR**: Benjamini Y, Hochberg Y. 1995. Controlling the
   false discovery rate: a practical and powerful approach to multiple
   testing. *J R Stat Soc B* 57:289–300.
@@ -27,6 +35,12 @@ Please also cite the methods you report. The main ones are:
   changes in community structure. *Aust J Ecol* 18:117–143.
 * **PERMDISP**: Anderson MJ. 2006. Distance-based tests for homogeneity of
   multivariate dispersions. *Biometrics* 62:245–253.
+* **db-RDA**: Legendre P, Anderson MJ. 1999. Distance-based redundancy
+  analysis: testing multispecies responses in multifactorial ecological
+  experiments. *Ecol Monogr* 69:1–24.
+* **CCA**: ter Braak CJF. 1986. Canonical correspondence analysis: a new
+  eigenvector technique for multivariate direct gradient analysis.
+  *Ecology* 67:1167–1179.
 * **ANCOM**: Mandal S, Van Treuren W, White RA, Eggesbø M, Knight R,
   Peddada SD. 2015. Analysis of composition of microbiomes: a novel method
   for studying microbial composition. *Microb Ecol Health Dis* 26:27663.

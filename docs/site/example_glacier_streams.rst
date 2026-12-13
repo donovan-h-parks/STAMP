@@ -34,12 +34,14 @@ the source repository, with a ``README.md`` that says how they were made:
    reach (water temperature, pH, conductivity, turbidity, dissolved oxygen,
    nutrients, chlorophyll *a* of the sediment).
 
-In the window, **File > Open example data > Glacier-fed streams** opens
-them at the Family level, grouped by reach, in the *Multiple groups*
-analysis, as any data open. The *Two groups* analysis is set up for the
-comparison of the reaches made below: downstream against upstream with the
-Mann-Whitney U test and the Benjamini-Hochberg correction. Like any data,
-they open unpaired (*Samples paired by: Not paired*) and unadjusted
+Ordinary data open at the top level of the hierarchy (here *Domain*) grouped
+by the first metadata field (here ``Glacier``). To jump straight to a useful
+view, **File > Open example data > Glacier-fed streams** starts instead at
+the *Family* level, grouped by ``Reach``, in the *Multiple groups* analysis
+(as any data with metadata open). The *Two groups* analysis is set up for
+the comparison of the reaches made below: downstream against upstream with
+the Mann-Whitney U test and the Benjamini-Hochberg correction. Like any
+data, they open unpaired (*Samples paired by: Not paired*) and unadjusted
 (*Adjust for: None*); the pairing by ``Glacier`` is chosen below.
 
 .. important::
@@ -59,8 +61,8 @@ they open unpaired (*Samples paired by: Not paired*) and unadjusted
 
 The commands below are run from the top of the source repository. In the
 window, the same plots are in the plot selector beneath the plot, with
-their options in the **Plot** panel, and ``--where`` is the **Sample
-filter** on the left.
+their options in the **Plot** panel (a tab on the left beside *Data* and
+*Statistics*), and ``--where`` is the **Sample filter** on the left.
 
 Where the samples come from
 ---------------------------
@@ -105,8 +107,8 @@ table in the window) lists these tests with every pair of ranges and the
 diversity of each, without a plot; adjusted for water temperature and
 reach (``--adjust-for Water_temp_C,Reach``), the ranges still account for
 25% of the variation (multi-factor PERMANOVA, p = 0.001), and the families
-differ in diversity between the ranges too (Kruskal-Wallis on the Shannon
-index, p < 0.001). The table lists the test of each family
+differ in diversity between the ranges too (Kruskal-Wallis H test on the
+Shannon index, p < 0.001). The table lists the test of each family
 across the ranges; 294 of the 537 named families differ at q <= 0.05
 (coverage that SingleM could not place in a family counts towards the
 total of each sample but is not tested; see :doc:`input_files`).
@@ -176,7 +178,8 @@ The extended error bar plot shows means. To see the pairs themselves, the
 :ref:`box plot <plot-box-features>` can join the two samples of each stream
 with a line (**Join paired samples** in the *Plot* panel,
 ``--box-pairs``), colored by the reach in which the family is more
-abundant::
+abundant (putting ``Upstream`` as ``--group1`` so the boxes run upstream to
+downstream from left to right)::
 
    stamp-cli two-groups \
        --profile examples/GlacierFedStreams/glacier_streams.spf.gz \

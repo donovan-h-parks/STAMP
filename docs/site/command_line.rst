@@ -91,10 +91,12 @@ Options common to the analyses
 ------------------------------
 
 ``-p, --profile FILE``
-   The profile: a STAMP profile, a file written by SingleM, Sandpiper,
-   mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2, an IMG/M function
-   table (see :ref:`img-tables`), or a directory of such files (see :ref:`profile-directory`), read without first being
-   converted.
+   The profile: a STAMP profile, a BIOM table (JSON or HDF5), a file written
+   by SingleM, Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN or
+   PICRUSt2, an IMG/M function table (see :ref:`img-tables`), or a directory
+   of profiler outputs or IMG/M tables (see :ref:`profile-directory`), read
+   without first being converted. (mothur files need a separate groups file
+   and are converted first with ``stamp-cli convert mothur``.)
    Files may be gzip-compressed (``.gz``).
 ``--profile-format FORMAT``
    The kind of profile to read from a directory that holds several kinds
@@ -201,7 +203,7 @@ Two samples
 
 ``--test``
    ``fisher`` (default) or ``g-test-fisher``; or, kept for compatibility
-   with STAMP v2 (see :doc:`statistics`), ``g-test-yates``, ``g-test``,
+   with STAMP 2 (see :doc:`statistics`), ``g-test-yates``, ``g-test``,
    ``chi-square-yates``, ``chi-square``, ``diff-between-prop``,
    ``hypergeometric``, ``bootstrap``, ``permutation``.
 ``--type``
@@ -249,6 +251,10 @@ samples.
    diversity test; see :ref:`paired-community-tests`), and
    ``--box-pairs`` joins the pairs in the box plot and the alpha diversity
    plot.
+``--type``
+   ``two-sided`` (default) or ``one-sided``.
+``--coverage``
+   Confidence level (default 0.95).
 ``--transform``
    ``none`` (default) or ``clr`` (see :ref:`clr`).
 ``--adjust-for FIELD,FIELD``
@@ -290,9 +296,11 @@ Multiple groups and post-hoc tests
 
 ``--group`` chooses the groups (default: every group). ``multi-groups``
 takes ``--test anova`` (default), ``welch-anova``, ``kruskal-wallis``,
-``friedman`` or ``chi-square-presence``; ``post-hoc`` takes ``--test tukey-kramer``
+``friedman`` or ``chi-square-presence``, and ``--transform none`` (default)
+or ``clr``; ``post-hoc`` takes ``--test tukey-kramer``
 (default), ``games-howell``, ``scheffe``, ``welch``, ``dunn`` or
-``wilcoxon``, and ``--feature`` (repeat for several features).
+``wilcoxon``, ``--coverage`` (default 0.95), and ``--feature`` (repeat for
+several features).
 
 The effect size of ``multi-groups`` is the one that goes with the test, and
 its column is headed with the name of the measure (STAMP 2 gave eta-squared
@@ -318,7 +326,7 @@ test:
 
 ``--adjust-for FIELD,FIELD`` adjusts ``anova`` (a linear model),
 ``chi-square-presence`` (logistic regression) or ``kruskal-wallis`` (a
-stratified Kruskal-Wallis test or ordinal regression) for other fields, as
+stratified Kruskal-Wallis H test or ordinal regression) for other fields, as
 for two groups; the effect-size column is then *Partial eta-squared*. The
 post-hoc tests are not adjusted.
 
@@ -365,11 +373,12 @@ A correlation also has plots of its samples:
    (unless ``--color-by`` says otherwise) and shaped by the groups of
    ``--group-field``, with the Mantel test above the plot; with
    ``--ordination db-rda`` or ``cca``, the field is the explanatory
-   variable unless ``--explain`` names others (see
+   variable unless ``--constrain`` names others (see
    :ref:`cli-ordination-colors`).
-``--plot-type composition``, ``rank-abundance``
-   Each sample's composition as a stacked bar, in the order of the field,
-   smallest first; each sample's rank-abundance curve.
+``--plot-type composition``, ``rank-abundance``, ``map``, ``volcano``, ``p-value-histogram``
+   Each sample's composition as a stacked bar in the order of the field
+   (smallest first), rank-abundance curves, a map of sample locations, a
+   volcano plot, or a p-value histogram.
 ``--rank-curves``, ``--rank-x-scale``, ``--rank-y-scale``
    For ``--plot-type rank-abundance``: a curve for each of the ``samples``
    (default), for the mean of each of the ``groups``, or for the median of
@@ -503,7 +512,9 @@ of the profile, or with ``--metadata`` those that ``--where``,
 (``--field`` and ``--group``; these options need ``--metadata``). The table has one row per pair of features
 (``Feature 1``, ``Feature 2``, the coefficient, ``p-value``, ``q-value
 (Benjamini-Hochberg)``), most significant first; ``--plot`` draws the
-:ref:`co-occurrence heatmap <plot-co-occurrence>`.
+:ref:`co-occurrence heatmap <plot-co-occurrence>` (or the partner bars or
+scatter plot with ``--with`` / ``--against``; ``co-occurrence`` does not
+take ``--plot-type``).
 
 ``--method``
    ``spearman`` (default) or ``pearson``.
@@ -546,8 +557,9 @@ ANCOM
        --field Environment --profile-level Genus --plot ancom.png
 
 ``--test`` is ``anova`` (default), ``welch-anova`` or ``kruskal-wallis``,
-the test applied to the log-ratio of every pair of features; ``--alpha`` its significance level
-(default 0.05). ``--detection`` is the detection threshold: ``0.6``,
+the test applied to the log-ratio of every pair of features; ``--alpha`` its
+significance level (default 0.05; range 0.0001 to 0.5). ``--detection`` is
+the detection threshold: ``0.6``,
 ``0.7`` (default), ``0.8`` or ``0.9``, the share of the other features a
 feature's W must exceed to be called different, as in ANCOM 2.1, or
 ``empirical``, scikit-bio's cut-off chosen from the values of W (see
@@ -574,9 +586,10 @@ features left after the filters.
    ``alpha-diversity``, ``ordination``, ``distance-box``, ``dendrogram``,
    ``correlation-scatter``, ``shared-features``, ``rank-abundance``, ``ancom``,
    ``distance-heatmap``, ``mantel``, ``prevalence-abundance``, ``map``. The
-   default is
-   the extended error bar plot for two samples or groups and the heatmap
-   for several groups. The heatmap has a column for each sample, or with
+   default is the extended error bar plot for two samples or two groups,
+   the heatmap for several groups, ``correlation-scatter`` for
+   ``correlation``, ``post-hoc`` for ``post-hoc``, and ``ancom`` for
+   ``ancom``. The heatmap has a column for each sample, or with
    ``--heatmap-columns groups`` :ref:`for each group <cli-group-heatmap>`.
 ``--plot-feature FEATURE``
    The feature of the bar, box and correlation scatter plots (default: the
@@ -635,8 +648,8 @@ features left after the filters.
    versions, mean ``above`` and ``below``.
 ``--plot-uncorrected-p-values``
    Show uncorrected p-values in the plots that show p-values: the extended
-   error bar, volcano and p-value histogram, and the brackets of the bar
-   and box plots of groups.
+   error bar, volcano and p-value histogram, and the bar and box plots of
+   groups.
 ``--volcano-y-scale``
    The y axis of the volcano plot: ``neg-log10`` (default), −log\ :sub:`10`
    of the p-values, or ``linear``, the p-values themselves with the
@@ -700,8 +713,9 @@ prints a warning.
 The ordination plot
 ^^^^^^^^^^^^^^^^^^^
 
-``--plot-type ordination`` (``two-groups`` and ``multi-groups``) places the
-samples by the method of ``--ordination``; see :ref:`plot-ordination`.
+``--plot-type ordination`` (``two-groups``, ``multi-groups`` and
+``correlation``) places the samples by the method of ``--ordination``; see
+:ref:`plot-ordination`.
 
 ``--ordination METHOD``
    ``pcoa`` (default) or ``nmds``, with PERMANOVA, ANOSIM and PERMDISP;
@@ -854,10 +868,11 @@ axis, with every sample as a point, the groups ordered by their median::
    (as ``--group-sizes`` does for every plot);
    horizontal boxes.
 ``--box-pairs``
-   For ``two-groups`` with a paired test (``--test paired-t`` or
-   ``wilcoxon`` and ``--pair-field``): a line between the boxes for every
-   pair of samples, colored by the group in which the value is higher.
-   Several features get a panel each.
+   For ``two-groups`` with a paired test (``--test paired-t``, ``wilcoxon``
+   or ``mcnemar`` and ``--pair-field``): a line between the boxes for every
+   pair of samples, colored by the group in which the value is higher, in
+   both the box plot and the alpha diversity plot. Several features get a
+   panel each.
 ``--box-group-order``, ``--box-order-field FIELD``
    The order of the groups: ``given`` (default), ``alphabetical``,
    ``median`` (highest median of the first feature first) or ``field``, by
@@ -1031,8 +1046,9 @@ mountain range::
    taking the value most common among its samples (host order for groups of
    host species, say).
 ``--heatmap-color-map MAP``
-   One of the color maps of the window, such as ``yellow-to-orange-to-red``
-   (default), ``blues``, ``red-to-blue`` or ``viridis``.
+   One of the color maps of the window, such as ``blues`` (default for
+   sample heatmaps), ``yellow-to-orange-to-red`` (default for group
+   heatmaps), ``red-to-blue`` or ``viridis``.
 ``--heatmap-cell-width``, ``--heatmap-cell-height``, ``--heatmap-fixed-size``
    The figure is sized to its cells (0.22 by 0.16 inches) unless
    ``--heatmap-fixed-size`` asks for ``--plot-width`` by ``--plot-height``.
@@ -1069,7 +1085,9 @@ written to the screen or to ``-o FILE``:
   file.
 * **biom**: a BIOM table (JSON or HDF5, optionally gzip-compressed).
   ``--metadata-field`` names the observation metadata holding the hierarchy,
-  such as ``taxonomy`` or ``KEGG_Pathways``.
+  such as ``taxonomy`` or ``KEGG_Pathways`` (passing a BIOM file directly
+  to ``--profile`` picks the sole metadata field or ``taxonomy``
+  automatically; use ``convert biom`` to choose another field explicitly).
 * **cog**: adds COG categories to an IMG/M COG table, as loading the
   table does (see :ref:`img-tables`). ``--assign-to-each-code`` gives a COG
   with several category codes to each of its categories instead of

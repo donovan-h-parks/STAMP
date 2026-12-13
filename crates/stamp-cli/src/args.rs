@@ -290,10 +290,10 @@ pub struct CommunityCommandArgs {
 
 #[derive(Args)]
 pub struct InfoArgs {
-    /// Profile: a STAMP profile file, a profile written by SingleM,
-    /// Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2, an IMG/M
-    /// function table, or a directory of such profiles (one sample per file or per column); files may be
-    /// gzip-compressed
+    /// Profile: a STAMP profile file, a BIOM table (JSON or HDF5), a profile
+    /// written by SingleM, Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN
+    /// or PICRUSt2, an IMG/M function table, or a directory of such profiles
+    /// (one sample per file or per column); files may be gzip-compressed
     #[arg(long, short)]
     pub profile: PathBuf,
     /// Kind of profile to read from a directory that holds several kinds
@@ -325,10 +325,10 @@ pub struct SampleFilterArgs {
 /// Which features to analyse and where to write the results.
 #[derive(Args)]
 pub struct ProfileArgs {
-    /// Profile: a STAMP profile file, a profile written by SingleM,
-    /// Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN or PICRUSt2, an IMG/M
-    /// function table, or a directory of such profiles (one sample per file or per column); files may be
-    /// gzip-compressed
+    /// Profile: a STAMP profile file, a BIOM table (JSON or HDF5), a profile
+    /// written by SingleM, Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken, HUMAnN
+    /// or PICRUSt2, an IMG/M function table, or a directory of such profiles
+    /// (one sample per file or per column); files may be gzip-compressed
     #[arg(long, short)]
     pub profile: PathBuf,
     /// Kind of profile to read from a directory that holds several kinds

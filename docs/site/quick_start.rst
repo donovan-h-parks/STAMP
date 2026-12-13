@@ -25,23 +25,28 @@ The window has these parts:
   *Enterotype*, giving groups such as *Enterotype 1 (8)*, with the number of
   samples in brackets. Untick a group to switch its samples off, which leaves
   them out of every analysis.
-* **Left, the Statistics tab.** The kind of analysis (tabs at the top), the
-  statistical test, and the filters that decide which features count as
-  "active". Click the tab beside the *Data* panel to see it.
+* **Left, the Statistics and Plot tabs.** The **Statistics** tab holds the
+  kind of analysis (tabs at the top), the statistical test, the filters that
+  decide which features count as "active", and the community tests; the
+  **Plot** tab holds the options of the current plot. Click either tab beside
+  the *Data* panel to see it.
 * **Centre: the plot**, with the choice of plot beneath it.
 * **Right: the feature table**, every feature with its effect size and
   p-value. Click a feature to show it in the plots of a single feature.
-* **Bottom: the status bar**, summarising the profile being analysed.
+* **Bottom: the results table and status bar.** The **Results** panel shows
+  the full statistics of every feature, and the status bar beneath it
+  summarises the profile being analysed.
 
 Compare several groups
 ----------------------
 
 Loaded data open in the **Multiple groups** analysis (the tabs at the top
-of the **Statistics** tab on the left choose the kind of analysis). STAMP
-tests every genus (choose *Genera* as the profile level in the *Data*
-panel) for a difference between the ticked groups with an ANOVA, and
-shows the **composition bar plot**: the make-up of each sample, its most
-abundant genera stacked in a bar.
+of the **Statistics** tab on the left choose the kind of analysis), at the
+top level of the hierarchy (*Phyla* here). First, set **Profile level** in
+the *Data* panel to **Genera**. STAMP tests every genus for a difference
+between the ticked groups with an ANOVA, and shows the **composition bar
+plot**: the make-up of each sample, its most abundant genera stacked in a
+bar.
 
 Choose **Ordination plot** from the plot selector beneath the plot. It is a
 PCoA: each point is a sample, placed so that samples with similar profiles
@@ -54,10 +59,12 @@ that they differ.
    Untick the groups with very few samples (*Enterotype 3 - twin*,
    *Unclassified*, *Infant*) to compare only the three enterotypes.
 
-Choose **Heatmap** from the plot selector beneath the plot. The heatmap
-shows the proportion of every genus in every sample, with similar samples
-and similar genera placed next to each other. Look for blocks of color: a
-genus that is abundant in one group of samples and rare in the others.
+Choose **Heatmap** from the plot selector beneath the plot. By default the
+heatmap shows the proportion of the **25 most abundant** genera in every
+sample (the *Plot* panel can show all genera or only active ones), with
+similar samples and similar genera placed next to each other. Look for
+blocks of color: a genus that is abundant in one group of samples and rare
+in the others.
 
 Now click **Prevotella** in the feature table, and choose **Box plot**. The
 box plot shows the proportion of *Prevotella* in each group: it is abundant

@@ -6947,25 +6947,26 @@ fn arrow_keys_move_through_the_feature_table() {
 }
 
 /// The screenshots of the window in the documentation
-/// (`docs/site/images/gui_main_window.png` and `gui_frames.png`), in light
-/// mode: the window as STAMP starts, comparing two enterotypes, and with
-/// Configure plot in front and the results table open.
+/// (`docs/site/images/gui_main_window.png` and `gui_frames.png`): the window
+/// as STAMP opens Enterotypes, and with Plot in front and the results table open.
 #[test]
 fn documentation_screenshots_of_the_window() {
-    let mut harness = Harness::enterotypes();
-    harness
-        .app
-        .set_color_scheme(&harness.renderer.ctx, ColorScheme::Light);
-    harness.app.set_mode(Mode::TwoGroups);
+    let mut harness = Harness::new();
+    harness.app.load_example();
     harness.settle();
     harness.screenshot("gui_main_window");
-    // Configure plot, a tab behind Profile and groups at start, in front.
-    harness
+    // Plot, a tab behind Data at start, in front.
+    let mut frames = Harness::enterotypes();
+    frames
+        .app
+        .set_color_scheme(&frames.renderer.ctx, ColorScheme::Light);
+    frames.app.set_mode(Mode::TwoGroups);
+    frames
         .app
         .toggle_frame(stamp_gui::layout::Frame::ConfigurePlot);
-    harness.app.show_results_table(true);
-    harness.settle();
-    harness.screenshot("gui_frames");
+    frames.app.show_results_table(true);
+    frames.settle();
+    frames.screenshot("gui_frames");
 }
 
 /// The analysis wizard as the documentation shows it, in light mode: the
@@ -8962,7 +8963,7 @@ fn diversity_tests_are_named_as_they_run() {
     // one linear model.
     assert_eq!(
         names(4, false, true, true),
-        ["Stratified Kruskal-Wallis test", "Linear model"]
+        ["Stratified Kruskal-Wallis H test", "Linear model"]
     );
     assert_eq!(
         names(4, false, true, false),
@@ -9700,6 +9701,9 @@ fn a_file_that_is_not_a_profile_says_so() {
         name: "readme.txt".to_string(),
         bytes: b"Example data\n\nThese files come from a study of the gut.\n".to_vec(),
     }]));
+    harness.settle();
+    assert_eq!(harness.app.pending_profile(), Some("format"));
+    harness.app.accept_pending_profile();
     harness.settle();
     let notice = harness.app.notice().unwrap();
     assert!(
@@ -15955,4 +15959,50 @@ fn a_grid_row_after_a_tall_one_that_goes_shrinks() {
     draw(&mut renderer, false);
     assert!(top(&renderer, "Second:") - top(&renderer, "First:") < 30.0);
     assert_eq!(top(&renderer, "Third:") - top(&renderer, "Second:"), row);
+}
+
+#[test]
+fn mothur_detected_by_content_and_unknown_format_asks_user() {
+    // A mothur taxonomy file is detected by its contents even when renamed.
+    let taxonomy = "seq1\tBacteria(100);Firmicutes(98);\nseq2\tBacteria(100);Bacteroidetes(95);\n";
+    let renamed = text_file("renamed_table.txt", taxonomy);
+    assert!(renamed.is_mothur_taxonomy());
+    let mut harness = Harness::new();
+    harness.app.open_profile_file(renamed);
+    assert_eq!(harness.app.pending_profile(), Some("mothur"));
+
+    // A file whose format cannot be determined asks the user for its format.
+    let unknown = text_file(
+        "mystery.txt",
+        "not a recognised profile file\nhello,world\n",
+    );
+    harness.app.open_profile_file(unknown);
+    assert_eq!(harness.app.pending_profile(), Some("format"));
+    harness.settle();
+    // Choosing mothur moves to the mothur dialog; cancelling clears it.
+    harness
+        .app
+        .choose_manual_format(stamp_gui::app::ManualFormat::Mothur);
+    harness.app.accept_pending_profile();
+    assert_eq!(harness.app.pending_profile(), Some("mothur"));
+    harness.app.cancel_pending_profile();
+    assert_eq!(harness.app.pending_profile(), None);
+}
+
+#[test]
+fn all_table_visibility_states_are_remembered() {
+    use stamp_gui::layout::Frame;
+    let mut harness = Harness::enterotypes();
+    harness.app.toggle_frame(Frame::Community);
+    harness.app.toggle_frame(Frame::Ancom);
+    assert!(harness.app.frame_shown(Frame::Community));
+    assert!(harness.app.frame_shown(Frame::Ancom));
+    let saved = harness.app.saved();
+    assert!(saved.show_community_table);
+    assert!(saved.show_ancom_table);
+
+    let mut restored = Harness::new();
+    restored.app.restore(&restored.renderer.ctx, saved);
+    assert!(restored.app.frame_shown(Frame::Community));
+    assert!(restored.app.frame_shown(Frame::Ancom));
 }

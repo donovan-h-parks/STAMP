@@ -6,6 +6,39 @@ use super::{qualify_reused_names, Rows};
 use crate::error::{Result, StampError};
 use crate::text;
 
+/// True if the text looks like a mothur taxonomy file: non-empty lines of
+/// exactly two tab-separated columns where the second is a `;`-separated
+/// lineage rather than a number. Checked over the first 20 non-empty lines.
+pub fn looks_like_mothur_taxonomy(text: &str) -> bool {
+    let mut checked = 0;
+    for line in text::lines(text) {
+        if text::strip(line).is_empty() {
+            continue;
+        }
+        let mut cells = line.split('\t');
+        let (Some(seq), Some(lineage), None) = (cells.next(), cells.next(), cells.next()) else {
+            return false;
+        };
+        let seq = text::strip(seq);
+        let lineage = text::strip(lineage);
+        if seq.is_empty()
+            || lineage.is_empty()
+            || text::parse_float(lineage).is_some()
+            || !lineage.contains(';')
+        {
+            return false;
+        }
+        if !lineage.split(';').any(|part| !text::strip(part).is_empty()) {
+            return false;
+        }
+        checked += 1;
+        if checked >= 20 {
+            break;
+        }
+    }
+    checked > 0
+}
+
 fn two_columns<'a>(line: &'a str, file: &str, number: usize) -> Result<(&'a str, &'a str)> {
     let mut cells = line.split('\t');
     match (cells.next(), cells.next()) {
@@ -207,5 +240,21 @@ mod tests {
         assert_eq!(err.0, "Sequence 'seq9' is not in the groups file.");
         let err = to_spf(TAXONOMY, GROUPS, Some("seq1\tseq1\n")).unwrap_err();
         assert_eq!(err.0, "Sequence 'seq2' is not in the names file.");
+    }
+
+    #[test]
+    fn detects_mothur_taxonomy_by_content() {
+        assert!(looks_like_mothur_taxonomy(TAXONOMY));
+        assert!(looks_like_mothur_taxonomy(
+            "M0000001\tBacteria(100);Firmicutes(98);\n"
+        ));
+        assert!(!looks_like_mothur_taxonomy(""));
+        assert!(!looks_like_mothur_taxonomy(GROUPS));
+        assert!(!looks_like_mothur_taxonomy(
+            "Level 1\tSample 1\nBacteria\t10\n"
+        ));
+        assert!(!looks_like_mothur_taxonomy(
+            "Level 1\tLevel 2\tS1\nBacteria\tFirmicutes\t10\n"
+        ));
     }
 }

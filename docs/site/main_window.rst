@@ -4,8 +4,8 @@ The main window
 .. figure:: images/gui_main_window.png
    :width: 100%
 
-   The STAMP window: profile and groups, with statistics as the tab beside
-   it (left), the plot (centre) and the feature table (right).
+   The STAMP window: the Data, Statistics and Plot tabs (left), the plot
+   (centre), the Features panel (right) and the Results panel (bottom).
 
 The plot is always in the middle. The other parts of the window are panels
 that can be moved around it (see `Arranging the window`_); the sections
@@ -32,13 +32,13 @@ unticks it, and the list stays open for the next.
 Data (left)
 -----------
 
-The *Data* panel (the profile and the groups) and the *Statistics* panel
-share the left of the window as tabs: click a tab to bring it to the front.
+The *Data*, *Statistics* and *Plot* panels share the left of the window as
+tabs: click a tab to bring it to the front.
 
 * **Parent level**, **Profile level** and **Unclassified** choose what is
   analysed; see :doc:`input_files`. **Profile table** below them opens the
-  table of the profile itself (the *Profile* panel, below) and brings it
-  to the front.
+  table of the profile itself (see `Tables`_ below) and brings it to the
+  front.
 * **Group field** chooses the metadata field whose values form the groups.
   Each group is listed beneath it, in the **group list**, with its number
   of samples switched on. Untick a
@@ -216,8 +216,9 @@ The *Features* panel is the feature table: it lists every feature with its effec
 Tick *Only active features* to hide those removed by the filters.
 Type in *Find features* to show only the features with that text in their
 name, whatever its case; the × beside the box shows every feature again.
-Click a feature to show it in the plots of a single feature (bar, box and
-post-hoc plots) and to highlight it in the prevalence-abundance plot;
+Click a feature to show it in the plots of a single feature (bar, box,
+post-hoc and correlation scatter plots) and to highlight it in the
+prevalence-abundance plot;
 Ctrl+click (Cmd+click on a Mac) and Shift+click select several, which the
 other plots mark (see above). While the box plot is shown, Ctrl+click also
 adds the feature to the box plot's list of features, or removes it, and the
@@ -260,8 +261,8 @@ them, from top to bottom:
   *Correction info* summarises the correction (for example, the estimated
   proportion of true null hypotheses for Storey's FDR). **Results table**
   shows the table of every feature with its statistics, in front of the
-  tabs it shares its place with, as **Community table** and **ANCOM table**
-  do for theirs. Its **Filters** part, which folds away, says which
+  tabs it shares its place with, as **Community table** does for the
+  community tests. Its **Filters** part, which folds away, says which
   features are *active*: by p-value, number of sequences and effect size,
   or chosen by hand with *Select specific features*.
 * **Community statistics** (not for two samples): the tests of whole communities
@@ -279,7 +280,8 @@ do the other kinds of analysis, except that the analyses of groups and the
 correlation share the settings of the community statistics, which go back
 for all of them. Edit > Undo takes it back.
 
-ANCOM has no section here: its test and significance level are in the
+ANCOM has no section here: its four settings (the test of log-ratios,
+significance level, detection threshold and minimum prevalence) are in the
 ANCOM table and in the *Plot* panel for the ANCOM plot (see
 :ref:`ancom-analysis`).
 
@@ -333,7 +335,7 @@ bar at the bottom of the window, with a **Cancel** button:
 .. figure:: images/gui_plot_progress.png
    :width: 100%
 
-   An NMDS of the large example dataset (600 samples) being computed: the
+   An NMDS of the large example data set (600 samples) being computed: the
    plot before is greyed out, and the box says what is being done and how
    far it has got (the starts made of the 21 it makes).
 
@@ -346,9 +348,11 @@ Tables
   bottom of the window: every feature with its hierarchy and statistics.
   *Only active features* hides those removed by the filters. *Show
   sample specific results* adds the columns of each sample (its sequences,
-  those of its parent and its proportion), which are left out to begin
-  with. **Download** saves the table as **File > Save results table**
-  does, with the columns of each sample whether or not they are shown.
+  those of its parent and its proportion)—and, in a multiple-group analysis,
+  the per-group means, standard deviations and the Brown-Forsythe p-value
+  column—all of which are left out of the table to begin with. **Download**
+  saves the table as **File > Save results table** does, with all columns
+  included whether or not they are shown.
 * **View > Metadata** (also the **Metadata table** button of
   the *Data* panel) shows the metadata along the bottom of the
   window. Untick a sample to leave it out of every analysis, or use the
@@ -435,9 +439,10 @@ and *ANCOM*; and the panels of the three assistants (*OpenCode*, *Claude
 Code* and *Google Antigravity*).
 Each has a tab with its name. STAMP starts with *Data*,
 *Statistics* and *Plot* as tabs on the left, *Features* on the right, and
-*Metadata*, *Profile*, *Results*, *Community* and
-*ANCOM* as tabs along the bottom (shown when you choose them in the View menu); the panel of an assistant appears on the right
-when you open it, as a tab beside those of the other assistants open.
+*Results* along the bottom, where *Metadata*, *Profile*, *Community* and
+*ANCOM* join it as tabs when opened from the View menu; the panel of an
+assistant appears on the right when you open it, as a tab beside those of
+the other assistants open.
 
 * **Move a panel** by dragging its tab. While you drag, STAMP shows where
   the panel would go: drop it at the left, right, top or bottom edge of the
@@ -518,6 +523,18 @@ example ``Enterotypes.profile_extended_error_bar_plot.png``.
 **Edit > Copy image** puts the current plot on the clipboard as a picture,
 to paste into a document, a presentation or a chat.
 
+Plots in windows of their own
+-----------------------------
+
+**View > Send plot to window** opens the current plot in a window of its own,
+so that several plots can be compared side by side. It is a window of
+the system, which can be moved anywhere, outside STAMP's window or onto
+another screen. Its **Save as PNG**, **Save as SVG** and **Save as PDF**
+buttons save that plot as **File > Save plot as** saves the plot of the main
+window (PNG asks for the resolution first), offering a name made from the
+profile file and that plot. A new plot window opens over the top left of
+STAMP's window, each a little lower and to the right of the one before.
+
 The Edit menu
 -------------
 
@@ -549,22 +566,13 @@ The Help menu
   report a problem.
 * **About STAMP** shows the version and the authors.
 
-**View > Send plot to window** opens the current plot in a window of its own,
-so that several plots can be compared side by side. It is a window of
-the system, which can be moved anywhere, outside STAMP's window or onto
-another screen. Its **Save as PNG**, **Save as SVG** and **Save as PDF**
-buttons save that plot as **File > Save plot as** saves the plot of the main
-window (PNG asks for the resolution first), offering a name made from the
-profile file and that plot. A new plot window opens over the top left of
-STAMP's window, each a little lower and to the right of the one before.
-
 Preferences
 -----------
 
 **Settings > Preferences** holds settings that apply everywhere:
 
 * the **color scheme** of the window: **Classic light** (the default;
-  the colors of STAMP v2: grey panels, white boxes and a white plot
+  the colors of STAMP 2: grey panels, white boxes and a white plot
   area), **Dark**, **Light**, one of the four `Catppuccin <https://catppuccin.com>`_ schemes, **Latte**
   (light), **Frappé**, **Macchiato** and **Mocha** (dark), or `Solarized
   <https://ethanschoonover.com/solarized/>`_ **Light** or **Dark**. Plots

@@ -41,12 +41,12 @@ impl OpenedFile {
         stamp_core::text::decode(&self.bytes).into_owned()
     }
 
-    /// True if the file is named as a mothur taxonomy file
-    /// (`*.taxonomy`, or `*.taxonomy.gz`).
+    /// True if the file's contents look like a mothur taxonomy file
+    /// (sequence ids and `;`-separated lineages in two tab-separated columns).
     pub fn is_mothur_taxonomy(&self) -> bool {
-        let name = self.name.to_lowercase();
-        let name = name.strip_suffix(".gz").unwrap_or(&name);
-        name.ends_with(".taxonomy")
+        let end = self.bytes.len().min(DETECTION_BYTES);
+        let start = stamp_core::text::decode(&self.bytes[..end]);
+        stamp_core::import::mothur::looks_like_mothur_taxonomy(&start)
     }
 }
 
