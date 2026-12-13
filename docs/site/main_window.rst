@@ -48,7 +48,8 @@ share the left of the window as tabs: click a tab to bring it to the front.
   group is ticked again or they are ticked there. A group is ticked while any
   of its samples is switched on. A group with a single sample is ticked, but
   the multiple-group tests cannot use it: they leave it out and say so in
-  the Statistics panel. Unticking *Group 1* or *Group 2* of the two-group
+  the Statistics panel (how many such groups there are, with the names of
+  up to three; point at the note for more of them). Unticking *Group 1* or *Group 2* of the two-group
   analysis keeps it chosen: the analysis says the group has no samples
   switched on, and ticking it again brings the comparison back. Click a
   group's color to change it; the color is

@@ -31,7 +31,7 @@ use stamp_plot::scatter::Spread;
 use stamp_plot::shared_features;
 use stamp_plot::volcano;
 
-use crate::app::choose;
+use crate::app::{cell, choose};
 use crate::drop_down;
 use crate::plots::{BoxFeatures, Grid, HeatmapColumns, PlotKind, PlotSettings};
 use crate::session::Mode;
@@ -505,7 +505,7 @@ impl Rows<'_> {
             .collect();
         let id = format!("config-{}-{label}", self.salt);
         let mut changed = false;
-        self.ui.add_enabled_ui(!self.disabled, |ui| {
+        cell(self.ui, !self.disabled, |ui| {
             changed = choose(ui, &id, value, &options);
         });
         self.changed |= changed;
@@ -638,7 +638,7 @@ impl Rows<'_> {
         let id = format!("config-{}-{label}", self.salt);
         let enabled = !self.disabled && *value != none;
         let mut changed = false;
-        self.ui.add_enabled_ui(enabled, |ui| {
+        cell(self.ui, enabled, |ui| {
             changed = choose(ui, &id, value, &options);
         });
         self.changed |= changed;
@@ -862,7 +862,7 @@ impl Rows<'_> {
         };
         let choices = drop_down::Choices::new(&names, place);
         let mut chosen = None;
-        let combo = self.ui.add_enabled_ui(enabled, |ui| {
+        let combo = cell(self.ui, enabled, |ui| {
             drop_down::show(combo, ui, id, &choices, |ui, at| {
                 let response = ui.selectable_label(place == Some(at), names[at]);
                 if response.clicked() {

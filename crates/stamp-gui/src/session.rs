@@ -152,6 +152,61 @@ pub struct CorrelationState {
     pub output: Output<CorrelationProfile, CorrelationResults>,
 }
 
+/// The most one-sample groups the note on those left out of a
+/// multiple-group test names.
+const TOO_SMALL_NAMED: usize = 3;
+
+/// The most groups the hover text of that note lists.
+const TOO_SMALL_LISTED: usize = 30;
+
+impl MultiState {
+    /// The note on the ticked groups the last analysis left out because
+    /// they have a single sample: how many, and the names of up to three
+    /// (a field that names every sample makes hundreds of such groups, and
+    /// a note that listed them all pushed the controls below it out of the
+    /// panel). `None` when no group was left out.
+    pub fn too_small_note(&self) -> Option<String> {
+        let groups = &self.too_small;
+        let named = groups
+            .iter()
+            .take(TOO_SMALL_NAMED)
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(", ");
+        match groups.len() {
+            0 => None,
+            1 => Some(format!(
+                "1 group with only one sample left out of test: {named}"
+            )),
+            n if n <= TOO_SMALL_NAMED => Some(format!(
+                "{n} groups with only one sample left out of test: {named}"
+            )),
+            n => Some(format!(
+                "{n} groups with only one sample left out of test, e.g. {named}"
+            )),
+        }
+    }
+
+    /// The groups of [`Self::too_small_note`] for its hover text, when the
+    /// note does not name them all: up to thirty, and how many more.
+    pub fn too_small_list(&self) -> Option<String> {
+        let groups = &self.too_small;
+        if groups.len() <= TOO_SMALL_NAMED {
+            return None;
+        }
+        let mut list = groups
+            .iter()
+            .take(TOO_SMALL_LISTED)
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(", ");
+        if groups.len() > TOO_SMALL_LISTED {
+            list.push_str(&format!(" and {} more", groups.len() - TOO_SMALL_LISTED));
+        }
+        Some(list)
+    }
+}
+
 /// A multiple-group analysis.
 #[derive(Clone)]
 pub struct MultiState {
@@ -2670,6 +2725,9 @@ impl Session {
                 }))
             }
             Mode::MultipleGroups => {
+                // Found again below; an analysis that cannot start leaves
+                // no group out.
+                self.multi.too_small.clear();
                 if let Some(problem) = self.adjustment_problem(Mode::MultipleGroups) {
                     self.multi.output = None;
                     self.set_error(Mode::MultipleGroups, problem);
@@ -3262,6 +3320,11 @@ mod tests {
         );
         session.run_to_completion(Mode::MultipleGroups);
         assert_eq!(session.multi.too_small, ["B"]);
+        assert_eq!(
+            session.multi.too_small_note().as_deref(),
+            Some("1 group with only one sample left out of test: B")
+        );
+        assert_eq!(session.multi.too_small_list(), None);
         let (profile, _) = session.multi.output.as_ref().unwrap();
         assert_eq!(profile.group_names, ["A", "C"]);
         assert_eq!(profile.profile.sample_names, ["A1", "A2", "C1", "C2"]);

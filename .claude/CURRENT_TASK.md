@@ -6,7 +6,28 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-13 (main checkout, `main`), committed and
+**Idle. Last finished 2026-12-14 (main checkout, `main`), committed and
+pushed; fmt, clippy for Linux and Windows, 1325 tests and Sphinx pass: the
+note on groups of one sample is short, and a note that goes gives its room
+back.** Asked: the "with one sample" note of the Multiple groups panel can
+be very long; make it "<X> groups with only one sample left out of test,
+e.g. ..." naming at most three; and, more importantly, after the Group
+field changes the controls of the panel keep the positions the long note
+gave them (and other notes that come and go may do the same). Cause: in a
+cell of an `egui::Grid`, `ui.add_enabled_ui`/`ui.scope` take the height
+the row had the frame before and report it as their own, so the row that
+takes a removed tall row's place (here "Transform:") never shrinks. Done on
+disk: `app::cell` (a `ui.horizontal` that can be switched off) replaces
+every `add_enabled_ui`/`scope` that sits directly in a grid cell (app.rs:
+filters, Design, Community, the four statistics grids; plot_config.rs:
+three drop-downs); `MultiState::{too_small_note, too_small_list}`
+(session.rs) give the note and its hover text (up to 30 names "and N
+more"); `too_small` is cleared when the analysis cannot start; GUI tests
+`a_note_that_goes_gives_its_room_back` and
+`a_grid_row_after_a_tall_one_that_goes_shrinks` (both fail with egui's
+`add_enabled_ui`); main_window.rst.
+
+Before that: **Finished 2026-12-13 (main checkout, `main`), committed and
 pushed, #24 closed: GitHub issue #24 (mothur files classified against
 SILVA would not load).** Also
 done this day: all 26 open GitHub issues reviewed; 21 closed with "Issue

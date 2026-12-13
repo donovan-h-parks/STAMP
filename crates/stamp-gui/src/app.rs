@@ -878,6 +878,27 @@ impl SortState {
 }
 
 /// A labelled row of a settings grid.
+/// Controls that are switched off together, or share a hover text, in a
+/// cell of a grid: use this there in place of `ui.add_enabled_ui` and
+/// `ui.scope`. Those take the whole height of the cell, which is the
+/// height its row had in the last frame, and hand it back as their own, so
+/// a row holding one never gets shorter: when a tall row above it goes (a
+/// long note that no longer applies), the row that takes its place keeps
+/// its height, and the controls below stay where the note pushed them.
+/// This is as tall as what it holds, like `ui.horizontal`, which it is.
+pub fn cell<R>(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<R> {
+    ui.horizontal(|ui| {
+        if !enabled {
+            ui.disable();
+        }
+        add(ui)
+    })
+}
+
 fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui) -> bool) -> bool {
     ui.label(label);
     let changed = add(ui);
@@ -966,7 +987,9 @@ impl CountFilterUi {
             .map(|(i, k)| (i, k.to_string()))
             .collect();
         ui.checkbox(&mut self.enabled, label);
-        ui.add_enabled_ui(self.enabled, |ui| choose(ui, id, &mut self.kind, &options));
+        cell(ui, self.enabled, |ui| {
+            choose(ui, id, &mut self.kind, &options)
+        });
         ui.end_row();
 
         let independent = kinds[self.kind].starts_with("independent");
@@ -1164,7 +1187,7 @@ impl FilterUi {
                 };
                 ui.checkbox(&mut self.effect1_enabled, label);
                 if two {
-                    ui.add_enabled_ui(self.effect1_enabled, |ui| {
+                    cell(ui, self.effect1_enabled, |ui| {
                         choose(
                             ui,
                             &format!("{id}-effect1"),
@@ -1186,7 +1209,7 @@ impl FilterUi {
                 if two {
                     let both = self.effect1_enabled && self.effect2_enabled;
                     ui.add_enabled(both, egui::Label::new("Remove a feature failing"));
-                    ui.add_enabled_ui(both, |ui| {
+                    cell(ui, both, |ui| {
                         choose(
                             ui,
                             &format!("{id}-operator"),
@@ -1200,7 +1223,7 @@ impl FilterUi {
                     ui.end_row();
 
                     ui.checkbox(&mut self.effect2_enabled, "Effect size filter 2:");
-                    ui.add_enabled_ui(self.effect2_enabled, |ui| {
+                    cell(ui, self.effect2_enabled, |ui| {
                         choose(
                             ui,
                             &format!("{id}-effect2"),
@@ -7205,7 +7228,7 @@ impl StampApp {
                         .map(|f| (Some(f.clone()), f.clone())),
                 );
                 ui.label("Samples paired by:").on_hover_text(PAIR_HELP);
-                ui.add_enabled_ui(!adjusting, |ui| {
+                cell(ui, !adjusting, |ui| {
                     pair_changed = choose(ui, "design-pair-field", &mut pair_field, &fields);
                 })
                 .response
@@ -7221,7 +7244,7 @@ impl StampApp {
                 }
             }
             ui.label("Adjust for:").on_hover_text(ADJUST_HELP);
-            ui.add_enabled_ui(!paired, |ui| {
+            cell(ui, !paired, |ui| {
                 adjust_changed =
                     adjust_for_control(ui, "design-adjust-for", &covariate_fields, &mut adjust_for);
             })
@@ -7423,8 +7446,9 @@ impl StampApp {
                             .iter()
                             .find(|(_, listed)| listed == set)
                             .map_or(DiversityTest::Rank, |(test, _)| *test);
-                        let combo =
-                            ui.scope(|ui| choose(ui, "community-diversity", &mut shown, &tests));
+                        let combo = cell(ui, true, |ui| {
+                            choose(ui, "community-diversity", &mut shown, &tests)
+                        });
                         if mode == Mode::MultipleGroups && groups == 2 && !paired && !adjusting {
                             combo.response.on_hover_text(TWO_GROUP_DIVERSITY_HELP);
                         }
@@ -7760,7 +7784,7 @@ impl StampApp {
                             )
                         });
                         ui.label("Type:");
-                        ui.add_enabled_ui(state.analysis.test.has_one_sided(), |ui| {
+                        cell(ui, state.analysis.test.has_one_sided(), |ui| {
                             rerun |= choose(
                                 ui,
                                 "sample-type",
@@ -7846,7 +7870,7 @@ impl StampApp {
                         ui.label("Transform:").on_hover_text(TRANSFORM_HELP);
                         let transformable = state.analysis.test != GroupTest::White
                             && !state.analysis.test.is_presence();
-                        ui.add_enabled_ui(transformable, |ui| {
+                        cell(ui, transformable, |ui| {
                             rerun |= choose(
                                 ui,
                                 "group-transform",
@@ -7932,24 +7956,18 @@ impl StampApp {
                             )
                         });
                         // Ticked groups the test cannot use.
-                        if !state.too_small.is_empty() {
+                        if let Some(note) = state.too_small_note() {
                             ui.label("");
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(format!(
-                                        "Left out of the test, with one sample: {}",
-                                        state.too_small.join(", ")
-                                    ))
-                                    .weak(),
-                                )
-                                .wrap(),
-                            );
+                            let shown = ui.add(egui::Label::new(RichText::new(note).weak()).wrap());
+                            if let Some(list) = state.too_small_list() {
+                                shown.on_hover_text(list);
+                            }
                             ui.end_row();
                         }
                         ui.label("Transform:").on_hover_text(TRANSFORM_HELP);
                         let transforms = named(&Transform::ALL, Transform::name);
                         // Presence is read from the counts, untransformed.
-                        ui.add_enabled_ui(!state.analysis.test.is_presence(), |ui| {
+                        cell(ui, !state.analysis.test.is_presence(), |ui| {
                             rerun |= choose(
                                 ui,
                                 "multi-transform",

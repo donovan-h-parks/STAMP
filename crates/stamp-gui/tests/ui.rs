@@ -15798,3 +15798,161 @@ fn the_effect_size_of_multiple_groups_goes_with_the_test() {
     let h = row.h.unwrap();
     assert!((row.effect_size - (h - k + 1.0) / (n - k)).abs() < 1e-12);
 }
+
+/// Where each piece of text of the Statistics panel is, from the top of
+/// the window, for comparing two layouts.
+fn statistics_panel_texts(harness: &Harness) -> Vec<(String, egui::Pos2)> {
+    let panel = frame_rect(harness, stamp_gui::layout::Frame::Statistics);
+    harness
+        .renderer
+        .texts()
+        .iter()
+        .filter(|(_, rect)| panel.contains(rect.center()))
+        .map(|(text, rect)| (text.trim().to_string(), rect.min))
+        .collect()
+}
+
+/// A note that no longer applies gives its room back: the controls below
+/// it return to where they are in a window that never showed it. (A row of
+/// a grid that held `ui.add_enabled_ui` kept the height of the row that
+/// was there the frame before, so after a long note went the next control
+/// stayed far down the panel.) The note on groups of one sample is short
+/// however many there are.
+#[test]
+fn a_note_that_goes_gives_its_room_back() {
+    use stamp_gui::app::Example;
+    use stamp_gui::layout::Frame;
+    let open = |field: &str| {
+        let mut harness = Harness::new();
+        harness.app.load_example_data(Example::GlacierFedStreams);
+        harness.app.set_mode(Mode::MultipleGroups);
+        harness.app.open_frame(Frame::Statistics);
+        harness.renderer.resize(1280.0, 1500.0);
+        harness.app.session.set_group_field(field);
+        harness.settle();
+        harness
+    };
+    let fresh = open("Mountain_range");
+    let expected = statistics_panel_texts(&fresh);
+    assert!(expected.iter().any(|(text, _)| text == "Transform:"));
+    assert!(!expected.iter().any(|(text, _)| text.contains("left out")));
+
+    // Every sample has a run of its own: 158 groups of one sample. The
+    // note says how many and names three, on a line or two, with the rest
+    // in its hover text.
+    let mut harness = open("Run");
+    assert_eq!(harness.app.session.multi.too_small.len(), 158);
+    let note = harness.app.session.multi.too_small_note().unwrap();
+    assert!(
+        note.starts_with("158 groups with only one sample left out of test, e.g. "),
+        "{note}"
+    );
+    assert_eq!(note.split("e.g. ").nth(1).unwrap().split(", ").count(), 3);
+    let list = harness.app.session.multi.too_small_list().unwrap();
+    assert_eq!(list.split(", ").count(), 30, "{list}");
+    assert!(list.ends_with(" and 128 more"), "{list}");
+    let shown = statistics_panel_texts(&harness);
+    let at = |texts: &[(String, egui::Pos2)], text: &str| {
+        texts
+            .iter()
+            .find(|(t, _)| t == text)
+            .unwrap_or_else(|| panic!("no {text}: {texts:?}"))
+            .1
+    };
+    let lines: Vec<&(String, egui::Pos2)> = shown
+        .iter()
+        .filter(|(_, pos)| {
+            pos.y > at(&shown, "Statistical test:").y + 5.0 && pos.y < at(&shown, "Transform:").y
+        })
+        .collect();
+    let together: String = lines
+        .iter()
+        .map(|(text, _)| text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        together.contains("158 groups with only one sample left out of test, e.g."),
+        "{together}"
+    );
+    assert!(
+        at(&shown, "Transform:").y - at(&shown, "Statistical test:").y < 100.0,
+        "the note takes {} points",
+        at(&shown, "Transform:").y - at(&shown, "Statistical test:").y
+    );
+    harness.screenshot("one_sample_groups_note");
+
+    // Back to a field without such groups: the note goes, and everything
+    // in the panel is where a window that never showed it has it. Other
+    // notes that come and go are tried the same way: the pairing note of
+    // the Design section and the adjusted test's.
+    harness.app.session.set_group_field("Mountain_range");
+    harness.settle();
+    assert_eq!(statistics_panel_texts(&harness), expected);
+    harness.screenshot("one_sample_groups_note_gone");
+
+    harness
+        .app
+        .set_pair_field(Mode::MultipleGroups, Some("Glacier"));
+    harness.settle();
+    assert_ne!(statistics_panel_texts(&harness), expected);
+    harness.app.set_pair_field(Mode::MultipleGroups, None);
+    harness.app.session.multi.analysis = fresh.app.session.multi.analysis;
+    harness.app.session.multi.post_hoc_test = fresh.app.session.multi.post_hoc_test;
+    harness.app.session.invalidate(Mode::MultipleGroups);
+    harness.settle();
+    assert_eq!(statistics_panel_texts(&harness), expected);
+
+    // Two groups, with a pairing that names its subjects in a note.
+    let mut fresh = fresh;
+    fresh.app.set_mode(Mode::TwoGroups);
+    fresh.app.session.set_group_field("Reach");
+    fresh.settle();
+    let expected = statistics_panel_texts(&fresh);
+    harness.app.set_mode(Mode::TwoGroups);
+    harness.app.session.set_group_field("Reach");
+    harness.app.set_pair_field(Mode::TwoGroups, Some("Glacier"));
+    harness.settle();
+    assert_ne!(statistics_panel_texts(&harness), expected);
+    harness.app.set_pair_field(Mode::TwoGroups, None);
+    harness.app.session.groups.analysis = fresh.app.session.groups.analysis;
+    harness.app.session.invalidate(Mode::TwoGroups);
+    harness.settle();
+    assert_eq!(statistics_panel_texts(&harness), expected);
+}
+
+/// The helper for switched-off controls in a cell of a grid is as tall as
+/// what it holds, whatever height the row had the frame before; a row that
+/// takes the place of a tall one therefore shrinks at once.
+#[test]
+fn a_grid_row_after_a_tall_one_that_goes_shrinks() {
+    let mut renderer = Renderer::new(400.0, 900.0, 1.0);
+    let draw = |renderer: &mut Renderer, tall: bool| {
+        renderer.run(4, |ui| {
+            egui::Grid::new("rows").num_columns(2).show(ui, |ui| {
+                ui.label("First:");
+                ui.label("one");
+                ui.end_row();
+                if tall {
+                    ui.label("");
+                    ui.add(egui::Label::new("word ".repeat(400)).wrap());
+                    ui.end_row();
+                }
+                ui.label("Second:");
+                stamp_gui::app::cell(ui, false, |ui| ui.button("Switched off"));
+                ui.end_row();
+                ui.label("Third:");
+                ui.label("three");
+                ui.end_row();
+            });
+        });
+    };
+    let top = |renderer: &Renderer, text: &str| renderer.text_rects(text)[0].min.y;
+    draw(&mut renderer, true);
+    let (second, third) = (top(&renderer, "Second:"), top(&renderer, "Third:"));
+    assert!(second - top(&renderer, "First:") > 100.0);
+    let row = third - second;
+    assert!(row < 30.0, "{row}");
+    draw(&mut renderer, false);
+    assert!(top(&renderer, "Second:") - top(&renderer, "First:") < 30.0);
+    assert_eq!(top(&renderer, "Third:") - top(&renderer, "Second:"), row);
+}
