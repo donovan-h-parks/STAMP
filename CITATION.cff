@@ -6,7 +6,7 @@ cff-version: 1.2.0
 message: "If you use STAMP, please cite the paper below."
 type: software
 title: "STAMP: statistical analysis of taxonomic and functional profiles"
-version: 3.0.0
+version: 3.0.0-alpha.1
 license: GPL-3.0-or-later
 repository-code: "https://github.com/donovan-h-parks/STAMP"
 url: "https://donovan-h-parks.github.io/STAMP/docs/"

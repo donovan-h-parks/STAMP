@@ -3597,7 +3597,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "stamp-cli"
-version = "3.0.0"
+version = "3.0.0-alpha.1"
 dependencies = [
  "clap",
  "flate2",
@@ -3609,7 +3609,7 @@ dependencies = [
 
 [[package]]
 name = "stamp-core"
-version = "3.0.0"
+version = "3.0.0-alpha.1"
 dependencies = [
  "flate2",
  "hdf5-pure",
@@ -3627,7 +3627,7 @@ dependencies = [
 
 [[package]]
 name = "stamp-gui"
-version = "3.0.0"
+version = "3.0.0-alpha.1"
 dependencies = [
  "alacritty_terminal",
  "eframe",
@@ -3647,7 +3647,7 @@ dependencies = [
 
 [[package]]
 name = "stamp-plot"
-version = "3.0.0"
+version = "3.0.0-alpha.1"
 dependencies = [
  "earcut",
  "flate2",
