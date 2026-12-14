@@ -7,6 +7,14 @@ meaningful step, and when it finishes.
 ## Status
 
 **Idle. Last finished 2026-12-14 (main checkout, `main`), committed and
+pushed: Aaron Mussig is the middle author in the About window.** Asked: "Add Aaron
+Mussig as the middle author in the STAMP About dialog box." Done:
+`ABOUT_AUTHORS` (app.rs) is "Donovan Parks, Aaron Mussig and Pierre-Alain
+Chaumeil"; the GUI test `the_about_window_names_the_version_and_the_authors`
+expects it. (README.md has an uncommitted change that is the owner's, not
+part of this, and was left out of the commit.)
+
+Before that: **Idle. Last finished 2026-12-14 (main checkout, `main`), committed and
 pushed: the Pages workflow also runs on pushes to `main` that change `docs/site`.**
 Asked: "I'd like future pushes to main that modify docs/site/** to publish
 automatically, add a push trigger to pages.yml." Done:

@@ -2057,7 +2057,7 @@ pub const ANCOM_TABLE: usize = 2;
 pub const PROFILE_TABLE: usize = 3;
 
 /// The authors named in the About window.
-pub const ABOUT_AUTHORS: &str = "Donovan Parks and Pierre-Alain Chaumeil";
+pub const ABOUT_AUTHORS: &str = "Donovan Parks, Aaron Mussig and Pierre-Alain Chaumeil";
 
 /// Changes less than this many seconds apart are one step of Undo.
 const UNDO_MERGE_SECONDS: f64 = 0.75;

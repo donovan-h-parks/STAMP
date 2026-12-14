@@ -8151,7 +8151,7 @@ fn the_about_window_names_the_version_and_the_authors() {
     harness.settle();
     assert_eq!(
         stamp_gui::app::ABOUT_AUTHORS,
-        "Donovan Parks and Pierre-Alain Chaumeil"
+        "Donovan Parks, Aaron Mussig and Pierre-Alain Chaumeil"
     );
     assert!(stamp_gui::icon().width > 0, "the icon is built in");
     harness.screenshot("about");
