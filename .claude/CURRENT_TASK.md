@@ -30,10 +30,31 @@ bar without a band axis draws nothing (`a_bar_without_a_band_axis_is_drawn`);
 custom plot point of a missing category drawn on the middle category
 (`a_point_of_a_missing_category_is_left_out`); `describe::percent(0.57)`
 gives "56.99999999999999" (`percents_are_written_as_people_write_them`).
-Full checks passed (1416 tests). Committed; next: merge
-refs/heads/claude/happy-kalam-d2b427 (fix of the flaky slow-plot cancel test,
-from session fix-flaky-slow-plot-canc), full checks and a local coverage run
-on the merged result, then push.
+Committed (597e4d7); merged refs/heads/claude/happy-kalam-d2b427 (fix of
+the flaky slow-plot cancel test, from session fix-flaky-slow-plot-canc);
+full checks on the merged result passed (1417 tests); pushed. Left: the
+first Coverage workflow run on GitHub, which creates the branch `badges`
+that the badge reads; a local coverage run of the merged result.
+
+Before that: **Idle. Last finished 2026-12-14 (worktree `happy-kalam-d2b427`, branch
+`claude/happy-kalam-d2b427`), committed there, merged into `main` 2026-12-15: a
+cancelled plot no longer comes back on its own.** Asked (by another
+session): find why the GUI test
+`a_slow_plot_shows_its_progress_and_can_be_cancelled` failed on Windows in
+CI run 203 and make it reliable. Cause, in the application:
+`OrdinationCache::cancel` cancelled only the slow parts the cancelled
+plot was already waiting for. A plot built a moment before (here after
+the p-value filter changed) whose thread had not yet asked for its slow
+part when the user pressed Cancel cancelled nothing; the calculation
+started by the plot before it went on, and the plot built again when the
+community tests were cancelled waited for it and drew it (50,000,000
+permutations, about 95 s on one thread). Reproduced on Linux by delaying
+such a plot's thread by 300 ms. Fixed in `plots.rs`: the cache remembers
+the plot the user cancelled, and when that plot comes to ask for its slow
+part it cancels it as if it had been waiting (under the same lock as
+`cancel`, so no order of the two misses). New unit test
+`a_plot_cancelled_before_it_asks_for_its_slow_part_cancels_it` fails
+without the fix.
 
 Before that: **Idle. Last finished 2026-12-14 (main checkout, `main`), committed and
 pushed: README badges and CITATION.cff.** (1) Asked: add the CI, latest release,
