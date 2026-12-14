@@ -8,22 +8,16 @@
 > questions on the [STAMP forum](https://groups.google.com/g/stamp_help). STAMP
 > v2 is kept on the branch [`v2-final`](https://github.com/donovan-h-parks/STAMP/tree/v2-final).
 
-STAMP (statistical analysis of taxonomic and functional profiles) compares
-profiles from metagenomic and amplicon studies: how much of each taxon, gene
-family or pathway each sample contains. It tests which features differ
-between two samples, two groups or several groups of samples, or correlate
-with a numeric metadata field, and reports effect sizes and confidence
-intervals alongside p-values, so that you can judge whether a difference is
-large enough to matter as well as whether it is real. It also describes
-whole communities (diversity, distances between samples, ordination,
-PERMANOVA and related tests) and draws publication-quality plots, exported
-as PNG, SVG or PDF.
+STAMP (statistical analysis of taxonomic and functional profiles) compares profiles of metagenomic and 
+amplicon samples. It tests which features differ between two samples or between groups of samples, and 
+which correlate with a numeric metadata field. STAMP reports effect sizes and confidence intervals 
+alongside p-values, so that you can judge whether a difference is biologically as well as statistically 
+significant. It also calculates alpha and beta diversity measures for exploring the relationships between 
+samples. Plots produced by STAMP are publication quality and can be exported as PNG, SVG or PDF.
 
-STAMP 3 is a rewrite of STAMP in Rust. It runs as a desktop application on
-Linux, Windows and macOS and as a command-line program, `stamp-cli`, which
-runs the same analyses. It reads STAMP profiles, BIOM tables, mothur files
-and the outputs of SingleM, Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken,
-HUMAnN and PICRUSt2, among others.
+STAMP 3 runs as a desktop application on Linux, Windows and macOS, and as a command-line program. It reads 
+[STAMP profiles](https://donovan-h-parks.github.io/STAMP/docs/input_files.html#profiles) profiles as well as 
+the profiles written by popular profilers such as SingleM, mOTUs, MetaPhlAn, Kraken, HUMAnN and PICRUSt2.
 
 ![The STAMP window](docs/site/images/gui_main_window.png)
 
@@ -38,20 +32,6 @@ applications are not yet signed: see the
 for the first start on macOS and Windows, and for adding STAMP to the
 applications menu on Linux.
 
-To build from source, install [Rust](https://rustup.rs) and run:
-
-```bash
-git clone https://github.com/donovan-h-parks/STAMP.git
-cd STAMP
-cargo build --release -p stamp-gui -p stamp-cli
-```
-
-The programs are `target/release/stamp` and `target/release/stamp-cli`. The
-compiler version is pinned in `rust-toolchain.toml`, and rustup installs it
-on first use. On Linux the window toolkit needs the development files of
-xkbcommon, Wayland and OpenGL (`libxkbcommon-dev libwayland-dev
-libgl1-mesa-dev` on Debian and Ubuntu).
-
 ## Documentation
 
 The user guide, with a walk-through of the example data, a guide to
@@ -62,35 +42,8 @@ command-line option, is at <https://donovan-h-parks.github.io/STAMP/docs/>
 ## Getting help
 
 Questions about STAMP, its statistical tests and how to report their
-results are welcome on the STAMP forum,
-<https://groups.google.com/g/stamp_help>, where earlier questions and their
-answers can be searched too. Please report bugs on the
-[issue tracker](https://github.com/donovan-h-parks/STAMP/issues). Either
-way, say which version of STAMP you are using (Help > About STAMP, or
-`stamp-cli --version`).
-
-## Command line
-
-```bash
-# Genera that differ between two enterotypes: Welch's t-test with
-# Benjamini-Hochberg correction, a table and an extended error bar plot
-stamp-cli two-groups --profile examples/EnterotypesArumugam/Enterotypes.profile.spf \
-    --metadata examples/EnterotypesArumugam/Enterotypes.metadata.tsv --field Enterotype \
-    --group1 "Enterotype 1" --group2 "Enterotype 3" \
-    --correction benjamini-hochberg --significance 0.05 \
-    --output enterotypes.tsv --plot enterotypes.png
-
-# Whole communities of three enterotypes: PERMANOVA, ANOSIM and PERMDISP
-stamp-cli community --profile examples/EnterotypesArumugam/Enterotypes.profile.spf \
-    --metadata examples/EnterotypesArumugam/Enterotypes.metadata.tsv --field Enterotype \
-    --group "Enterotype 1" --group "Enterotype 2" --group "Enterotype 3" \
-    --output community.tsv
-```
-
-The commands are `info`, `two-samples`, `two-groups`, `multi-groups`,
-`post-hoc`, `correlation`, `ancom`, `co-occurrence`, `community` and
-`convert`; `stamp-cli <command> --help` lists the options of each, and the
-user guide describes them with examples.
+results are welcome on the STAMP forum, <https://groups.google.com/g/stamp_help>. 
+Please report bugs on the [issue tracker](https://github.com/donovan-h-parks/STAMP/issues). 
 
 ## Citing STAMP
 

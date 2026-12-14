@@ -6,7 +6,20 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-14 (main checkout, `main`), committed and
+**Idle. Last finished 2026-12-14 (main checkout, `main`), committed, NOT
+pushed: THIRD-PARTY-LICENSES.txt regenerated, and the owner's README.md
+edits.** Asked, while preparing the v3.0.0 release: "Regenerate
+THIRD-PARTY-LICENSES.txt and commit this along with the README.md edits."
+The licence file lacked rayon, rayon-core, crossbeam-deque and
+crossbeam-epoch (added to Cargo.lock on 2026-12-06), which would have
+stopped the release workflow; `scripts/third_party_licenses.sh --check`
+now passes. README.md is the owner's text, committed as written (a shorter
+description, the build-from-source and command-line sections removed);
+told the owner of a doubled word ("profiles) profiles") and trailing
+spaces. Release itself (Actions > Release > "current version", draft) not
+started.
+
+Before that: **Idle. Last finished 2026-12-14 (main checkout, `main`), committed and
 pushed: the authors in Cargo.toml and the Sphinx conf.py are Donovan Parks, Aaron
 Mussig and Pierre-Alain Chaumeil.** Asked: "Update Cargo.toml and Sphinx
 conf.py to indicate Donovan Parks, Aaron Mussig and Pierre-Alain Chaumeil."
