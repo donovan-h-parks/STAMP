@@ -457,8 +457,12 @@ fn antigravity_installed_at() -> PathBuf {
 
 /// Look for an executable on the `PATH`.
 fn on_path(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
+    on_search_path(std::env::var_os("PATH").as_deref(), name)
+}
+
+/// Look for an executable in the folders of `path` (a value of `PATH`).
+fn on_search_path(path: Option<&std::ffi::OsStr>, name: &str) -> Option<PathBuf> {
+    std::env::split_paths(path?)
         .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
 }
@@ -495,10 +499,30 @@ pub fn find_antigravity() -> Option<PathBuf> {
 /// (each the parts of a path under the home folder), or where npm and
 /// Homebrew install programs; on Windows also `stem.cmd`, npm's wrapper.
 fn find_program(name: &str, stem: &str, in_home: &[&[&str]]) -> Option<PathBuf> {
-    if let Some(found) = on_path(name) {
+    find_program_in(
+        name,
+        stem,
+        in_home,
+        std::env::var_os("PATH").as_deref(),
+        home().as_deref(),
+        std::env::var_os("APPDATA").as_deref(),
+    )
+}
+
+/// [`find_program`] with the `PATH`, the home folder and (on Windows)
+/// `APPDATA` given.
+fn find_program_in(
+    name: &str,
+    stem: &str,
+    in_home: &[&[&str]],
+    path: Option<&std::ffi::OsStr>,
+    home: Option<&Path>,
+    appdata: Option<&std::ffi::OsStr>,
+) -> Option<PathBuf> {
+    if let Some(found) = on_search_path(path, name) {
         return Some(found);
     }
-    let home = home()?;
+    let home = home?.to_path_buf();
     let mut places: Vec<PathBuf> = in_home
         .iter()
         .map(|parts| {
@@ -509,7 +533,7 @@ fn find_program(name: &str, stem: &str, in_home: &[&[&str]]) -> Option<PathBuf> 
         .collect();
     places.push(home.join(".npm-global").join("bin"));
     if cfg!(windows) {
-        if let Some(appdata) = std::env::var_os("APPDATA") {
+        if let Some(appdata) = appdata {
             places.push(PathBuf::from(appdata).join("npm"));
         }
     } else {
@@ -523,7 +547,7 @@ fn find_program(name: &str, stem: &str, in_home: &[&[&str]]) -> Option<PathBuf> 
         .or_else(|| {
             // npm on Windows installs a .cmd wrapper.
             cfg!(windows)
-                .then(|| std::env::var_os("APPDATA"))
+                .then_some(appdata)
                 .flatten()
                 .map(|appdata| {
                     PathBuf::from(appdata)
@@ -1439,5 +1463,332 @@ mod tests {
         assert_eq!(mode & 0o777, 0o600);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// The file name of a script without its extension, which depends on
+    /// the platform.
+    fn stem(script: &Path) -> String {
+        script.file_stem().unwrap().to_string_lossy().into_owned()
+    }
+
+    /// Each assistant's folder has its own configuration and a script that
+    /// starts the program given, through the dispatch the window uses.
+    #[test]
+    fn each_agent_prepares_its_own_folder() {
+        let url = "http://127.0.0.1:4321/mcp";
+        let [dir, file] = ANTIGRAVITY_CONFIG;
+        let cases = [
+            (
+                Agent::ClaudeCode,
+                "claude",
+                "start-claude",
+                PathBuf::from(MCP_CONFIG),
+            ),
+            (
+                Agent::OpenCode,
+                "opencode",
+                "start-opencode",
+                PathBuf::from(OPENCODE_CONFIG),
+            ),
+            (
+                Agent::Antigravity,
+                "agy",
+                "start-antigravity",
+                Path::new(dir).join(file),
+            ),
+        ];
+        for (agent, program, script_name, config) in cases {
+            let folder = scratch(&format!("agent-{script_name}"));
+            let program = Path::new("/opt/tools").join(program);
+            let script = agent.prepare(&folder, url, "secret", &program).unwrap();
+            assert_eq!(script.parent(), Some(folder.as_path()));
+            assert_eq!(stem(&script), script_name);
+            let config = std::fs::read_to_string(folder.join(&config)).unwrap();
+            assert!(config.contains(url) && config.contains("Bearer secret"));
+            let text = std::fs::read_to_string(&script).unwrap();
+            // The script changes to its own folder, then runs the program.
+            let (cd, run) = if cfg!(windows) {
+                ("cd /d \"%~dp0\"", format!("\"{}\"", program.display()))
+            } else {
+                (
+                    "cd \"$(dirname \"$0\")\" || exit 1",
+                    format!("exec '{}'", program.display()),
+                )
+            };
+            assert!(text.contains(cd) && text.contains(&run), "{text}");
+            std::fs::remove_dir_all(&folder).unwrap();
+        }
+    }
+
+    /// Each assistant is installed with its maker's installer, which puts
+    /// it where the script then starts it with the arguments that connect
+    /// it to STAMP.
+    #[test]
+    fn each_agent_installs_with_its_makers_installer() {
+        let home = home().unwrap_or_default();
+        for agent in Agent::ALL {
+            let folder = scratch(&format!("agent-install-{}", agent.name().replace(' ', "-")));
+            let script = agent
+                .prepare_install(&folder, "http://127.0.0.1:1/mcp", "t")
+                .unwrap();
+            let text = std::fs::read_to_string(&script).unwrap();
+            let (name, installer, installed, arguments) = match agent {
+                Agent::ClaudeCode => (
+                    "install-claude",
+                    if cfg!(windows) {
+                        INSTALL_PS1
+                    } else {
+                        INSTALL_SH
+                    },
+                    home.join(".local").join("bin").join(executable_name()),
+                    claude_arguments(),
+                ),
+                Agent::OpenCode => (
+                    "install-opencode",
+                    if cfg!(windows) {
+                        OPENCODE_RELEASES
+                    } else {
+                        OPENCODE_INSTALL_SH
+                    },
+                    opencode_installed_at(),
+                    "--standalone".to_string(),
+                ),
+                Agent::Antigravity => (
+                    "install-antigravity",
+                    if cfg!(windows) {
+                        ANTIGRAVITY_INSTALL_PS1
+                    } else {
+                        ANTIGRAVITY_INSTALL_SH
+                    },
+                    antigravity_installed_at(),
+                    antigravity_arguments().join(" "),
+                ),
+            };
+            assert_eq!(stem(&script), name);
+            assert!(text.contains(installer), "{text}");
+            if cfg!(windows) {
+                assert_eq!(script.extension().unwrap(), "ps1");
+                // Claude Code's script finds it under the user's profile
+                // as PowerShell sees it; the others are given the path.
+                if agent != Agent::ClaudeCode {
+                    let installed = installed.display().to_string().replace('\'', "''");
+                    assert!(
+                        text.contains(&format!("& '{installed}' {arguments}")),
+                        "{text}"
+                    );
+                }
+            } else {
+                let installed = shell_quoted(&installed.display().to_string());
+                assert!(
+                    text.contains(&format!(
+                        "if [ -x '{installed}' ]; then exec '{installed}' {arguments}; fi\n"
+                    )),
+                    "{text}"
+                );
+                // A shell is left open if it was not installed, so that
+                // the installer's messages can be read.
+                assert!(text.ends_with("exec \"${SHELL:-/bin/sh}\"\n"), "{text}");
+            }
+            std::fs::remove_dir_all(&folder).unwrap();
+        }
+    }
+
+    #[test]
+    fn each_agent_names_its_installer() {
+        assert_eq!(
+            Agent::ClaudeCode.installer(),
+            "Anthropic's installer (claude.ai/install)"
+        );
+        assert_eq!(
+            Agent::OpenCode.installer(),
+            if cfg!(windows) {
+                "OpenCode's release on GitHub"
+            } else {
+                "OpenCode's installer (opencode.ai/v2/install)"
+            }
+        );
+        assert_eq!(
+            Agent::Antigravity.installer(),
+            "Google's installer (antigravity.google/cli/install)"
+        );
+    }
+
+    #[test]
+    fn each_agent_is_run_with_the_arguments_that_connect_it() {
+        let claude = Path::new("/x/claude");
+        assert_eq!(Agent::ClaudeCode.command(claude), claude_command(claude));
+        // OpenCode whose version is not known is taken to be OpenCode 2.
+        let folder = scratch("command-opencode");
+        let opencode = folder.join("opencode");
+        assert_eq!(
+            Agent::OpenCode.command(&opencode),
+            (
+                opencode.display().to_string(),
+                vec!["--standalone".to_string()]
+            )
+        );
+        // A batch file (npm's wrapper on Windows) only cmd can run.
+        let batch = Path::new(r"C:\npm\opencode.CMD");
+        let (program, args) = wrapped(batch, vec!["--standalone".to_string()]);
+        if cfg!(windows) {
+            assert_eq!(program, "cmd");
+            assert_eq!(args, ["/c", r"C:\npm\opencode.CMD", "--standalone"]);
+        } else {
+            assert_eq!(program, r"C:\npm\opencode.CMD");
+            assert_eq!(args, ["--standalone"]);
+        }
+        #[cfg(windows)]
+        assert_eq!(
+            script_command(Path::new(r"C:\x\install-claude.ps1")),
+            (
+                "powershell".to_string(),
+                [
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    r"C:\x\install-claude.ps1"
+                ]
+                .map(String::from)
+                .to_vec()
+            )
+        );
+    }
+
+    /// A program that cannot be run has no version, which is remembered:
+    /// a later start does not ask it again, and goes on at once.
+    #[test]
+    fn a_program_that_cannot_be_run_has_no_version() {
+        let folder = scratch("no-program");
+        let missing = folder.join("opencode");
+        let wait = std::time::Duration::from_secs(15);
+        assert!(matches!(ask_version(&missing, wait), Ok(None)));
+        assert_eq!(opencode_major_within(&missing, wait), None);
+        assert_eq!(opencode_major(&missing), None);
+        let (sender, receiver) = std::sync::mpsc::channel::<()>();
+        assert!(ask_opencode_version(&missing, move || {
+            let _ = sender.send(());
+        }));
+        // Not asked: the callback was dropped without being called.
+        assert!(receiver.recv().is_err());
+    }
+
+    /// Programs are looked for on the `PATH` first, then where their
+    /// installers put them under the home folder, in the order given:
+    /// programs started from the desktop often have a short `PATH`.
+    #[test]
+    fn finds_a_program_on_the_path_or_where_its_installer_puts_it() {
+        let root = scratch("find");
+        let home = root.join("home");
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let path = std::env::join_paths([&bin]).unwrap();
+        // Unlikely to be in /usr/local/bin or /opt/homebrew/bin.
+        let name = format!("stamp-test-program-{}", std::process::id());
+        let in_home: &[&[&str]] = &[&[".local", "bin"], &[".claude", "local"]];
+        let find = |path: Option<&std::ffi::OsStr>, home: Option<&Path>| {
+            find_program_in(&name, "stamp-test-program", in_home, path, home, None)
+        };
+        assert_eq!(find(Some(&path), Some(&home)), None);
+        assert_eq!(find(None, None), None);
+
+        let put = |folder: &Path| {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join(&name), "").unwrap();
+            folder.join(&name)
+        };
+        // npm's global folder, after the folders given.
+        let npm = put(&home.join(".npm-global").join("bin"));
+        assert_eq!(find(Some(&path), Some(&home)), Some(npm));
+        let local = put(&home.join(".claude").join("local"));
+        assert_eq!(find(Some(&path), Some(&home)), Some(local));
+        let installed = put(&home.join(".local").join("bin"));
+        assert_eq!(find(Some(&path), Some(&home)), Some(installed.clone()));
+        assert_eq!(find(None, Some(&home)), Some(installed));
+        // Without a home folder only the `PATH` is looked in.
+        assert_eq!(find(Some(&path), None), None);
+        // A folder of that name is not the program.
+        std::fs::create_dir_all(bin.join(&name)).unwrap();
+        assert_eq!(on_search_path(Some(&path), &name), None);
+        std::fs::remove_dir(bin.join(&name)).unwrap();
+        let on_path = put(&bin);
+        assert_eq!(on_search_path(Some(&path), &name), Some(on_path.clone()));
+        assert_eq!(find(Some(&path), Some(&home)), Some(on_path));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// npm on Windows installs `name.cmd` in `%APPDATA%\npm`, which is
+    /// found when the program itself is not.
+    #[cfg(windows)]
+    #[test]
+    fn finds_npms_wrapper_on_windows() {
+        let root = scratch("find-npm");
+        let home = root.join("home");
+        let appdata = root.join("appdata");
+        let npm = appdata.join("npm");
+        std::fs::create_dir_all(&npm).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let find = || {
+            find_program_in(
+                "stamp-test.exe",
+                "stamp-test",
+                &[],
+                None,
+                Some(&home),
+                Some(appdata.as_os_str()),
+            )
+        };
+        assert_eq!(find(), None);
+        std::fs::write(npm.join("stamp-test.cmd"), "").unwrap();
+        assert_eq!(find(), Some(npm.join("stamp-test.cmd")));
+        // The program itself is preferred to the wrapper.
+        std::fs::write(npm.join("stamp-test.exe"), "").unwrap();
+        assert_eq!(find(), Some(npm.join("stamp-test.exe")));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A working folder that cannot be written is an error for the window
+    /// to show, not a script that would start the program unconnected.
+    #[test]
+    fn a_folder_that_cannot_be_written_is_an_error() {
+        let root = scratch("unwritable");
+        std::fs::create_dir_all(&root).unwrap();
+        let url = "http://127.0.0.1:1/mcp";
+        let program = Path::new("/x/program");
+        // Where the folder would be is a file.
+        let file = root.join("file");
+        std::fs::write(&file, "").unwrap();
+        for agent in Agent::ALL {
+            assert!(agent.prepare(&file, url, "t", program).is_err());
+            assert!(agent.prepare_install(&file, url, "t").is_err());
+        }
+        // Each file of the folder in turn cannot be written (a folder is
+        // in its place).
+        let [dir, config] = ANTIGRAVITY_CONFIG;
+        let blocked: [(Agent, PathBuf); 6] = [
+            (Agent::ClaudeCode, PathBuf::from(MCP_CONFIG)),
+            (Agent::ClaudeCode, PathBuf::from(SETTINGS)),
+            (Agent::ClaudeCode, PathBuf::from("CLAUDE.md")),
+            (Agent::OpenCode, PathBuf::from(OPENCODE_CONFIG)),
+            (Agent::Antigravity, Path::new(dir).join(config)),
+            (Agent::Antigravity, PathBuf::from(ANTIGRAVITY_SETTINGS)),
+        ];
+        for (n, (agent, blocked)) in blocked.into_iter().enumerate() {
+            let folder = root.join(format!("folder-{n}"));
+            std::fs::create_dir_all(folder.join(&blocked)).unwrap();
+            assert!(
+                agent.prepare(&folder, url, "t", program).is_err(),
+                "{agent:?} with {} blocked",
+                blocked.display()
+            );
+        }
+        // And the script itself.
+        let folder = root.join("script");
+        std::fs::create_dir_all(&folder).unwrap();
+        let script = write_script(&folder, "start", "").unwrap();
+        std::fs::remove_file(&script).unwrap();
+        std::fs::create_dir(&script).unwrap();
+        assert!(write_script(&folder, "start", "").is_err());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

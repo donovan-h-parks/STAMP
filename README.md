@@ -1,6 +1,7 @@
 # STAMP
 
 [![CI](https://github.com/donovan-h-parks/STAMP/actions/workflows/ci.yml/badge.svg)](https://github.com/donovan-h-parks/STAMP/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/donovan-h-parks/STAMP/badges/coverage.json)](https://github.com/donovan-h-parks/STAMP/actions/workflows/coverage.yml)
 [![Latest release](https://img.shields.io/github/v/release/donovan-h-parks/STAMP)](https://github.com/donovan-h-parks/STAMP/releases/latest)
 [![License](https://img.shields.io/github/license/donovan-h-parks/STAMP)](LICENSE.txt)
 [![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-blue)](https://donovan-h-parks.github.io/STAMP/docs/installing.html)

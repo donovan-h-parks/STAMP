@@ -40,7 +40,7 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-CI (`.github/workflows/ci.yml`) runs fmt, clippy for both targets, and the tests on Linux, Windows and macOS; all of the checks above must pass before a change is done.
+CI (`.github/workflows/ci.yml`) runs fmt, clippy for both targets, and the tests on Linux, Windows and macOS; all of the checks above must pass before a change is done. `.github/workflows/coverage.yml` measures, after each push to `main`, the share of lines the tests run (cargo-llvm-cov; `scripts/coverage_summary.py`) for the coverage badge in `README.md`; `docs/RELEASING.md` says how to measure it locally.
 
 GUI screenshots: the GUI tests render the real interface with a software rasteriser and can write PNGs, which is the only way to look at the interface on a machine without a display:
 

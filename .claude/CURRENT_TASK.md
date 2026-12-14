@@ -6,7 +6,36 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-14 (main checkout, `main`), committed and
+**IN PROGRESS 2026-12-14 (main checkout, `main`): unit tests for the four
+least-covered large files, and a coverage job and badge in CI.** Asked:
+"Consider these results and add appropriate unit test for the 4
+least-covered large files. Then commit these additional unit tests along
+with a coverage job and badge to CI." Coverage (cargo-llvm-cov, whole
+workspace) was 92.6% of lines without the tests' own code; least covered:
+stamp-plot/src/custom/mod.rs 72%, assistant/launch.rs 74%,
+assistant/describe.rs 81%, assistant/terminal.rs 81%.
+Done (uncommitted, in the main checkout): `.github/workflows/coverage.yml`
+(push to main + by hand; cargo-llvm-cov 0.9.4, --ignore-run-fail with a
+warning; pushes coverage.json alone to the branch `badges`, force, one
+commit), `scripts/coverage_summary.py` (share of lines per crate without
+unit-test modules; writes the shields endpoint JSON), Coverage badge in
+README.md, `STAMP_TEST_SETTLE_SECS` for the GUI tests' settle limit
+(`settle_limit()` in tests/ui.rs), RELEASING.md and CLAUDE.md notes.
+Two subagents wrote the tests in worktrees; copied here: 59 tests in
+`custom/tests.rs` (mod.rs 72% -> 98.6% by stamp-plot's tests), tests in
+describe.rs, launch.rs, terminal.rs (launch.rs: `find_program` split into
+`find_program_in`/`on_search_path` taking PATH, home, APPDATA, behaviour
+the same). Bugs found, recorded as #[ignore] tests, not fixed: custom plot
+bar without a band axis draws nothing (`a_bar_without_a_band_axis_is_drawn`);
+custom plot point of a missing category drawn on the middle category
+(`a_point_of_a_missing_category_is_left_out`); `describe::percent(0.57)`
+gives "56.99999999999999" (`percents_are_written_as_people_write_them`).
+Full checks passed (1416 tests). Committed; next: merge
+refs/heads/claude/happy-kalam-d2b427 (fix of the flaky slow-plot cancel test,
+from session fix-flaky-slow-plot-canc), full checks and a local coverage run
+on the merged result, then push.
+
+Before that: **Idle. Last finished 2026-12-14 (main checkout, `main`), committed and
 pushed: README badges and CITATION.cff.** (1) Asked: add the CI, latest release,
 licence, platforms and paper DOI badges: five lines under the title of
 README.md (the CI badge read "failing" because of a flaky Windows GUI test

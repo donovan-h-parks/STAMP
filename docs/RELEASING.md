@@ -92,6 +92,30 @@ warnings as errors on Linux and on Windows, so that code for Windows only is
 linted too, and runs the tests on Linux, Windows and macOS. The interface
 tests need no display.
 
+`.github/workflows/coverage.yml` runs on every push to `main` (and by hand)
+and measures how much of the code the tests run, with
+[cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) on Linux.
+`scripts/coverage_summary.py` works out the share of lines run in each
+crate and overall, leaving out the tests' own code (unit-test modules),
+and writes it to the run's summary and to `coverage.json`, which the
+workflow puts, alone, on the branch `badges` (replacing its one commit each
+time); the coverage badge in `README.md` is drawn by shields.io from that
+file. It is a workflow of its own so that the CI badge says only whether
+the tests pass: code runs slower with coverage measured, so a GUI test that
+times out there gives a warning and a lower figure rather than a failure
+(`STAMP_TEST_SETTLE_SECS` gives the GUI tests longer to wait for an
+analysis there). To measure it locally:
+
+```bash
+rustup component add llvm-tools
+cargo install cargo-llvm-cov --locked
+cargo llvm-cov --workspace --release --ignore-run-fail --lcov --output-path coverage.lcov
+scripts/coverage_summary.py coverage.lcov
+```
+
+The lcov file gives the count of every line, for finding what the tests
+miss.
+
 ## Making a release
 
 Versions follow [semantic versioning](https://semver.org): a **patch**

@@ -1,0 +1,75 @@
+name: Coverage
+
+# Measures how much of STAMP's code the tests run, with cargo-llvm-cov on
+# Linux, after each push to main, and publishes the figure for the coverage
+# badge in README.md. scripts/coverage_summary.py works it out (leaving out
+# the tests' own code) and writes coverage.json, which this workflow puts on
+# the branch `badges`, where shields.io reads it. See docs/RELEASING.md.
+#
+# Kept apart from ci.yml, so that the CI badge says only whether the tests
+# pass. Code runs slower with coverage measured, so a test that times out
+# here does not fail this workflow: it only lowers the figure, with a
+# warning (the same test in CI decides whether the tests pass).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push replaces a run that is still in progress.
+concurrency:
+  group: coverage
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+# bash with pipefail, so that a failure of cargo llvm-cov is not hidden by
+# the tee after it.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  coverage:
+    name: Coverage (Linux)
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write # to push the branch `badges`
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system libraries for the window toolkit
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+      # The compiler version comes from rust-toolchain.toml; llvm-tools is
+      # only needed here, so it is not listed there.
+      - run: rustup show && rustup component add llvm-tools
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov@0.9.4
+      - uses: Swatinem/rust-cache@v2
+      - name: Run the tests with coverage measured
+        env:
+          # The GUI tests' wait for analyses (two minutes otherwise).
+          STAMP_TEST_SETTLE_SECS: "900"
+        run: |
+          cargo llvm-cov --workspace --release --ignore-run-fail \
+            --lcov --output-path coverage.lcov 2>&1 | tee coverage.log
+          if grep -q "^test result: FAILED" coverage.log; then
+            echo "::warning::Some tests failed with coverage measured; the figure leaves out what they did not run."
+          fi
+      - name: Summarize
+        run: python3 scripts/coverage_summary.py coverage.lcov --badge coverage.json | tee -a "$GITHUB_STEP_SUMMARY"
+      # The branch holds only coverage.json, in one commit replaced each
+      # time, so that it does not grow.
+      - name: Publish the badge's figure
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dir="$(mktemp -d)"
+          cp coverage.json "$dir/"
+          cd "$dir"
+          git init -q -b badges
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add coverage.json
+          git commit -q -m "Coverage of $GITHUB_SHA"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" badges

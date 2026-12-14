@@ -1166,4 +1166,297 @@ mod tests {
         );
         assert_eq!((fg, bg), (color32(BACKGROUND_RGB), color32(FOREGROUND_RGB)));
     }
+
+    /// A listener with nowhere to send replies (no program runs).
+    fn quiet_listener() -> Listener {
+        Listener {
+            ctx: egui::Context::default(),
+            sender: Arc::new(Mutex::new(None)),
+            exited: Arc::new(AtomicBool::new(false)),
+            title: Arc::new(Mutex::new(String::new())),
+            clipboard: Arc::new(Mutex::new(None)),
+            window: Arc::new(Mutex::new(
+                Size {
+                    columns: 100,
+                    lines: 24,
+                }
+                .window(Vec2::new(8.0, 17.0)),
+            )),
+        }
+    }
+
+    /// What the program asks of the terminal reaches the window: the title
+    /// it sets (with the escape sequence programs use), text for the
+    /// clipboard, and that it has ended.
+    #[test]
+    fn the_programs_requests_reach_the_window() {
+        use alacritty_terminal::term::ClipboardType;
+        use alacritty_terminal::vte::ansi::Processor;
+        let listener = quiet_listener();
+        let size = Size {
+            columns: 40,
+            lines: 5,
+        };
+        let mut term = Term::new(Config::default(), &size, listener.clone());
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut term, b"\x1b]0;Claude Code\x07");
+        assert_eq!(*listener.title.lock().unwrap(), "Claude Code");
+        listener.send_event(TermEvent::ResetTitle);
+        assert_eq!(*listener.title.lock().unwrap(), "");
+
+        listener.send_event(TermEvent::ClipboardStore(
+            ClipboardType::Clipboard,
+            "copied".to_string(),
+        ));
+        assert_eq!(
+            listener.clipboard.lock().unwrap().as_deref(),
+            Some("copied")
+        );
+
+        // Events with nothing to do change nothing.
+        listener.send_event(TermEvent::Bell);
+        listener.send_event(TermEvent::Wakeup);
+        listener.send_event(TermEvent::PtyWrite("ignored".to_string()));
+        assert!(!listener.exited.load(Ordering::SeqCst));
+        listener.send_event(TermEvent::ChildExit(std::process::ExitStatus::default()));
+        assert!(listener.exited.load(Ordering::SeqCst));
+        let other = quiet_listener();
+        other.send_event(TermEvent::Exit);
+        assert!(other.exited.load(Ordering::SeqCst));
+    }
+
+    /// A program asking for a color of the palette is answered with the
+    /// terminal's own (the background for one it does not have), and one
+    /// asking for the size of the text area with the window's.
+    #[test]
+    fn the_program_is_told_colors_and_the_window_size() {
+        let listener = quiet_listener();
+        let asked: Arc<Mutex<Vec<Rgb>>> = Arc::default();
+        let ask = |index: usize| {
+            let asked = asked.clone();
+            listener.send_event(TermEvent::ColorRequest(
+                index,
+                Arc::new(move |color| {
+                    asked.lock().unwrap().push(color);
+                    String::new()
+                }),
+            ));
+        };
+        ask(1);
+        ask(NamedColor::Foreground as usize);
+        ask(100_000);
+        assert_eq!(
+            *asked.lock().unwrap(),
+            [rgb(0xcd3131), FOREGROUND_RGB, BACKGROUND_RGB]
+        );
+
+        // Columns, lines, and the width and height of a cell.
+        let told: Arc<Mutex<Vec<u16>>> = Arc::default();
+        let size = told.clone();
+        listener.send_event(TermEvent::TextAreaSizeRequest(Arc::new(move |window| {
+            *size.lock().unwrap() = vec![
+                window.num_cols,
+                window.num_lines,
+                window.cell_width,
+                window.cell_height,
+            ];
+            String::new()
+        })));
+        assert_eq!(*told.lock().unwrap(), [100, 24, 8, 17]);
+    }
+
+    #[test]
+    fn more_keys_send_what_xterm_sends() {
+        let alt = Modifiers::ALT;
+        let ctrl = Modifiers::CTRL;
+        let shift = Modifiers::SHIFT;
+        let none = Modifiers::NONE;
+        assert_eq!(keys(Key::Enter, alt), Some(b"\x1b\r".to_vec()));
+        assert_eq!(keys(Key::Backspace, alt), Some(b"\x1b\x7f".to_vec()));
+        assert_eq!(keys(Key::Backspace, ctrl), Some(vec![0x08]));
+        assert_eq!(keys(Key::Tab, none), Some(b"\t".to_vec()));
+        // Cursor keys, plain and with modifiers (1 + Shift + 2 Alt + 4 Ctrl).
+        assert_eq!(keys(Key::ArrowDown, none), Some(b"\x1b[B".to_vec()));
+        assert_eq!(keys(Key::ArrowRight, shift), Some(b"\x1b[1;2C".to_vec()));
+        assert_eq!(keys(Key::Home, none), Some(b"\x1b[H".to_vec()));
+        assert_eq!(
+            key_bytes(Key::End, none, TermMode::APP_CURSOR),
+            Some(b"\x1bOF".to_vec())
+        );
+        // With a modifier, the application cursor mode does not apply.
+        assert_eq!(
+            key_bytes(Key::ArrowUp, alt | shift, TermMode::APP_CURSOR),
+            Some(b"\x1b[1;4A".to_vec())
+        );
+        // Editing keys, and function keys.
+        assert_eq!(keys(Key::Insert, none), Some(b"\x1b[2~".to_vec()));
+        assert_eq!(keys(Key::PageUp, none), Some(b"\x1b[5~".to_vec()));
+        assert_eq!(keys(Key::PageDown, ctrl), Some(b"\x1b[6;5~".to_vec()));
+        assert_eq!(keys(Key::Delete, shift), Some(b"\x1b[3;2~".to_vec()));
+        let function: [(Key, &[u8]); 12] = [
+            (Key::F1, b"\x1bOP"),
+            (Key::F2, b"\x1bOQ"),
+            (Key::F3, b"\x1bOR"),
+            (Key::F4, b"\x1bOS"),
+            (Key::F5, b"\x1b[15~"),
+            (Key::F6, b"\x1b[17~"),
+            (Key::F7, b"\x1b[18~"),
+            (Key::F8, b"\x1b[19~"),
+            (Key::F9, b"\x1b[20~"),
+            (Key::F10, b"\x1b[21~"),
+            (Key::F11, b"\x1b[23~"),
+            (Key::F12, b"\x1b[24~"),
+        ];
+        for (key, sent) in function {
+            assert_eq!(keys(key, none), Some(sent.to_vec()), "{key:?}");
+        }
+        assert_eq!(keys(Key::F5, ctrl), Some(b"\x1b[15;5~".to_vec()));
+        // Ctrl with the keys that have control characters besides letters.
+        assert_eq!(keys(Key::Space, ctrl), Some(vec![0]));
+        assert_eq!(keys(Key::OpenBracket, ctrl), Some(vec![0x1b]));
+        assert_eq!(keys(Key::Backslash, ctrl), Some(vec![0x1c]));
+        assert_eq!(keys(Key::CloseBracket, ctrl), Some(vec![0x1d]));
+        assert_eq!(keys(Key::Num1, ctrl), None);
+        // Ctrl with the Command key of macOS is the system's shortcut.
+        let command = Modifiers {
+            ctrl: true,
+            mac_cmd: true,
+            ..Modifiers::NONE
+        };
+        assert_eq!(keys(Key::C, command), None);
+    }
+
+    #[test]
+    fn more_wheel_input() {
+        // On the alternate screen, the arrow keys in the program's cursor
+        // mode.
+        let alternate = TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL | TermMode::APP_CURSOR;
+        assert_eq!(wheel_input(1, alternate, 0, 0), Some(b"\x1bOA".to_vec()));
+        // The alternate screen alone, without alternate scrolling, scrolls.
+        assert_eq!(wheel_input(1, TermMode::ALT_SCREEN, 0, 0), None);
+        // A cell beyond what the older mouse reports can say sends nothing,
+        // rather than scroll the terminal under the program.
+        assert_eq!(
+            wheel_input(1, TermMode::MOUSE_REPORT_CLICK, 300, 0),
+            Some(Vec::new())
+        );
+        let sgr = TermMode::MOUSE_REPORT_CLICK | TermMode::SGR_MOUSE;
+        assert_eq!(
+            wheel_input(1, sgr, 300, 0),
+            Some(b"\x1b[<64;301;1M".to_vec())
+        );
+        // At most 50 reports however far the wheel moved.
+        let reports = wheel_input(-1000, sgr, 0, 0).unwrap();
+        assert_eq!(reports, b"\x1b[<65;1;1M".repeat(50));
+    }
+
+    #[test]
+    fn symbols_the_font_lacks_are_drawn_as_look_alikes() {
+        let pairs = [
+            ('\u{23FA}', '\u{25CF}'),
+            ('\u{23BF}', '\u{2514}'),
+            ('\u{23F5}', '\u{25B6}'),
+            ('\u{23F4}', '\u{25C0}'),
+            ('\u{23F6}', '\u{25B2}'),
+            ('\u{23F7}', '\u{25BC}'),
+            ('\u{23F8}', '\u{2016}'),
+            ('\u{23F9}', '\u{25A0}'),
+            ('\u{203B}', '*'),
+            ('\u{29C9}', '\u{25A1}'),
+        ];
+        for (symbol, drawn) in pairs {
+            assert_eq!(drawn_as(symbol), drawn, "{symbol}");
+        }
+        assert_eq!(drawn_as('a'), 'a');
+        assert_eq!(drawn_as('\u{2514}'), '\u{2514}');
+    }
+
+    #[test]
+    fn palette_has_the_named_and_dim_colors() {
+        assert_eq!(palette(0), Some(rgb(0x000000)));
+        assert_eq!(palette(15), Some(rgb(0xe5e5e5)));
+        assert_eq!(
+            palette(255),
+            Some(Rgb {
+                r: 238,
+                g: 238,
+                b: 238
+            })
+        );
+        assert_eq!(
+            palette(NamedColor::Foreground as usize),
+            Some(FOREGROUND_RGB)
+        );
+        assert_eq!(palette(NamedColor::Cursor as usize), Some(CURSOR_RGB));
+        assert_eq!(
+            palette(NamedColor::BrightForeground as usize),
+            Some(rgb(0xffffff))
+        );
+        // Dim colors are two thirds as bright.
+        assert_eq!(
+            palette(NamedColor::DimForeground as usize),
+            Some(Rgb {
+                r: 134,
+                g: 134,
+                b: 134
+            })
+        );
+        assert_eq!(
+            palette(NamedColor::DimRed as usize),
+            Some(Rgb {
+                r: 135,
+                g: 32,
+                b: 32
+            })
+        );
+        assert_eq!(
+            palette(NamedColor::DimWhite as usize),
+            Some(dim(rgb(ANSI[7])))
+        );
+        assert_eq!(palette(NamedColor::BrightRed as usize), Some(rgb(ANSI[9])));
+        assert_eq!(palette(100_000), None);
+    }
+
+    #[test]
+    fn cell_colors_follow_the_program_and_the_selection() {
+        let mut colors = alacritty_terminal::term::color::Colors::default();
+        let black = AnsiColor::Named(NamedColor::Background);
+        let red = Rgb { r: 200, g: 0, b: 0 };
+        // A color given as such is drawn as given.
+        let (fg, bg) = cell_colors(AnsiColor::Spec(red), black, Flags::empty(), &colors, false);
+        assert_eq!((fg, bg), (color32(red), color32(BACKGROUND_RGB)));
+        // Indexed colors from the palette, bright when bold.
+        let (fg, _) = cell_colors(AnsiColor::Indexed(2), black, Flags::empty(), &colors, false);
+        assert_eq!(fg, color32(rgb(ANSI[2])));
+        let (fg, _) = cell_colors(AnsiColor::Indexed(2), black, Flags::BOLD, &colors, false);
+        assert_eq!(fg, color32(rgb(ANSI[10])));
+        // Bold does not change colors beyond the first eight.
+        let (fg, _) = cell_colors(AnsiColor::Indexed(196), black, Flags::BOLD, &colors, false);
+        assert_eq!(fg, color32(Rgb { r: 255, g: 0, b: 0 }));
+        // Colors the program redefined.
+        colors[2] = Some(Rgb { r: 1, g: 2, b: 3 });
+        let (fg, _) = cell_colors(AnsiColor::Indexed(2), black, Flags::empty(), &colors, false);
+        assert_eq!(fg, Color32::from_rgb(1, 2, 3));
+        // Dim text.
+        let (fg, _) = cell_colors(
+            AnsiColor::Named(NamedColor::Foreground),
+            black,
+            Flags::DIM,
+            &colors,
+            false,
+        );
+        assert_eq!(fg, color32(dim(FOREGROUND_RGB)));
+        // Selected text is inverted, and selected inverse text is not.
+        let foreground = AnsiColor::Named(NamedColor::Foreground);
+        let normal = (color32(FOREGROUND_RGB), color32(BACKGROUND_RGB));
+        let inverted = (normal.1, normal.0);
+        assert_eq!(
+            cell_colors(foreground, black, Flags::empty(), &colors, true),
+            inverted
+        );
+        assert_eq!(
+            cell_colors(foreground, black, Flags::INVERSE, &colors, true),
+            normal
+        );
+    }
 }

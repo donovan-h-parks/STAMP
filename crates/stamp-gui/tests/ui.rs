@@ -34,8 +34,16 @@ fn example(relative: &str) -> String {
     stamp_core::text::decode(&stamp_core::text::decompress(&bytes).unwrap()).into_owned()
 }
 
-/// How long `settle` waits for analyses, plots and loading to finish.
-const SETTLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+/// How long `settle` waits for analyses, plots and loading to finish: two
+/// minutes, or the seconds in `STAMP_TEST_SETTLE_SECS`, which the Coverage
+/// workflow raises because the code runs slower with coverage measured.
+fn settle_limit() -> std::time::Duration {
+    let seconds = std::env::var("STAMP_TEST_SETTLE_SECS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(120);
+    std::time::Duration::from_secs(seconds)
+}
 
 struct Harness {
     renderer: Renderer,
@@ -83,7 +91,7 @@ impl Harness {
         // A time limit, not a number of frames: with every test running
         // at once on a busy machine, work in the background can take many
         // times longer than alone, while frames stay quick.
-        let deadline = std::time::Instant::now() + SETTLE_LIMIT;
+        let deadline = std::time::Instant::now() + settle_limit();
         while std::time::Instant::now() < deadline {
             let app = &mut self.app;
             self.renderer.run(2, |ui| app.draw(ui));
@@ -102,7 +110,7 @@ impl Harness {
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        panic!("the analysis did not finish within {SETTLE_LIMIT:?}");
+        panic!("the analysis did not finish within {:?}", settle_limit());
     }
 
     fn screenshot(&mut self, name: &str) -> Image {
@@ -5778,7 +5786,7 @@ fn a_plot_built_again_waits_for_its_slow_part() {
     harness.app.set_plot_kind(PlotKind::Ordination);
     const PERMUTING: &str = "Permutation test of the model";
     let permuting = |harness: &mut Harness| -> f32 {
-        let deadline = std::time::Instant::now() + SETTLE_LIMIT;
+        let deadline = std::time::Instant::now() + settle_limit();
         while std::time::Instant::now() < deadline {
             let app = &mut harness.app;
             harness.renderer.run(1, |ui| app.draw(ui));

@@ -684,4 +684,563 @@ mod tests {
         assert_eq!(p_value_column(&headings), Some(2));
         assert_eq!(p_value_column(&headings[..2]), Some(1));
     }
+
+    use stamp_plot::figure::{Color, TextStyle};
+
+    fn app() -> StampApp {
+        StampApp::new(&eframe::egui::Context::default())
+    }
+
+    /// The built-in example (Enterotypes), with every feature active.
+    fn example() -> StampApp {
+        let mut app = app();
+        app.load_example();
+        app.set_p_value_filter(None);
+        app
+    }
+
+    /// The lines of `text` that start with `start`.
+    fn lines_starting<'a>(text: &'a str, start: &str) -> Vec<&'a str> {
+        text.lines().filter(|l| l.starts_with(start)).collect()
+    }
+
+    #[test]
+    fn figures_are_described_by_their_text_and_items() {
+        let mut figure = Figure::new(432.4, 287.6);
+        let style = TextStyle::new(8.0);
+        figure.text(0.0, 0.0, "  Title  ", style);
+        figure.text(0.0, 0.0, "Title", style);
+        figure.text(0.0, 0.0, "   ", style);
+        figure.text(0.0, 0.0, "x axis", style);
+        figure.rect(0.0, 0.0, 1.0, 1.0, Some(Color::BLACK), None);
+        figure.region(0.0, 0.0, 1.0, 1.0, "Firmicutes", "Firmicutes".to_string());
+        figure.region(0.0, 0.0, 1.0, 1.0, "Bacteroidetes", String::new());
+        figure.region(
+            0.0,
+            0.0,
+            1.0,
+            1.0,
+            "Proteobacteria",
+            "Proteobacteria\n  p-value: 0.01 \n\nEffect size: 2".to_string(),
+        );
+        assert_eq!(
+            super::figure(&figure, MAX_PLOT_ITEMS),
+            "- Size: 432 x 288 points\n\
+             \n## Text in the plot\n\n\
+             Titles, axis labels, tick labels and legends, in drawing order.\n\n\
+             - Title\n\
+             - x axis\n\
+             \n## Items in the plot\n\n\
+             Each item the plot draws and its tooltip.\n\n\
+             - Firmicutes\n\
+             - Bacteroidetes\n\
+             - Proteobacteria: Proteobacteria; p-value: 0.01; Effect size: 2\n"
+        );
+        // Items beyond the most asked for are counted, not listed.
+        let text = super::figure(&figure, 1);
+        assert!(
+            text.contains("- Firmicutes\n- ... and 2 more items\n"),
+            "{text}"
+        );
+        assert!(!text.contains("Bacteroidetes"), "{text}");
+        // A figure without items has no list of them.
+        let text = super::figure(&Figure::new(10.0, 10.0), MAX_PLOT_ITEMS);
+        assert!(!text.contains("## Items"), "{text}");
+    }
+
+    #[test]
+    fn long_text_of_a_plot_is_cut_short() {
+        let mut figure = Figure::new(100.0, 100.0);
+        for i in 0..MAX_PLOT_TEXT + 5 {
+            figure.text(0.0, 0.0, format!("label {i}"), TextStyle::new(8.0));
+        }
+        let text = super::figure(&figure, MAX_PLOT_ITEMS);
+        let last = MAX_PLOT_TEXT - 1;
+        assert!(
+            text.ends_with(&format!("- label {last}\n- ... and 5 more\n")),
+            "{text}"
+        );
+        assert!(!text.contains(&format!("label {MAX_PLOT_TEXT}\n")));
+    }
+
+    #[test]
+    fn messages_in_place_of_a_plot_are_told_apart_from_plots() {
+        let message = Figure::message("The plot cannot be drawn.\nChoose two groups.");
+        assert_eq!(
+            figure_message(&message).as_deref(),
+            Some("The plot cannot be drawn. Choose two groups.")
+        );
+        // Text with an item, or with anything else drawn, is a plot.
+        let mut with_item = message.clone();
+        with_item.region(0.0, 0.0, 1.0, 1.0, "Firmicutes", String::new());
+        assert_eq!(figure_message(&with_item), None);
+        let mut with_shape = message.clone();
+        with_shape.rect(0.0, 0.0, 1.0, 1.0, Some(Color::BLACK), None);
+        assert_eq!(figure_message(&with_shape), None);
+        // As is text of another size, and a figure with nothing in it.
+        let mut text_only = Figure::new(100.0, 100.0);
+        text_only.text(0.0, 0.0, "Title", TextStyle::new(8.0));
+        assert_eq!(figure_message(&text_only), None);
+        assert_eq!(figure_message(&Figure::message("")), None);
+    }
+
+    #[test]
+    fn settings_are_worded_for_the_reader() {
+        assert_eq!(unclassified(Unclassified::Retain), "retained");
+        assert_eq!(unclassified(Unclassified::Remove), "removed");
+        assert_eq!(
+            unclassified(Unclassified::ProportionsOnly),
+            "used only for calculating feature proportions"
+        );
+        assert_eq!(
+            unclassified(Unclassified::Pool),
+            "pooled into a single feature"
+        );
+        assert_eq!(percent(0.95), "95");
+        assert_eq!(percent(1.0), "100");
+        assert_eq!(percent(0.975), "97.5");
+        let mut out = String::new();
+        significance(&mut out, None);
+        significance(&mut out, Some(0.01));
+        adjusted_for(&mut out, &[]);
+        adjusted_for(&mut out, &["Age".to_string(), "BMI".to_string()]);
+        assert_eq!(
+            out,
+            "- Filter: no p-value filter\n\
+             - Filter: features with a corrected p-value above 0.01 are inactive\n\
+             - Adjusted for: Age, BMI (covariates)\n"
+        );
+        // A custom plot is described by its own JSON, not by options.
+        for mode in Mode::ALL {
+            assert!(option_fields(mode, PlotKind::Custom).is_empty());
+        }
+    }
+
+    /// A coverage the assistant may set (`set_analysis` takes any from 50%
+    /// to 100%) is not always a whole number of percent once multiplied by
+    /// 100 in floating point: 0.57 gives "56.99999999999999".
+    #[test]
+    #[ignore = "percent() writes 0.57 as 56.99999999999999 (reported, not fixed)"]
+    fn percents_are_written_as_people_write_them() {
+        assert_eq!(percent(0.57), "57");
+        assert_eq!(percent(0.9973), "99.73");
+    }
+
+    #[test]
+    fn an_empty_session_says_there_is_nothing_yet() {
+        let mut app = app();
+        assert_eq!(session(&app), "# STAMP session\n\nNo profile is loaded.\n");
+        assert_eq!(
+            results(&mut app, DEFAULT_RESULT_ROWS, None),
+            "# Results table (Two samples)\n\n\
+             No results yet: the analysis has not been run.\n"
+        );
+        let all = everything(&mut app);
+        assert!(
+            all.starts_with(
+                "The following describes an analysis in STAMP (statistical analysis of \
+                 taxonomic and functional profiles)."
+            ),
+            "{all}"
+        );
+        // The session, the plot and the results, in that order.
+        let at = |heading: &str| all.find(heading).unwrap_or_else(|| panic!("{heading}"));
+        assert!(at("# STAMP session") < at("# Current plot"));
+        assert!(at("# Current plot") < at("# Results table"));
+        assert!(all.contains("- Load a profile to begin\n"), "{all}");
+    }
+
+    #[test]
+    fn a_profile_without_metadata_is_described() {
+        let mut app = app();
+        app.load_profile(
+            "Enterotypes.profile.spf",
+            include_str!("../../../../examples/EnterotypesArumugam/Enterotypes.profile.spf"),
+        );
+        app.session.unclassified = Unclassified::Pool;
+        let text = session(&app);
+        assert!(
+            text.starts_with(
+                "# STAMP session\n\n\
+                 - Profile file: Enterotypes.profile.spf\n\
+                 - Samples in the profile: 39; hierarchy: Phyla > Genera\n\
+                 - Profile level: Phyla\n\
+                 - Parent level: Entire sample\n\
+                 - Unclassified: pooled into a single feature\n\
+                 - No metadata loaded\n\
+                 \n## Analysis: Two samples\n\n"
+            ),
+            "{text}"
+        );
+        // Two samples has no community tests.
+        assert!(!text.contains("## Community tests"), "{text}");
+    }
+
+    /// A numeric field added to the example's metadata, as the assistant
+    /// adds one.
+    fn add_numeric(app: &mut StampApp, name: &str) {
+        let samples = app.session.metadata.as_ref().unwrap().samples().to_vec();
+        let values = samples
+            .iter()
+            .enumerate()
+            .map(|(i, sample)| (sample.clone(), (i % 7).to_string()))
+            .collect();
+        app.add_metadata_field(name, &values, "").unwrap();
+    }
+
+    #[test]
+    fn the_metadata_and_groups_are_described() {
+        let mut app = example();
+        add_numeric(&mut app, "Depth");
+        let text = session(&app);
+        let fields = lines_starting(&text, "- Metadata fields: ");
+        assert_eq!(fields.len(), 1, "{text}");
+        assert!(fields[0].starts_with("- Metadata fields: Enterotype, Nationality, "));
+        assert!(fields[0].ends_with(", Depth (numeric)"), "{text}");
+        assert!(
+            text.contains(
+                "- Fields added in this session, in no metadata file (save_metadata_file \
+                 writes one with them): Depth\n- Samples switched on: 39 of 39\n"
+            ),
+            "{text}"
+        );
+        // Each group with its size and color.
+        let groups = app.session.grouping().unwrap();
+        let first = groups.names().next().unwrap().to_string();
+        let size = groups.samples(&first).unwrap().len();
+        let color = app.session.group_color(&first).to_hex();
+        assert!(
+            text.contains(&format!(
+                "- Group field: Enterotype; groups (samples switched on, color in plots): \
+                 {first} ({size} samples, color {color}), "
+            )),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!(
+                "- Color of \"All other samples\": {}\n",
+                app.session.other_samples_color.to_hex()
+            )),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn each_analysis_is_described_with_its_settings() {
+        let mut app = example();
+        add_numeric(&mut app, "Depth");
+        add_numeric(&mut app, "Age");
+
+        app.set_mode(Mode::TwoSamples);
+        app.session.samples.analysis.coverage = 0.975;
+        let text = session(&app);
+        let samples = &app.session.samples;
+        assert!(
+            text.contains(&format!(
+                "## Analysis: Two samples\n\n- Sample 1: {}\n- Sample 2: {}\n- Test: {} ({})\n\
+                 - Confidence interval: {} at 97.5%\n- Multiple test correction: {}\n\
+                 - Filter: no p-value filter\n",
+                samples.sample1,
+                samples.sample2,
+                samples.analysis.test.name(),
+                samples.analysis.test_type.name(),
+                samples.analysis.ci_method.name(),
+                samples.analysis.correction.name(),
+            )),
+            "{text}"
+        );
+
+        app.set_mode(Mode::TwoGroups);
+        app.session.groups.group2 = None;
+        app.set_pair_field(Mode::TwoGroups, Some("Gender"));
+        app.set_adjust_for(Mode::TwoGroups, &["Depth"]);
+        app.set_p_value_filter(Some(0.01));
+        let text = session(&app);
+        let group1 = &app.session.groups.group1;
+        assert!(
+            text.contains(&format!(
+                "- Group 1: {group1}\n- Group 2: all other samples\n\
+                 - Samples paired by: Gender\n- Test: {} (",
+                app.session.test_label(Mode::TwoGroups)
+            )),
+            "{text}"
+        );
+        assert!(
+            text.contains(
+                "- Adjusted for: Depth (covariates)\n- Multiple test correction: No correction\n\
+                 - Filter: features with a corrected p-value above 0.01 are inactive\n"
+            ),
+            "{text}"
+        );
+
+        // Matching the samples chooses the test of matched groups; the
+        // field is told only with such a test.
+        app.set_mode(Mode::MultipleGroups);
+        app.set_pair_field(Mode::MultipleGroups, Some("Gender"));
+        let text = session(&app);
+        assert!(
+            text.contains("- Samples matched by: Gender\n- Test: Friedman test\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!(
+                "- Post-hoc test: {} at 95%\n",
+                app.session.multi.post_hoc_test.name()
+            )),
+            "{text}"
+        );
+        app.session.multi.analysis.test =
+            stamp_core::stats::multi_group::MultiGroupTest::KruskalWallis;
+        let text = session(&app);
+        assert!(!text.contains("matched by"), "{text}");
+
+        app.set_mode(Mode::Correlation);
+        app.session.set_correlation_field(None);
+        let text = session(&app);
+        assert!(
+            text.contains(&format!(
+                "- Numeric field: (none)\n- Correlation: {}\n",
+                app.session.test_label(Mode::Correlation)
+            )),
+            "{text}"
+        );
+        app.session.set_correlation_field(Some("Depth".to_string()));
+        app.set_adjust_for(Mode::Correlation, &["Age"]);
+        let text = session(&app);
+        assert!(
+            text.contains("- Numeric field: Depth\n- Correlation: "),
+            "{text}"
+        );
+        assert!(
+            text.contains("- Adjusted for: Age (covariates)\n"),
+            "{text}"
+        );
+        // Its community test is the correlation's.
+        assert!(
+            text.contains(&format!(
+                "; diversity test: {}\n",
+                app.session.community_settings().correlation.name()
+            )),
+            "{text}"
+        );
+    }
+
+    /// Once the analysis has run, the summary of the status bar and what
+    /// the correction found are told too.
+    #[test]
+    fn results_of_the_analysis_are_summarised() {
+        let mut app = example();
+        app.set_mode(Mode::TwoSamples);
+        app.session.run_to_completion(Mode::TwoSamples);
+        let text = session(&app);
+        let summary = app.status_summary();
+        assert!(summary.starts_with("Parent categories: "), "{summary}");
+        assert!(text.contains(&format!("- {summary}\n")), "{text}");
+        let correction = app.correction_info();
+        assert!(correction.len() > 1, "{correction:?}");
+        assert!(
+            text.contains(&format!(
+                "- Correction info: {}\n",
+                correction[1..].join("; ")
+            )),
+            "{text}"
+        );
+        assert!(!text.contains("- Error: "), "{text}");
+    }
+
+    #[test]
+    fn an_analysis_that_cannot_run_says_why() {
+        let mut app = example();
+        app.set_mode(Mode::TwoGroups);
+        app.session.groups.group1 = "No such group".to_string();
+        app.session.invalidate_all();
+        app.session.run_to_completion(Mode::TwoGroups);
+        let error = app.session.error(Mode::TwoGroups).expect("an error");
+        let text = session(&app);
+        assert!(text.contains(&format!("- Error: {error}\n")), "{text}");
+    }
+
+    #[test]
+    fn community_tests_are_described_once_run() {
+        let mut app = example();
+        app.set_mode(Mode::TwoGroups);
+        let text = session(&app);
+        assert!(
+            text.ends_with("- Running, or waiting for the analysis\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!(
+                "\n## Community tests\n\n- Settings: {}; diversity test: {}\n",
+                crate::app::community_summary(&app.session.community),
+                app.session.community.diversity_test.long_name()
+            )),
+            "{text}"
+        );
+
+        app.session.run_community_to_completion(Mode::TwoGroups);
+        let text = session(&app);
+        let tests = &text[text.find("## Community tests").unwrap()..];
+        assert!(tests.contains("\n- PERMANOVA: "), "{tests}");
+        // The measures of diversity are listed under their test.
+        assert!(tests.contains(":\n  - Observed features: p = "), "{tests}");
+        assert!(!tests.contains('\u{2022}'), "{tests}");
+
+        // Cancelled: said instead of results.
+        app.session.rerun_community(Mode::TwoGroups);
+        app.session.update_community(Mode::TwoGroups);
+        app.session.cancel_community(Mode::TwoGroups);
+        let text = session(&app);
+        assert!(
+            text.ends_with(&format!("- {}\n", crate::session::COMMUNITY_CANCELLED)),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn results_are_listed_smallest_corrected_p_value_first() {
+        let mut app = example();
+        app.set_mode(Mode::TwoSamples);
+        app.session.run_to_completion(Mode::TwoSamples);
+        let table = app.results_table().clone();
+        let rows = table.rows.len();
+        assert!(rows > 3);
+        let corrected = table
+            .headings
+            .iter()
+            .position(|h| h == "p-values (corrected)")
+            .unwrap();
+
+        let text = results(&mut app, 3, None);
+        let mut lines = text.lines();
+        assert_eq!(lines.next(), Some("# Results table (Two samples)"));
+        assert_eq!(lines.next(), Some(""));
+        assert_eq!(
+            lines.next(),
+            Some(
+                format!(
+                    "3 of {rows} rows that pass the filters, smallest corrected p-value first:"
+                )
+                .as_str()
+            )
+        );
+        assert_eq!(lines.next(), Some(""));
+        assert_eq!(lines.next(), Some("```tsv"));
+        assert_eq!(lines.next(), Some(table.headings.join("\t").as_str()));
+        let shown: Vec<Vec<&str>> = lines
+            .by_ref()
+            .take(3)
+            .map(|line| line.split('\t').collect())
+            .collect();
+        assert_eq!(lines.next(), Some("```"));
+        assert_eq!(lines.next(), None);
+        let p = |cell: &str| cell.parse::<f64>().unwrap();
+        let mut all: Vec<f64> = table.rows.iter().map(|row| p(&row[corrected])).collect();
+        all.sort_by(f64::total_cmp);
+        let first: Vec<f64> = shown.iter().map(|row| p(row[corrected])).collect();
+        assert_eq!(first, all[..3]);
+
+        // One feature: its row alone.
+        let feature = table.rows[rows - 1][0].clone();
+        let text = results(&mut app, 3, Some(&feature));
+        assert!(!text.contains("rows that pass"), "{text}");
+        let block: Vec<&str> = text.lines().skip_while(|l| *l != "```tsv").collect();
+        assert_eq!(block.len(), 4, "{text}");
+        assert!(block[2].starts_with(&format!("{feature}\t")), "{text}");
+        assert_eq!(
+            results(&mut app, 3, Some("No such feature")),
+            "# Results table (Two samples)\n\n\
+             No feature named No such feature is in the results table.\n"
+        );
+    }
+
+    #[test]
+    fn the_plot_names_the_feature_shown_and_those_drawn_in_red() {
+        let mut app = example();
+        app.set_mode(Mode::TwoGroups);
+        app.set_plot_kind(PlotKind::Box);
+        // Before the analysis has run, no feature is chosen.
+        let text = plot(&app, MAX_PLOT_ITEMS);
+        assert!(
+            text.starts_with(
+                "# Current plot\n\n- Plot: Box plot (id `Box`)\n- Feature shown: (none)\n"
+            ),
+            "{text}"
+        );
+        app.session.run_to_completion(Mode::TwoGroups);
+        app.select_feature("Bacteroidetes");
+        let text = plot(&app, MAX_PLOT_ITEMS);
+        assert!(text.contains("- Feature shown: Bacteroidetes\n"), "{text}");
+        // Its options, as a JSON object of its own fields.
+        assert!(
+            text.contains("\n## Options of this plot (JSON)\n\n```json\n{\n"),
+            "{text}"
+        );
+        assert!(text.contains("\n  \"box_plot\": {\n"), "{text}");
+        assert!(text.ends_with("}\n```\n"), "{text}");
+
+        app.set_plot_kind(PlotKind::ExtendedErrorBar);
+        app.set_highlight(Some("Phyla"), "Firmicutes");
+        let text = plot(&app, MAX_PLOT_ITEMS);
+        assert!(!text.contains("- Feature shown"), "{text}");
+        assert!(
+            text.contains("- Features drawn in red: Firmicutes\n"),
+            "{text}"
+        );
+        // Not said of a plot that does not draw them.
+        app.set_plot_kind(PlotKind::Box);
+        assert!(!plot(&app, MAX_PLOT_ITEMS).contains("drawn in red"));
+    }
+
+    /// A plot the assistant drew is described by its name and its own
+    /// description, cut short when long (at a character boundary).
+    #[test]
+    fn a_custom_plot_is_described_by_its_description() {
+        let mut app = example();
+        let spec = serde_json::json!({"mark": "bar", "title": "Phyla"});
+        app.show_custom_plot(
+            crate::plots::CustomPlot::new(
+                "Phyla bars".to_string(),
+                spec.clone(),
+                Default::default(),
+            ),
+            None,
+        );
+        let text = plot(&app, MAX_PLOT_ITEMS);
+        assert!(
+            text.starts_with(
+                "# Current plot\n\n- Plot: Custom plot (id `Custom`)\n\
+                 - Name: Phyla bars (listed under \"Drawn by the assistant\"; give it as \
+                 'plot', with a 'name', to show_custom_plot to change this plot)\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.ends_with(&format!(
+                "\n## Its description, as given to show_custom_plot\n\n```json\n{}\n```\n",
+                serde_json::to_string_pretty(&spec).unwrap()
+            )),
+            "{text}"
+        );
+        assert!(!text.contains("## Options of this plot"), "{text}");
+
+        // Characters of three bytes after one of one, so that the cut
+        // falls inside one.
+        let description = format!("x{}", "\u{2014}".repeat(10_000));
+        let long = serde_json::json!({"mark": "bar", "description": description});
+        let pretty = serde_json::to_string_pretty(&long).unwrap();
+        assert!(!pretty.is_char_boundary(MAX_CUSTOM_SPEC));
+        app.show_custom_plot(
+            crate::plots::CustomPlot::new("Long".to_string(), long, Default::default()),
+            None,
+        );
+        let text = plot(&app, MAX_PLOT_ITEMS);
+        let start = text.find("```json\n").unwrap() + "```json\n".len();
+        assert!(text.ends_with("\n... (cut short)\n```\n"), "{text}");
+        let end = text.find("\n... (cut short)\n```\n").unwrap();
+        // As much of it as ends on a character, no more.
+        let kept = &text[start..end];
+        assert!(pretty.starts_with(kept));
+        assert!(kept.len() < MAX_CUSTOM_SPEC && kept.len() > MAX_CUSTOM_SPEC - 3);
+    }
 }
