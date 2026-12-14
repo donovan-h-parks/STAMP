@@ -7,6 +7,19 @@ meaningful step, and when it finishes.
 ## Status
 
 **Idle. Last finished 2026-12-14 (main checkout, `main`), committed and
+pushed: the authors in Cargo.toml and the Sphinx conf.py are Donovan Parks, Aaron
+Mussig and Pierre-Alain Chaumeil.** Asked: "Update Cargo.toml and Sphinx
+conf.py to indicate Donovan Parks, Aaron Mussig and Pierre-Alain Chaumeil."
+Done: `authors` of `[workspace.package]` (every crate takes it from there;
+nothing prints it), and `author` and, once the user confirmed it,
+`copyright` ("2010-2026, Donovan Parks, Aaron Mussig and Pierre-Alain
+Chaumeil", the footer of every page of the user guide) in
+docs/site/conf.py. (README.md has an uncommitted change that is the
+owner's, left out of the commit.) `cargo metadata` and the Sphinx build
+pass. The push is the first to start the Pages workflow by its new
+trigger.
+
+Before that: **Idle. Last finished 2026-12-14 (main checkout, `main`), committed and
 pushed: Aaron Mussig is the middle author in the About window.** Asked: "Add Aaron
 Mussig as the middle author in the STAMP About dialog box." Done:
 `ABOUT_AUTHORS` (app.rs) is "Donovan Parks, Aaron Mussig and Pierre-Alain

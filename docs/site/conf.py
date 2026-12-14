@@ -13,8 +13,8 @@ with open(_root / "Cargo.toml", "rb") as f:
 version = release
 
 project = "STAMP"
-author = "Donovan Parks and Rob Beiko"
-copyright = "2010-2026, Donovan Parks and Rob Beiko"
+author = "Donovan Parks, Aaron Mussig and Pierre-Alain Chaumeil"
+copyright = "2010-2026, Donovan Parks, Aaron Mussig and Pierre-Alain Chaumeil"
 
 extensions = []
 exclude_patterns = ["_build", "requirements.txt"]

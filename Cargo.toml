@@ -7,7 +7,7 @@ version = "3.0.0"
 edition = "2021"
 rust-version = "1.95"
 license = "GPL-3.0-or-later"
-authors = ["Donovan Parks", "Rob Beiko"]
+authors = ["Donovan Parks", "Aaron Mussig", "Pierre-Alain Chaumeil"]
 repository = "https://github.com/donovan-h-parks/STAMP"
 
 [workspace.dependencies]
