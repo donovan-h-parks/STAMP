@@ -6,7 +6,19 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**IN PROGRESS 2026-12-14 (main checkout, `main`): unit tests for the four
+**Idle. Last finished 2026-12-15 (main checkout, `main`), committed and
+pushed: the three bugs the new unit tests found, fixed.** Asked: "Fix the three bugs the new tests found".
+Done (uncommitted): custom plot (`custom/mod.rs`): a bar whose band axis
+has no field fills that axis, and a quantitative x with no y makes the bar
+run across, as in Vega-Lite (`a_bar_without_a_band_axis_is_drawn`); a
+point or text whose category is missing is left out instead of drawn at
+the middle of the axis (`place` in `unit_items`;
+`a_point_of_a_missing_category_is_left_out`, now also for text);
+`describe::percent` rounds to ten decimals and drops trailing zeros (0.57
+gives 57). The three tests are no longer ignored. Port bugs, not
+differences from v2, so no CHANGES_FROM_PYTHON entry. Full checks passed (1420 tests).
+
+Before that: **Done 2026-12-14/15 (main checkout, `main`), committed and pushed: unit tests for the four
 least-covered large files, and a coverage job and badge in CI.** Asked:
 "Consider these results and add appropriate unit test for the 4
 least-covered large files. Then commit these additional unit tests along

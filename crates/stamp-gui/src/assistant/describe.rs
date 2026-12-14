@@ -270,11 +270,15 @@ fn unclassified(value: Unclassified) -> &'static str {
 }
 
 fn percent(fraction: f64) -> String {
-    let value = fraction * 100.0;
-    if value.fract() == 0.0 {
-        format!("{value:.0}")
+    // Ten decimals, then the trailing zeros taken off, so that the error of
+    // multiplying by 100 in floating point (0.57 * 100 = 56.99999999999999)
+    // does not show.
+    let text = format!("{:.10}", fraction * 100.0);
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" {
+        "0".to_string()
     } else {
-        format!("{value}")
+        text.to_string()
     }
 }
 
@@ -818,12 +822,16 @@ mod tests {
 
     /// A coverage the assistant may set (`set_analysis` takes any from 50%
     /// to 100%) is not always a whole number of percent once multiplied by
-    /// 100 in floating point: 0.57 gives "56.99999999999999".
+    /// 100 in floating point: 0.57 gives 56.99999999999999, which is
+    /// written 57.
     #[test]
-    #[ignore = "percent() writes 0.57 as 56.99999999999999 (reported, not fixed)"]
     fn percents_are_written_as_people_write_them() {
         assert_eq!(percent(0.57), "57");
         assert_eq!(percent(0.9973), "99.73");
+        assert_eq!(percent(0.95), "95");
+        assert_eq!(percent(1.0), "100");
+        assert_eq!(percent(0.0), "0");
+        assert_eq!(percent(0.125), "12.5");
     }
 
     #[test]

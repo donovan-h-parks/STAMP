@@ -2328,6 +2328,17 @@ impl<'a> Builder<'a> {
                 Some(P::Num(v.finite().unwrap_or(f64::NAN), 0.0))
             }
         };
+        // Where a point or text goes along an axis: the middle when the axis
+        // has no field, and nowhere (`None`) when its category is missing,
+        // rather than the middle, where it would look like the middle
+        // category's.
+        let place = |name: &str, row: usize| -> Option<P> {
+            if positioned(name) {
+                position(name, row)
+            } else {
+                Some(P::Frac(0.5))
+            }
+        };
 
         let opacity_of = |row: usize| -> f64 {
             if let Some(c) = ch.get("opacity") {
@@ -2471,7 +2482,12 @@ impl<'a> Builder<'a> {
                     match mark.string("orient") {
                         Some("horizontal") => true,
                         Some("vertical") => false,
-                        _ => is_band("y") && !is_band("x"),
+                        // A bar along a quantitative x with no y runs across,
+                        // as in Vega-Lite.
+                        _ => {
+                            (is_band("y") && !is_band("x"))
+                                || (!positioned("y") && positioned("x") && !is_band("x"))
+                        }
                     }
                 };
                 if !rect && is_band("x") && is_band("y") {
@@ -2504,6 +2520,12 @@ impl<'a> Builder<'a> {
                 for row in rows {
                     let span = |axis: &str, along_x: bool| -> Option<(P, P)> {
                         let second = format!("{axis}2");
+                        // No field on this axis: the bar fills it, as a
+                        // single band would.
+                        if !rect && !positioned(axis) {
+                            let (a, b) = slot(row, along_x);
+                            return Some((P::Frac(a), P::Frac(b)));
+                        }
                         if is_band(axis) {
                             let v = get(axis, row);
                             if !v.is_valid() {
@@ -2591,8 +2613,9 @@ impl<'a> Builder<'a> {
                     Marker::Circle
                 };
                 for row in rows {
-                    let x = position("x", row).unwrap_or(P::Frac(0.5));
-                    let y = position("y", row).unwrap_or(P::Frac(0.5));
+                    let (Some(x), Some(y)) = (place("x", row), place("y", row)) else {
+                        continue;
+                    };
                     let color = color_of(row, DEFAULT_COLOR);
                     let (fill, stroke) = if filled {
                         (
@@ -2647,14 +2670,17 @@ impl<'a> Builder<'a> {
                     if text.is_empty() {
                         continue;
                     }
+                    let (Some(x), Some(y)) = (place("x", row), place("y", row)) else {
+                        continue;
+                    };
                     let style = TextStyle::new(size)
                         .align(h, v)
                         .color(color_of(row, Color::BLACK))
                         .rotated(-mark.number("angle").unwrap_or(0.0));
                     items.push(Item {
                         prim: Prim::Text {
-                            x: position("x", row).unwrap_or(P::Frac(0.5)),
-                            y: position("y", row).unwrap_or(P::Frac(0.5)),
+                            x,
+                            y,
                             text,
                             style,
                             offset: (

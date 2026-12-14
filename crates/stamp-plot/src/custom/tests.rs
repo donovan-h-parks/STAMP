@@ -2631,34 +2631,56 @@ fn names_of_inline_data_are_not_listed() {
     assert!(data_names(&spec).is_empty());
 }
 
-// What looks like bugs, left for a decision (run with `--ignored`).
-
-/// A bar with no position along its band axis is not drawn at all, and
-/// nothing says why: the single stacked bar of proportions (`x` an
-/// aggregate, `color` the parts) that the refusal of `arc` recommends
-/// draws only its legend. Vega-Lite draws one bar across the whole band.
+/// A bar with no position along its band axis fills that axis, as in
+/// Vega-Lite: the single stacked bar of proportions (`x` an aggregate,
+/// `color` the parts) that the refusal of `arc` recommends. (It was once
+/// not drawn at all, with nothing to say why.)
 #[test]
-#[ignore = "bug: a bar without a band axis is silently not drawn"]
 fn a_bar_without_a_band_axis_is_drawn() {
     let built = draw(json!({"data": values(), "mark": "bar", "encoding": {
         "x": {"aggregate": "sum", "field": "abundance"}, "color": {"field": "taxon"}}}))
     .unwrap();
-    // One piece for each taxon, each with its tooltip (or a note saying
-    // why nothing is drawn).
-    assert!(built.figure.regions.len() == 3 || !built.notes.is_empty());
+    // One piece for each taxon, each with its tooltip.
+    assert_eq!(built.figure.regions.len(), 3, "{:?}", built.notes);
+    // The pieces are side by side along x, each as tall as the others.
+    let mut boxes: Vec<_> = built
+        .figure
+        .regions
+        .iter()
+        .map(|r| (r.x, r.width, r.height))
+        .collect();
+    boxes.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for pair in boxes.windows(2) {
+        assert!(
+            (pair[0].0 + pair[0].1 - pair[1].0).abs() < 1e-6,
+            "{boxes:?}"
+        );
+        assert!((pair[0].2 - pair[1].2).abs() < 1e-6, "{boxes:?}");
+    }
 }
 
-/// A point (or text) whose category is missing is drawn in the middle of
-/// the axis, where it looks like a mark of the middle category; a bar of
-/// a missing category, and a point of a missing number, are left out.
+/// A point (or text) whose category is missing is left out, as a bar of
+/// a missing category and a point of a missing number are. (It was once
+/// drawn in the middle of the axis, where it looked like a mark of the
+/// middle category.)
 #[test]
-#[ignore = "bug: a point of a missing category is drawn at the middle category"]
 fn a_point_of_a_missing_category_is_left_out() {
+    let data = json!({"values": [{"t": "A", "v": 1}, {"t": null, "v": 2}, {"t": "B", "v": 3}, {"t": "C", "v": 3}]});
     let built = draw(json!({
-        "data": {"values": [{"t": "A", "v": 1}, {"t": null, "v": 2}, {"t": "B", "v": 3}, {"t": "C", "v": 3}]},
+        "data": data,
         "mark": "point",
         "encoding": {"x": {"field": "t"}, "y": {"field": "v"}}
     }))
     .unwrap();
     assert_eq!(circles(&built.figure).len(), 3);
+    let built = draw(json!({
+        "data": data,
+        "mark": "text",
+        "encoding": {"x": {"field": "t"}, "y": {"field": "v"}, "text": {"field": "v"}}
+    }))
+    .unwrap();
+    assert!(
+        !texts(&built.figure).iter().any(|t| t == "2"),
+        "the text of the missing category is drawn"
+    );
 }
