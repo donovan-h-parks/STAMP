@@ -6,7 +6,27 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-14 (main checkout, `main`), committed, NOT
+**Idle. Last finished 2026-12-14 (worktree `happy-kalam-d2b427`, branch
+`claude/happy-kalam-d2b427`), committed there, NOT pushed or merged: a
+cancelled plot no longer comes back on its own.** Asked (by another
+session): find why the GUI test
+`a_slow_plot_shows_its_progress_and_can_be_cancelled` failed on Windows in
+CI run 203 and make it reliable. Cause, in the application:
+`OrdinationCache::cancel` cancelled only the slow parts the cancelled
+plot was already waiting for. A plot built a moment before (here after
+the p-value filter changed) whose thread had not yet asked for its slow
+part when the user pressed Cancel cancelled nothing; the calculation
+started by the plot before it went on, and the plot built again when the
+community tests were cancelled waited for it and drew it (50,000,000
+permutations, about 95 s on one thread). Reproduced on Linux by delaying
+such a plot's thread by 300 ms. Fixed in `plots.rs`: the cache remembers
+the plot the user cancelled, and when that plot comes to ask for its slow
+part it cancels it as if it had been waiting (under the same lock as
+`cancel`, so no order of the two misses). New unit test
+`a_plot_cancelled_before_it_asks_for_its_slow_part_cancels_it` fails
+without the fix.
+
+Before that: **Idle. Last finished 2026-12-14 (main checkout, `main`), committed, NOT
 pushed: THIRD-PARTY-LICENSES.txt regenerated, and the owner's README.md
 edits.** Asked, while preparing the v3.0.0 release: "Regenerate
 THIRD-PARTY-LICENSES.txt and commit this along with the README.md edits."

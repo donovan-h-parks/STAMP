@@ -144,7 +144,7 @@ impl<T> Job<T> {
     }
 
     /// The job's progress, with what it is doing.
-    pub fn progress(&self) -> &Progress {
+    pub fn progress(&self) -> &Arc<Progress> {
         &self.progress
     }
 

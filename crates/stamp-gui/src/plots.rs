@@ -40,6 +40,13 @@ pub struct OrdinationCache {
     /// again until asked ([`forget_cancelled`](Self::forget_cancelled)):
     /// plots that need it say it was cancelled.
     cancelled: std::sync::Mutex<Option<OrdinationKey>>,
+    /// The progress of the plot the user cancelled, until asked to compute
+    /// it after all. A plot built on another thread may not yet have come
+    /// to ask for its slow part when it is cancelled; when it does, what it
+    /// asks for is cancelled as if it had been waiting for it (see
+    /// [`get_or_compute`](Self::get_or_compute)). Locked only while
+    /// `computing` is.
+    cancelled_plot: std::sync::Mutex<Option<std::sync::Arc<crate::jobs::Progress>>>,
 }
 
 /// What an ordination layout is computed from.
@@ -179,11 +186,32 @@ impl OrdinationCache {
         let mine: std::sync::Arc<crate::jobs::Progress> = BUILD_PROGRESS
             .with(|current| current.borrow().clone())
             .unwrap_or_default();
-        if mine.is_cancelled() {
-            return None;
-        }
         let (flight, first) = {
+            // Under the lock that `cancel` takes too: either this plot is
+            // among those waiting when the user cancels it, or it learns
+            // here that it was cancelled.
             let mut computing = self.lock(&self.computing);
+            let cancelled_plot = self
+                .lock(&self.cancelled_plot)
+                .as_ref()
+                .is_some_and(|plot| std::sync::Arc::ptr_eq(plot, &mine));
+            if cancelled_plot {
+                // The user cancelled this plot before it came to ask for
+                // this: it is cancelled as it would have been had the plot
+                // been waiting for it, so that a plot built again neither
+                // waits for it to finish nor computes it again.
+                for flight in computing.iter().filter(|flight| flight.key == key) {
+                    flight
+                        .cancelled
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                    flight.progress.cancel();
+                }
+                *self.lock(&self.cancelled) = Some(key);
+                return None;
+            }
+            if mine.is_cancelled() {
+                return None;
+            }
             match computing.iter().find(|flight| flight.key == key) {
                 Some(flight) => {
                     self.lock(&flight.wanted_by).push(mine.clone());
@@ -267,14 +295,17 @@ impl OrdinationCache {
     }
 
     /// Cancel what is computed for the plot built with `progress`, as the
-    /// user asked: it is not computed again until asked.
-    pub fn cancel(&self, progress: &crate::jobs::Progress) {
+    /// user asked: it is not computed again until asked. That includes
+    /// what the plot has not yet come to ask for.
+    pub fn cancel(&self, progress: &std::sync::Arc<crate::jobs::Progress>) {
         progress.cancel();
-        for flight in self.lock(&self.computing).iter() {
+        let computing = self.lock(&self.computing);
+        *self.lock(&self.cancelled_plot) = Some(progress.clone());
+        for flight in computing.iter() {
             let wanted = self
                 .lock(&flight.wanted_by)
                 .iter()
-                .any(|p| std::ptr::eq(std::sync::Arc::as_ptr(p), progress));
+                .any(|p| std::sync::Arc::ptr_eq(p, progress));
             if wanted {
                 flight
                     .cancelled
@@ -287,6 +318,8 @@ impl OrdinationCache {
 
     /// Compute again what was cancelled, when a plot needs it.
     pub fn forget_cancelled(&self) {
+        let _computing = self.lock(&self.computing);
+        *self.lock(&self.cancelled_plot) = None;
         *self.lock(&self.cancelled) = None;
     }
 
@@ -3681,6 +3714,83 @@ mod tests {
         );
         assert!(!figure.regions.is_empty(), "{:?}", figure.shapes.first());
         assert_eq!(session.ordinations.computed(), computed);
+    }
+
+    /// A plot is built on a thread of its own, which may not yet have come
+    /// to ask for its slow part when the user cancels the plot (it was
+    /// started a moment before, replacing another). Once it does, the
+    /// calculation is cancelled as if the plot had been waiting for it: a
+    /// plot built again meanwhile (as one is when the community tests are
+    /// cancelled) says it was cancelled instead of waiting for it to finish,
+    /// and it is not computed again until asked.
+    #[test]
+    fn a_plot_cancelled_before_it_asks_for_its_slow_part_cancels_it() {
+        use crate::jobs::Progress;
+        use std::sync::Arc;
+        use std::time::{Duration, Instant};
+        let cache = Arc::new(OrdinationCache::default());
+        let key = || OrdinationKey {
+            tree: None,
+            inputs: "slow".into(),
+        };
+        // Finishes after a while unless cancelled.
+        let slow = || -> Work {
+            let started = Instant::now();
+            Box::new(move |progress, _| {
+                if !progress.report_stage("Working", 0, 0) {
+                    return Some(None);
+                }
+                std::thread::sleep(Duration::from_millis(1));
+                (started.elapsed() > Duration::from_secs(5))
+                    .then(|| Some(Cached::Unavailable("finished".into())))
+            })
+        };
+        let ask = |progress: &Arc<Progress>| {
+            let (cache, progress) = (cache.clone(), progress.clone());
+            std::thread::spawn(move || {
+                with_progress(progress, || cache.get_or_compute(key(), slow))
+                    .map(|cached| matches!(cached, Cached::Unavailable(_)))
+            })
+        };
+        let wanted_by = |plots: usize| {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while cache
+                .lock(&cache.computing)
+                .first()
+                .is_none_or(|flight| cache.lock(&flight.wanted_by).len() < plots)
+            {
+                assert!(Instant::now() < deadline, "not waited for");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+
+        // A plot computes it.
+        let computing = ask(&Arc::new(Progress::default()));
+        wanted_by(1);
+        // Another plot is built; the user cancels it before it asks.
+        let cancelled = Arc::new(Progress::default());
+        cache.cancel(&cancelled);
+        // A plot built again comes to wait for the calculation.
+        let again = ask(&Arc::new(Progress::default()));
+        wanted_by(2);
+        // The plot cancelled comes to ask for it.
+        assert_eq!(ask(&cancelled).join().unwrap(), None);
+        assert_eq!(again.join().unwrap(), None);
+        assert_eq!(computing.join().unwrap(), None);
+        assert_eq!(cache.computed(), 0);
+
+        // Not computed again until asked.
+        let started = cache.started.load(std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(ask(&Arc::new(Progress::default())).join().unwrap(), None);
+        assert_eq!(
+            cache.started.load(std::sync::atomic::Ordering::Relaxed),
+            started
+        );
+        cache.forget_cancelled();
+        let quick = || -> Work { Box::new(|_, _| Some(Some(Cached::Unavailable(String::new())))) };
+        let progress = Arc::new(Progress::default());
+        let computed = with_progress(progress, || cache.get_or_compute(key(), quick));
+        assert!(computed.is_some());
     }
 
     #[test]
