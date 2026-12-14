@@ -125,7 +125,8 @@ and whether the release is a **draft** (the default). The workflow
    version, runs the tests and builds and packages STAMP, so the programs
    and the About window carry the new version;
 3. only when all four have passed, commits the version (*Version X.Y.Z*,
-   by github-actions[bot], changing `Cargo.toml` and `Cargo.lock`) to the
+   by github-actions[bot], changing `Cargo.toml`, `Cargo.lock` and the
+   `version` of `CITATION.cff`) to the
    branch, tags it `vX.Y.Z` and pushes both, then creates the release with
    the packages attached and notes generated from the pull requests and
    commits since the previous tag.
@@ -155,7 +156,7 @@ Set the version, commit it, and push a tag of the same version:
 
 ```bash
 scripts/set_version.sh minor        # or patch, major, or a version: 3.1.0-beta.1
-git commit -m "Version 3.1.0" Cargo.toml Cargo.lock
+git commit -m "Version 3.1.0" Cargo.toml Cargo.lock CITATION.cff
 git tag v3.1.0
 git push origin HEAD v3.1.0
 ```
@@ -178,6 +179,19 @@ by hand from the Actions tab; it needs Pages enabled for the repository with
 release so that the published documentation shows the released version: the
 version comes from `Cargo.toml`, and a change to that file alone does not
 start the workflow.
+
+## Citation
+
+`CITATION.cff`, at the top of the repository, gives GitHub's "Cite this
+repository" button (and Zenodo, if a release is archived there) the
+software's authors and licence, and names the 2014 paper as the one to
+cite (`preferred-citation`). Its `version` is set with `Cargo.toml`'s by
+`scripts/set_version.sh`; change the authors there by hand. Check the file
+after editing it:
+
+```bash
+pixi exec --spec cffconvert cffconvert --validate
+```
 
 ## Known limits
 

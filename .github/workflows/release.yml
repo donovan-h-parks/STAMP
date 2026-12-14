@@ -174,7 +174,7 @@ jobs:
           scripts/set_version.sh "$VERSION"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Version $VERSION" -- Cargo.toml Cargo.lock
+          git commit -m "Version $VERSION" -- Cargo.toml Cargo.lock CITATION.cff
           git tag -a "v$VERSION" -m "STAMP v$VERSION"
           # Both or neither; refused if the branch has moved on.
           git push --atomic origin "HEAD:refs/heads/$GITHUB_REF_NAME" "refs/tags/v$VERSION"

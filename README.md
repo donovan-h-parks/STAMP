@@ -1,5 +1,11 @@
 # STAMP
 
+[![CI](https://github.com/donovan-h-parks/STAMP/actions/workflows/ci.yml/badge.svg)](https://github.com/donovan-h-parks/STAMP/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/donovan-h-parks/STAMP)](https://github.com/donovan-h-parks/STAMP/releases/latest)
+[![License](https://img.shields.io/github/license/donovan-h-parks/STAMP)](LICENSE.txt)
+[![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-blue)](https://donovan-h-parks.github.io/STAMP/docs/installing.html)
+[![DOI](https://img.shields.io/badge/DOI-10.1093%2Fbioinformatics%2Fbtu494-blue)](https://doi.org/10.1093/bioinformatics/btu494)
+
 > [!NOTE]
 > **STAMP v3 is in active development.** Features, defaults, file formats
 > and command-line options may still change before the v3.0.0 release.

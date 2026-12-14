@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Sets STAMP's version, kept once in [workspace.package] of the root
-# Cargo.toml, and the versions of STAMP's crates in Cargo.lock to match.
+# Cargo.toml, and the versions of STAMP's crates in Cargo.lock and the
+# version in CITATION.cff to match.
 #
 #   scripts/set_version.sh patch|minor|major   3.0.0 -> 3.0.1 | 3.1.0 | 4.0.0
 #   scripts/set_version.sh 3.1.0-beta.1        an explicit version
@@ -13,6 +14,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 manifest="$root/Cargo.toml"
+citation="$root/CITATION.cff"
 
 dry_run=false
 if [ "${1:-}" = "--dry-run" ]; then
@@ -60,6 +62,17 @@ if ! $dry_run && [ "$new" != "$current" ]; then
     # Cargo rewrites the versions of the workspace's own crates in
     # Cargo.lock; every other dependency stays as locked.
     (cd "$root" && cargo update --workspace --quiet)
+fi
+
+# CITATION.cff's top-level `version:` line (the software's; the paper it
+# names has none) follows, whether or not Cargo.toml changed, so that a
+# file out of step is put right by any run that is not a dry run.
+if ! $dry_run; then
+    grep -q '^version: ' "$citation" || { echo "no version line in CITATION.cff" >&2; exit 1; }
+    awk -v new="version: $new" \
+        '/^version: / { print new; next } { print }' \
+        "$citation" > "$citation.tmp"
+    mv "$citation.tmp" "$citation"
 fi
 
 echo "$new"

@@ -1,0 +1,38 @@
+# How to cite STAMP: GitHub's "Cite this repository" button and Zenodo read
+# this file (https://citation-file-format.github.io). The software is
+# described first; preferred-citation is the paper to cite. `version` is
+# kept equal to the version in Cargo.toml by scripts/set_version.sh.
+cff-version: 1.2.0
+message: "If you use STAMP, please cite the paper below."
+type: software
+title: "STAMP: statistical analysis of taxonomic and functional profiles"
+version: 3.0.0
+license: GPL-3.0-or-later
+repository-code: "https://github.com/donovan-h-parks/STAMP"
+url: "https://donovan-h-parks.github.io/STAMP/docs/"
+authors:
+  - family-names: Parks
+    given-names: Donovan H.
+  - family-names: Mussig
+    given-names: Aaron
+  - family-names: Chaumeil
+    given-names: Pierre-Alain
+preferred-citation:
+  type: article
+  title: "STAMP: statistical analysis of taxonomic and functional profiles"
+  journal: Bioinformatics
+  year: 2014
+  volume: 30
+  issue: 21
+  start: 3123
+  end: 3124
+  doi: 10.1093/bioinformatics/btu494
+  authors:
+    - family-names: Parks
+      given-names: Donovan H.
+    - family-names: Tyson
+      given-names: Gene W.
+    - family-names: Hugenholtz
+      given-names: Philip
+    - family-names: Beiko
+      given-names: Robert G.

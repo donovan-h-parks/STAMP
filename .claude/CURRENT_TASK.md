@@ -6,7 +6,22 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-14 (main checkout, `main`), committed, NOT
+**Idle. Last finished 2026-12-14 (main checkout, `main`), committed and
+pushed: README badges and CITATION.cff.** (1) Asked: add the CI, latest release,
+licence, platforms and paper DOI badges: five lines under the title of
+README.md (the CI badge read "failing" because of a flaky Windows GUI test
+in run 203; a separate session, fix-flaky-slow-plot-canc, is on it). (2)
+Asked: add a CITATION.cff. Done: CITATION.cff (the software: STAMP 3.0.0,
+Parks, Mussig, Chaumeil, GPL-3.0-or-later; `preferred-citation` the 2014
+Bioinformatics paper, Parks, Tyson, Hugenholtz, Beiko), valid by
+`cffconvert --validate`; scripts/set_version.sh rewrites its `version:`
+line (tried in a throwaway worktree: patch gave 3.0.1 in all three files,
+--dry-run changed nothing); release.yml's version commit and
+docs/RELEASING.md (a Citation section) include it. A coverage run
+(cargo-llvm-cov, installed this day) is going in the background, output in
+the session's scratchpad.
+
+Before that: **Idle. Last finished 2026-12-14 (main checkout, `main`), committed, NOT
 pushed: THIRD-PARTY-LICENSES.txt regenerated, and the owner's README.md
 edits.** Asked, while preparing the v3.0.0 release: "Regenerate
 THIRD-PARTY-LICENSES.txt and commit this along with the README.md edits."
