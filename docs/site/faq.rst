@@ -8,8 +8,44 @@ A question not answered here can be asked on the `STAMP forum
 My profile will not load. What is wrong?
    The message says which line is at fault. The usual causes are: a file
    that is not tab-separated (save it from a spreadsheet as "tab-delimited
-   text"); a value that is not a number; and a hierarchy that is not strict,
-   such as a genus listed under two families. See :doc:`input_files`.
+   text"); a value that is not a number, or is negative; and a hierarchy
+   that is not strict, such as a genus listed under two families or a
+   family under an *unclassified* order (see the next question). See
+   :doc:`input_files`.
+
+STAMP says my profile "does not form a strict hierarchy", or that a child "has an unclassified parent". How do I fix it?
+   Every name in a profile must have one parent, and that parent must be
+   classified. STAMP reports the first line that breaks either rule; fix it
+   and load the profile again (``stamp-cli info --profile <file>`` is a
+   quick check).
+
+   *Child ... has multiple parents*: one name is used under two parents.
+   Correct labelling errors, and give names that are reused, such as
+   SILVA's "uncultured", the name of their parent (``uncultured
+   (Lachnospiraceae)``). Write species with their genus, since one epithet
+   can belong to several genera. A name that says nothing, such as
+   "uncultured bacterium", can be changed to *unclassified*.
+
+   *Child ... has an unclassified parent*: a rank left unclassified has a
+   named rank below it, as in *Proteobacteria; Gammaproteobacteria;
+   unclassified; Enterobacteriaceae*. Name the gap after the last named
+   rank above it, as STAMP does for the profilers' outputs it reads:
+   *Proteobacteria; Gammaproteobacteria; Gammaproteobacteria (no order);
+   Enterobacteriaceae*. If the levels with gaps are mostly unclassified and
+   not needed for the analysis, deleting those columns is simpler.
+
+   Profiles read directly from the profilers STAMP supports are made strict
+   as they are read (see :ref:`profiler-rules`), and names that mothur's
+   files reuse under several parents are told apart; STAMP profiles made by
+   hand or by other programs, and BIOM tables, keep their names as they
+   are.
+
+Can STAMP read the output of mothur, QIIME or a profiler?
+   Yes: BIOM tables (QIIME and similar tools), mothur's taxonomy file from
+   ``classify.seqs`` with its groups file (and optionally its names file),
+   and the outputs of SingleM, Sandpiper, mOTUs, MetaPhlAn, Kraken, Bracken,
+   HUMAnN, PICRUSt2 and IMG/M, loaded with **File > Load profile file** or
+   converted with ``stamp-cli convert``. See :doc:`input_files`.
 
 Some samples are missing from my analysis.
    Samples are left out if they are missing from the metadata (or the
@@ -87,8 +123,9 @@ How long do the ordination plots take with many samples?
    1.5 seconds, and with 1,307 samples about 7 seconds. The NMDS makes 21
    starts and keeps the best (see :ref:`nmds-stress`), so it takes longer:
    for about 630 samples some 15 seconds, and for about 1,300 a minute or
-   more (``--nmds-starts 0`` on the command line, the PCoA start alone,
-   takes one or two seconds). The community tests run in the background beside the
+   more. With *Number of starts* set to 0 in the *Plot* panel
+   (``--nmds-starts 0`` on the command line), the NMDS makes only the PCoA
+   start, which takes one or two seconds. The community tests run in the background beside the
    plot, with their progress in the status bar. While a plot is computed,
    the window stays usable and shows what is being done and how far it has
    got, with a button to cancel (see :doc:`main_window`). Once computed, a

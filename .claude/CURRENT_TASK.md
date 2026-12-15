@@ -6,7 +6,21 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-15 (main checkout, `main`), committed and
+**Idle. Last finished 2026-12-16 (main checkout, `main`), NOT committed:
+the FAQ (`docs/site/faq.rst`).** Asked: check every FAQ answer is still
+accurate, and whether the old STAMP FAQs (beikolab wiki) should be added.
+Checked against the code; changed: the profile-load answer (negative values,
+unclassified parent), the NMDS answer (*Number of starts* in the Plot panel,
+not only --nmds-starts); added: how to fix "does not form a strict
+hierarchy" / "has an unclassified parent" (tested: `Gammaproteobacteria (no
+order)` loads), and which other programs' outputs STAMP reads (mothur,
+QIIME). Old FAQs not added: email contacts, plugins, VC++ 2008 runtime.
+Sphinx builds. Found, not fixed: stamp.exe imports VCRUNTIME140.dll (not
+statically linked; fails on a Windows without the VC++ redistributable);
+a Greengenes-style BIOM table with empty ranks (`o__`) under two classes
+converts but does not load (multiple parents).
+
+Before that: **Idle. Last finished 2026-12-15 (main checkout, `main`), committed and
 pushed: version 3.0.0-alpha.1.** Asked: "Make the 3.0.0-alpha.1 version
 commit and push the tag". `scripts/set_version.sh 3.0.0-alpha.1` (Cargo.toml,
 Cargo.lock, CITATION.cff); licences check passed; commit 7ea5849 "Version
