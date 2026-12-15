@@ -43,3 +43,10 @@ jobs:
       - if: runner.os == 'Windows'
         run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --release
+      # The tests build both programs. The C runtime is linked in
+      # (.cargo/config.toml), so that they start on a PC without the Visual
+      # C++ redistributable; the release workflow checks this too.
+      - name: Check that the programs need no C runtime installed
+        if: runner.os == 'Windows'
+        shell: bash
+        run: scripts/check_windows_imports.sh target/release/stamp.exe target/release/stamp-cli.exe

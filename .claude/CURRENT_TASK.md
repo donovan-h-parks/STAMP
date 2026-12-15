@@ -20,6 +20,25 @@ statically linked; fails on a Windows without the VC++ redistributable);
 a Greengenes-style BIOM table with empty ranks (`o__`) under two classes
 converts but does not load (multiple parents).
 
+Before that: **Idle. Last finished 2026-12-16 (worktree `funny-lalande-9c7720`, branch
+`claude/funny-lalande-9c7720`), committed there, merged into `main` 2026-12-16: the
+Windows programs link the C runtime statically.** Asked (by the main
+session, for the owner): the Windows `stamp.exe`/`stamp-cli.exe` imported
+`VCRUNTIME140.dll` and `api-ms-win-crt-*`, so they would not start without
+the Visual C++ redistributable; link it statically and have the release
+workflow check it. Done: `.cargo/config.toml` (`[target.x86_64-pc-windows-msvc]`
+rustflags `+crt-static` and `/ignore:4099` for the static runtime's
+missing-PDB linker warning); cargo-xwin keeps those flags, and the
+cross-built exes import no C-runtime DLL (icon resource still embedded).
+`scripts/check_windows_imports.sh` (llvm-objdump, else rustup's
+llvm-tools, else dumpbin via vswhere; fails if KERNEL32.dll is not found,
+so an unread import table cannot pass) runs in release.yml's Windows build
+before packaging and after the Windows tests in ci.yml. Tested locally on
+the new exes (pass) and on the old alpha exes (fail); not yet run on
+GitHub. Documented in docs/RELEASING.md ("The C runtime on Windows").
+actionlint/shellcheck, fmt, clippy (Linux and Windows target) and the
+tests passed.
+
 Before that: **Idle. Last finished 2026-12-15 (main checkout, `main`), committed and
 pushed: version 3.0.0-alpha.1.** Asked: "Make the 3.0.0-alpha.1 version
 commit and push the tag". `scripts/set_version.sh 3.0.0-alpha.1` (Cargo.toml,

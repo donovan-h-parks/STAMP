@@ -145,6 +145,12 @@ jobs:
           scripts/third_party_licenses.sh --check
       - run: cargo test --workspace --release
       - run: cargo build --release -p stamp-gui -p stamp-cli
+      # The C runtime is linked in (.cargo/config.toml), so that the
+      # programs start on a PC without the Visual C++ redistributable.
+      - name: Check that the programs need no C runtime installed
+        if: matrix.platform == 'windows'
+        shell: bash
+        run: scripts/check_windows_imports.sh target/release/stamp.exe target/release/stamp-cli.exe
       - name: Package
         shell: bash
         run: scripts/package.sh ${{ matrix.platform }} target/release ${{ matrix.label }}
