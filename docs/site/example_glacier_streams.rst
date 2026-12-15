@@ -37,12 +37,14 @@ the source repository, with a ``README.md`` that says how they were made:
 Ordinary data open at the top level of the hierarchy (here *Domain*) grouped
 by the first metadata field (here ``Glacier``). To jump straight to a useful
 view, **File > Open example data > Glacier-fed streams** starts instead at
-the *Family* level, grouped by ``Reach``, in the *Multiple groups* analysis
-(as any data with metadata open). The *Two groups* analysis is set up for
-the comparison of the reaches made below: downstream against upstream with
-the Mann-Whitney U test and the Benjamini-Hochberg correction. Like any
-data, they open unpaired (*Samples paired by: Not paired*) and unadjusted
-(*Adjust for: None*); the pairing by ``Glacier`` is chosen below.
+the *Family* level, grouped by ``Mountain_range``, in the *Multiple groups*
+analysis (as any data with metadata open), which compares the nine ranges,
+with the *Ordination* plot showing how their communities differ.
+The *Two groups* analysis uses the Mann-Whitney U test and the
+Benjamini-Hochberg correction. Like any data, the example opens unpaired
+(*Samples paired by: Not paired*) and unadjusted (*Adjust for: None*). For
+the comparison of the reaches made below, choose ``Reach`` as the *Group
+field* and pair the samples by ``Glacier``.
 
 .. important::
 
@@ -156,10 +158,12 @@ belong together::
        --output reach.tsv --plot reach.png --plot-legend below
 
 STAMP reports ``Paired by Glacier: 73 pairs; 12 samples without a partner
-left out``. In the window, click the *Two groups* tab and choose *Glacier*
-in **Samples paired by** (the Design section of the Statistics panel): the
-Mann-Whitney U test the example is set up with becomes the Wilcoxon signed-rank test, and the test
-list then offers the paired tests.
+left out``. In the window, click the *Two groups* tab, choose ``Reach`` as
+the **Group field** with *Downstream* and *Upstream* as the two groups, and
+choose *Glacier* in **Samples paired by** (the Design section of the
+Statistics panel): the Mann-Whitney U test the example is set up with
+becomes the Wilcoxon signed-rank test, and the test list then offers the
+paired tests.
 
 .. figure:: images/glacier_reach_families.png
    :width: 100%

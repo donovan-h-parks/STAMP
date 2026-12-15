@@ -2921,15 +2921,18 @@ fn glacier_example_loads_with_its_own_settings() {
         tree.sample_total("GL100_DN"),
         from_file.sample_total("GL100_DN")
     );
-    // Its own starting settings: families, downstream against upstream
-    // reach of each glacier's stream. Like any data it starts unpaired and
-    // unadjusted.
+    // Its own starting settings: families, grouped by mountain range. Like
+    // any data it starts unpaired and unadjusted.
     assert_eq!(session.profile_level, "Family");
-    assert_eq!(session.group_field.as_deref(), Some("Reach"));
-    // It opens in the multiple-group analysis, as every example does.
+    assert_eq!(session.group_field.as_deref(), Some("Mountain_range"));
+    // It opens in the multiple-group analysis, as every example does, with
+    // the nine ranges, on the ordination plot.
     assert_eq!(harness.app.mode, Mode::MultipleGroups);
-    assert_eq!(session.groups.group1, "Downstream");
-    assert_eq!(session.groups.group2.as_deref(), Some("Upstream"));
+    assert_eq!(session.multi.active_groups.len(), 9);
+    assert_eq!(harness.app.plot_kind(), PlotKind::Ordination);
+    // The two-group analysis compares the first two ranges, as for any data.
+    assert_eq!(session.groups.group1, "Caucasus");
+    assert_eq!(session.groups.group2.as_deref(), Some("Ecuadorian Andes"));
     assert_eq!(session.groups.analysis.test, GroupTest::MannWhitney);
     assert_eq!(
         session.groups.analysis.correction,
@@ -2941,7 +2944,12 @@ fn glacier_example_loads_with_its_own_settings() {
     }
     assert_eq!(session.correlation.field.as_deref(), Some("pH"));
     assert!(session.error(Mode::TwoGroups).is_none());
-    // The comparison of the reaches is in the two-group analysis.
+    // The comparison of the reaches, downstream against upstream, in the
+    // two-group analysis.
+    harness.app.session.set_group_field("Reach");
+    harness.app.session.groups.group1 = "Downstream".to_string();
+    harness.app.session.groups.group2 = Some("Upstream".to_string());
+    harness.app.session.invalidate_all();
     harness.app.set_mode(Mode::TwoGroups);
     harness.settle();
     harness.screenshot("glacier_unpaired");

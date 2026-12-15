@@ -5403,29 +5403,29 @@ impl StampApp {
     }
 
     /// Settings the glacier-fed stream example starts with. It opens in the
-    /// Multiple groups analysis, as every example does, with the samples
-    /// grouped by reach; the Two groups analysis is set up for the
-    /// comparison the two reaches of each stream were sampled for. Families, the
-    /// samples grouped by reach, downstream against upstream with the
-    /// Mann-Whitney U test, and the Benjamini-Hochberg correction for the
-    /// 537 named families. Like any data, it starts unpaired: choosing
-    /// *Glacier* in "Samples paired by" pairs the two samples of each
-    /// stream and turns the test into the Wilcoxon signed-rank test.
-    /// Correlations are with pH.
+    /// Multiple groups analysis, as every example does, at the family level
+    /// with the samples grouped by mountain range, the nine ranges compared,
+    /// and the Ordination plot shown.
+    /// The Two groups analysis compares the first two ranges, as for any
+    /// data, with the Mann-Whitney U test and the Benjamini-Hochberg
+    /// correction for the 537 named families. The comparison the two reaches
+    /// of each stream were sampled for is made by grouping by *Reach* and
+    /// pairing the samples by *Glacier*, which turns the test into the
+    /// Wilcoxon signed-rank test. Correlations are with pH.
     fn glacier_settings(&mut self) {
         use stamp_core::stats::correction::Correction;
         use stamp_core::stats::two_group::GroupTest;
         let session = &mut self.session;
         session.profile_level = "Family".to_string();
-        session.set_group_field("Reach");
-        session.groups.group1 = "Downstream".to_string();
-        session.groups.group2 = Some("Upstream".to_string());
+        session.set_group_field("Mountain_range");
         session.groups.analysis.test = GroupTest::MannWhitney;
         session.groups.analysis.correction = Correction::BenjaminiHochberg;
         session.correlation.field = Some("pH".to_string());
         session.invalidate_all();
         self.apply_filters();
         self.mode = Mode::MultipleGroups;
+        // The ordination shows at once how the ranges differ.
+        self.set_plot_kind(PlotKind::Ordination);
         self.view_dirty = true;
     }
 

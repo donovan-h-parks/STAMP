@@ -7,6 +7,19 @@ meaningful step, and when it finishes.
 ## Status
 
 **Idle. Last finished 2026-12-16 (main checkout, `main`), committed and
+pushed: the
+glacier-fed streams example opens grouped by Mountain_range on the
+Ordination plot.** Asked: "Change the Glacier-fed stream example data set so
+it opens with the Group field set to Mountain_range" and "Start the example
+on the Multiple Group Ordination plot". Done: `glacier_settings` in app.rs
+(group field Mountain_range, Two groups no longer pre-set to Downstream vs
+Upstream since the group field is shared; Ordination plot for Multiple
+groups), `glacier_example_loads_with_its_own_settings` (asserts the new
+start, then sets Reach/Downstream/Upstream itself), docs
+(example_glacier_streams.rst, input_files.rst, examples/GlacierFedStreams/README.md).
+Full checks passed (1423 tests).
+
+Before that: **Idle. Last finished 2026-12-16 (main checkout, `main`), committed and
 pushed: merge, check and push.**
 Asked: "Merge, check and push". Done: FAQ committed (edf620d); merged
 refs/heads/claude/funny-lalande-9c7720 (Windows static C runtime, check in

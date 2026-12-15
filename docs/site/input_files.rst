@@ -596,8 +596,8 @@ Example data
   :doc:`example_glacier_streams`. Whereas ordinary data open at the top
   level of the hierarchy grouped by the first metadata field, this example
   is pre-set to open in *Multiple groups* at the *Family* level grouped by
-  ``Reach`` (with *Two groups* pre-configured for Downstream against
-  Upstream, unpaired until ``Glacier`` is chosen in *Samples paired by*).
+  ``Mountain_range``, on the *Ordination* plot. To compare the reaches, choose ``Reach`` as the group
+  field and ``Glacier`` in *Samples paired by*.
 
 More examples are in the ``examples`` directory of the source repository.
 ``tests/data/input_file_formats`` holds small example inputs in every format

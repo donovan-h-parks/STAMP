@@ -134,7 +134,10 @@ stamp-cli two-groups --profile glacier_streams.spf.gz \
 ```
 
 In the window, *File > Open example data > Glacier-fed streams* opens the
-data with this comparison set up.
+data at the family level, grouped by mountain range, on the ordination
+plot. For this comparison,
+choose *Reach* as the group field, Downstream and Upstream as the two
+groups, and *Glacier* in *Samples paired by*.
 
 The documentation works through the data set:
 [`docs/site/example_glacier_streams.rst`](../../docs/site/example_glacier_streams.rst).
