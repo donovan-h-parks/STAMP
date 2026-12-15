@@ -114,7 +114,8 @@ jobs:
           - { os: windows-latest, platform: windows, label: windows-x86_64 }
           # GitHub's last Intel macOS runner image (macos-13 was retired).
           - { os: macos-15-intel, platform: macos, label: macos-x86_64 }
-          - { os: macos-14, platform: macos, label: macos-arm64 }
+          # Apple silicon (macos-14 was retired).
+          - { os: macos-15, platform: macos, label: macos-arm64 }
     steps:
       - uses: actions/checkout@v4
       - name: Install system libraries for the window toolkit

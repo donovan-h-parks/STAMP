@@ -7,6 +7,19 @@ meaningful step, and when it finishes.
 ## Status
 
 **Idle. Last finished 2026-12-15 (main checkout, `main`), committed and
+pushed: version 3.0.0-alpha.1.** Asked: "Make the 3.0.0-alpha.1 version
+commit and push the tag". `scripts/set_version.sh 3.0.0-alpha.1` (Cargo.toml,
+Cargo.lock, CITATION.cff); licences check passed; commit 7ea5849 "Version
+3.0.0-alpha.1", pushed. Release run 49391661523 made no release: its
+Apple-silicon build asked for the runner macos-14, which GitHub retired
+("The configuration 'macos-14-arm64-us-default' is not supported"). Asked:
+"fix and re-tag": release.yml now uses macos-15 for macos-arm64; committed
+and pushed, and the tag v3.0.0-alpha.1 deleted on GitHub and made again on
+that commit, which started the Release workflow again. Left for the
+owner: replace the generated notes, tick "Set as a pre-release", publish;
+later `scripts/set_version.sh 3.0.0` and commit before the 3.0.0 release.
+
+Before that: **Idle. Last finished 2026-12-15 (main checkout, `main`), committed and
 pushed: the three bugs the new unit tests found, fixed.** Asked: "Fix the three bugs the new tests found".
 Done (uncommitted): custom plot (`custom/mod.rs`): a bar whose band axis
 has no field fills that axis, and a quantitative x with no y makes the bar
