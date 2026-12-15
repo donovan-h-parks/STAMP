@@ -1,0 +1,12 @@
+# Link the C runtime (vcruntime and the Universal CRT) into the Windows
+# executables, so that they start on a PC without the Visual C++
+# redistributable installed ("VCRUNTIME140.dll was not found"). The CI and
+# release workflows build with this file and set no RUSTFLAGS (which would
+# replace it), and cargo-xwin keeps it; both workflows fail if stamp.exe or
+# stamp-cli.exe still imports a C-runtime DLL. See docs/RELEASING.md.
+#
+# /ignore:4099: the static runtime's libraries name debug files (PDBs) that
+# Microsoft does not ship, which the linker would warn about on every build;
+# the release executables carry no debug information anyway.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/ignore:4099"]

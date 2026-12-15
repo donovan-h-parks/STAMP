@@ -49,6 +49,35 @@ scripts/package.sh windows target/x86_64-pc-windows-msvc/release windows-x86_64
 The executables cannot be run on Linux (without Wine); try them on Windows
 before release.
 
+### The C runtime on Windows
+
+The Windows programs link Microsoft's C runtime (vcruntime and the
+Universal CRT) into the executable, so that they start on a PC without the
+Visual C++ redistributable installed; built the default way, they would
+need `VCRUNTIME140.dll` and the `api-ms-win-crt-*.dll` files, and on such a
+PC stop with "VCRUNTIME140.dll was not found". The setting,
+`-C target-feature=+crt-static`, is in `.cargo/config.toml`, which applies
+to every build for `x86_64-pc-windows-msvc`: native builds on Windows and
+cross-builds with cargo-xwin (which keeps the file's flags) alike. A
+`RUSTFLAGS` environment variable replaces it, so the workflows set none; if
+you set one for a Windows build, include the flag. The same file passes
+`/ignore:4099` to the linker, which would otherwise warn on every build
+that the static runtime's debug files (which Microsoft does not ship) are
+missing.
+
+`scripts/check_windows_imports.sh` fails if an executable imports a
+C-runtime DLL (`vcruntime*`, `msvcp*`, `msvcr*`, `ucrtbase` or
+`api-ms-win-crt-*`). The release workflow runs it on `stamp.exe` and
+`stamp-cli.exe` after building them and before packaging, and CI runs it
+after the Windows tests, so a change that brings the dependency back fails
+both. It reads the import table with `llvm-objdump` (on the `PATH` of
+GitHub's Windows runners and of most Linux machines with LLVM) or, failing
+that, Visual Studio's `dumpbin`. To check a cross-build:
+
+```bash
+scripts/check_windows_imports.sh target/x86_64-pc-windows-msvc/release/stamp.exe target/x86_64-pc-windows-msvc/release/stamp-cli.exe
+```
+
 Packages hold two small example datasets (Enterotypes and the iron mine).
 For a package with every dataset in `examples/` (about 1.4 MB more), set
 `STAMP_EXAMPLES=all`, best with a label of its own:
@@ -90,7 +119,8 @@ the file is out of date. STAMP's own crates are left out
 on pull requests. It checks formatting, runs the linter (clippy) with
 warnings as errors on Linux and on Windows, so that code for Windows only is
 linted too, and runs the tests on Linux, Windows and macOS. The interface
-tests need no display.
+tests need no display. On Windows it also checks that the programs the
+tests built need no C runtime installed (see above).
 
 `.github/workflows/coverage.yml` runs on every push to `main` (and by hand)
 and measures how much of the code the tests run, with
@@ -147,7 +177,8 @@ and whether the release is a **draft** (the default). The workflow
    its tag already exists;
 2. on Linux, Windows, Intel macOS and Apple silicon macOS, sets that
    version, runs the tests and builds and packages STAMP, so the programs
-   and the About window carry the new version;
+   and the About window carry the new version (on Windows, after checking
+   that the programs need no C runtime installed);
 3. only when all four have passed, commits the version (*Version X.Y.Z*,
    by github-actions[bot], changing `Cargo.toml`, `Cargo.lock` and the
    `version` of `CITATION.cff`) to the
