@@ -39,6 +39,26 @@ GitHub. Documented in docs/RELEASING.md ("The C runtime on Windows").
 actionlint/shellcheck, fmt, clippy (Linux and Windows target) and the
 tests passed.
 
+Before that: **Idle. Last finished 2026-12-16 (worktree `angry-lederberg-3ac9e7`,
+branch `claude/angry-lederberg-3ac9e7`), committed on that branch, merged
+into `main` 2026-12-16: BIOM and mothur lineages made strict (bug 51).** Asked
+by the main session: a BIOM table whose taxonomy has empty Greengenes
+ranks (`o__`) under two parents converted but could not be loaded; also a
+mothur `unclassified` gap above a named rank. Found too: a BIOM row with a
+shorter taxonomy was padded with `unclassified` above its observation id
+("has an unclassified parent"), and PICRUSt's KEGG L3 example was rejected
+for the same reason. Done: `import::fill_gaps`/`is_gap` (gap = empty, bare
+prefix, or unclassified; above a named rank it becomes `<parent> (no
+<rank>)`, the rank from the prefix or `level N`; trailing gaps dropped);
+BIOM keeps ranks positional, pads with `unclassified <last name>` (or
+`unclassified Root`), qualifies reused names, keeps prefixes; mothur uses
+`fill_gaps`. Tests in biom.rs, mothur.rs, import/mod.rs and
+`biom_with_kegg_pathway_hierarchy` (now loads). input_files.rst has a new
+section `lineage-gaps`; CHANGES_FROM_PYTHON bug 51 and the open question
+on the KEGG example updated. Not done here: the FAQ entry on strict
+hierarchies is uncommitted in the main checkout; its last paragraph needs
+updating there. fmt, clippy, all tests and the Sphinx build passed.
+
 Before that: **Idle. Last finished 2026-12-15 (main checkout, `main`), committed and
 pushed: version 3.0.0-alpha.1.** Asked: "Make the 3.0.0-alpha.1 version
 commit and push the tag". `scripts/set_version.sh 3.0.0-alpha.1` (Cargo.toml,

@@ -93,17 +93,13 @@ fn biom_with_kegg_pathway_hierarchy() {
     assert_eq!(header.len(), 4 + 29);
     assert_eq!(lines.count(), 328);
 
-    // KEGG's top-level "Unclassified" category has classified children, so
-    // the profile is rejected, with the offending line number reported.
-    let err = ProfileTree::read(&spf).unwrap_err();
-    assert!(
-        err.message().starts_with("Line ")
-            && err
-                .message()
-                .ends_with(": Child Metabolism has an unclassified parent."),
-        "unexpected error: {}",
-        err.message()
-    );
+    // KEGG's top-level "Unclassified" category has classified children,
+    // which a profile cannot have under an unclassified parent: it is named
+    // as a gap at the top, and the profile loads (it was rejected with
+    // "Child Metabolism has an unclassified parent", as in STAMP v2).
+    assert!(spf.contains("\nRoot (no level 1)\tMetabolism\tAmino acid metabolism\t"));
+    assert!(!spf.contains("\nUnclassified\t"));
+    ProfileTree::read(&spf).unwrap();
 
     // The un-collapsed table lists several pathways per gene, which cannot
     // form a single hierarchy.

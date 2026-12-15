@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 
+use super::{fill_gaps, qualify_reused_names};
 use crate::error::{Result, StampError};
 use crate::text;
 
@@ -24,8 +25,10 @@ fn invalid(reason: impl std::fmt::Display) -> StampError {
 struct Table {
     rows: Vec<String>,
     columns: Vec<String>,
-    /// The hierarchy of each row from the chosen metadata field; empty lists
-    /// if none was chosen.
+    /// The hierarchy of each row from the chosen metadata field, level by
+    /// level from the top as the table has it (an empty rank is an empty
+    /// string or a bare prefix such as `o__`), without empty levels at the
+    /// end; empty lists if no field was chosen.
     lineages: Vec<Vec<String>>,
     /// `matrix[row][column]`
     matrix: Vec<Vec<f64>>,
@@ -171,17 +174,9 @@ fn read_hdf5(bytes: &[u8], metadata_field: Option<&str>) -> Result<Table> {
         for (row, lineage) in lineages.iter_mut().enumerate() {
             let levels = &values[row * per_row..(row + 1) * per_row];
             *lineage = if shape.len() == 1 {
-                levels[0]
-                    .split(';')
-                    .map(|level| text::strip(level).to_string())
-                    .filter(|level| !level.is_empty())
-                    .collect()
+                positional(levels[0].split(';'))
             } else {
-                levels
-                    .iter()
-                    .map(|level| text::strip(level).to_string())
-                    .filter(|level| !level.is_empty())
-                    .collect()
+                positional(levels.iter().map(String::as_str))
             };
         }
     }
@@ -191,6 +186,17 @@ fn read_hdf5(bytes: &[u8], metadata_field: Option<&str>) -> Result<Table> {
         lineages,
         matrix,
     })
+}
+
+/// The levels of a lineage, stripped of spaces and without the empty levels
+/// at its end (a trailing ';', padding, null), which add no level. Empty
+/// levels before a named one keep their place.
+fn positional<'a>(levels: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut lineage: Vec<String> = levels.map(|level| text::strip(level).to_string()).collect();
+    while lineage.last().is_some_and(String::is_empty) {
+        lineage.pop();
+    }
+    lineage
 }
 
 fn parse_json(bytes: &[u8]) -> Result<Value> {
@@ -236,13 +242,7 @@ fn read_json(bytes: &[u8], metadata_field: Option<&str>) -> Result<Table> {
                 Value::String(s) => s.split(';').map(str::to_string).collect(),
                 _ => return Err(not_found(field)),
             };
-            // Empty levels (a trailing ';', padding, null) are dropped, as
-            // in the HDF5 format.
-            *lineage = levels
-                .iter()
-                .map(|level| text::strip(level).to_string())
-                .filter(|level| !level.is_empty())
-                .collect();
+            *lineage = positional(levels.iter().map(String::as_str));
         }
     }
 
@@ -293,8 +293,20 @@ fn read_json(bytes: &[u8], metadata_field: Option<&str>) -> Result<Table> {
 }
 
 /// The table as the text of a STAMP profile.
+///
+/// The lineages are made into the strict hierarchy a profile needs, as the
+/// profilers' outputs are: an empty rank (an empty string, a bare prefix
+/// such as `o__`, or unclassified) above a named one is named after its
+/// parent, `c__Gammaproteobacteria (no order)`; a name found under more
+/// than one parent at its rank is written `name (parent)`; and a lineage
+/// that stops above the lowest level is padded with `unclassified <last
+/// name>` (`unclassified Root` if it names nothing), not `unclassified`,
+/// since the observation id below it must have a classified parent. Names
+/// keep their rank prefixes.
 fn write_spf(table: Table) -> Result<String> {
     let num_levels = table.lineages.iter().map(Vec::len).max().unwrap_or(0);
+    let mut lineages: Vec<Vec<String>> = table.lineages.iter().map(|l| fill_gaps(l)).collect();
+    qualify_reused_names(&mut lineages, num_levels);
     let mut out = String::new();
     let mut header: Vec<String> = (1..=num_levels).map(|i| format!("Level_{i}")).collect();
     header.push("Observation Ids".to_string());
@@ -302,17 +314,17 @@ fn write_spf(table: Table) -> Result<String> {
     out.push_str(&header.join("\t"));
     out.push('\n');
 
-    for ((observation, lineage), counts) in table
-        .rows
-        .into_iter()
-        .zip(table.lineages)
-        .zip(&table.matrix)
+    for ((observation, lineage), counts) in table.rows.into_iter().zip(lineages).zip(&table.matrix)
     {
+        let filler = format!(
+            "unclassified {}",
+            lineage.last().map_or("Root", String::as_str)
+        );
         let mut cells: Vec<String> = lineage
             .iter()
             .map(|name| text::spf_name(name).into_owned())
             .collect();
-        cells.resize(num_levels, "unclassified".to_string());
+        cells.resize(num_levels, text::spf_name(&filler).into_owned());
         // A purely numeric id would be mistaken for a sample column.
         cells.push(text::spf_name(&observation).into_owned());
         cells.extend(counts.iter().map(|&c| text::format_float(c)));
@@ -347,15 +359,21 @@ mod tests {
         );
     }
 
+    /// A lineage shorter than the others is padded with `unclassified
+    /// <last name>`: padded with `unclassified`, as STAMP v2 did, the
+    /// observation id below had an unclassified parent and the profile
+    /// could not be loaded.
     #[test]
     fn metadata_field_gives_the_hierarchy() {
+        let spf = to_spf(SPARSE.as_bytes(), Some("taxonomy")).unwrap();
         assert_eq!(
-            to_spf(SPARSE.as_bytes(), Some("taxonomy")).unwrap(),
+            spf,
             "Level_1\tLevel_2\tObservation Ids\tS1\tS2\n\
              k__Bacteria\tp__Firmicutes\tOTU_a\t5.0\t1.5\n\
-             k__Bacteria\tunclassified\tID42\t0.0\t0.0\n\
+             k__Bacteria\tunclassified k__Bacteria\tID42\t0.0\t0.0\n\
              k__Archaea\tp__Euryarchaeota\tOTU_c\t0.0\t7.0\n"
         );
+        crate::ProfileTree::read(&spf).unwrap();
         let err = to_spf(SPARSE.as_bytes(), Some("KEGG_Pathways")).unwrap_err();
         assert_eq!(err.0, "'KEGG_Pathways' was not found in the BIOM table.");
     }
@@ -375,6 +393,61 @@ mod tests {
              k__Bacteria\tp__Firmicutes\ta\t1.0\t0.0\n\
              k__Archaea\tp__Euryarchaeota\tb\t0.0\t2.0\n"
         );
+    }
+
+    /// Greengenes' empty ranks (`o__`, as QIIME 1 writes them), empty
+    /// strings and unclassified ranks above a named rank are named after
+    /// their parent, so that one empty name is not under several parents;
+    /// empty ranks at the end are padded. Names reused under several parents
+    /// take their parent's name. Before, `o__` under two classes stopped the
+    /// profile from loading ("Child o__ has multiple parents").
+    #[test]
+    fn empty_ranks_and_reused_names_make_a_strict_hierarchy() {
+        let table = r#"{"rows": [
+                {"id": "a", "metadata": {"taxonomy": ["k__Bacteria", "p__Proteobacteria",
+                    "c__Gammaproteobacteria", "o__", "f__Enterobacteriaceae"]}},
+                {"id": "b", "metadata": {"taxonomy": ["k__Bacteria", "p__Proteobacteria",
+                    "c__Alphaproteobacteria", "o__", "f__Pseudomonadaceae"]}},
+                {"id": "c", "metadata": {"taxonomy": "k__Bacteria; p__Firmicutes; ; o__unclassified; f__uncultured"}},
+                {"id": "d", "metadata": {"taxonomy": "k__Bacteria; p__Bacteroidetes; c__Bacteroidia; o__; f__uncultured"}},
+                {"id": "e", "metadata": {"taxonomy": ["k__Bacteria", "p__Firmicutes", "c__", "o__", "f__"]}}
+            ],
+            "columns": [{"id": "S1"}, {"id": "S2"}], "data": [[0, 0, 1], [1, 1, 2], [2, 0, 3], [3, 1, 4], [4, 0, 5]]}"#;
+        let spf = to_spf(table.as_bytes(), Some("taxonomy")).unwrap();
+        let rows: Vec<&str> = spf.lines().collect();
+        assert_eq!(
+            rows[0],
+            "Level_1\tLevel_2\tLevel_3\tLevel_4\tLevel_5\tObservation Ids\tS1\tS2"
+        );
+        assert_eq!(
+            &rows[1..],
+            [
+                "k__Bacteria\tp__Proteobacteria\tc__Gammaproteobacteria\t\
+                 c__Gammaproteobacteria (no order)\tf__Enterobacteriaceae\ta\t1.0\t0.0",
+                "k__Bacteria\tp__Proteobacteria\tc__Alphaproteobacteria\t\
+                 c__Alphaproteobacteria (no order)\tf__Pseudomonadaceae\tb\t0.0\t2.0",
+                "k__Bacteria\tp__Firmicutes\tp__Firmicutes (no level 3)\t\
+                 p__Firmicutes (no order)\tf__uncultured (p__Firmicutes (no order))\tc\t3.0\t0.0",
+                "k__Bacteria\tp__Bacteroidetes\tc__Bacteroidia\tc__Bacteroidia (no order)\t\
+                 f__uncultured (c__Bacteroidia (no order))\td\t0.0\t4.0",
+                "k__Bacteria\tp__Firmicutes\tunclassified p__Firmicutes\t\
+                 unclassified p__Firmicutes\tunclassified p__Firmicutes\te\t5.0\t0.0",
+            ]
+        );
+        crate::ProfileTree::read(&spf).unwrap();
+
+        // A row with no taxonomy at all.
+        let table = r#"{"rows": [
+                {"id": "a", "metadata": {"taxonomy": ["k__Bacteria", "p__Firmicutes"]}},
+                {"id": "b", "metadata": {"taxonomy": ["", null]}}
+            ],
+            "columns": [{"id": "S1"}, {"id": "S2"}], "data": [[0, 0, 1], [1, 1, 2]]}"#;
+        let spf = to_spf(table.as_bytes(), Some("taxonomy")).unwrap();
+        assert!(
+            spf.ends_with("\nunclassified Root\tunclassified Root\tb\t0.0\t2.0\n"),
+            "{spf}"
+        );
+        crate::ProfileTree::read(&spf).unwrap();
     }
 
     #[test]

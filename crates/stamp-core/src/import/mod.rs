@@ -150,6 +150,70 @@ pub(crate) fn qualify_reused_names(lineages: &mut [Vec<String>], ranks: usize) {
     }
 }
 
+/// The prefix of a rank-prefixed name without its `__` (`o` for `o__`
+/// and `o__Bacillales`, `D_3` for SILVA's `D_3__`), if it has one.
+fn prefix_of(level: &str) -> Option<&str> {
+    let (prefix, _) = level.split_once("__")?;
+    (!prefix.is_empty()
+        && prefix.len() <= 4
+        && prefix
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+    .then_some(prefix)
+}
+
+/// True if a level of a lineage names nothing: empty, a bare rank prefix
+/// such as `o__` (Greengenes' empty ranks, as QIIME 1 writes them), or
+/// unclassified.
+pub(crate) fn is_gap(level: &str) -> bool {
+    let level = level.trim();
+    level.is_empty()
+        || crate::profile_tree::is_unclassified(level)
+        || prefix_of(level).is_some_and(|prefix| level.len() == prefix.len() + 2)
+}
+
+/// The name of the rank at `index` (from 0) of a lineage whose level there
+/// is `level`: the rank its Greengenes-style prefix stands for (`order` for
+/// `o__`), or `level <index + 1>`.
+fn rank_name(level: &str, index: usize) -> String {
+    let rank = match prefix_of(level.trim()) {
+        Some("k") => "kingdom",
+        Some("d") => "domain",
+        Some("p") => "phylum",
+        Some("c") => "class",
+        Some("o") => "order",
+        Some("f") => "family",
+        Some("g") => "genus",
+        Some("s") => "species",
+        _ => return format!("level {}", index + 1),
+    };
+    rank.to_string()
+}
+
+/// A lineage of positional levels (the first the top rank) with its gaps
+/// ([`is_gap`]) taken out: gaps after the last named level are dropped,
+/// for the caller to pad, and a gap above a named level is named after the
+/// named level above it, `<parent> (no <rank>)` (`c__Gammaproteobacteria (no
+/// order)`), `Root` standing for the parent of the top rank, so that a
+/// profile does not have the same empty name under several parents or a
+/// named level under an unclassified one.
+pub(crate) fn fill_gaps(levels: &[String]) -> Vec<String> {
+    let Some(last) = levels.iter().rposition(|level| !is_gap(level)) else {
+        return Vec::new();
+    };
+    let mut parent = "Root";
+    let mut lineage = Vec::with_capacity(last + 1);
+    for (index, level) in levels[..=last].iter().enumerate() {
+        if is_gap(level) {
+            lineage.push(format!("{parent} (no {})", rank_name(level, index)));
+        } else {
+            parent = level.trim();
+            lineage.push(parent.to_string());
+        }
+    }
+    lineage
+}
+
 /// Rows of an output profile, keyed and kept in order of first appearance.
 pub(crate) struct Rows<V> {
     order: Vec<String>,
@@ -193,6 +257,35 @@ mod tests {
         assert_eq!(sample_name_of("gut1.k2report.gz"), "gut1");
         assert_eq!(sample_name_of(".tsv"), ".tsv");
         assert_eq!(sample_name_of("_profile.txt"), "_profile");
+    }
+
+    #[test]
+    fn gaps_are_named_after_the_level_above() {
+        let lineage = |levels: &[&str]| -> Vec<String> {
+            fill_gaps(&levels.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+        };
+        assert!(is_gap("o__") && is_gap(" ") && is_gap("D_3__") && is_gap("g__unclassified"));
+        assert!(!is_gap("o__Bacillales") && !is_gap("Unassigned") && !is_gap("a b__"));
+        assert_eq!(
+            lineage(&["k__Bacteria", "p__", "c__", "o__X", "f__", "g__"]),
+            [
+                "k__Bacteria",
+                "k__Bacteria (no phylum)",
+                "k__Bacteria (no class)",
+                "o__X"
+            ]
+        );
+        assert_eq!(
+            lineage(&["", "Firmicutes", "unclassified", "D_3__", "Bacillaceae"]),
+            [
+                "Root (no level 1)",
+                "Firmicutes",
+                "Firmicutes (no level 3)",
+                "Firmicutes (no level 4)",
+                "Bacillaceae"
+            ]
+        );
+        assert!(lineage(&["unclassified", "o__"]).is_empty());
     }
 
     #[test]

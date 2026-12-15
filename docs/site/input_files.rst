@@ -156,13 +156,14 @@ them.
      - Notes
    * - BIOM (JSON or HDF5, ``.biom``)
      - From QIIME and similar tools. STAMP asks which observation metadata
-       field holds the hierarchy (usually *taxonomy*).
+       field holds the hierarchy (usually *taxonomy*); the observation ids
+       are the lowest level. Names keep their rank prefixes
+       (``p__Firmicutes``), and the hierarchy is made strict as it is read
+       (see :ref:`lineage-gaps`).
    * - mothur
      - A taxonomy file with a groups file, and optionally a names file.
-       STAMP asks for the other files after the first. A name found under
-       more than one parent at a rank, as SILVA's "uncultured" is, takes
-       its parent's name (``uncultured (Lachnospiraceae)``) so that the
-       hierarchy is strict.
+       STAMP asks for the other files after the first. The hierarchy is
+       made strict as it is read (see :ref:`lineage-gaps`).
    * - SingleM condensed profile (usually ``.tsv``)
      - The output of ``singlem pipe -p`` or ``singlem summarise``: a
        tab-separated table whose first line names the columns ``sample``,
@@ -336,6 +337,36 @@ The same rules apply to every profiler:
   file's name, without its extensions and a tool's usual suffix
   (``gut1_bracken_species.kreport`` is sample ``gut1``,
   ``S3_profile.txt`` is ``S3``).
+
+.. _lineage-gaps:
+
+Empty ranks and reused names in BIOM and mothur files
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A profile's hierarchy must be strict: each name has one parent, and a
+named level cannot be under an unclassified one. Taxonomies in BIOM tables
+and mothur files often are not. STAMP changes the names it needs to, rank
+by rank, and leaves the rest as they are:
+
+* A rank that names nothing (an empty name, a bare Greengenes prefix such
+  as ``o__``, as QIIME 1 writes, or *unclassified*) above a named rank is
+  named after the last named rank above it, ``<parent> (no <rank>)``:
+  ``c__Gammaproteobacteria; o__; f__Enterobacteriaceae`` becomes
+  ``c__Gammaproteobacteria; c__Gammaproteobacteria (no order);
+  f__Enterobacteriaceae``. The rank is taken from the prefix (``k``,
+  ``d``, ``p``, ``c``, ``o``, ``f``, ``g``, ``s``); without one it is the
+  level's number, as in ``Gammaproteobacteria (no level 4)``. Otherwise
+  one ``o__`` would be under several classes, or a family under an
+  unclassified order, and the profile could not be loaded.
+* Ranks that name nothing at the end of a lineage are left unclassified.
+  In a mothur profile they are *unclassified*; in a BIOM table, where the
+  observation id below must have a classified parent, they are
+  ``unclassified <last name>`` (``unclassified p__Firmicutes``), or
+  ``unclassified Root`` for an observation with no taxonomy. Either way
+  the *Unclassified* choice decides whether they are tested.
+* A name found under more than one parent at a rank, as SILVA's
+  "uncultured" is, takes its parent's name (``uncultured
+  (Lachnospiraceae)``). *unclassified* is left as it is.
 
 .. _singlem-profiles:
 

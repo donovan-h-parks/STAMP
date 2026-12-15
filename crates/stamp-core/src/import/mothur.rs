@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use super::{qualify_reused_names, Rows};
+use super::{fill_gaps, qualify_reused_names, Rows};
 use crate::error::{Result, StampError};
 use crate::text;
 
@@ -89,7 +89,7 @@ pub fn to_spf(taxonomy: &str, groups: &str, names: Option<&str>) -> Result<Strin
         }
         let (sequence, lineage) = two_columns(line, "taxonomy", i + 1)?;
 
-        let mut classification: Vec<String> = Vec::new();
+        let mut levels: Vec<String> = Vec::new();
         for taxon in lineage.split(';') {
             if text::strip(taxon).is_empty() {
                 continue;
@@ -99,9 +99,15 @@ pub fn to_spf(taxonomy: &str, groups: &str, names: Option<&str>) -> Result<Strin
                 (true, Some(open)) => &taxon[..open],
                 _ => taxon,
             };
-            classification.push(taxon.to_string());
+            levels.push(taxon.to_string());
         }
-        deepest_rank = deepest_rank.max(classification.len());
+        deepest_rank = deepest_rank.max(levels.len());
+        // A rank left unclassified (or empty, `o__` in Greengenes'
+        // taxonomy) above a named one is named after its parent,
+        // `Gammaproteobacteria (no level 4)`: a profile cannot have a named
+        // level under an unclassified one, nor `o__` under several parents.
+        // Such ranks at the end are padded with `unclassified` below.
+        let classification = fill_gaps(&levels);
 
         let members: Vec<&str> = match &represented {
             Some(map) => map
@@ -189,6 +195,33 @@ mod tests {
              Bacteria\tFirmicutes\tBacilli\t2\t2\n\
              Bacteria\tFirmicutes\tunclassified\t0\t1\n"
         );
+    }
+
+    /// A rank left unclassified, or empty as in Greengenes' taxonomy
+    /// (`o__`), above a named rank is named after its parent; at the end of
+    /// a lineage it is padded with `unclassified`, and rows that are then
+    /// the same are merged. Before, the profile could not be loaded ("Child
+    /// Enterobacteriaceae has an unclassified parent", "Child o__ has
+    /// multiple parents").
+    #[test]
+    fn gaps_above_a_named_rank_are_named_after_their_parent() {
+        let taxonomy = "s1\tBacteria(100);Proteobacteria(100);Gammaproteobacteria(100);\
+                        unclassified;Enterobacteriaceae(90);\n\
+                        s2\tk__Bacteria;p__Proteobacteria;c__Alphaproteobacteria;o__;f__Rhodobacteraceae;\n\
+                        s3\tk__Bacteria;p__Proteobacteria;c__Betaproteobacteria;o__;f__;\n\
+                        s4\tk__Bacteria;p__Proteobacteria;c__Betaproteobacteria;unclassified;unclassified;\n";
+        let groups = "s1\tgut\ns2\tgut\ns3\tsoil\ns4\tsoil\n";
+        let spf = to_spf(taxonomy, groups, None).unwrap();
+        assert_eq!(
+            spf,
+            "Level 1\tLevel 2\tLevel 3\tLevel 4\tLevel 5\tgut\tsoil\n\
+             Bacteria\tProteobacteria\tGammaproteobacteria\t\
+             Gammaproteobacteria (no level 4)\tEnterobacteriaceae\t1\t0\n\
+             k__Bacteria\tp__Proteobacteria\tc__Alphaproteobacteria\t\
+             c__Alphaproteobacteria (no order)\tf__Rhodobacteraceae\t1\t0\n\
+             k__Bacteria\tp__Proteobacteria\tc__Betaproteobacteria\tunclassified\tunclassified\t0\t2\n"
+        );
+        crate::ProfileTree::read(&spf).unwrap();
     }
 
     /// SILVA reuses names under several parents ("uncultured" in many
