@@ -6,7 +6,17 @@ meaningful step, and when it finishes.
 
 ## Status
 
-**Idle. Last finished 2026-12-16 (main checkout, `main`), NOT committed:
+**Idle. Last finished 2026-12-16 (main checkout, `main`), committed and
+pushed: merge, check and push.**
+Asked: "Merge, check and push". Done: FAQ committed (edf620d); merged
+refs/heads/claude/funny-lalande-9c7720 (Windows static C runtime, check in
+CI and release) and refs/heads/claude/angry-lederberg-3ac9e7 (BIOM/mothur
+lineages strict); FAQ's last paragraph on strict hierarchies now says BIOM
+tables and mothur files are made strict (`lineage-gaps`). Full checks
+passed (1423 tests; actionlint clean). Pushed. Left: CI's first run of
+check_windows_imports.sh on GitHub.
+
+Before that: **Idle. Last finished 2026-12-16 (main checkout, `main`), NOT committed:
 the FAQ (`docs/site/faq.rst`).** Asked: check every FAQ answer is still
 accurate, and whether the old STAMP FAQs (beikolab wiki) should be added.
 Checked against the code; changed: the profile-load answer (negative values,

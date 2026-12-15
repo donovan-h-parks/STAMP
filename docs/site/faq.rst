@@ -34,11 +34,10 @@ STAMP says my profile "does not form a strict hierarchy", or that a child "has a
    Enterobacteriaceae*. If the levels with gaps are mostly unclassified and
    not needed for the analysis, deleting those columns is simpler.
 
-   Profiles read directly from the profilers STAMP supports are made strict
-   as they are read (see :ref:`profiler-rules`), and names that mothur's
-   files reuse under several parents are told apart; STAMP profiles made by
-   hand or by other programs, and BIOM tables, keep their names as they
-   are.
+   Profiles read directly from the profilers STAMP supports, BIOM tables
+   and mothur files are made strict as they are read (see
+   :ref:`profiler-rules` and :ref:`lineage-gaps`); STAMP profiles made by
+   hand or by other programs keep their names as they are.
 
 Can STAMP read the output of mothur, QIIME or a profiler?
    Yes: BIOM tables (QIIME and similar tools), mothur's taxonomy file from
